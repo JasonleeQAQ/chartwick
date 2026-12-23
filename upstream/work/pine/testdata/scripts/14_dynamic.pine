@@ -1,0 +1,33 @@
+//@version=6
+indicator("dynamic requests")
+// check
+var symbols = array.from("X:BBB", "X:CCC", "X:DDD")
+var closesOf = map.new<string, float>()
+for s in symbols
+    c = request.security(s, timeframe.period, close)
+    closesOf.put(s, c)
+eq(closesOf.get("X:BBB"), request.security("X:BBB", timeframe.period, close), "in a loop")
+sum = 0.0
+for [k, v] in closesOf
+    sum += v
+plot(sum / closesOf.size(), "mean")
+tf = bar_index % 2 == 0 ? "240" : "D"
+x = request.security("X:BBB", tf, close)
+eq(x, tf == "D" ? request.security("X:BBB", "D", close) : request.security("X:BBB", "240", close), "a timeframe that changes")
+f(string sym) =>
+    if close > open
+        request.security(sym, "60", ta.sma(close, 3))
+    else
+        request.security(sym, "60", ta.sma(open, 3))
+plot(f("X:CCC"))
+bad = request.security("NONE:X", "D", close, ignore_invalid_symbol = true)
+ok(na(bad), "no such symbol")
+corr(string a, string b, int n) =>
+    ta.correlation(request.security(a, "", close), request.security(b, "", close), n)
+plot(corr("X:BBB", "X:CCC", 20), "corr")
+ratio = request.security("X:BBB/X:CCC", "60", close)
+plot(ratio)
+nested = request.security("X:BBB", "D", request.security("X:CCC", "D", close))
+plot(nested)
+ha = request.security(ticker.heikinashi(syminfo.tickerid), timeframe.period, close)
+eq(ha, ohlc4, "a Heikin-Ashi close")

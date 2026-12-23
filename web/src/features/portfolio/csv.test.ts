@@ -127,3 +127,8 @@ it('no cell keeps the page busy', () => {
   const nums = ['( 1 234.50 )', '$ 12', '- 3', '1 000 USD', '5.', '7 股'].map((c) => read(`date,type,amount\n2025-03-14,deposit,"${c}"`)[0].tx);
   expect(nums.map((x) => x && [x.type, x.amount])).toEqual([['withdrawal', '1234.5'], ['deposit', '12'], ['withdrawal', '3'], ['deposit', '1000'], ['deposit', '5'], ['deposit', '7']]);
 });
+
+it("reads the words of Schwab's file for money that comes from the bank and goes there", () => {
+  const got = read('"Date","Action","Symbol","Description","Quantity","Price","Fees & Comm","Amount"\n"06/16/2026","MoneyLink Transfer","","Tfr BANK","","","","-$250.00"\n"06/12/2026","Wire Sent","","","","","","-$40.00"\n"06/10/2026","MoneyLink Transfer","","Tfr BANK","","","","$10,000.00"');
+  expect(got.map((e) => e.tx && [e.tx.date, e.tx.type, e.tx.amount])).toEqual([['2026-06-16', 'withdrawal', '250'], ['2026-06-12', 'withdrawal', '40'], ['2026-06-10', 'deposit', '10000']]);
+});

@@ -67,7 +67,7 @@ func fails(t *testing.T, version int, body, want string) {
 func TestTextFunctions(t *testing.T) {
 	exprs(t, "", `
 str.tostring(1.5) ⇒ 1.5
-str.tostring(1234567.123456789) ⇒ 1234567.12345679
+str.tostring(1234567.123456789) ⇒ 1234567.123456789
 str.tostring(2) ⇒ 2
 str.tostring(1.006, "#.##") ⇒ 1.01
 str.tostring(1234.5, "#,###.00") ⇒ 1,234.50
@@ -164,12 +164,12 @@ str.tostring(e.avg()) ⇒ 3
 str.tostring(e.median()) ⇒ 3
 str.tostring(e.variance()) ⇒ 2
 str.tostring(e.variance(false)) ⇒ 2.5
-str.tostring(e.stdev()) ⇒ 1.41421356
+str.tostring(e.stdev()) ⇒ 1.4142135624
 str.tostring(e.range()) ⇒ 4
 str.tostring(e.covariance(e)) ⇒ 2
 str.tostring(e.percentile_nearest_rank(50)) ⇒ 3
 str.tostring(e.percentrank(2)) ⇒ 50
-str.tostring(e.standardize()) ⇒ [-1.41421356, -0.70710678, 0, 0.70710678, 1.41421356]
+str.tostring(e.standardize()) ⇒ [-1.4142135624, -0.7071067812, 0, 0.7071067812, 1.4142135624]
 str.tostring(array.from(-1, 2).abs()) ⇒ [1, 2]
 str.tostring(array.from(1, 1, 2, 2, 3).mode()) ⇒ 1
 str.tostring(e.binary_search(3)) ⇒ 2

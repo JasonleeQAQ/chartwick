@@ -57,6 +57,8 @@ export function dateField(value: string, o: { time: boolean; today: string; auto
     if (!calendar.value) return;
     input.value = calendar.value.replace('T', ' ');
     mark();
+    // As if it had been typed: who listens to the field hears of it.
+    input.dispatchEvent(new Event('change', { bubbles: true }));
     input.focus();
   });
   const pick = h(

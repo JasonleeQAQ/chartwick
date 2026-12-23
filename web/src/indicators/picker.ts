@@ -8,7 +8,9 @@ import { menuTarget } from '../ui/contextmenu';
 import { openDialog } from '../ui/dialog';
 import { h, isPhone } from '../ui/dom';
 import { icon } from '../ui/icons';
-import { catalog, describe, favorites, groupIndicators, titleOf } from './catalog';
+import { moreEdges } from '../ui/more-edges';
+import { catalog, favorites } from './catalog';
+import { describe, groupIndicators, titleOf } from './catalog-groups';
 import './indicators.css';
 import { indicatorsOf } from './manager';
 import { isNative, nativeInfos } from './native/registry';
@@ -49,6 +51,7 @@ export function openIndicatorPicker(c: ChartController, { query = '', on, choose
   });
   const list = h('div', { class: 'ind-list' });
   const cats = h('div', { class: 'ind-cats', role: 'tablist', 'aria-label': t('ind.categories') });
+  const edges = moreEdges(cats);
   const empty = (text: string): void => list.replaceChildren(h('div', { class: 'empty' }, text));
 
   // One is wanted: something to choose, or what goes on another. On a phone the dialog hides the chart.
@@ -117,9 +120,10 @@ export function openIndicatorPicker(c: ChartController, { query = '', on, choose
     const chip = (name: string | null, text: string): HTMLElement =>
       h('button', { type: 'button', class: `chip${only === name ? ' active' : ''}`, role: 'tab', 'aria-selected': String(only === name), on: { click: () => ((only = name), draw(), void (list.scrollTop = 0)) } }, text);
     cats.replaceChildren(chip(null, t('ind.cat.all')), ...names.map((n) => chip(n, catTitle(n))));
-    // The row is longer than the dialog, and one may be picked from outside.
+    // On a phone the row is longer than the dialog, and one may be picked from outside.
     requestAnimationFrame(() => cats.querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'center' }));
     cats.hidden = Boolean(input.value.trim());
+    edges.look();
   };
   const draw = (select = 0): void => {
     if (!all) return;
@@ -187,6 +191,7 @@ export function openIndicatorPicker(c: ChartController, { query = '', on, choose
     body: [h('div', { class: 'search-head' }, icon('search'), input), cats, list],
     onClose: () => {
       off();
+      edges.stop();
       entered = false;
     },
   });

@@ -81,18 +81,9 @@ func (h *Hub) handleMessage(c *client, msg ClientMsg) {
 	case "sub_indicators":
 		h.subIndicators(c, msg.Chart, msg.Indicators, msg.size)
 	case "sub_quotes":
-		var normalized []string
-		seen := map[string]bool{}
-		for _, raw := range msg.Symbols {
-			if len(normalized) >= maxQuoteSymbols {
-				break
-			}
-			if sym, ok := h.mapper.Normalize(raw); ok && !seen[sym] {
-				seen[sym] = true
-				normalized = append(normalized, sym)
-			}
-		}
-		h.subQuotes(c, normalized)
+		h.subQuotes(c, h.normalized(msg.Symbols, maxQuoteSymbols))
+	case "sub_tops":
+		h.subTops(c, h.normalized(msg.Symbols, maxTops))
 	case "sub_depth":
 		sym, ok := "", true
 		if msg.Symbol != "" {
@@ -106,6 +97,22 @@ func (h *Hub) handleMessage(c *client, msg ClientMsg) {
 	default:
 		c.fail("", "unknown message type")
 	}
+}
+
+// normalized are the symbols there are among those asked for, each once.
+func (h *Hub) normalized(symbols []string, most int) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, raw := range symbols {
+		if len(out) >= most {
+			break
+		}
+		if sym, ok := h.mapper.Normalize(raw); ok && !seen[sym] {
+			seen[sym] = true
+			out = append(out, sym)
+		}
+	}
+	return out
 }
 
 // follow makes chart id show series, or none for the zero one, and leaves

@@ -1,14 +1,20 @@
 import { commands } from '../core/commands';
 import { contextMenus, type ContextEntry, type MenuContext, type MenuSection } from '../core/contextmenu';
+import { formatVolume } from '../core/format';
 import './menu-messages';
 import { isIntraday } from '../core/time';
 import { marksMenu } from './events/commands';
 import { monthsMenu, sessionLabel } from './futures';
 import { CURSORS } from './nav/cursor';
+import { BARS, GENERAL, shaped } from './menu-shape';
 import { MAIN } from './panes';
+import { CROSSHAIR_LINES } from './settings';
 import { zoneChoices } from './zones';
 import { templates } from './templates';
 import { chartTypes } from './types/registry';
+
+/** Shares of the pane, in percent */
+const VOLUME_HEIGHTS = [10, 15, 20, 30, 40, 50];
 
 const chartArg = (x: MenuContext, more: object = {}): object => ({ chart: x.chart, pane: x.pane, ...more });
 
@@ -49,14 +55,17 @@ const scaleMenu = (x: MenuContext): Array<ContextEntry | 'separator'> => {
   ];
 };
 
+/** Exchanges of coins show their order book to everybody; those of stocks sell it. */
+const bidAsk = (x: MenuContext): string[] => (x.chart?.info?.kind === 'crypto' && !x.chart.replay ? ['bidAsk'] : []);
+
 const labelMenu = (x: MenuContext): ContextEntry => ({
   label: 'menu.labels',
-  submenu: ['lastPrice', 'symbolName', 'countdown', 'prevClose', 'ext', 'highLow', 'average', 'indicatorNames', 'indicatorValues', 'align'].map((k) => cmd(`chart.label.${k}`, chartArg(x))),
+  submenu: ['lastPrice', 'symbolName', 'countdown', 'prevClose', 'ext', ...bidAsk(x), 'highLow', 'average', 'indicatorNames', 'indicatorValues', 'align'].map((k) => cmd(`chart.label.${k}`, chartArg(x))),
 });
 
 const lineMenu = (x: MenuContext): ContextEntry => ({
   label: 'menu.lines',
-  submenu: ['lastPrice', 'prevClose', 'ext', 'highLow', 'average', 'alerts'].map((k) => cmd(`chart.line.${k}`, chartArg(x))),
+  submenu: ['lastPrice', 'prevClose', 'ext', ...bidAsk(x), 'highLow', 'average', 'alerts'].map((k) => cmd(`chart.line.${k}`, chartArg(x))),
 });
 
 const templateMenu = (x: MenuContext): ContextEntry => ({
@@ -107,6 +116,7 @@ const crosshairMenu = (x: MenuContext): ContextEntry => ({
   submenu: (['normal', 'magnet', 'hidden'] as const).map((mode) =>
     cmd('chart.crosshair', chartArg(x, { mode }), { label: `set.crosshair.${mode}` }),
   ).concat(
+    CROSSHAIR_LINES.map((lines) => cmd('chart.crosshair.lines', chartArg(x, { lines }), { label: `set.crosshairLines.${lines}` })),
     CURSORS.map((kind) => cmd('chart.cursor', chartArg(x, { kind }), { label: `nav.cursor.${kind}` })),
     cmd('chart.tooltip', chartArg(x)),
   ),
@@ -134,7 +144,8 @@ const sessionMenu = (x: MenuContext): ContextEntry | null => {
   };
 };
 
-const adjItem = (x: MenuContext): ContextEntry | null => when(x.chart?.info?.dividends, cmd('chart.adj', chartArg(x)));
+const adjItem = (x: MenuContext): ContextEntry | null =>
+  when(x.chart?.info?.dividends, cmd('chart.adj', chartArg(x))) ?? when(x.chart?.info?.rolls, cmd('chart.backAdjust', chartArg(x)));
 
 const when = <T>(on: boolean | undefined, item: T): T | null => (on ? item : null);
 
@@ -173,6 +184,8 @@ const paneItems = (x: MenuContext): ContextEntry[] => {
  */
 export function registerChartMenus(): () => void {
   const off = [
+    contextMenus.shape('chart.empty', (l) => shaped(GENERAL, l)),
+    ...(['chart.series', 'legend.symbol'] as const).map((target) => contextMenus.shape(target, (l) => shaped(BARS, l))),
     contextMenus.register('chart.empty', (x) => [
       {
         id: 'view',
@@ -265,6 +278,19 @@ export function registerChartMenus(): () => void {
       { id: 'look', order: 60, items: [{ label: 'menu.scale', icon: 'scale', submenu: scaleMenu(x) }] },
       { id: 'pane', order: 70, items: paneItems(x) },
       settings(x, 'canvas'),
+    ]),
+    contextMenus.register('volume', (x) => [
+      { id: 'value', order: 10, items: [cmd('chart.volume.copy', chartArg(x, x.data as object), { vars: { volume: formatVolume((x.data as { volume: number }).volume) } })] },
+      {
+        id: 'look',
+        order: 60,
+        items: [
+          { label: 'set.volumeHeight', submenu: VOLUME_HEIGHTS.map((height) => cmd('chart.volume.height', chartArg(x, { height }), { label: `${height} %` })) },
+          cmd('indicator.add', { chart: x.chart, id: 'lib:volume', name: 'Volume' }, { label: 'menu.volumePane', icon: 'panes' }),
+          cmd('chart.volume', chartArg(x), { label: 'menu.volumeHide', icon: 'eye-off', checked: undefined }),
+        ],
+      },
+      { id: 'settings', order: 100, items: [cmd('chart.settings', chartArg(x, { tab: 'symbol', key: 'volume.visible' }), { label: 'menu.settings' })] },
     ]),
     contextMenus.register('chart.plus', (x) => [
       { id: 'price', order: 20, items: [copyPrice(x)] },

@@ -3,6 +3,7 @@ import type { Anchor, Drawing } from './model';
 import type { Pt } from './geometry';
 import type { Measure } from './shapes';
 import type { ProfileBar } from '../chart/profile/engine';
+import type { Market } from './trading-days';
 
 /** Bars for volume by price, finer than those of the chart where the server has them. */
 export interface VolumeSource {
@@ -49,6 +50,8 @@ export interface GeoCtx {
   /** Changes with the bars, for results a tool keeps */
   version: number;
   volume?: VolumeSource;
+  /** Trading days of the symbol and the size of its options */
+  market?: Market;
 }
 
 export const toPt = (ctx: GeoCtx, a: Anchor): Pt => ({ x: ctx.x(a.t), y: ctx.y(a.p) });

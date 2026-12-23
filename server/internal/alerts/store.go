@@ -85,7 +85,7 @@ func fileVersionOf(raw []byte) (int, error) {
 	return v.Version, err
 }
 
-// load reads the three files, bringing those of version 1 to version 2 after
+// load reads the files, bringing those of version 1 to version 2 after
 // one copy of each. Nothing is written over before its copy is on disk.
 func (m *Manager) load(seedDir string, seedFS fs.FS) error {
 	raw, err := os.ReadFile(m.path(alertsName))
@@ -103,7 +103,11 @@ func (m *Manager) load(seedDir string, seedFS fs.FS) error {
 		return err
 	}
 	m.loadStates()
-	return nil
+	m.loadQuiet()
+	if err := m.loadEvents(); err != nil {
+		return err
+	}
+	return m.loadFigures()
 }
 
 func (m *Manager) loadAlerts(raw []byte) error {
@@ -122,6 +126,7 @@ func (m *Manager) loadAlerts(raw []byte) error {
 			f.Alerts[i].setLegacy()
 			m.alerts = append(m.alerts, &f.Alerts[i])
 		}
+		m.alertsKept, m.alertsSaved = true, clones(m.alerts)
 		return nil
 	}
 	var f struct {
@@ -209,14 +214,6 @@ func backup(path string, raw []byte) error {
 
 func (m *Manager) path(name string) string { return filepath.Join(m.dir, name) }
 
-func (m *Manager) encodeAlerts() ([]byte, error) {
-	f := alertsFile{Version: fileVersion, Alerts: make([]Alert, len(m.alerts))}
-	for i, a := range m.alerts {
-		f.Alerts[i] = *a
-	}
-	return encode(f)
-}
-
 func encode(v any) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -226,20 +223,12 @@ func encode(v any) ([]byte, error) {
 	return buf.Bytes(), err
 }
 
-func (m *Manager) writeAlerts() error {
-	b, err := m.encodeAlerts()
-	if err != nil {
-		return err
-	}
-	return fsutil.WriteFileAtomic(m.path(alertsName), b)
-}
-
 func (m *Manager) writeLog() error {
 	b, err := encode(logFile{Version: fileVersion, Entries: m.log})
 	if err != nil {
 		return err
 	}
-	return fsutil.WriteFileAtomic(m.path(logName), b)
+	return m.writeFile(m.path(logName), b)
 }
 
 // seed makes the alerts of a first start from the seed's.

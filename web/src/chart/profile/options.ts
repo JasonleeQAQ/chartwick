@@ -1,6 +1,9 @@
+import { t } from '../../core/i18n';
+import type { Zone } from '../../core/time';
 import type { OptionSpec, Values } from '../../ui/options';
 import type { ChartController } from '../controller';
 import { MAIN } from '../panes';
+import { ownSessions, readClock } from './day-sessions';
 import type { LevelStyle, ProfileStyle, VolumeMode } from './draw';
 import type { TpoStyle } from './draw-tpo';
 import type { ProfileOptions } from './engine';
@@ -8,9 +11,12 @@ import './messages';
 import { niceStep } from './step';
 import type { Extend, LayerLook } from './layer';
 import type { Hours, PeriodConfig } from './periods';
+import { sessionName } from './session-name';
 import type { Period } from './sessions';
+import { sessionsField } from './sessions-field';
 
 export { periodDefaults, tpoDefaults, volumeDefaults } from './defaults';
+export { readClock };
 
 const choices = (prefix: string, values: string[]) => values.map((value) => ({ value, label: `${prefix}.${value}` }));
 
@@ -50,17 +56,20 @@ export const periodSpecs: OptionSpec[] = [
   { kind: 'int', key: 'every', label: 'profile.opt.every', min: 1, max: 100, when: (v) => v.period !== 'auto' },
 ];
 
+/** The day is not cut into sessions of one's own. */
+const whole = (v: Values): boolean => v.parts === undefined || v.parts === 'none';
+
 export const hourSpecs: OptionSpec[] = [
-  { kind: 'select', key: 'hours', label: 'profile.opt.hours', choices: choices('profile.hours', ['all', 'regular', 'pre', 'post', 'custom']) },
-  { kind: 'text', key: 'start', label: 'profile.opt.start', placeholder: '09:30', maxLength: 5, when: (v) => v.hours === 'custom' },
-  { kind: 'text', key: 'end', label: 'profile.opt.end', placeholder: '16:00', maxLength: 5, when: (v) => v.hours === 'custom', inline: true },
+  { kind: 'select', key: 'hours', label: 'profile.opt.hours', choices: choices('profile.hours', ['all', 'regular', 'pre', 'post', 'custom']), when: whole },
+  { kind: 'text', key: 'start', label: 'profile.opt.start', placeholder: '09:30', maxLength: 5, when: (v) => whole(v) && v.hours === 'custom' },
+  { kind: 'text', key: 'end', label: 'profile.opt.end', placeholder: '16:00', maxLength: 5, when: (v) => whole(v) && v.hours === 'custom', inline: true },
 ];
 
-export function readClock(text: unknown, other: number): number {
-  const m = /^(\d{1,2}):?(\d{2})$/.exec(String(text ?? '').trim());
-  if (!m || Number(m[1]) > 24 || Number(m[2]) > 59) return other;
-  return Number(m[1]) * 60 + Number(m[2]);
-}
+/** Several sessions in the profile of a day; only market profiles have them. */
+export const partSpecs: OptionSpec[] = [
+  { kind: 'select', key: 'parts', label: 'profile.opt.parts', choices: choices('profile.parts', ['none', 'apart', 'together']) },
+  { kind: 'custom', key: 'sessions', label: 'profile.opt.sessions', make: sessionsField, when: (v) => !whole(v) },
+];
 
 // --- Placement ------------------------------------------------------------------------------------
 
@@ -71,17 +80,34 @@ export const placeSpecs: OptionSpec[] = [
 
 // --- Look -------------------------------------------------------------------------------------------
 
+const extends_ = choices('profile.extend', ['none', 'touch', 'right']);
+const EXTENDS = ['extendPoc', 'extendVa', 'extendSingles', 'extendPoor'];
+const goesOn = (v: Values): boolean => EXTENDS.some((k) => v[k] !== undefined && v[k] !== 'none');
+
 export const levelSpecs: OptionSpec[] = [
   { kind: 'bool', key: 'pocShow', label: 'profile.opt.poc', group: 'profile.group.levels' },
   { kind: 'color', key: 'pocColor', label: 'profile.opt.color', inline: true },
   { kind: 'lineWidth', key: 'pocWidth', label: 'profile.opt.lineWidth', inline: true },
   { kind: 'lineStyle', key: 'pocStyle', label: 'profile.opt.lineStyle', inline: true },
-  { kind: 'select', key: 'extendPoc', label: 'profile.opt.extendPoc', choices: choices('profile.extend', ['none', 'touch', 'right']) },
+  { kind: 'select', key: 'extendPoc', label: 'profile.opt.extendPoc', choices: extends_ },
   { kind: 'bool', key: 'vaShow', label: 'profile.opt.va' },
   { kind: 'color', key: 'vaColor', label: 'profile.opt.color', inline: true },
   { kind: 'lineWidth', key: 'vaWidth', label: 'profile.opt.lineWidth', inline: true },
   { kind: 'lineStyle', key: 'vaStyle', label: 'profile.opt.lineStyle', inline: true },
-  { kind: 'select', key: 'extendVa', label: 'profile.opt.extendVa', choices: choices('profile.extend', ['none', 'touch', 'right']) },
+  { kind: 'select', key: 'extendVa', label: 'profile.opt.extendVa', choices: extends_ },
+];
+
+/** Drawings that go on have no names at their ends. */
+export const labelsSpec: OptionSpec = { kind: 'bool', key: 'labels', label: 'profile.opt.labels', when: goesOn };
+
+/** Levels only market profiles have */
+export const tpoLevelSpecs: OptionSpec[] = [
+  { kind: 'select', key: 'extendSingles', label: 'profile.opt.extendSingles', choices: extends_, when: (v) => v.singles === true },
+  { kind: 'bool', key: 'poorShow', label: 'profile.opt.poor', tooltip: 'profile.opt.poor.tip' },
+  { kind: 'color', key: 'poorColor', label: 'profile.opt.color', inline: true },
+  { kind: 'lineWidth', key: 'poorWidth', label: 'profile.opt.lineWidth', inline: true },
+  { kind: 'lineStyle', key: 'poorStyle', label: 'profile.opt.lineStyle', inline: true },
+  { kind: 'select', key: 'extendPoor', label: 'profile.opt.extendPoor', choices: extends_, when: (v) => v.poorShow === true },
 ];
 
 const poc = (v: Values, show = v.pocShow === true): LevelStyle => ({
@@ -122,7 +148,21 @@ export const developingSpecs: OptionSpec[] = [
   { kind: 'bool', key: 'devVa', label: 'profile.opt.devVa' },
 ];
 
-export function volumeLook(v: Values, c: { palette(): { text: string } }): LayerLook {
+interface Prices {
+  formatPrice?(p: number): string;
+}
+
+/** 'London POC 84,120.5' at the end of a line */
+const labelOf = (v: Values, c: Prices): LayerLook['label'] =>
+  v.labels === false || !goesOn(v)
+    ? undefined
+    : (l, item) => {
+        const price = (p: number): string => c.formatPrice?.(p) ?? String(p);
+        const name = item.session ? `${sessionName(item.session.name)} ` : '';
+        return `${name}${t(`profile.level.${l.level}`)} ${l.level === 'single' ? `${price(l.low)}–${price(l.high)}` : price(l.low)}`;
+      };
+
+export function volumeLook(v: Values, c: Prices & { palette(): { text: string } }): LayerLook {
   const s = (k: string): string => String(v[k] ?? '');
   const volume: ProfileStyle = {
     mode: v.mode as VolumeMode,
@@ -142,6 +182,7 @@ export function volumeLook(v: Values, c: { palette(): { text: string } }): Layer
   const area = va(v, v.devVa === true);
   return {
     volume,
+    label: labelOf(v, c),
     developing: { poc: poc(v, v.devPoc === true), vah: area, val: area },
     extendPoc: v.pocShow === true ? (v.extendPoc as Extend) : 'none',
     extendVa: v.vaShow === true ? (v.extendVa as Extend) : 'none',
@@ -174,7 +215,7 @@ export const tpoLookSpecs: OptionSpec[] = [
   { kind: 'bool', key: 'openClose', label: 'profile.opt.openClose' },
 ];
 
-export function tpoLook(v: Values): LayerLook {
+export function tpoLook(v: Values, c: Prices = {}): LayerLook {
   const tpo: TpoStyle = {
     show: v.show as TpoStyle['show'],
     color: String(v.color),
@@ -194,10 +235,16 @@ export function tpoLook(v: Values): LayerLook {
     tpo,
     extendPoc: v.pocShow === true ? (v.extendPoc as Extend) : 'none',
     extendVa: v.vaShow === true ? (v.extendVa as Extend) : 'none',
+    singles: { show: v.singles === true, color: String(v.single), width: 1, style: 'solid' },
+    extendSingles: (v.extendSingles as Extend) ?? 'none',
+    poor: { show: v.poorShow === true, color: String(v.poorColor), width: Number(v.poorWidth) || 1, style: String(v.poorStyle) },
+    extendPoor: (v.extendPoor as Extend) ?? 'none',
+    label: labelOf(v, c),
   };
 }
 
-export function periodConfig(kind: 'volume' | 'tpo', v: Values, rows: PeriodConfig['rows']): PeriodConfig {
+export function periodConfig(kind: 'volume' | 'tpo', v: Values, rows: PeriodConfig['rows'], exchange: Zone = 'UTC'): PeriodConfig {
+  const sessions = kind === 'tpo' && !whole(v) ? ownSessions(v.sessions, exchange) : [];
   const block = Math.max(1, Number(v.block) || 30);
   return {
     kind,
@@ -212,6 +259,9 @@ export function periodConfig(kind: 'volume' | 'tpo', v: Values, rows: PeriodConf
     block,
     balance: Math.max(1, Math.round((Number(v.balanceMinutes) || 60) / block)),
     split: v.split === true,
+    // With none of them switched on the day stays whole.
+    parts: sessions.length > 0 ? (v.parts === 'together' ? 'together' : 'apart') : undefined,
+    sessions,
     merged: Array.isArray(v.merged) ? (v.merged as number[]) : [],
     width: kind === 'tpo' ? 1 : Math.max(0.05, Math.min(1, (Number(v.width) || 70) / 100)),
     side: v.side === 'right' ? 'right' : 'left',

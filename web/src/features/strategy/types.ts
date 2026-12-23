@@ -18,6 +18,7 @@ export interface StrategyConfig {
   marginShort: number;
   calcOnOrderFills: boolean;
   calcOnEveryTick: boolean;
+  calcOnEveryHistoryTick: boolean;
   processOnClose: boolean;
   barMagnifier: boolean;
   closeRule: 'FIFO' | 'ANY';

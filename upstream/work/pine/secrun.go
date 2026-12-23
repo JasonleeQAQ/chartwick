@@ -166,6 +166,9 @@ func (m *Machine) secRun(q *request, r *secRun, key secKey) *secRun {
 	}
 	same := r != nil && !r.none && r.generation+1 == m.generation && m.secFrom > 0 && r.n == m.secFrom+1 && m.bars[m.secFrom].T == r.lastTime
 	if !same || (r.feed == nil) != (f == nil) || own && r.feed != f {
+		if r != nil && r.sub != nil {
+			r.sub.nowHas(holding{bytes: -r.sub.iced})
+		}
 		r, same = nil, false
 	}
 	if r == nil {

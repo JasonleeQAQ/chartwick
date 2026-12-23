@@ -39,7 +39,10 @@ var Kinds = map[string]Limit{
 	"chart_template":     {64 << 10, 500},
 	"note":               {64 << 10, 2000},
 	"screener":           {64 << 10, 200},
-	"misc":               {256 << 10, 200},
+	"newsflow":           {16 << 10, 100},
+	// What a new alert begins with, under a name.
+	"alert_preset": {16 << 10, 100},
+	"misc":         {256 << 10, 200},
 	// The transactions of a portfolio, 10,000 at most.
 	"portfolio": {2_000_000 - Envelope, 100},
 }
@@ -148,6 +151,11 @@ func Open(dataDir string, cfg Config) (*Store, error) {
 			m := metaOf(d)
 			s.index[kind][id] = m
 			s.total += int64(m.Size)
+		}
+	}
+	for kind := range keepsDeleted {
+		if _, err := s.aside(kind); err != nil { // those whose time is over go
+			log.Printf("docs: deleted %s: %v", kind, err)
 		}
 	}
 	return s, nil
@@ -339,8 +347,17 @@ func (s *Store) Delete(kind, id string) (int64, error) {
 	if !ok {
 		return 0, ErrNotFound
 	}
-	if err := os.Remove(s.path(kind, id)); err != nil && !os.IsNotExist(err) {
+	remove := func() error { return os.Remove(s.path(kind, id)) }
+	if keepsDeleted[kind] {
+		remove = func() error { return s.setAside(kind, id) }
+	}
+	if err := remove(); err != nil && !os.IsNotExist(err) {
 		return 0, fmt.Errorf("delete document: %w", err)
+	}
+	if keepsDeleted[kind] {
+		if _, err := s.aside(kind); err != nil {
+			log.Printf("docs: deleted %s: %v", kind, err)
+		}
 	}
 	delete(s.index[kind], id)
 	s.total -= int64(cur.Size)

@@ -44,6 +44,8 @@ const (
 	OpFires = "fires"
 	// OpReaches goes with a time: the clock is there.
 	OpReaches = "reaches"
+	// OpHappens goes with an event.
+	OpHappens = "happens"
 )
 
 // Kinds of Operand.
@@ -56,6 +58,10 @@ const (
 	SrcAlert     = "alert"     // alert() calls
 	SrcOrder     = "order"     // a strategy's fills
 	SrcTime      = "time"      // on the left the clock, on the right a moment
+	SrcEvent     = "event"     // something that is told: a story, a report, a filing
+	SrcFigure    = "figure"    // of a company: its P/E, its market value, a margin
+	SrcReport    = "report"    // what a company reports: earnings a share, revenue
+	SrcForecast  = "forecast"  // on the right of a report
 )
 
 // Triggers.
@@ -85,25 +91,29 @@ const (
 	TypeStrategy  = "strategy"
 	TypeWatchlist = "watchlist"
 	TypeTime      = "time"
+	TypeEvent     = "event"
+	TypeCompany   = "company"
 )
 
 var (
 	ErrNotFound      = errors.New("alert not found")
 	ErrTooManyAlerts = errors.New("maximum number of alerts reached")
-	ErrInvalidAlert  = errors.New("invalid alert")
+	// ErrNoRoom is for one on news: a page knows it by its text.
+	ErrNoRoom       = errors.New("no room for this alert: those on news and filings are about too many symbols")
+	ErrInvalidAlert = errors.New("invalid alert")
 )
 
 // Alert fires when all its conditions hold together.
 type Alert struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
-	Symbol    string `json:"symbol"`              // "" with Watchlist
+	Symbol    string `json:"symbol"`              // "" with Watchlist, and with the news flow of an event
 	Watchlist string `json:"watchlist,omitempty"` // the id of a list: judged for each of its symbols
 	// TF is the size of the bars it is judged on; "" for an alert on prices
 	// alone, whose bars are minutes.
 	TF         string      `json:"tf,omitempty"`
 	Session    string      `json:"session,omitempty"` // "" is the symbol's own
-	Adj        string      `json:"adj,omitempty"`     // "splits": older prices with the dividends in them
+	Adj        string      `json:"adj,omitempty"`     // "splits": older prices with the dividends in them; "back": without the jumps between contract months
 	Conditions []Condition `json:"conditions"`
 
 	Trigger     string `json:"trigger"`
@@ -127,6 +137,7 @@ type Alert struct {
 	Type    string            `json:"type,omitempty"`
 	Error   *Problem          `json:"error,omitempty"`
 	Symbols map[string]string `json:"symbolErrors,omitempty"` // of a watchlist: the code of each symbol in trouble
+	Hint    *Problem          `json:"hint,omitempty"`         // nothing is wrong, but its maker should know
 
 	Legacy
 }
@@ -176,6 +187,8 @@ type Operand struct {
 	PlotTitle string `json:"plotTitle,omitempty"`
 
 	Drawing *Drawing `json:"drawing,omitempty"`
+	Event   *Event   `json:"event,omitempty"`
+	Figure  string   `json:"figure,omitempty"` // the id of a figure of a company or a report
 }
 
 // Notify is what happens beside the log when an alert fires.
@@ -184,6 +197,8 @@ type Notify struct {
 	Push    bool     `json:"push,omitempty"` // to devices without an open page
 	Sound   *Sound   `json:"sound,omitempty"`
 	Webhook *Webhook `json:"webhook,omitempty"`
+	// Loud lets it make noise at any time, whatever Quiet says.
+	Loud bool `json:"loud,omitempty"`
 }
 
 // Sound names a tone the page makes.
@@ -247,6 +262,12 @@ func isMoving(op string) bool {
 }
 
 func (a *Alert) typeOf() string {
+	if a.event() != nil {
+		return TypeEvent
+	}
+	if a.company() != nil {
+		return TypeCompany
+	}
 	if a.Watchlist != "" {
 		return TypeWatchlist
 	}
@@ -264,7 +285,7 @@ func (a *Alert) typeOf() string {
 		return TypeScript
 	case has(SrcDrawing):
 		return TypeDrawing
-	case has(SrcPlot):
+	case has(SrcPlot, SrcLevel):
 		return TypeIndicator
 	}
 	return TypePrice
@@ -305,6 +326,11 @@ func (o Operand) clone() Operand {
 		d := *o.Drawing
 		d.Points = slices.Clone(d.Points)
 		o.Drawing = &d
+	}
+	if o.Event != nil {
+		e := *o.Event
+		e.Forms = slices.Clone(e.Forms)
+		o.Event = &e
 	}
 	return o
 }

@@ -54,7 +54,7 @@ func (m *Manager) price(key string, price float64, standIn bool) []LogEntry {
 			return nil
 		}
 	} else {
-		m.last[key] = lastPrice{price, time.Now()}
+		m.last[key] = lastPrice{price, time.Now(), now}
 	}
 	var fired []firing
 	opens := map[string]int64{}
@@ -139,13 +139,14 @@ func (m *Manager) look(ctx context.Context, g *group, lock *seriesLock, closed i
 			list = res.Bars
 		}
 	}
-	v := &view{bars: list}
+	v := &view{bars: list, size: g.size()}
 	v.over(lock, g.series, closed, m.now().UnixMilli(), m.closes)
 	v.axis = newAxis(list, g.size())
 	if len(list) == 0 {
 		return v
 	}
 	m.runAll(ctx, g, v)
+	m.runLevels(ctx, g, v)
 	return v
 }
 

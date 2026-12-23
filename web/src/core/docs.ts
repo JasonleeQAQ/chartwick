@@ -1,4 +1,4 @@
-import { ApiError, CLIENT_ID, deleteDoc, getDoc, listDocIds, listDocs, putDoc } from '../net/api';
+import { ApiError, CLIENT_ID, deleteDoc, getDoc, listDocIds, listDocs, putDoc } from '../net/api-first';
 import type { Doc, DocKind, WSDocChangedMsg } from '../net/types';
 import { Emitter, type Unsub } from './events';
 
@@ -45,7 +45,9 @@ export class DocStore {
   private revs = new Map<string, number>();
   private pending = new Map<string, Pending>();
   /** Layouts and drawings whose last write the server did not take. What else fails is said where it was entered, and still on screen there. */
-  private failed = new Set<string>();
+  private failed = new Map<string, Pick<Pending, 'kind' | 'id' | 'data' | 'merge'>>();
+  /** Everything that failed since `saved` began to wait: its window goes too. */
+  private missed = new Set<string>();
   private events = new Emitter<Record<string, Change>>();
 
   constructor(
@@ -103,6 +105,7 @@ export class DocStore {
     if (p?.timer) clearTimeout(p.timer);
     this.pending.delete(key);
     this.failed.delete(key);
+    this.missed.delete(key);
     p?.waiters.forEach((w) => w.reject(new Error('document deleted')));
     try {
       await this.api.del(kind, id);
@@ -145,18 +148,24 @@ export class DocStore {
   }
 
   /**
-   * Sends everything, also what is changed while it is being sent, and waits for it at most this long. False when
-   * something has not reached the server.
+   * Sends everything, also what is changed while it is being sent and what failed before, and waits for it at most this
+   * long. False when something has not reached the server.
    */
   async saved(most = 3000): Promise<boolean> {
     let late = false;
     const timer = setTimeout(() => (late = true), most);
+    this.missed.clear();
+    for (const [key, f] of this.failed) {
+      if (this.pending.has(key)) continue;
+      // It is old by now: what somebody else has stored since is not written over with it.
+      this.put(f.kind, f.id, f.data, { merge: f.merge ?? ((server) => server) }).catch(() => undefined);
+    }
     while (this.pending.size > 0 && !late) {
       void this.flush();
       await new Promise((r) => setTimeout(r, 25));
     }
     clearTimeout(timer);
-    return this.pending.size === 0 && this.failed.size === 0;
+    return this.pending.size === 0 && this.failed.size === 0 && this.missed.size === 0;
   }
 
   /** Forgets everything; `saved` comes first where nothing is to be lost. */
@@ -190,8 +199,13 @@ export class DocStore {
     }
     p.sending = false;
     if (this.pending.get(key) === p) {
-      if (doc) this.failed.delete(key);
-      else if (p.kind === 'layout' || p.kind === 'drawings') this.failed.add(key);
+      if (doc) {
+        this.failed.delete(key);
+        this.missed.delete(key);
+      } else {
+        this.missed.add(key);
+        if (p.kind === 'layout' || p.kind === 'drawings') this.failed.set(key, { kind: p.kind, id: p.id, data, merge });
+      }
       // Written to again while this one was under way.
       if (p.waiters.length > 0) this.arm(key, p, 0);
       else this.pending.delete(key);

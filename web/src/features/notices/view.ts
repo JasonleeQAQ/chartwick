@@ -3,6 +3,7 @@ import { shortSymbol } from '../../core/format';
 import { t } from '../../core/i18n';
 import { formatLocal } from '../../core/time';
 import type { AlertLogEntry } from '../../net/types';
+import { subjectOf } from '../../panels/alerts/event';
 import { firedNote, firedTitle } from '../../panels/alerts/format';
 import { alertPrefs } from '../../panels/alerts/prefs';
 import { alerts } from '../../panels/alerts/service';
@@ -43,13 +44,13 @@ export function openNotices(anchor: HTMLElement): void {
       at: e.firedAt,
       icon: 'alarm',
       title,
-      texts: [e.message === title ? undefined : e.message, [`${shortSymbol(e.symbol)}${e.tf ? ` ${e.tf}` : ''}`, ...firedNote(e)].join(' · ')],
+      texts: [e.message === title ? undefined : e.message, [`${subjectOf(e)}${e.tf ? ` ${e.tf}` : ''}`, ...firedNote(e)].join(' · ')],
       bad: Boolean(e.problem),
       fresh: e.firedAt > seen,
       click: () => run('alert.open', { symbol: e.symbol, tf: e.tf, time: e.barTime ?? e.firedAt }),
     });
     el.dataset.alert = e.id;
-    menuTarget(el, () => ({ target: 'alert.logRow', ids: [e.id], data: { entries: [e], query: {} }, title: `${shortSymbol(e.symbol)} · ${formatLocal(e.firedAt)}` }));
+    menuTarget(el, () => ({ target: 'alert.logRow', ids: [e.id], data: { entries: [e], query: {} }, title: `${subjectOf(e)} · ${formatLocal(e.firedAt)}` }));
     return el;
   };
   const ofNotice = (n: Notice): HTMLElement => {
@@ -97,6 +98,7 @@ export function openNotices(anchor: HTMLElement): void {
     rows,
     h('div', { class: 'notice-foot' }, h('button', { type: 'button', class: 'btn sm', data: { act: 'panel' }, on: { click: () => (pop?.close(), panels.open('alerts')) } }, t('notices.more'))),
   );
+  menuTarget(el, () => ({ target: 'notice.list', title: t('notices.title') }));
   const off = [alerts.events.on('log', () => draw()), notices.events.on('changed', () => draw())];
   let pop: ReturnType<typeof openPopover> = null;
   draw();

@@ -6,7 +6,9 @@ import { registerConvert } from '../chart/convert/commands';
 import { registerEvents } from '../chart/events/commands';
 import { EventMarksPlugin } from '../chart/events/marks';
 import { NavButtonsPlugin } from '../chart/nav/buttons';
+import { FirstBarPlugin } from '../chart/nav/first-bar';
 import { registerNavigation } from '../chart/nav/commands';
+import { CursorPlugin } from '../chart/nav/cursor';
 import { WheelPlugin } from '../chart/nav/wheel';
 import { ZoomAreaPlugin } from '../chart/nav/zoom-area';
 import { charts } from '../chart/host';
@@ -23,6 +25,7 @@ import { TooltipPlugin } from '../chart/readout/tooltip';
 import { registerTemplateCommands } from '../chart/templates';
 import '../chart/types/more';
 import '../ui/logos/painter';
+import { commands } from '../core/commands';
 import { mergeState } from '../core/merge';
 import { store } from '../core/store';
 import { DrawingManager, mountDrawingBars, registerDrawings } from '../drawing';
@@ -33,9 +36,11 @@ import { addPaperPlugins, registerPaper } from '../features/paper';
 import { registerMarkets } from '../features/markets/commands';
 import { registerKeyNav } from '../features/keynav';
 import { registerInstall } from '../features/install/commands';
+import { registerNews } from '../features/news/commands';
 import { registerNotices } from '../features/notices/commands';
 import { registerPine } from '../features/pine/commands';
 import { pineHost } from '../features/pine/host';
+import { registerOutput } from '../features/output/commands';
 import { registerPush } from '../features/push/commands';
 import { registerReplay } from '../features/replay/commands';
 import { replay } from '../features/replay/service';
@@ -57,6 +62,7 @@ import { registerLeft, startPart } from '../layout/left';
 import { marketApi } from '../net/market';
 import { registerAlerts } from '../panels/alerts/commands';
 import { AlertLinesPlugin } from '../panels/alerts/lines';
+import { DrawingBellsPlugin } from '../panels/alerts/drawing-bells';
 import { AlertTimesPlugin } from '../panels/alerts/time-marks';
 import { alerts } from '../panels/alerts/service';
 import { registerDetails } from '../panels/details';
@@ -65,17 +71,26 @@ import { panels } from '../panels/registry';
 import { registerAddKey } from '../panels/watchlist/add-key';
 import { registerWatchlist } from '../panels/watchlist/commands';
 import { showContextMenus } from '../ui/context-view';
+import '../ui/more-icons';
 import { setTitleCount } from '../ui/title';
+import { keepClear } from '../ui/toast-place';
+import { toastPlace } from '../ui/toast';
+import { installTooltips } from '../ui/tooltip';
 import { registerBack } from './back';
+import { registerBarMenus } from './bar-menus';
 import { watchLinks } from './links';
 import './menus';
+import { registerMoreAppCommands } from './more-commands';
 import { registerPanelMenu } from './panel-menu';
 import { registerPointerFocus } from './pointer-focus';
 import { registerPullDown } from './pull-down';
+import { registerRest } from './rest';
 import { registerTab } from './tab';
 
 /** From an alert to its chart, and to the moment it fired. */
 alerts.onJump = (symbol, tf, time) => {
+  // A story about a market belongs to no chart.
+  if (!symbol) return void commands.run('news.open');
   const c = charts.active();
   if (!c) return;
   charts.host?.setSymbol(symbol, c);
@@ -101,9 +116,11 @@ export function registerLater(): () => void {
   };
   const off = [
     showContextMenus,
+    registerMoreAppCommands,
     registerChartCommands,
     registerChartMenus,
     registerPanelMenu,
+    registerBarMenus,
     registerTemplateCommands,
     registerIndicators,
     registerLayout,
@@ -114,6 +131,7 @@ export function registerLater(): () => void {
     registerDetails,
     watchLinks,
     registerTab,
+    registerRest,
     registerPointerFocus,
     registerPullDown,
     registerBack,
@@ -126,12 +144,14 @@ export function registerLater(): () => void {
     registerIndicatorTemplates,
     registerAlerts,
     registerPine,
+    registerOutput,
     registerReplay,
     registerPaper,
     registerDepth,
     registerStrategy,
     registerMarkets,
     registerCalendar,
+    registerNews,
     registerYields,
     registerOptions,
     registerGraphs,
@@ -160,6 +180,8 @@ let added = false;
 export function addPlugins(): void {
   if (added) return;
   added = true;
+  installTooltips();
+  toastPlace.keepClear = keepClear;
   // First: whether a chart is in a replay decides what the others show.
   registerChartPlugin(() => new ReplayPlugin(replay));
   addPaperPlugins();
@@ -169,7 +191,9 @@ export function addPlugins(): void {
   registerChartPlugin(() => new ComparePlugin(marketApi));
   registerChartPlugin(() => new PriceLabelsPlugin(marketApi));
   registerChartPlugin(() => new PlusPlugin());
+  registerChartPlugin(() => new CursorPlugin());
   registerChartPlugin(() => new NavButtonsPlugin());
+  registerChartPlugin(() => new FirstBarPlugin());
   registerChartPlugin(() => new WheelPlugin());
   registerChartPlugin(() => new ZoomAreaPlugin());
   registerChartPlugin(() => new TooltipPlugin());
@@ -179,6 +203,7 @@ export function addPlugins(): void {
   registerChartPlugin(() => new BaselineDragPlugin());
   registerChartPlugin(() => new AlertLinesPlugin());
   registerChartPlugin(() => new AlertTimesPlugin());
+  registerChartPlugin(() => new DrawingBellsPlugin());
 }
 
 /** What lies over the charts, once they are there. */

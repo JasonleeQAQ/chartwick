@@ -57,22 +57,25 @@ func main() {
 	}
 	defer pushes.close()
 	prov := fixture.New(time.Unix(*now, 0), *tick)
+	desk := &fixture.NewsDesk{P: prov}
 	a, err := app.New(app.Options{
 		DataDir:      *dataDir,
 		SeedDir:      *seedDir,
 		Provider:     func(string) provider.Provider { return prov },
-		Events:       fixture.EventSource{P: prov},
-		Company:      fixture.CompanySource{P: prov, NoReports: *contact == ""},
+		Events:       fixture.EventSource{P: prov, Desk: desk},
+		Company:      fixture.CompanySource{P: prov, Desk: desk, NoReports: *contact == ""},
 		Logos:        &fixture.LogoSource{},
 		Economy:      fixture.MacroSource{P: prov},
 		Markets:      fixture.StockSource{P: prov},
 		Coins:        fixture.StockSource{P: prov},
 		Pools:        fixture.StockSource{P: prov},
+		News:         desk,
 		Abroad:       fixture.StockSource{P: prov},
 		Calendar:     fixture.CalendarSource{P: prov},
 		Yields:       fixture.CalendarSource{P: prov}.Yields,
 		World:        fixture.WorldSource{P: prov},
 		Options:      fixture.OptionSource{P: prov},
+		OldRates:     fixture.OldRates,
 		MarketsPause: -1,
 		Auth:         auth.Config{SecureCookies: false},
 		WebFS:        webFS,
@@ -88,7 +91,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	srv := app.HTTPServer(control(a.Handler, prov, hooks, pushes))
+	srv := app.HTTPServer(control(a.Handler, prov, desk, hooks, pushes))
 	// What every request waits for, when a browser test finds one that hangs
 	stacks := make(chan os.Signal, 1)
 	signal.Notify(stacks, syscall.SIGUSR1)

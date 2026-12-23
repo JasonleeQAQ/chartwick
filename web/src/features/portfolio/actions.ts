@@ -93,6 +93,7 @@ const list = (): Command[] => [
     setLook({ id: portfolios.create({ ...structuredClone(p), name: freeName(t('pf.copyOf', { name: p.name })), createdAt: Math.floor(Date.now() / 1000), txs: p.txs.map((x) => ({ ...x, id: newId('t') })) }) });
   } },
   { ...hidden, id: 'portfolio.remove', title: 'pf.remove', icon: 'trash', when: there, run: (raw) => portfolios.remove(idOf(raw)) },
+  { ...hidden, id: 'portfolio.deleted', title: 'pf.deleted', icon: 'trash', run: async () => (await import('./deleted')).openDeleted() },
   { ...hidden, id: 'portfolio.import', title: 'pf.import', icon: 'upload', run: async (raw) => (await import('./import')).openImport(of(raw).portfolio, (id) => setLook({ id })) },
   { ...hidden, id: 'portfolio.export', title: 'pf.export', icon: 'download', when: (raw) => (dataOf(raw)?.txs.length ?? 0) > 0, run: async (raw) => (await import('./export')).saveCsv([dataOf(raw) as Portfolio]) },
   { ...hidden, id: 'portfolio.exportAll', title: 'pf.exportAll', icon: 'download', when: () => portfolios.list().filter((p) => p.data.txs.length > 0).length > 1, run: async () => (await import('./export')).saveCsv(portfolios.list().map((p) => p.data)) },

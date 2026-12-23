@@ -1,5 +1,6 @@
 import { getLang } from '../../core/i18n';
-import { monthName, parseDateTime, wallClock, type Zone } from '../../core/time';
+import { monthName, wallClock, type Zone } from '../../core/time';
+import { parseDateTime } from '../../core/time-input';
 
 const DAY = 86_400_000;
 

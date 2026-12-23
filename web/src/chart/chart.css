@@ -190,10 +190,43 @@
   pointer-events: auto;
 }
 
-.legend-summary span {
+.legend-count {
+  flex: none;
+}
+
+/* What does not fit goes to the next line, which is not seen: no name and no number is cut in half. */
+.legend-briefs {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 10px;
+  height: 26px;
   overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 26px;
+  font-variant-numeric: tabular-nums;
+}
+
+.legend-brief {
+  display: flex;
+  gap: 4px;
+  max-width: 100%;
   white-space: nowrap;
+}
+
+/* A long name gives way to its value. */
+.legend-brief i {
+  overflow: hidden;
+  color: var(--text);
+  font-style: normal;
+  text-overflow: ellipsis;
+}
+
+.legend-brief b {
+  flex: none;
+  font-weight: 400;
+}
+
+.legend-brief.off {
+  opacity: 0.5;
 }
 
 .pane-tools {

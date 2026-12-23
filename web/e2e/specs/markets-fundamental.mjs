@@ -96,7 +96,6 @@ export default async function (t) {
     await reset(page);
     await set(page, 'profit');
     await page.click('[data-pill="add"]');
-    await page.hover(item('Margins and returns'));
     await page.waitForSelector(item('ROE'));
     await t.shot(page, 'condition-menu');
     await page.click(item('ROE'));
@@ -110,7 +109,8 @@ export default async function (t) {
     t.ok(want.total > 0 && want.unknown > 0, `${want.total} found, ${want.unknown} unknown`);
     const got = await cells(page, 'roe.t');
     t.ok(got.length > 0 && got.every((x) => num(x) >= 25), 'all are at least 25');
-    t.ok((await status(page)).includes(`${want.unknown.toLocaleString('en-US')} left out: a value of a condition is not known`), await status(page));
+    const left = page.locator('.mk-unknown');
+    t.equal([await left.textContent(), await left.getAttribute('data-tip')], [`${want.unknown.toLocaleString('en-US')} without a value`, `${want.unknown.toLocaleString('en-US')} left out: a value of a condition is not known`], 'told beside the conditions');
     // The same condition of the year takes the place of this one.
     await page.click('[data-cond="roe.t"] .mk-pill-main');
     await page.click('.mk-cond [data-period="y"]');
@@ -121,7 +121,7 @@ export default async function (t) {
     const year = await api(page, 'f=roe.y:15:&limit=1');
     t.ok((await status(page)).includes(year.total.toLocaleString('en-US')), `${year.total} in ${await status(page)}`);
     await page.click('[data-cond="roe.y"] .mk-pill-main');
-    await page.locator('.mk-cond .mk-fields .field').first().fill('40');
+    await page.locator('.mk-cond .mk-fields input').first().fill('40');
     await page.keyboard.press('Enter');
     await page.waitForSelector('[data-cond="roe.y"]:has-text("≥ 40%")');
     await page.click('.mk-head [data-col="roe.t"] .mk-sort');

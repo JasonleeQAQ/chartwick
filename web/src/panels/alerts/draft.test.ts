@@ -158,3 +158,23 @@ describe('what is saved', () => {
     expect(insertAt('', 0, 0, '{{close}}')).toEqual({ text: '{{close}}', caret: 9 });
   });
 });
+
+describe('an alert on an event', () => {
+  const story: AlertCondition = { left: { type: 'event', event: { kind: 'story' } }, op: 'happens' };
+  it('stands alone, without bars, session or price', () => {
+    expect([isAlone(story), opsFor(story), sourceKey(story.left)]).toEqual([true, ['happens'], 'event:story']);
+    const d = draft({ conditions: [story], trigger: 'once_per_bar', session: 'eth' });
+    expect(showsTf(d)).toBe(false);
+    expect(inputOf(d)).toMatchObject({ symbol: 'US:SPY', session: '', trigger: 'every', cooldownSec: 0 });
+    expect(settle({ left: story.left, op: 'crossing', right: value(3) }, 100)).toEqual(story);
+  });
+  it('is of a flow in place of a symbol', () => {
+    const d = draft({ symbol: '', conditions: [{ left: { type: 'event', event: { kind: 'story', flow: 'f' } }, op: 'happens' }] });
+    expect(problemOf(d, 0)).toBeNull();
+    expect(problemOf(draft({ symbol: '', conditions: [story] }), 0)).toBe('alert.err.symbol');
+    expect(inputOf(d)).toMatchObject({ symbol: '', watchlist: '' });
+  });
+  it('needs the days before a report', () => {
+    expect(problemOf(draft({ conditions: [{ left: { type: 'event', event: { kind: 'earnings' } }, op: 'happens' }] }), 0)).toBe('alert.err.value');
+  });
+});

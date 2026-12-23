@@ -1,5 +1,5 @@
 import { run, start } from '../chart.mjs';
-import { drawn, readLevel, rightClick, spot } from '../menus.mjs';
+import { drawn, pick, readLevel, rightClick, spot } from '../menus.mjs';
 
 export const serverArgs = ['-tick', '0'];
 
@@ -20,7 +20,7 @@ export default async function (t) {
       await page.evaluate((i) => window.__chartwick.workspace.setActive(i), cell);
       const b = await page.locator('.grid .cell').nth(cell).boundingBox();
       await rightClick(page, { x: b.x + b.width / 3, y: b.y + b.height - 60 });
-      await page.click('.menu-item:has-text("Group with the same symbol")');
+      await pick(page, null, 'Group with the same symbol');
       await page.waitForSelector('[data-item="layout.group"]');
       if (cell === 0) await t.shot(page, 'menu');
       await page.click(`[data-item="layout.group"][aria-label="${group}"]`);

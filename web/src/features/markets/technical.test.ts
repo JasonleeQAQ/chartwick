@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import table from '../../../../server/internal/markets/technical.go?raw';
 import patterns from '../../../../server/internal/stats/candles.go?raw';
 import { t } from '../../core/i18n';
-import { EMPTY, NUMBERS, presetScreen, queryOf, RANGES, readScreen } from './model';
+import { EMPTY, kindOf, presetScreen, queryOf, RANGES, readScreen } from './model';
 import { CANDLES, candlesIn, gradeOf, TECHNICAL_GROUPS, TECHNICAL_IDS, TECHNICAL_PRESETS } from './technical';
-import { candleNames, conditionText, technicalNotice, technicalText } from './technical-view';
+import { candleNames, conditionText, fillsSoon, technicalNotice, technicalText } from './technical-view';
 import type { StockReply } from './types';
 
 describe('technical columns', () => {
@@ -42,6 +42,10 @@ describe('candlestick patterns', () => {
 });
 
 describe('words', () => {
+  it('asks again soon only while figures are being worked out', () => {
+    const at = (left: number | undefined, until?: number): boolean => fillsSoon({ technical: { stocks: 1, left, until } }, 1_000_000);
+    expect([at(5, 1005), at(5, 1600), at(0, 1005), at(5), at(undefined, 1005), fillsSoon({}, 1_000_000)]).toEqual([true, false, false, false, false, false]);
+  });
   it('stand for ranges that numbers would not explain', () => {
     expect(conditionText({ col: 'candles', from: 1, to: 99 })).toBe('Any bullish');
     expect(conditionText({ col: 'candles', from: 10, to: 10 })).toBe('Hammer');
@@ -51,7 +55,7 @@ describe('words', () => {
     expect(conditionText({ col: 'atrPct', to: 1.5 })).toBe('≤ 1.5%');
     for (const [a, b] of RANGES.rating ?? []) expect(conditionText({ col: 'rating', from: a, to: b })).toMatch(/^[A-Z]/);
     expect([-0.51, -0.5, 0.1, 0.5, 0.51].map(gradeOf)).toEqual(['strongSell', 'sell', 'neutral', 'buy', 'strongBuy']);
-    expect(NUMBERS.candles).toBe('candles');
+    expect(kindOf('candles')).toBe('candles');
   });
 
   it('say how many stocks have values, of which day, and what is missing', () => {

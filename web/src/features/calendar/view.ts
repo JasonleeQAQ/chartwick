@@ -51,7 +51,7 @@ export function createCalendar(status: Status): View {
   };
   const chips = PARTS.map((id) => [id, h('button', { type: 'button', class: 'cal-part', role: 'tab', data: { part: id }, on: { click: () => show(id) } }, t(`cal.part.${id}`))] as const);
   const el = h('div', { class: 'mk-view cal' }, h('div', { class: 'mk-bar cal-bar' }, h('div', { class: 'cal-parts', role: 'tablist' }, chips.map(([, b]) => b)), tools), notice, scroll);
-  menuTarget(scroll, () => ({ target: 'calendar.list', title: part ? t(`cal.part.${part}`) : undefined }));
+  menuTarget(el, () => ({ target: 'calendar.list', title: part ? t(`cal.part.${part}`) : undefined }));
 
   const follow = (): void => {
     const g = goal.take();

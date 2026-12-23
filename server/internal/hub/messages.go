@@ -31,7 +31,7 @@ type weight struct{ text, parts int }
 
 // ClientMsg is a JSON message sent from browser to server over /ws.
 type ClientMsg struct {
-	Type       string         `json:"type"` // sub_chart, unsub_chart, sub_quotes, sub_indicators, sub_depth, ping
+	Type       string         `json:"type"` // sub_chart, unsub_chart, sub_quotes, sub_indicators, sub_depth, sub_tops, ping
 	Chart      string         `json:"chart,omitempty"`
 	Session    string         `json:"session,omitempty"`
 	Adj        string         `json:"adj,omitempty"`

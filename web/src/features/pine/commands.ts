@@ -1,6 +1,6 @@
 import { argOf, charts } from '../../chart/host';
 import { commands, type Command } from '../../core/commands';
-import { formatChord } from '../../core/hotkeys';
+import { formatChord } from '../../core/chord-text';
 import { t } from '../../core/i18n';
 import { said } from '../../core/said';
 import { catalog, isUserScript } from '../../indicators/catalog';
@@ -11,7 +11,7 @@ import { panels } from '../../panels/registry';
 import { confirmDialog, promptDialog } from '../../ui/dialog';
 import { isPhone } from '../../ui/dom';
 import { toast } from '../../ui/toast';
-import { pineHost, type PineEditor } from './host';
+import { pineHost, type LogHandle, type PineEditor } from './host';
 import { registerPineMenus } from './menus';
 import './messages';
 import { starter, type Starter } from './starters';
@@ -23,8 +23,12 @@ interface PineArg {
   source: string;
   kind: Starter;
   word: string;
+  /** To go to once it is open */
+  line: number;
   mode: 'window' | 'tab';
   row: LogLine | Diagnostic;
+  /** The log the row is in; missing: that of the editor */
+  log: LogHandle;
   /** Open an included script as one's own at once */
   copy: boolean;
 }
@@ -66,6 +70,26 @@ const inEditor = (id: string, icon: string | undefined, run: (e: PineEditor, arg
     if (e) await run(e, argOf<PineArg>(raw));
   },
 });
+
+/** A command on the log of a script, in the editor or beside its tables. */
+const onLog = (id: string, icon: string, run: (log: LogHandle, arg: Partial<PineArg>) => unknown, when: (log: LogHandle, arg: Partial<PineArg>) => boolean): Command => {
+  const get = (raw: unknown): LogHandle | undefined => argOf<PineArg>(raw).log ?? pineHost.get()?.log;
+  return {
+    id,
+    title: id,
+    icon,
+    category: 'file',
+    hidden: true,
+    when: (raw) => {
+      const log = get(raw);
+      return log !== undefined && when(log, argOf<PineArg>(raw));
+    },
+    run: async (raw) => {
+      const log = get(raw);
+      if (log) await run(log, argOf<PineArg>(raw));
+    },
+  };
+};
 
 const editable = { when: (e: PineEditor) => !e.script.readOnly };
 
@@ -109,14 +133,21 @@ const list: Command[] = [
     icon: 'code',
     hidden: true,
     run: async (raw) => {
-      const { id, name, source, copy } = argOf<PineArg>(raw);
+      const { id, name, source, copy, line } = argOf<PineArg>(raw);
       const own = id !== undefined && isUserScript(id);
+      // It may be there already, with changes that are not saved: the line is all that is asked for.
+      const now = pineHost.get();
+      if (line && now && !now.script.readOnly && now.script.id === (id ?? null) && (id || now.script.source === source)) {
+        panels.open('pine');
+        return now.goTo(line);
+      }
       const e = await openEditor();
       if (!e) return;
       try {
         const s = source !== undefined ? { name: name ?? '', source } : own ? await getScript(id) : await getIndicatorSource(id ?? '');
         e.load({ id: own ? id : null, name: s.name || name || '', source: s.source, own: own || !id });
         if (copy) e.duplicate();
+        if (line) e.goTo(line);
       } catch (err) {
         failed(err);
       }
@@ -260,8 +291,10 @@ const list: Command[] = [
       return row ? copyText('msg' in row ? row.msg : said(row.message, row.zh)) : undefined;
     },
   },
-  inEditor('pine.log.copyAll', undefined, (e) => copyText(e.logText())),
-  inEditor('pine.log.clear', 'trash', (e) => e.clearLogs()),
+  onLog('pine.log.copyAll', 'copy', (log) => copyText(log.text()), (log) => log.text() !== ''),
+  onLog('pine.log.clear', 'trash', (log) => log.clear(), (log) => log.text() !== ''),
+  onLog('pine.log.ofLine', 'list', (log, { row }) => log.only(row?.line ?? null), (_log, { row }) => Boolean(row?.line)),
+  inEditor('pine.log.here', 'list', (e) => (e.drawer('console'), e.log.only(e.line)), { when: (e) => e.log.written(e.line) > 0 }),
   {
     id: 'pine.log.bar',
     title: 'pine.log.bar',
@@ -274,9 +307,20 @@ const list: Command[] = [
       if (row && 't' in row) void charts.active()?.goTo(row.t);
     },
   },
-  inEditor('pine.log.line', 'code', (e, { row }) => {
-    if (row?.line) e.goTo(row.line, 'col' in row ? row.col : 1);
-  }),
+  {
+    id: 'pine.log.line',
+    title: 'pine.log.line',
+    category: 'file',
+    icon: 'code',
+    hidden: true,
+    when: (raw) => Boolean(argOf<PineArg>(raw).row?.line) && (argOf<PineArg>(raw).log !== undefined || pineHost.get() !== null),
+    run: (raw) => {
+      const { row, log } = argOf<PineArg>(raw);
+      if (!row?.line) return;
+      if (log) log.goTo(row.line);
+      else pineHost.get()?.goTo(row.line, 'col' in row ? row.col : 1);
+    },
+  },
 ];
 
 function detach(mode: 'window' | 'tab'): Command {

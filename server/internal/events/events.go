@@ -70,6 +70,8 @@ type Found struct {
 	Sources []string
 	Lacks   []string // see Reply
 	Counted Counted
+	// Whole is set when Events has every dividend up to its last one.
+	Whole bool
 }
 
 // Source asks for the events of a symbol. With some of them and an error it
@@ -218,7 +220,7 @@ func (s *Store) refresh(symbol string, old record, done chan struct{}) {
 	found, err := s.src.Events(ctx, symbol)
 	list := found.Events
 	now := s.now()
-	rec := record{Reply: Reply{Symbol: symbol, Status: "ok", Events: merge(old.divided(list, found.Counted), list, now), Sources: found.Sources, Lacks: found.Lacks, AsOf: now.Unix()}}
+	rec := record{Reply: Reply{Symbol: symbol, Status: "ok", Events: merge(found.over(old.divided(list, found.Counted)), list, now), Sources: found.Sources, Lacks: found.Lacks, AsOf: now.Unix()}}
 	switch {
 	case err == nil:
 		rec.Until = now.Add(maxAge).Unix()

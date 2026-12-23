@@ -8,10 +8,12 @@ import type { ChartController } from '../controller';
 import type { LegendValue } from '../legend';
 import { MAIN } from '../panes';
 import type { PointerInfo } from '../pointer';
+import { profileInputs } from './alert-spec';
 import { ProfileLayer, type LayerItem, type LayerLook, type ProfileHit } from './layer';
 import './messages';
 import { periodConfig, rowsForZoom, rowsFrom, tpoLook, volumeLook } from './options';
 import { PeriodProfiles } from './periods';
+import { calendarOf } from './sessions';
 import { useBarSource, type BarSource } from './source';
 
 export interface ViewResult {
@@ -195,11 +197,17 @@ export class PeriodView extends ProfileView {
   }
 
   protected makeLook(v: Values): LayerLook {
-    return this.kind === 'tpo' ? tpoLook(v) : volumeLook(v, this.c);
+    return this.kind === 'tpo' ? tpoLook(v, this.c) : volumeLook(v, this.c);
   }
 
   config(v: Values = this.host.values()): ReturnType<typeof periodConfig> {
-    return periodConfig(this.kind, v, this.how.hd ? rowsForZoom(this.c) : rowsFrom(v, this.c.tick()));
+    return periodConfig(this.kind, v, this.how.hd ? rowsForZoom(this.c) : rowsFrom(v, this.c.tick()), calendarOf(this.c.info, this.c.zone()).zone);
+  }
+
+  /** What an alert on this profile needs to know; null when the server cannot follow it. */
+  alertInputs(item: LayerItem): Record<string, unknown> | null {
+    const v = this.host.values();
+    return profileInputs(this.c, this.profiles, this.config(v), v, this.tf, item);
   }
 
   protected compute(v: Values, id: string): ViewResult {

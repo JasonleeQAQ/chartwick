@@ -7,7 +7,9 @@ import type { IndicatorInstance } from '../chart/state';
 import { lineStyle, lineWidth } from '../chart/theme';
 import type { AnySeries } from '../chart/types/registry';
 import type { CandleResult, IndicatorRunResult, PlotResult } from '../net/types';
-import { plotPoints, type Placement } from './data';
+import type { Placement } from './data';
+import { plotPoints } from './plot-points';
+import type { TipArea } from './draw/place';
 import { drawPlot, paintedPlot } from './draw/plots';
 import { Layer } from './layer';
 import { Handles } from './handles';
@@ -17,6 +19,8 @@ import { shownAt } from './order';
 import { hasBack, hasFront, paintBack, paintFront, paintTables, split } from './paint';
 import { addCandleSeries, addPlotSeries, candlePoints } from './plot-series';
 import { drawBackground, drawFill } from './draw/fills';
+
+export { inputText } from './input-text';
 
 interface DrawnPlot {
   kind: 'plot' | 'candle';
@@ -260,7 +264,7 @@ export class IndicatorView {
       const res = all.explicitOrder ? { ...all, fills: all.fills?.filter(early), bgcolors: all.bgcolors?.filter(early) } : all;
       to.back.show(visible && hasBack(res) ? res : null);
       to.front.show(visible && hasFront(res) ? res : null);
-      to.tables.show(visible && res.tables?.length ? res : null);
+      to.tables.show(visible && !this.inst.tables && res.tables?.length ? res : null);
     };
     fill(this.own, this.forced ? split(this.result, false) : this.result);
     if (this.forced) fill(this.forced, split(this.result, true));
@@ -327,8 +331,7 @@ export class IndicatorView {
     this.drawLines();
   }
 
-  private priceFormat(pane: string, p: PlotResult | CandleResult | undefined): Record<string, unknown> {
-    const own = p && 'values' in p ? p : undefined;
+  private priceFormat(pane: string, own: PlotResult | CandleResult | undefined): Record<string, unknown> {
     const format = own?.format ?? this.result.format;
     if (format === 'volume') return { type: 'volume' };
     if (pane === MAIN && this.result.pane === 'overlay' && own?.precision === undefined && format !== 'percent') {
@@ -346,9 +349,11 @@ export class IndicatorView {
   }
 
   /** Tooltip of the drawing at the pointer; '' for one without, null when there is none. */
-  tipAt(p: PointerInfo): string | null {
+  tipAt = (p: PointerInfo): string | null => this.areaAt(p)?.text ?? null;
+
+  private areaAt(p: PointerInfo): TipArea | null {
     const sheets = p.pane === this.pane ? this.own : p.pane === MAIN ? this.forced : null;
-    return sheets && shownAt(this.inst, this.c.tf) ? (sheets.tables.tipAt(p.paneX, p.paneY) ?? sheets.front.tipAt(p.paneX, p.paneY)) : null;
+    return sheets && shownAt(this.inst, this.c.tf) ? (sheets.tables.areaAt(p.paneX, p.paneY) ?? sheets.front.areaAt(p.paneX, p.paneY)) : null;
   }
 
   /** Marks its curves, or takes the marks away. */
@@ -373,9 +378,10 @@ export class IndicatorView {
   }
 
   /** Name of the plot (or drawing) under the pointer. */
-  hit(p: PointerInfo): { plot: number; title: string } | null {
+  hit(p: PointerInfo): { plot: number; title: string; table?: string; cell?: TipArea['cell'] } | null {
     if (!shownAt(this.inst, this.c.tf) || p.logical === null) return null;
-    if (this.tipAt(p) !== null) return { plot: -1, title: '' };
+    const area = this.areaAt(p);
+    if (area) return { plot: -1, title: '', ...(area.table && { table: area.table, cell: area.cell }) };
     const spacing = this.c.lwc.timeScale().options().barSpacing;
     const tolerance = p.touch ? 14 : 5;
     for (const d of this.plots.slice().reverse()) {

@@ -13,7 +13,10 @@ import (
 )
 
 // EventSource makes up quarterly earnings and dividends, and a split.
-type EventSource struct{ P *Provider }
+type EventSource struct {
+	P    *Provider
+	Desk *NewsDesk // may be nil
+}
 
 // quarterly is the dividend of every US stock, a share.
 const quarterly = 0.25
@@ -47,8 +50,16 @@ func (EventSource) Covers(symbol string) bool {
 	return market.HasRolls(symbol) || strings.HasPrefix(symbol, "US:") && !strings.ContainsAny(symbol, "/*+^()")
 }
 
+var newYork = func() *time.Location {
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		panic(err)
+	}
+	return loc
+}()
+
 // rolls are the Mondays before the third Friday of each quarter's last month.
-func rolls(symbol string, now time.Time) events.Found {
+func rolls(symbol string, now time.Time) (out []market.Roll) {
 	root := strings.TrimSuffix(strings.TrimPrefix(symbol, "CME:"), "2!")
 	ahead := 0
 	if strings.HasSuffix(symbol, "2!") {
@@ -58,20 +69,29 @@ func rolls(symbol string, now time.Time) events.Found {
 		quarter = quarter.AddDate(0, ahead, 0)
 		return market.Contract{Root: root, Year: quarter.Year(), Month: int(quarter.Month())}
 	}
-	out := events.Found{Sources: []string{"Fixture"}}
 	for q := time.Date(now.Year()-2, 3, 1, 0, 0, 0, 0, time.UTC); ; q = q.AddDate(0, 3, 0) {
 		friday := q.AddDate(0, 0, (int(time.Friday)-int(q.Weekday())+7)%7+14)
 		day := friday.AddDate(0, 0, -4)
 		if day.After(now) {
 			return out
 		}
-		out.Events = append(out.Events, events.Event{Kind: events.Roll, Date: day.Format(time.DateOnly), From: of(q).Code(), To: of(q.AddDate(0, 3, 0)).Code(), Gap: 250.5})
+		out = append(out, market.Roll{Day: time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, newYork).UnixMilli(), From: of(q), To: of(q.AddDate(0, 3, 0)), Gap: 250.5})
 	}
+}
+
+// Rolls are those the events tell of. The made-up prices do not jump at them,
+// so older bars without the jumps are 250.5 higher for each.
+func (p *Provider) Rolls(_ context.Context, symbol string) ([]market.Roll, error) {
+	return rolls(symbol, p.Now()), nil
 }
 
 func (s EventSource) Events(_ context.Context, symbol string) (events.Found, error) {
 	if market.HasRolls(symbol) {
-		return rolls(symbol, s.P.Now()), nil
+		out := events.Found{Sources: []string{"Fixture"}}
+		for _, r := range rolls(symbol, s.P.Now()) {
+			out.Events = append(out.Events, events.RollEvent(r))
+		}
+		return out, nil
 	}
 	w, err := s.P.of(symbol)
 	if err != nil || symbol == "US:NVDA" {
@@ -89,6 +109,8 @@ func (s EventSource) Events(_ context.Context, symbol string) (events.Found, err
 			eps := forecast + float64(i%3-1)/100
 			surprise := (eps/forecast - 1) * 100
 			e.EPS, e.Surprise, e.Period = &eps, &surprise, quarter.AddDate(0, 0, -1).Format("Jan 2006")
+		} else if day := s.Desk.report(strings.TrimPrefix(symbol, "US:")); day != "" {
+			e.Date = day
 		}
 		out = append(out, e)
 		if ex := exDate(quarter); ex.Before(now) {

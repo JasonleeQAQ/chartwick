@@ -123,6 +123,18 @@
   padding: 4px 10px 20px;
 }
 
+/* Where it breaks into two lines, the second does not touch the list below. */
+.wd-start .mv-breadth {
+  padding-bottom: 6px;
+}
+
+/* Three lists have the whole width, however wide it is. */
+@media (min-width: 701px) {
+  .wd-start .mv-cards {
+    grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+  }
+}
+
 .wd-head {
   display: flex;
   flex-wrap: wrap;
@@ -296,7 +308,8 @@
   }
 
   .wd-tr {
-    grid-template-columns: 136px 92px 92px 84px repeat(4, 80px) 116px;
+    /* The first four end where the screen does. */
+    grid-template-columns: 136px 88px 84px 80px repeat(4, 80px) 116px;
     min-width: 760px;
     min-height: 46px;
   }

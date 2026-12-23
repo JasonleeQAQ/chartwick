@@ -60,6 +60,7 @@ const marketChecks = {
   'note.edit': dialog(''),
   'markets.copyRow': copies((text) => text.split('\t').length > 5),
   'markets.sector': plain(screenNow, { want: (_i, _b, now) => now.sectors.length === 1, ...back }),
+  'markets.country': plain(screenNow, { want: (_i, _b, now) => now.countries.length === 1, ...back }),
   'markets.sort': plain(screenNow, { ...back }),
   'markets.column': plain(screenNow, { ...back }),
   'markets.columnMove': plain(screenNow, { ...back }),

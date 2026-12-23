@@ -68,7 +68,7 @@ export default async function (t) {
   await drawn(page);
   await t.shot(page, 'indicator');
 
-  await habit('its settings: the name, the gear', 2, async () => { await u.tap('.legend-row:has-text("Relative Strength") .legend-title'); await u.tap('.legend-row:has-text("Relative Strength") [data-action="settings"]'); }, () => document.querySelector('.ind-settings') !== null);
+  await habit('its settings: the name, the gear', 2, async () => { await u.tap('.legend-row:has-text("RSI") .legend-title'); await u.tap('.legend-row:has-text("RSI") [data-action="settings"]'); }, () => document.querySelector('.ind-settings') !== null);
   await page.waitForTimeout(300);
   await t.shot(page, 'settings');
   await habit('and away with a pull', 1, async () => { const b = await page.locator('.dialog-head').boundingBox(); await u.swipe({ x: 150, y: b.y + 20 }, { x: 150, y: b.y + 220 }); }, bare);

@@ -1,6 +1,7 @@
 import { charts } from '../../chart/host';
 import { MAIN } from '../../chart/panes';
 import { onMainScale } from '../../chart/target';
+import { commands } from '../../core/commands';
 import { contextMenus, type ContextEntry, type MenuContext, type MenuSection } from '../../core/contextmenu';
 import { drawingsOf } from '../../drawing/manager';
 import { positionFacts, type PositionStyle } from '../../drawing/tools/position';
@@ -16,7 +17,7 @@ import { clean, QTY_STEP } from './math';
 import { options, type PnlUnit } from './options';
 import { paper } from './service';
 import type { TableId } from './tables';
-import type { Fill, Side } from './types';
+import type { AssetClass, Fill, Side } from './types';
 
 type Column = { id: string; title: string; on: boolean };
 /** The panel's code is loaded with the panel; it leaves its columns here. */
@@ -87,6 +88,25 @@ const unitMenu = (): ContextEntry => ({
   label: 'paper.unit',
   submenu: (['money', 'ticks', 'percent'] as PnlUnit[]).map((unit) => ({ command: 'paper.unit', arg: { unit }, label: `paper.unit.as${unit.charAt(0).toUpperCase()}${unit.slice(1)}` })),
 });
+
+/** Amounts that are close at hand between Sell and Buy */
+const AMOUNTS: Record<AssetClass, readonly number[]> = { stock: [1, 5, 10, 25, 50, 100, 200, 500, 1000], future: [1, 2, 3, 5, 10, 20], index: [1, 2, 5, 10, 20, 50], fx: [1000, 5000, 10_000, 25_000, 50_000, 100_000], crypto: [0.001, 0.01, 0.05, 0.1, 0.25, 0.5, 1, 5, 10] };
+
+/** Sell, Buy and the quantity between them */
+function quickMenu(x: MenuContext): MenuSection[] {
+  const c = x.chart;
+  if (!c) return [];
+  const { side } = x.data as { side?: Side };
+  const cls = classOf(c);
+  const a = { chart: c };
+  const amounts: ContextEntry[] = (AMOUNTS[cls] ?? AMOUNTS.stock).map((n) => ({ command: 'paper.qty', arg: { ...a, qty: n }, label: n.toLocaleString('en-US') }));
+  return [
+    { id: 'order', order: 10, items: [{ command: 'paper.order', arg: side ? { ...a, side } : a }, commands.enabled('paper.close', a) && { command: 'paper.close', arg: a, danger: true }] },
+    { id: 'qty', order: 20, items: side ? [{ label: 'paper.quantity', submenu: amounts }] : [{ header: 'paper.quantity' }, ...amounts] },
+    { id: 'look', order: 60, items: [look(x), { command: 'paper.confirm' }, { command: 'paper.hotkeys' }] },
+    { id: 'settings', order: 100, items: [{ command: 'paper.buttons', label: 'paper.buttons.hide', icon: 'eye-off', checked: undefined }, { command: 'chart.settings', arg: { ...a, tab: 'trading' }, label: 'menu.settings' }] },
+  ];
+}
 
 const summary = (label: string): MenuSection => ({ id: 'summary', order: 0, items: [{ command: 'paper.summary', label, disabled: true }] });
 
@@ -196,6 +216,16 @@ export function registerPaperMenus(): () => void {
       const { symbol = '' } = (x.data ?? {}) as { symbol?: string };
       return [{ id: 'row', order: 10, items: [{ command: 'paper.locate', arg: { data: x.data } }, { command: 'paper.order', arg: { chart: charts.active() ?? undefined, symbol } }, { command: 'paper.export' }] }];
     }),
+    contextMenus.register('paper.table', (x) => {
+      const arg = { data: { id: (x.data as { id: string }).id } };
+      const { chart } = x;
+      return [
+        { id: 'order', order: 10, items: [{ command: 'paper.order', arg: { chart } }, ...(['paper.closeAll', 'paper.cancelAll'] as const).map((command) => commands.enabled(command, arg) && { command, arg, danger: true })] },
+        { id: 'account', order: 20, items: [{ label: 'paper.accounts', icon: 'trade', submenu: accountMenu({ ...x, data: arg.data }).filter((s) => s.id === 'accounts' || s.id === 'account').flatMap((s) => ['separator' as const, ...s.items.filter((i) => i !== null && i !== false && i !== undefined)]) }] },
+        { id: 'look', order: 60, items: [look(x), unitMenu(), { command: 'paper.export' }] },
+      ];
+    }),
+    contextMenus.register('paper.quick', quickMenu),
     contextMenus.register('paper.header', (x) => {
       const { table } = x.data as { table: TableId };
       return [

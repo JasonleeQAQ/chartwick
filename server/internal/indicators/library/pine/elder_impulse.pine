@@ -1,0 +1,30 @@
+//@id elder_impulse
+//@name.en Elder Impulse System
+//@name.zh 埃尔德动力系统
+//@short Impulse
+//@category trend
+//@aliases Elder impulse system EMA MACD histogram bar colour 埃尔德 动力 系统 冲力
+//@desc.en The MACD histogram in three colours: green while it and a moving average rise, red while both fall, blue otherwise. The bars of the chart get the same colours.
+//@desc.zh MACD 柱分三色：柱和均线同升为绿，同降为红，其余为蓝；主图 K 线同色。
+//@formula 1 when EMA(close, 13) and the histogram of MACD(12, 26, 9) are both above the bar before, -1 when both are below, else 0
+//@source A. Elder, Come Into My Trading Room (2002)
+//@version=6
+indicator("Elder Impulse System", "Impulse", format = format.price, precision = 2)
+len = input.int(13, "EMA length", minval = 1, maxval = 1000, step = 1)
+fast = input.int(12, "MACD fast length", minval = 1, maxval = 1000, step = 1)
+slow = input.int(26, "MACD slow length", minval = 1, maxval = 1000, step = 1)
+smooth = input.int(9, "MACD signal length", minval = 1, maxval = 500, step = 1)
+paint = input.bool(true, "Colour the bars of the chart")
+upCol = input.color(#26a69a, "Both rise")
+downCol = input.color(#ef5350, "Both fall")
+flatCol = input.color(#2962ff, "Neither")
+avg = ta.ema(close, len)
+line = ta.ema(close, fast) - ta.ema(close, slow)
+hist = line - ta.ema(line, smooth)
+float impulse = na(avg[1]) or na(hist[1]) ? na : avg > avg[1] and hist > hist[1] ? 1 : avg < avg[1] and hist < hist[1] ? -1 : 0
+col = impulse == 1 ? upCol : impulse == -1 ? downCol : flatCol
+plot(hist, "Histogram", color = na(impulse) ? color.new(flatCol, 60) : col, style = plot.style_columns)
+plot(impulse, "Impulse", color = col, display = display.data_window + display.status_line)
+barcolor(paint and not na(impulse) ? col : na, title = "Bars")
+alertcondition(impulse == 1 and impulse[1] != 1, "Turns green", "The average and the histogram both rise")
+alertcondition(impulse == -1 and impulse[1] != -1, "Turns red", "The average and the histogram both fall")

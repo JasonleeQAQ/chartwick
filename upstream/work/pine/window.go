@@ -81,8 +81,8 @@ func rollingBy(def string, f func(w []float64) float64, over func(c *compiler, s
 		if def != "" && !given(ln) {
 			src, ln = c.barX(def), a[0]
 		}
-		if !given(src) || !given(ln) {
-			return cx{}, errAt(x.t, "%s 少了参数", x.fn)
+		if err := complete(x.fn, x.t, params, []cx{src, ln}, params); err != nil {
+			return cx{}, err
 		}
 		if c.local > c.depth && src.hist != nil { // c.depth counts the functions among c.local
 			// In an if, a switch or a loop, the call may not run on every bar,

@@ -13,15 +13,22 @@ import (
 )
 
 // Figures is what request.economic has: the monthly ones of the US from their
-// bureau, whose days are known, and all others from the tables of the page.
+// bureau, whose days are known, the breadth of the US stocks, and all others from
+// the tables of the page.
 type Figures struct {
-	US    *macro.Store
-	World *Store
+	US     *macro.Store
+	World  *Store
+	Stocks interface { // nil for none
+		Figure(ctx context.Context, country, name string) ([]macro.Point, error)
+	}
 }
 
 // Figure is a figure of a country, oldest first; macro.ErrNone when nobody here has it.
 func (f Figures) Figure(ctx context.Context, country, name string) ([]macro.Point, error) {
 	list, err := f.US.Figure(ctx, country, name)
+	if errors.Is(err, macro.ErrNone) && f.Stocks != nil {
+		list, err = f.Stocks.Figure(ctx, country, name)
+	}
 	if errors.Is(err, macro.ErrNone) {
 		return f.World.Figure(ctx, country, name)
 	}

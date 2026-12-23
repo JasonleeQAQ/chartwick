@@ -82,7 +82,7 @@ export default async function (t) {
   const length = () => page.evaluate(() => JSON.stringify(window.__chartwick.chart().snapshot().indicators.map((i) => i.inputs)));
   const was = await length();
   await habit('its length: double click on the name, the number, Enter', 3, async () => {
-    await u.double('.legend-row:has-text("Relative Strength") .legend-title');
+    await u.double('.legend-row:has-text("RSI") .legend-title');
     await page.waitForSelector('.ind-settings');
     await page.waitForFunction(() => document.activeElement?.matches('.ind-settings input[type=number]'));
     await t.shot(page, 'length');
@@ -94,8 +94,8 @@ export default async function (t) {
   await habit('its curve is chosen and deleted', 2, async () => { await u.click(curve); await u.key('Delete'); }, () => window.__chartwick.chart().snapshot().indicators.length === 1);
   await habit('Ctrl+Z', 1, () => u.key('Control+z'), has, ['lib:rsi', 'lib:ema']);
   await habit('it moves to the pane of the price', 3, async () => {
-    await u.move('.legend-row:has-text("Relative Strength") .legend-title');
-    await u.click('.legend-row:has-text("Relative Strength") [data-action="more"]');
+    await u.move('.legend-row:has-text("RSI") .legend-title');
+    await u.click('.legend-row:has-text("RSI") [data-action="more"]');
     await u.move('.menu-pop .menu-item:has-text("Move to")');
     await u.click('.menu-pop .menu-item:has-text("Move to")');
     await u.click('.menu-pop .menu-item:has-text("Pane above")');
@@ -103,7 +103,7 @@ export default async function (t) {
   await t.shot(page, 'moved');
   await u.key('Control+z');
   await page.waitForFunction(() => window.__chartwick.chart().panes.ids().length === 2);
-  const ema = '.legend-row:has-text("Exponential")';
+  const ema = '.legend-row:has-text("EMA")';
   await u.move(`${ema} .legend-title`);
   await habit('the eye in the legend hides it', 1, () => u.click(`${ema} [data-action="visible"]`), () => window.__chartwick.chart().snapshot().indicators.some((i) => i.id === 'lib:ema' && i.visible === false));
   await u.click(`${ema} [data-action="visible"]`);

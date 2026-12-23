@@ -230,7 +230,8 @@ func (h *run) oldRate(currency string, day int) {
 		return
 	}
 	for _, one := range []string{currency, h.doc.Currency} {
-		if p := pairOf(one); p != "" && h.known.usd(currency, day) > 0 && h.known.usd(h.doc.Currency, day) > 0 {
+		p := pairOf(one)
+		if c := h.known.closes[p]; c != nil && c.upTo(day) >= 0 && h.known.usd(currency, day) > 0 && h.known.usd(h.doc.Currency, day) > 0 {
 			h.price(p, day)
 		}
 	}

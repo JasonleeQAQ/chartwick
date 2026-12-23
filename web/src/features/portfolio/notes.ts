@@ -46,4 +46,4 @@ export function linesOf(r: Report, p: Portfolio): Array<{ title: string; lines: 
 
 /** How each currency is converted */
 export const ratesOf = (r: Report): string[] =>
-  r.rates.map((x) => t(x.pairs.length > 0 ? 'pf.rate.pairs' : 'pf.rate.entered', { from: x.currency, to: r.currency, rate: String(Number(x.rate.toPrecision(6))), pairs: x.pairs.map(shortSymbol).join(' / '), on: x.on }));
+  r.rates.map((x) => [t(x.pairs.length > 0 ? 'pf.rate.pairs' : 'pf.rate.entered', { from: x.currency, to: r.currency, rate: String(Number(x.rate.toPrecision(6))), pairs: x.pairs.map(shortSymbol).join(' / '), on: x.on }), x.older && t('pf.rate.older', { date: x.older })].filter(Boolean).join(t('pf.rate.and')));

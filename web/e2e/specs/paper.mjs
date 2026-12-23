@@ -336,6 +336,20 @@ export default async function (t) {
     t.ok(!/paper\.|undefined|NaN/.test(await page.textContent('.paper-panel')), 'raw texts in the panel');
     await page.click('.paper-tabs [data-tab=history]');
     await page.waitForSelector('.paper-panel tbody tr[data-key]');
+    // Trades, fills and the balance are the server's, number by number.
+    const kept = await page.evaluate(async (id) => (await fetch(`/api/paper/accounts/${id}/history`)).json(), (await account(page)).id);
+    const written = (v) => Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const says = { trades: (x) => [String(x.qty), written(x.entry), written(x.exit), written(x.pnl)], fills: (x) => [String(x.qty), written(x.price)], ledger: (x) => [written(x.amount), written(x.after)] };
+    for (const [view, parts] of Object.entries(says)) {
+      await page.selectOption('.paper-tools select', view);
+      t.ok(kept[view].length > 0, `the server has no ${view}`);
+      await settled(page, (n) => document.querySelectorAll('.paper-panel tbody tr[data-key]').length === n, kept[view].length);
+      const rows = await page.locator('.paper-panel tbody tr[data-key]').evaluateAll((l) => l.map((r) => Array.from(r.cells, (c) => c.textContent)));
+      const missing = kept[view].filter((x) => !rows.some((r) => parts(x).every((p) => r.some((c) => c.replace(/[^\d.,]/g, '') === p))));
+      t.equal(missing, [], `${view} of the server that no row shows`);
+    }
+    await page.selectOption('.paper-tools select', 'trades');
+    await page.waitForSelector('.paper-panel tbody tr[data-key]');
     const [file] = await Promise.all([page.waitForEvent('download'), page.click('.paper-tools [data-command="paper.export"]')]);
     t.ok(file.suggestedFilename().endsWith('.csv'), 'no CSV');
     await page.locator('.paper-panel thead').click({ button: 'right' });

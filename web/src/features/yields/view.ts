@@ -2,6 +2,7 @@ import { commands } from '../../core/commands';
 import { t } from '../../core/i18n';
 import { request } from '../../net/api';
 import { menuTarget } from '../../ui/contextmenu';
+import { dateField } from '../../ui/date-field';
 import { h, setText } from '../../ui/dom';
 import { icon } from '../../ui/icons';
 import { dateText, isDate, monthText } from '../calendar/week';
@@ -53,7 +54,11 @@ export function createYields(status: Status): View {
   const now = h('span', { class: 'yld-now' });
   const reading = h('span', { class: 'yld-muted', data: { is: 'reading' } });
   const notes = h('div', { class: 'yld-notes' });
-  const field = h('input', { type: 'date', class: 'field', min: '1990-01-02', 'aria-label': t('yld.pick'), data: { act: 'date' }, on: { change: () => setOwn(field.value) } });
+  const field = dateField('', { time: false, today: new Date().toISOString().slice(0, 10) });
+  field.input.required = false;
+  field.input.setAttribute('aria-label', t('yld.pick'));
+  field.input.dataset.act = 'date';
+  field.input.addEventListener('change', () => (field.value() !== null || field.input.value.trim() === '') && setOwn(field.value() ?? ''));
   const clear = h('button', { type: 'button', class: 'icon-btn sm', tip: t('yld.pick.clear'), data: { act: 'clear' }, on: { click: () => setOwn('') } }, icon('x'));
   const chip = (command: string, arg: Arg, data: Record<string, string>): HTMLButtonElement => h('button', { type: 'button', class: 'mk-pill', data, on: { click: () => commands.run(command, arg) } });
   const pairs = [...PAIRS, BETWEEN].map((_, i) => chip('yields.pair', { pair: i }, { pair: String(i) }));
@@ -220,7 +225,7 @@ export function createYields(status: Status): View {
 
   function setOwn(date: string): void {
     own = isDate(date) && date >= '1990-01-02' ? date : '';
-    if (field.value !== own) field.value = own;
+    if (field.input.value !== own) field.input.value = own;
     drawCurve();
     both().forEach((f) => f.setDay(own));
   }
@@ -269,7 +274,7 @@ export function createYields(status: Status): View {
   const curveBox = h(
     'section',
     { class: 'yld-box', data: { chart: 'curve' }, 'aria-label': t('yld.curve') },
-    h('div', { class: 'yld-head' }, h('h2', null, t('yld.curve')), legend, h('span', { class: 'spacer' }), h('label', { class: 'yld-own' }, t('yld.pick'), field), clear),
+    h('div', { class: 'yld-head' }, h('h2', null, t('yld.curve')), legend, h('span', { class: 'spacer' }), h('label', { class: 'yld-own' }, t('yld.pick'), field.el), clear),
     curvePlot.el,
     table,
   );
@@ -280,7 +285,6 @@ export function createYields(status: Status): View {
     spreadPlot.el,
     key,
   );
-  menuTarget(curveBox, () => ({ target: 'yields.chart', data: { which: 'curve' }, title: t('yld.curve') }));
   menuTarget(spreadBox, () => ({ target: 'yields.chart', data: { which: 'spread' }, title: t('yld.spread.title') }));
 
   const off = [
@@ -322,8 +326,10 @@ export function createYields(status: Status): View {
     },
     () => undefined,
   );
+  const el = h('div', { class: 'mk-view yld' }, h('div', { class: 'mk-bar yld-bar' }, countries, other), notice, h('div', { class: 'yld-scroll', tabIndex: -1 }, tiles, curveBox, spreadBox, notes));
+  menuTarget(el, () => ({ target: 'yields.chart', data: { which: 'curve' }, title: t('yld.curve') }));
   return {
-    el: h('div', { class: 'mk-view yld' }, h('div', { class: 'mk-bar yld-bar' }, countries, other), notice, h('div', { class: 'yld-scroll', tabIndex: -1 }, tiles, curveBox, spreadBox, notes)),
+    el,
     refresh: load,
     destroy: () => {
       off.forEach((f) => f());

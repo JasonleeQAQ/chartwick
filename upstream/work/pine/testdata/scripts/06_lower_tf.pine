@@ -1,0 +1,32 @@
+//@version=6
+indicator("lower timeframe delta")
+// check
+[o, c, v] = request.security_lower_tf(syminfo.tickerid, "5", [open, close, volume])
+eq(o.size(), 12, "twelve bars of 5 minutes")
+up = 0.0, down = 0.0
+for [i, x] in v
+    if c.get(i) > o.get(i)
+        up += x
+    else if c.get(i) < o.get(i)
+        down += x
+    else
+        up += x / 2, down += x / 2
+eq(up + down, volume, "adds up to the volume")
+eq(c.last(), close, "closes alike"), eq(o.first(), open, "opens alike")
+type Tick
+    float p
+    float q
+ticks = request.security_lower_tf(syminfo.tickerid, "15", Tick.new(hlc3, volume))
+eq(ticks.size(), 4, "objects")
+pv = 0.0, q = 0.0
+for t in ticks
+    pv += t.p * t.q, q += t.q
+plot(pv / q, "vwap inside")
+plot(up - down, "delta", style = plot.style_columns)
+cum = ta.cum(up - down)
+plot(cum)
+ups = request.security_lower_tf(syminfo.tickerid, "5", close > open)
+n = 0
+for b in ups
+    n += b ? 1 : 0
+plot(n, "rising")

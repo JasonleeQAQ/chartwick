@@ -9,8 +9,8 @@ browser, on a desktop or a phone.
 
 - **Your own server, any browser.** One program with everything in one folder. No account and no key; the page talks to your server and to nothing else.
 - **Works on a phone**, with a layout of its own; it can be put on the home screen and sends push messages.
-- **Alerts are judged while the page is closed**: on prices, drawings and scripts, by the server.
-- **222 indicators, each checked** against an independent calculation in Python ([how, and with what error](docs/INDICATORS.md)). They are
+- **Alerts are judged while the page is closed**, by the server: on prices, drawings, scripts, figures and reports of companies, news.
+- **229 indicators, each checked** against an independent calculation in Python ([how, and with what error](docs/INDICATORS.md)). They are
   Pine Script you can read and change.
 
 > **The data are not part of it.** Your server asks public web addresses, and most of them are not official interfaces: see
@@ -34,7 +34,7 @@ and tested on Linux.
 ## What it does
 
 **Charts.** 21 types, among them Heikin Ashi, Renko, Kagi, point & figure, footprint and volume profile; 1 to 16 charts in a layout, linked by
-symbol, interval or crosshair; drawings, bar replay, comparison of symbols and formulas of them.
+symbol, interval or crosshair; drawings, among them options and the expected move; bar replay, comparison of symbols and formulas of them.
 
 ![Four charts in a layout, light](docs/pictures/charts-light.png)
 
@@ -46,8 +46,8 @@ splits, a benchmark ([rules and formulas](docs/PORTFOLIO.md)).
 
 ![A portfolio](docs/pictures/portfolio-dark.png)
 
-**Markets.** Screener and heat map of US shares, funds and coins; company figures and headlines; calendars of earnings, dividends and economic
-figures; yields.
+**Markets.** Screener, small charts and heat map of US shares, funds and coins; market breadth; company figures; a news page with links to the
+stories; calendars of earnings, dividends and economic figures; yields.
 
 **World economy.** 37 figures of countries, as a map, a table and lines, from the World Bank, the OECD, Eurostat and the BIS. They can be put on a chart too.
 
@@ -75,6 +75,12 @@ on, and do not run it for others.
   ([more](docs/DATA-SOURCES.md#shares-of-hong-kong-china-and-tokyo)).
 - **Revenue by segment** of US companies is off until you set `CHARTWICK_SEC_CONTACT` to an address of yours: the SEC wants to know who asks
   for its reports. It is told to `www.sec.gov` only.
+- **News** begins with central banks and the filings of US companies. Google News, Yahoo's headlines, CoinDesk, Cointelegraph and FXStreet are asked only
+  with `CHARTWICK_NEWS=true`, for the news page, for alerts and for the headlines in the details of a symbol: some of them do not want programs
+  ([what they say](docs/DATA-SOURCES.md#news)).
+- **Bars of a minute** reach back a few days, as the sources keep no more. With `CHARTWICK_KEEP_MINUTES=true` the server fetches those of your watchlists
+  once a day and keeps them on your disk, so that charts grow longer. It is off at first, as it asks the sources while nobody looks.
+- **On-chain figures of coins** are off until `CHARTWICK_COIN_METRICS=true` or `CHARTWICK_DEFILLAMA=true`; both sources allow non-commercial use only.
 - Option chains are there for bitcoin and ether only, and off until you turn them on. No level 2 of shares, no connection to a broker.
 - Names and events of some sources are Chinese also on the English page.
 - **Logos** of companies and funds are trademarks of their owners. None is in this repository. Your server fetches those of shares and funds for its own

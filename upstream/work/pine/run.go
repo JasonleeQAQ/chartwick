@@ -54,6 +54,7 @@ type Script struct {
 	// the script on bars of it. TimeframeGaps is timeframe_gaps.
 	Timeframe     string
 	HasTimeframe  bool
+	CalcBars      int // calc_bars_count, 0 for all: the host runs it on no more of the newest bars
 	TimeframeGaps bool
 	VisibleRange  bool // it reads the visible range: chart.left_visible_bar_time
 	AsksLive      bool // it asks whether a bar is seen as it trades: barstate.isrealtime, barstate.ishistory
@@ -82,9 +83,11 @@ type Script struct {
 	strHist           [][2]int // text slots with a history, and the number slot it is kept in
 	varips            []int    // the slots of varip numbers, and of varip text
 	varipStrs         []int
-	nsec              int // its request.* calls
-	spent             int // the expressions compiled for it, see maxSpent
-	nfrozen           int // of a request's expression: the values that are arrays or objects
+	varipHeld         []heldSlot // the varips that hold arrays or objects
+	varipFields       bool       // a type of its own has a varip field
+	nsec              int        // its request.* calls
+	spent             int        // the expressions compiled for it, see maxSpent
+	nfrozen           int        // of a request's expression: the values that are arrays or objects
 	actives           []activeInput
 }
 
@@ -325,6 +328,9 @@ type Machine struct {
 	// and shapes whose display leaves something out, by key ("plot:0",
 	// "hline:1"): bits of DisplayPane and the others. See Shows.
 	Display map[string]int
+	// Chosen is what this run's inputs chose of how the items are drawn, as
+	// "plot:0.style". See Look.
+	Chosen map[string]float64
 	// ShowLast are the newest bars the items given show_last are drawn on,
 	// by the keys of Off.
 	ShowLast   map[string]int
@@ -373,6 +379,9 @@ type Machine struct {
 	obj           objects
 	savedObjectID int
 	marks         reach
+	own, savedOwn holding          // what it holds, and what it held as the newest bar began
+	iced          int64            // the bytes of frozen
+	all           holding          // of the script: with what its requests hold
 	savedStrat    *strategyState   // working orders and summary as the newest bar began
 	savedAt       int              // bar to which the live journal rolls back
 	lastFrom      int              // actual start bar of the last Run, for tests
@@ -637,6 +646,16 @@ func (s *Script) Run(m *Machine, bars []market.Bar, inputs []float64, from int, 
 	if s.IsStrategy && from > 0 && (m.strat == nil || m.strat.cfg != s.config(env.Broker) || m.strat.opts.From != env.Broker.From) {
 		from = 0
 	}
+	refills := s.IsStrategy && m.strat != nil && (m.strat.cfg.CalcOnOrderFills || m.strat.cfg.CalcOnEveryHistoryTick)
+	var held *hold
+	if v := &m.savedVarip; from > 0 && (len(s.varipHeld) > 0 || s.varipFields) {
+		switch same := from == m.n-1 && v.at == from && v.bar.T == bars[from].T; {
+		case !same || refills && v.bar == bars[from]:
+			from = 0
+		case v.bar != bars[from]:
+			held = m.hold()
+		}
+	}
 	if keeps && from > 0 {
 		ok := from == m.savedAt
 		if ok {
@@ -656,6 +675,7 @@ func (s *Script) Run(m *Machine, bars []market.Bar, inputs []float64, from int, 
 		m.arrs, m.obj, m.texts = arrays{byID: map[int]*array{}}, objects{}, texts{}
 		m.savedStrat, m.savedAt = nil, -1
 		m.marks = reach{}
+		m.nowHas(holding{})
 		m.Strategy = nil
 		m.AlertCalls, m.Logs, m.alertNotes, m.logged = nil, nil, nil, 0
 		if m.secFrom == 0 {
@@ -715,6 +735,9 @@ func (s *Script) Run(m *Machine, bars []market.Bar, inputs []float64, from int, 
 			m.secs = nil
 		}
 	}
+	if m.parent == nil {
+		m.all = m.inAll()
+	}
 	if from == 0 || n != m.fitted {
 		if env.MaxArrayElems > 0 && s.columns()*n > maxColumns {
 			m.Err = m.fault(Words(ErrAllocLimit))
@@ -743,7 +766,10 @@ func (s *Script) Run(m *Machine, bars []market.Bar, inputs []float64, from int, 
 			}
 		}
 	}
-	refills := s.IsStrategy && m.strat.cfg.CalcOnOrderFills
+	if m.i = from; held != nil && from > 0 {
+		held.putAll(m.savedVarip.nums)
+	}
+	refills = s.IsStrategy && (m.strat.cfg.CalcOnOrderFills || m.strat.cfg.CalcOnEveryHistoryTick)
 	for i := from; i < n; i++ {
 		if m.env.Cancel != nil && m.env.Cancel.Load() {
 			m.i = i
@@ -760,7 +786,7 @@ func (s *Script) Run(m *Machine, bars []market.Bar, inputs []float64, from int, 
 			m.savedLogs, m.savedLogged = m.Logs, m.logged
 			m.savedTexts = len(m.texts.list)
 		}
-		if len(s.varips) > 0 || len(s.varipStrs) > 0 {
+		if s.someVarip() {
 			m.beginVarips()
 		}
 		if keeps && (i == n-1 || refills) {
@@ -768,7 +794,7 @@ func (s *Script) Run(m *Machine, bars []market.Bar, inputs []float64, from int, 
 			if keepAO {
 				m.arrs.checkpoint(false)
 				m.obj.checkpoint(false)
-				m.savedObjectID = m.obj.next
+				m.savedObjectID, m.savedOwn = m.obj.next, m.own
 			}
 			if m.strat != nil {
 				m.savedStrat = m.strat.checkpoint(m.savedStrat)
@@ -836,6 +862,7 @@ func (m *Machine) putBack() {
 	m.arrs.checkpoint(true)
 	m.obj.checkpoint(true)
 	m.obj.next = m.savedObjectID
+	m.nowHas(m.savedOwn)
 }
 
 // rewind goes back to where the bar began, for the script to run on it
@@ -850,7 +877,15 @@ func (m *Machine) rewind() {
 		strs[k] = m.str[slot]
 	}
 	if s.arrays || s.objects {
-		m.putBack()
+		var held *hold
+		if len(s.varipHeld) > 0 || s.varipFields {
+			m.look()
+			held = m.hold()
+		}
+		if m.putBack(); held != nil {
+			held.putAll(nums)
+			m.savedObjectID, m.savedOwn = m.obj.next, m.own
+		}
 		m.arrs.checkpoint(false)
 		m.obj.checkpoint(false)
 	}

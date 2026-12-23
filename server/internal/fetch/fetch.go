@@ -45,11 +45,21 @@ type Host struct {
 	// Patience is how many answers in a row may be too late before that counts
 	// as a refusal: a host that asks others itself is slow with some of them.
 	Patience int
+	// Most lets the rest double with every refusal in a row, up to this; 0
+	// keeps it as it is.
+	Most time.Duration
 
 	turn chan struct{} // held while it is asked; what follows is of the holder
 	next time.Time
 	down time.Time
 	late int // answers in a row
+	no   int // refusals in a row
+}
+
+// refused has h left alone. The caller holds its turn.
+func (h *Host) refused() {
+	h.down = time.Now().Add(max(h.rest, min(h.rest<<min(h.no, 10), h.Most)))
+	h.no++
 }
 
 // New is the host at base, asked again pause after an answer and rest after a
@@ -124,7 +134,9 @@ func (h *Host) get(ctx context.Context, path, part string, most int64) ([]byte, 
 			return nil, "", ctx.Err()
 		}
 		var u *url.Error
-		if h.late++; !errors.As(err, &u) || !u.Timeout() || h.late > h.Patience {
+		if errors.Is(err, ErrElsewhere) { // to a check, most likely
+			h.refused()
+		} else if h.late++; !errors.As(err, &u) || !u.Timeout() || h.late > h.Patience {
 			h.down = time.Now().Add(h.rest / 4)
 		}
 		if errors.As(err, &u) {
@@ -137,12 +149,13 @@ func (h *Host) get(ctx context.Context, path, part string, most int64) ([]byte, 
 	switch s := resp.StatusCode; {
 	case s == http.StatusNotFound:
 		return nil, "", fmt.Errorf("%s: %w", h.Name(), ErrNotFound)
-	case s == http.StatusForbidden || s == http.StatusTooManyRequests:
-		h.down = time.Now().Add(h.rest)
+	case s == http.StatusForbidden || s == http.StatusTooManyRequests || s == http.StatusBadGateway:
+		h.refused()
 		fallthrough
 	case s != good:
 		return nil, "", fmt.Errorf("%s: %w", h.Name(), Status(s))
 	}
+	h.no = 0
 	body, err := io.ReadAll(io.LimitReader(resp.Body, most+1))
 	if err != nil {
 		return nil, "", fmt.Errorf("%s: %w", h.Name(), err)

@@ -4,10 +4,10 @@ What the indicator library still waits for. The bugs and gaps G-1 … G-4, G-10,
 engine (see `docs/UPSTREAM.md`); the work-arounds in the scripts were left, they give the same numbers. What the engine as a
 whole does and does not do is in `docs/PINE-SUPPORT.md`.
 
-All 222 scripts run and are compared with a reference, on made-up data where they ask for other symbols, smaller bars or company figures. A script
+All 229 scripts run and are compared with a reference, on made-up data where they ask for other symbols, smaller bars or company figures. A script
 whose `//@needs` names something the server cannot serve stays out of the catalog: `engineHas` in
 `server/internal/indicators/catalog_library.go` lists what it can (now `security_symbol`, `lower_tf`, `visible_range`, `derivs`, `events`,
-`financials` and `economy`). `//@bars 1500` in a header has the server work out that many bars even when a chart asks for fewer, for a script whose first
+`financials`, `coins` and `economy`). `//@bars 1500` in a header has the server work out that many bars even when a chart asks for fewer, for a script whose first
 value comes late.
 
 | Id | What is missing, on the server | `//@needs` | Scripts that wait for it |

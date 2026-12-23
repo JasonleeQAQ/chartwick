@@ -37,7 +37,14 @@ export async function entries(page) {
   }
   return out;
 }
-export const item = (page, level, label) => page.locator('.menu').nth(level).locator('.menu-item').filter({ has: page.locator(`.menu-label:text-is("${label}")`) }).first();
+const PASTE = /^Paste (drawing|\d+ drawings)$/; // how many there are is said, and an entry before may have copied others
+export const item = (page, level, label) =>
+  page
+    .locator('.menu')
+    .nth(level)
+    .locator('.menu-item')
+    .filter({ has: PASTE.test(label) ? page.locator('.menu-label').filter({ hasText: PASTE }) : page.locator(`.menu-label:text-is("${label}")`) })
+    .first();
 
 /** Where the drawing can be hit, on the screen. */
 export const spot = (page, id) =>
@@ -51,7 +58,10 @@ export const spot = (page, id) =>
     for (let y = 50; y < r.height - 20; y += 3) {
       for (let x = 10; x < r.width - 60; x += 3) {
         const hit = layer.hit({ x, y }, false);
-        if (hit?.d.id === i && !hit.handle && !hit.fill) return [root.left + r.left + x, root.top + r.top + y];
+        if (hit?.d.id !== i || hit.handle || hit.fill) continue;
+        const at = [root.left + r.left + x, root.top + r.top + y];
+        // The legend lies over the chart and has a menu of its own.
+        if (!document.elementFromPoint(...at)?.closest('.legend')) return at;
       }
     }
     return null;
@@ -70,11 +80,36 @@ export const closeAll = async (page) => {
 /** One radio group: choosing what is already chosen changes nothing. */
 const idle = new Set(['No sync', 'All intervals', 'Solid', 'Reset to defaults', 'Use as default', '14']);
 
+/** What an entry has to do to the drawings it was opened on: the drawing before, after (undefined: gone), and the number of all. */
+const cells = (d) => d.data?.cells ?? Array(3).fill(Array(3).fill(''));
+const EFFECTS = {
+  Lock: (_, d) => d.locked === true,
+  Hide: (_, d) => d.hidden === true,
+  Remove: (_, d) => d === undefined,
+  'Line style,Dashed': (_, d) => d.style.dash === 'dashed',
+  'Line style,Dotted': (_, d) => d.style.dash === 'dotted',
+  'Visibility on intervals,Current interval only': (_, d) => Boolean(d.visibility),
+  'Visibility on intervals,Current interval and above': (_, d) => Boolean(d.visibility),
+  'Visibility on intervals,Current interval and below': (_, d) => Boolean(d.visibility),
+  'Sync,Sync in layout': (_, d) => d.sync === 'layout',
+  'Sync in layout': (_, d) => d.sync === 'layout',
+  'Sync globally': (_, d) => d.sync === 'global',
+  'Extend left': (a, d) => Boolean(d.style.extendL) !== Boolean(a.style.extendL),
+  'Extend right': (a, d) => Boolean(d.style.extendR) !== Boolean(a.style.extendR),
+  'Insert row above': (_, d) => cells(d).length === 4 && cells(d)[0].length === 3,
+  'Insert row below': (_, d) => cells(d).length === 4 && cells(d)[0].length === 3,
+  'Insert column left': (_, d) => cells(d).length === 3 && cells(d).every((r) => r.length === 4) && d.data.widths.length === 4,
+  'Insert column right': (_, d) => cells(d).length === 3 && cells(d).every((r) => r.length === 4) && d.data.widths.length === 4,
+  'Remove row': (_, d) => cells(d).length === 2 && cells(d)[0].length === 3,
+  'Remove column': (_, d) => cells(d).length === 3 && cells(d).every((r) => r.length === 2) && d.data.widths.length === 2,
+};
+const effectOf = (path) => (path[0] === 'Font size' ? (_, d) => d.style.fontSize === Number(path[1]) : EFFECTS[path.join()]);
+
 /**
  * Opens the menu once for its entries, then clicks each of them on a fresh drawing and looks for a change.
- * `done`: entries clicked before, on something else.
+ * `done`: entries clicked before, on something else. `ids`: the drawings the menu is about.
  */
-export async function everyEntry(t, page, { name, setUp, open, shot, done = new Set() }) {
+export async function everyEntry(t, page, { name, setUp, open, shot, done = new Set(), ids }) {
   await setUp();
   await open();
   const list = await entries(page);
@@ -107,6 +142,10 @@ export async function everyEntry(t, page, { name, setUp, open, shot, done = new 
       after = await fingerprint(page);
     }
     t.ok((after !== before && after !== opened) || nothing, `"${e.path.join(' › ')}" of ${name} does something`);
+    const effect = ids && !nothing && effectOf(e.path);
+    if (!effect) continue;
+    const [was, is] = [before, after].map((x) => JSON.parse(x).list);
+    for (const id of ids()) t.ok(effect(was.find((d) => d.id === id), is.find((d) => d.id === id)), `"${e.path.join(' › ')}" of ${name} did something else: ${JSON.stringify(is.find((d) => d.id === id))}`);
   }
   await closeAll(page);
   return names;
@@ -146,6 +185,7 @@ export default async function (t) {
       seen[tool] = await everyEntry(t, page, {
         name: tool,
         done,
+        ids: () => [id],
         shot: ['trendline', 'long', 'fib'].includes(tool),
         setUp: async () => {
           await fresh(page);
@@ -171,6 +211,7 @@ export default async function (t) {
     const names = await everyEntry(t, page, {
       name: 'multi',
       shot: true,
+      ids: () => ids.slice(0, 2),
       setUp: async () => {
         await fresh(page);
         await draw(page, r, 'trendline', [0.35, 0.35, 0.45, 0.6]);

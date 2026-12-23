@@ -50,26 +50,34 @@ var requestParams = map[string][]string{
 func (c *compiler) security(x *callX, sc *scope) (cx, error) {
 	params := requestParams[x.fn]
 	given := map[string]expr{}
+	named := false
 	for i, a := range x.args {
 		name := a.name
 		if name == "" {
 			if i >= len(params) {
-				return cx{}, errAt(a.t, "%s 最多 %d 个参数", x.fn, len(params))
+				return cx{}, tooMany(a.x.at(), x.fn, params)
+			}
+			if named {
+				return cx{}, errAt(a.x.at(), "带名字的参数后面不能再跟不带名字的")
 			}
 			name = params[i]
+		} else {
+			named = true
 		}
 		if !slices.Contains(params, name) {
-			if ignoredArgs[name] {
-				continue
-			}
-			return cx{}, errAt(a.t, "%s 没有叫 %s 的参数", x.fn, name)
+			return cx{}, noParam(a.t, x.fn, name, params)
+		}
+		if given[name] != nil {
+			return cx{}, errAt(a.x.at(), "%s 的参数 %s 给了两次", x.fn, name)
 		}
 		given[name] = a.x
 	}
-	ex := given["expression"]
-	if given["symbol"] == nil || given["timeframe"] == nil && x.fn != "request.seed" || ex == nil {
-		return cx{}, errAt(x.t, "%s 要有品种、周期和表达式", x.fn)
+	for _, p := range params[:3] {
+		if given[p] == nil {
+			return cx{}, lacks(x.t, x.fn, p)
+		}
 	}
+	ex := given["expression"]
 	q := &request{id: c.s.nsec, at: int32(x.t.start), fn: x.fn, fixed: true, inner: x.fn == "request.security_lower_tf"}
 	c.s.nsec++
 	text := func(name, def string) (func(*Machine) string, error) {
@@ -143,9 +151,10 @@ func (c *compiler) security(x *callX, sc *scope) (cx, error) {
 		if err != nil {
 			return cx{}, err
 		}
-		if v.k == kFloat {
-			q.count, q.fixed = v.f, q.fixed && v.simple
+		if v.k != kFloat || v.held() {
+			return cx{}, errAt(e.at(), "%s 的参数 %s 要是数值", x.fn, "calc_bars_count")
 		}
+		q.count, q.fixed = v.f, q.fixed && v.simple
 	}
 	v, confirmed, err := c.requested(q, ex, sc)
 	if err != nil {
@@ -249,7 +258,11 @@ func (c *compiler) requested(q *request, ex expr, sc *scope) (v cx, confirmed bo
 			o.kept = at
 			sub.nfrozen++
 			set = func(m *Machine, v float64) {
-				m.frozen[at] = append(m.frozen[at][:min(m.i, len(m.frozen[at]))], m.freeze(v, ref, 0))
+				was := m.frozen[at]
+				i := min(m.i, len(was))
+				x := m.freeze(v, ref, 0)
+				m.hasIced(x, was[i:])
+				m.frozen[at] = append(was[:i], x)
 			}
 		}
 		q.outs = append(q.outs, o)

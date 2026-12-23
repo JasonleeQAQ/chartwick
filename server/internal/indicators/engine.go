@@ -64,6 +64,7 @@ type Config struct {
 	Now             func() time.Time
 	Events          EventSource     // dividends, splits and earnings, nil for none
 	Company         StatementSource // what companies filed, nil for none
+	Chains          ChainSource     // what the networks of coins were used for, nil for none
 	Economy         EconomySource   // monthly figures of a country, nil for none
 	// About is what is at hand of a symbol, for syminfo.*; nil for none.
 	About  func(symbol string) About
@@ -84,17 +85,17 @@ type DerivSource interface {
 
 // Engine compiles, executes, and caches Pine indicators.
 type Engine struct {
-	bars       *bars.Store
-	mapper     *provider.Mapper
-	scripts    *ScriptStore
-	events     EventSource
-	company    StatementSource
-	economy    EconomySource
-	about      func(symbol string) About
-	derivs     DerivSource
-	settler    *settler
-	catalog    []*catalogEntry
-	catalogMap map[string]*catalogEntry
+	bars    *bars.Store
+	mapper  *provider.Mapper
+	scripts *ScriptStore
+	events  EventSource
+	company StatementSource
+	chains  ChainSource
+	economy EconomySource
+	about   func(symbol string) About
+	derivs  DerivSource
+	settler *settler
+	catalog func() catalog // read when it is first needed, see Prepare
 
 	maxBars       int
 	maxCache      int
@@ -151,13 +152,13 @@ func NewEngine(barStore *bars.Store, mapper *provider.Mapper, scripts *ScriptSto
 	if nowFn == nil {
 		nowFn = time.Now
 	}
-	catList, catMap := loadCatalog(cfg.UpstreamFS, engineHas(cfg))
 	e := &Engine{
-		bars:          barStore,
-		mapper:        mapper,
-		scripts:       scripts,
-		catalog:       catList,
-		catalogMap:    catMap,
+		bars:    barStore,
+		mapper:  mapper,
+		scripts: scripts,
+		catalog: sync.OnceValue(func() catalog {
+			return loadCatalog(cfg.UpstreamFS, engineHas(cfg))
+		}),
 		maxBars:       cfg.MaxBars,
 		maxCache:      cfg.MaxCacheEntries,
 		maxCacheBytes: cfg.MaxCacheBytes,
@@ -169,6 +170,7 @@ func NewEngine(barStore *bars.Store, mapper *provider.Mapper, scripts *ScriptSto
 		compiled:      map[string]compiled{},
 		events:        cfg.Events,
 		company:       cfg.Company,
+		chains:        cfg.Chains,
 		economy:       cfg.Economy,
 		about:         cfg.About,
 		settler:       newSettler(cfg.Late),
@@ -184,13 +186,18 @@ func NewEngine(barStore *bars.Store, mapper *provider.Mapper, scripts *ScriptSto
 	return e
 }
 
+// Prepare reads the catalog, half a second's work, for whoever asks first. A
+// start does not wait for it.
+func (e *Engine) Prepare() { e.catalog() }
+
 // Scripts returns the user ScriptStore managed by the engine.
 func (e *Engine) Scripts() *ScriptStore { return e.scripts }
 
 // ListIndicators returns all indicators: built in, of OpenBar's, and the user's.
 func (e *Engine) ListIndicators(query string) []IndicatorInfo {
-	out := make([]IndicatorInfo, 0, len(e.catalog)+16)
-	for _, entry := range e.catalog {
+	list := e.catalog().list
+	out := make([]IndicatorInfo, 0, len(list)+16)
+	for _, entry := range list {
 		if MatchQuery(entry.info, query) {
 			out = append(out, entry.info)
 		}
@@ -205,9 +212,18 @@ func (e *Engine) ListIndicators(query string) []IndicatorInfo {
 	return out
 }
 
+// entry is the script of the catalog with this id, or nil. A script of the
+// user's need not wait for the others.
+func (e *Engine) entry(id string) *catalogEntry {
+	if id == "" || strings.HasPrefix(id, "user:") {
+		return nil
+	}
+	return e.catalog().byID[id]
+}
+
 // GetSource returns the name and Pine source for any indicator ID (builtin, upstream, or user).
 func (e *Engine) GetSource(id string) (name, source string, ok bool) {
-	if entry, found := e.catalogMap[id]; found {
+	if entry := e.entry(id); entry != nil {
 		return entry.info.Name, entry.source, true
 	}
 	if e.scripts != nil {
@@ -240,8 +256,9 @@ func (e *Engine) resolveScript(req RunRequest) (script *pine.Script, hash, id, t
 		return nil, "", "", "", "", nil, ErrNoScript
 	}
 
-	if entry, ok := e.catalogMap[reqID]; ok {
-		return entry.script, sha256Hex(entry.source), entry.info.ID, entry.info.Name, entry.info.Short, nil, nil
+	if entry := e.entry(reqID); entry != nil {
+		sc, h, ce := e.Compile(entry.source)
+		return sc, h, entry.info.ID, entry.info.Name, entry.info.Short, ce, nil
 	}
 	if e.scripts != nil {
 		if us, ok := e.scripts.Get(reqID); ok {

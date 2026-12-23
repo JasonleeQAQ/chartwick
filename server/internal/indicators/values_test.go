@@ -201,6 +201,52 @@ func TestThePriceAgainstTheReports(t *testing.T) {
 	}
 }
 
+type chains struct{ of company.Chain }
+
+func (c chains) Chain(_ context.Context, symbol, base string) company.Reply[company.Chain] {
+	if base != "BTC" {
+		return company.Reply[company.Chain]{Symbol: symbol, Status: "unavailable"}
+	}
+	return company.Reply[company.Chain]{Symbol: symbol, Status: "ok", AsOf: 1 << 40, Data: &c.of}
+}
+
+// The figure of a day is on the bar of the day after, when it is out.
+func TestScriptsReadCoins(t *testing.T) {
+	eng, m := marketEngine(t, time.Date(2026, 3, 20, 20, 0, 0, 0, time.UTC))
+	m.factor = map[string]float64{"US:AAPL": 1, "BTCUSDT": 1, "ETHUSDT": 1}
+	day := time.Date(2026, 3, 10, 0, 0, 0, 0, time.UTC).Unix() / 86_400
+	eng.chains = chains{company.Chain{Code: "BTC", Series: map[string]company.Days{"fees": {First: day, V: []float64{5, 6, 7}}}}}
+	src := `//@version=6
+indicator("x")
+plot(request.financial(syminfo.tickerid, "COIN_FEES", "D"), "fees")
+plot(request.financial(syminfo.tickerid, "COIN_FEES", "D", currency = "EUR"), "in euros")
+plot(request.financial(syminfo.tickerid, "COIN_FEES", "FQ"), "of a quarter")
+plot(request.financial(syminfo.tickerid, "COIN_NOTHING", "D"), "nothing")
+`
+	for _, c := range []struct{ symbol, plot, day, want string }{
+		{"BTCUSDT", "fees", "2026-03-10", "NaN"}, {"BTCUSDT", "fees", "2026-03-11", "5"}, {"BTCUSDT", "fees", "2026-03-12", "6"}, {"BTCUSDT", "fees", "2026-03-19", "7"},
+		{"BTCUSDT", "in euros", "2026-03-19", "NaN"}, {"BTCUSDT", "of a quarter", "2026-03-19", "NaN"}, {"BTCUSDT", "nothing", "2026-03-19", "NaN"},
+		{"US:AAPL", "fees", "2026-03-19", "NaN"},
+	} {
+		res := plotsOf(t, eng, RunRequest{Symbol: c.symbol, TF: "1D", Source: src, Limit: 100})
+		got := "no bar"
+		for _, p := range res.Plots {
+			for i, at := range res.T {
+				if p.Title == c.plot && time.Unix(at, 0).UTC().Format(time.DateOnly) == c.day {
+					got = fmt.Sprint(p.Values[i])
+				}
+			}
+		}
+		if got != c.want {
+			t.Errorf("%s of %s on %s: %s, want %s", c.plot, c.symbol, c.day, got, c.want)
+		}
+	}
+	// A source that does not answer is said, not shown as nothing.
+	if _, serr, err := eng.Run(t.Context(), RunRequest{Symbol: "ETHUSDT", TF: "1D", Source: src, Limit: 100}); err != nil || serr == nil {
+		t.Errorf("%v %v", serr, err)
+	}
+}
+
 type economy struct {
 	out  time.Time
 	fail error

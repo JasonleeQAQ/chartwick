@@ -113,7 +113,7 @@ func (k *Keeper) Write(to io.Writer, sel Selection) error {
 			continue
 		}
 		for _, kind := range kindsOf[part] {
-			if err := k.writeDocs(w, kind, func(id string) bool { return ours(kind, id) }, nil); err != nil {
+			if err := k.writeDocs(w, kind, func(id string) bool { return ours(kind, id) }, sel.Webhooks, nil); err != nil {
 				return err
 			}
 		}
@@ -125,12 +125,15 @@ func (k *Keeper) Write(to io.Writer, sel Selection) error {
 			w.item(a)
 		}
 		w.text("]")
+		if q := k.Alerts.SavedQuiet(); q != nil {
+			w.field(alertTimes, q)
+		}
 	}
 	return w.end()
 }
 
 // writeDocs writes the documents of kind wanted, telling see of each.
-func (k *Keeper) writeDocs(w *writer, kind string, wanted func(id string) bool, see func([]byte)) error {
+func (k *Keeper) writeDocs(w *writer, kind string, wanted func(id string) bool, webhooks bool, see func([]byte)) error {
 	list, err := k.Docs.List(kind)
 	if err != nil {
 		return err
@@ -151,6 +154,9 @@ func (k *Keeper) writeDocs(w *writer, kind string, wanted func(id string) bool, 
 		}
 		if see != nil {
 			see(d.Data)
+		}
+		if kind == alertPreset && !webhooks {
+			d.Data = withoutWebhook(d.Data)
 		}
 		w.item(document{Kind: kind, ID: m.ID, Data: d.Data})
 	}
@@ -200,7 +206,7 @@ func (k *Keeper) writeLayout(w *writer, id string) {
 	k.writeScripts(w, func(id string) bool { return scripts[id] })
 	w.list("docs")
 	w.item(document{Kind: "layout", ID: id, Data: bytes.Clone(d.Data)})
-	fail(k.writeDocs(w, "drawings", func(doc string) bool { return strings.HasPrefix(doc, id+"~") }, refs(pictureRef, pictures)))
-	fail(k.writeDocs(w, "misc", func(id string) bool { return pictures[id] }, nil))
+	fail(k.writeDocs(w, "drawings", func(doc string) bool { return strings.HasPrefix(doc, id+"~") }, true, refs(pictureRef, pictures)))
+	fail(k.writeDocs(w, "misc", func(id string) bool { return pictures[id] }, true, nil))
 	w.text("]")
 }

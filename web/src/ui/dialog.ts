@@ -125,6 +125,8 @@ export function promptDialog(o: {
   placeholder?: string;
   confirm?: string;
   type?: string;
+  /** Stands below the field. */
+  more?: HTMLElement;
   /** Returns an error text to keep the dialog open. */
   validate?(v: string): string | null;
 }): Promise<string | null> {
@@ -160,7 +162,7 @@ export function promptDialog(o: {
           },
         },
       },
-      h('div', { class: 'dialog-body' }, h('label', { class: 'stack-field' }, o.label ?? null, input), error),
+      h('div', { class: 'dialog-body' }, h('label', { class: 'stack-field' }, o.label ?? null, input), o.more ?? null, error),
       h(
         'div',
         { class: 'dialog-foot' },

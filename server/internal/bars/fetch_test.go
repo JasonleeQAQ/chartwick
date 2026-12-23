@@ -181,3 +181,71 @@ func TestMergeLiveAndCatchingUpLeaveNoHole(t *testing.T) {
 		check(500)
 	}
 }
+
+// TestSecondsAskForOnePage: whoever asks for bars of seconds makes the source
+// read 30,000 bars of one second at most, and gets what is kept besides.
+func TestSecondsAskForOnePage(t *testing.T) {
+	now := time.Date(2026, 12, 9, 17, 2, 0, 0, time.UTC)
+	all := make([]provider.Bar, 40_000)
+	for i := range all {
+		all[i] = provider.Bar{T: now.UnixMilli() - int64(len(all)-i)*30_000, C: float64(i)}
+	}
+	fp := &fakeProvider{data: map[string][]provider.Bar{"X|30s": all}}
+	st, err := bars.NewStore(fp, bars.Config{Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := bars.PageLimit("30s")
+	asked := func(what string, do func() int, want int) {
+		t.Helper()
+		fp.calls = nil
+		n, sum := do(), 0
+		for _, c := range fp.calls {
+			sum += c.limit
+		}
+		if sum > page*12/10 || n < want {
+			t.Errorf("%s: %d bars, asked for %d", what, n, sum)
+		}
+	}
+	fetch := func(q bars.Query) func() int {
+		q.Symbol, q.Interval = "X", "30s"
+		return func() int {
+			r, err := st.Fetch(context.Background(), q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := 1; i < len(r.Bars); i++ {
+				if r.Bars[i].T-r.Bars[i-1].T != 30_000 {
+					t.Fatalf("%+v: a hole at %d", q, i)
+				}
+			}
+			if len(r.Bars) > 0 && !r.More && r.Bars[0].T > all[0].T {
+				t.Errorf("%+v: says there is nothing older", q)
+			}
+			return len(r.Bars)
+		}
+	}
+	asked("newest", fetch(bars.Query{Limit: 20_000}), page)
+	asked("newest again", fetch(bars.Query{Limit: 20_000}), 2*page)
+	asked("the page before", fetch(bars.Query{Limit: 500, To: all[len(all)-2*page].T - 1}), 500)
+	asked("long ago", fetch(bars.Query{Limit: 20_000, To: all[20_000].T}), page)
+	asked("long ago again", fetch(bars.Query{Limit: 20_000, To: all[20_000].T}), 2*page)
+	asked("from a time on", fetch(bars.Query{Limit: 20_000, From: all[5_000].T}), page/2)
+	asked("history", func() int {
+		list, cut, err := st.History(context.Background(), bars.HistoryQuery{Symbol: "X", Interval: "30s", Max: 200_000})
+		if err != nil || !cut {
+			t.Errorf("history: cut %v, %v", cut, err)
+		}
+		return len(list)
+	}, 2*page)
+	now = now.Add(24 * time.Hour)
+	asked("a day later", fetch(bars.Query{Limit: 20_000}), page)
+}
+
+func TestPagesOfSecondsAreShorter(t *testing.T) {
+	for interval, want := range map[string]int{"1s": 20_000, "5s": 6000, "10s": 3000, "15s": 2000, "30s": 1000, "59s": 508, "1m": 20_000, "1d": 20_000, "": 20_000} {
+		if got := bars.PageLimit(interval); got != want {
+			t.Errorf("%q: %d bars, not %d", interval, got, want)
+		}
+	}
+}

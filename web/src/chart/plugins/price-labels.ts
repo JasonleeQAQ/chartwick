@@ -3,7 +3,9 @@ import { t } from '../../core/i18n';
 import type { Unsub } from '../../core/events';
 import { perFrame } from '../../core/scheduler';
 import { quotes } from '../../net/market';
+import { tops } from '../../net/top-prices';
 import { extOf } from '../../net/quotes';
+import type { Top } from '../../net/tops';
 import type { ChartController } from '../controller';
 import type { DisplayBar } from '../data';
 import type { MarketApi } from '../loader';
@@ -37,8 +39,10 @@ export function visibleStats(bars: readonly DisplayBar[], from: number, to: numb
 
 const PRE = '#fb8c00';
 const POST = '#2962ff';
+const BID = '#2962ff';
+const ASK = '#ef5350';
 
-/** Lines and labels besides the last price: previous close, high, low and average on screen, price outside regular hours, time left. */
+/** Lines and labels besides the last price: previous close, high, low and average on screen, price outside regular hours, best bid and ask, time left. */
 export class PriceLabelsPlugin implements ChartPlugin {
   readonly id = 'price-labels';
 
@@ -49,6 +53,8 @@ export class PriceLabelsPlugin implements ChartPlugin {
     let series: AnySeries | null = null;
     const lines = new Map<string, IPriceLine>();
     const extended = this.extendedPrice(c, () => clock, () => draw());
+
+    const book = this.bestPrices(c, () => draw());
 
     const marks = (): Mark[] => {
       const s = c.settings.get().scales;
@@ -69,6 +75,9 @@ export class PriceLabelsPlugin implements ChartPlugin {
       if (c.typeOptions().real === true) add('real', 'label.real', c.data.allSourceBars().at(-1)?.close, true, true, c.palette().text);
       const ext = extended.now();
       if (ext) add('ext', `label.${ext.phase}`, ext.price, s.extLine, s.extLabel, ext.phase === 'pre' ? PRE : POST);
+      const top = book.now();
+      add('bid', 'label.bid', top?.bid, s.bidAskLine, s.bidAskLabel, BID);
+      add('ask', 'label.ask', top?.ask, s.bidAskLine, s.bidAskLabel, ASK);
       return out;
     };
 
@@ -104,6 +113,7 @@ export class PriceLabelsPlugin implements ChartPlugin {
       draw();
       countdown.sync();
       extended.sync();
+      book.sync();
     };
     const off = [
       ...(['bars', 'range', 'type', 'theme'] as const).map((k) => c.events.on(k, draw)),
@@ -119,6 +129,7 @@ export class PriceLabelsPlugin implements ChartPlugin {
       off.forEach((f) => f());
       countdown.stop();
       extended.stop();
+      book.stop();
     };
   }
 
@@ -126,23 +137,27 @@ export class PriceLabelsPlugin implements ChartPlugin {
   private countdown(c: ChartController, clock: () => SessionClock): { sync(): void; stop(): void } {
     let update: (() => void) | null = null;
     let text: string | null = null;
+    /** Aligned, it is the first one below the last price and is moved right under it; else it has to stand there by itself. */
+    const below = (): number => (c.settings.get().scales.alignLabels ? 0.5 : c.settings.get().canvas.fontSize + 7);
+    // One list for good: the chart keeps in it where it moved the label so that none covers another.
+    const axis = [
+      {
+        coordinate: () => (c.panes.priceToY(MAIN, c.data.last?.close ?? 0) ?? -100) + below(),
+        text: () => text ?? '',
+        textColor: () => '#ffffff',
+        backColor: () => {
+          const b = c.data.last;
+          const s = c.settings.get().symbol;
+          return b && b.close < b.open ? s.down : s.up;
+        },
+        visible: () => text !== null,
+        tickVisible: () => false,
+      },
+    ];
     const label: ISeriesPrimitive<Time> = {
       attached: (p) => (update = p.requestUpdate),
       detached: () => (update = null),
-      priceAxisViews: () => [
-        {
-          coordinate: () => (c.panes.priceToY(MAIN, c.data.last?.close ?? 0) ?? -100) + c.settings.get().canvas.fontSize + 7,
-          text: () => text ?? '',
-          textColor: () => '#ffffff',
-          backColor: () => {
-            const b = c.data.last;
-            const s = c.settings.get().symbol;
-            return b && b.close < b.open ? s.down : s.up;
-          },
-          visible: () => text !== null,
-          tickVisible: () => false,
-        },
-      ],
+      priceAxisViews: () => axis,
     };
     const tick = (): void => {
       const b = c.data.last;
@@ -168,6 +183,30 @@ export class PriceLabelsPlugin implements ChartPlugin {
           timer = window.setInterval(tick, 1000);
         }
         tick();
+      },
+    };
+  }
+
+  /** First row of the order book, followed only while the chart of a coin shows it. A replay has no book. */
+  private bestPrices(c: ChartController, changed: () => void): { now(): Top | undefined; sync(): void; stop(): void } {
+    let on = '';
+    let off: Unsub | null = null;
+    const stop = (): void => {
+      off?.();
+      off = null;
+      on = '';
+    };
+    return {
+      stop,
+      now: () => (on ? tops.get(on) : undefined),
+      sync: () => {
+        const { bidAskLabel, bidAskLine } = c.settings.get().scales;
+        const want = (bidAskLabel || bidAskLine) && !c.replay && c.info?.symbol === c.symbol && c.info.kind === 'crypto' ? c.symbol : '';
+        if (want === on) return;
+        stop();
+        on = want;
+        if (want) off = tops.follow(want, changed);
+        changed();
       },
     };
   }

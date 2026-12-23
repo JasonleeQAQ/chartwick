@@ -26,7 +26,9 @@ Ported to TypeScript, as algorithms: chart types (`charttypes.go` → `web/src/c
 - A strategy's broker: order types, OCA groups, margin, commissions, slippage, the bar magnifier, all properties of `strategy()`, trades and
   statistics.
 - Wrong arguments get a warning or an error with line and column; messages are in English and Chinese.
-- Work on speed and on the memory that a run keeps.
+- Work on speed and on the memory that a run keeps; a limit on what a script holds at a time.
+- `calc_on_every_history_tick`, `calc_bars_count`, patterns of numbers and times. Where the reference is silent, the notes of measurements in
+  [PyneCore](https://github.com/PyneSys/pynecore) 6.18.1 (Apache-2.0) were read for facts; no code of it is here.
 - `ta.percentrank`, `ta.bbw`, `ta.mfi` and `ta.hma` follow the definitions more closely and can give slightly other values than OpenBar's.
 - `barstate.isrealtime` and `ishistory` tell bars that were followed as they traded from those of the past.
 - `bands` in `libs/ta.pine` (Supertrend) was written anew.
@@ -35,6 +37,7 @@ Ported to TypeScript, as algorithms: chart types (`charttypes.go` → `web/src/c
 - More sources stand in for one that refuses (`backup*.go`): Sina, Naver, Tencent and Eastmoney for US shares, indices, futures and currencies,
   with the session that runs, dividends and splits compared between sources, and a word on how late the data are.
 - For hours after the close Yahoo lists the day without its close; the close is then taken from the price above the table, if that is of the same day.
+- A finished day that Yahoo lists without prices is asked of the others.
 - Order books of the crypto exchanges, the range of 24 hours in their lists, the change of many pairs in the last hours.
 - Lists and answers of the exchanges are read row by row and have limits; a redirect to another site is not followed.
 - Naver, Sina and Tencent stand in for the Dow, the Nasdaq Composite, the FTSE 100, the dollar index, the Ibovespa and the Sensex.

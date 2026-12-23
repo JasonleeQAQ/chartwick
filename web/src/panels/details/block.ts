@@ -29,6 +29,8 @@ export interface Item {
   plots?: Plot[];
   /** What of its reports a company can be compared by, where there is nothing to draw */
   compare?: Plot[];
+  /** The column of the screener that has it, where no script draws it */
+  column?: string;
   /** The report it is from */
   filing?: { form: string; filed: string; url: string };
   /** The table it stands in */

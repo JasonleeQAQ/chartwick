@@ -1,8 +1,10 @@
 import type { IPrimitivePaneView, ISeriesPrimitive, Time } from 'lightweight-charts';
 import type { ChartController } from '../../chart/controller';
+import { bunchMiddle, bunchStood, bunchTarget, drawCount, openBunch, type BunchItem } from '../../chart/events/bunch';
 import { MAIN } from '../../chart/panes';
 import { HIT, type ChartPlugin } from '../../chart/plugins';
 import type { PointerInfo } from '../../chart/pointer';
+import { commands } from '../../core/commands';
 import { Disposer } from '../../core/events';
 import { t } from '../../core/i18n';
 import { indicatorsOf } from '../../indicators/manager';
@@ -26,12 +28,15 @@ export interface Mark {
   at: number;
   /** Height with its text */
   size: number;
+  dir: 1 | -1;
 }
 
 const ARROW = 6;
 const LINE = 12;
 /** Pixels per bar below which marks go without text */
 const ROOM = 5;
+/** Orders of one side above each other at a bar; more are a number */
+const HIGHEST = 4;
 
 export const signedQty = (o: StrategyOrder): string => `${o.side === 'buy' ? '+' : '−'}${plain(Number(o.qty.toPrecision(6)))}`;
 export const orderName = (o: StrategyOrder): string => o.comment || o.id || t(o.side === 'buy' ? 'strategy.buy' : 'strategy.sell');
@@ -56,6 +61,9 @@ export function orderLines(o: StrategyOrder, time: (sec: number) => string): Tip
 export class StrategyMarksPlugin implements ChartPlugin {
   readonly id = 'strategy-marks';
   private marks: Mark[] = [];
+  /** Those drawn one by one, and those that would cover each other */
+  private alone: Mark[] = [];
+  private bunches: Mark[][] = [];
   private hovered = '';
   private repaint: (() => void) | null = null;
 
@@ -114,6 +122,8 @@ export class StrategyMarksPlugin implements ChartPlugin {
       c.addHitTester({
         order: HIT.line + 2,
         test: (p) => {
+          const b = this.findBunch(p);
+          if (b) return bunchTarget(() => this.itemsOf(c, b), b.length);
           const x = this.find(p);
           return x && { target: 'strategy.mark', ids: [x.key], data: { order: x.order, mark: markId(x) }, title: orderName(x.order), cursor: 'pointer', open: 'strategy.toTrade' };
         },
@@ -123,12 +133,14 @@ export class StrategyMarksPlugin implements ChartPlugin {
           hover: (p) => {
             const x = p && this.find(p);
             show(x || null);
-            return x ? 'pointer' : null;
+            return x || (p && this.findBunch(p)) ? 'pointer' : null;
           },
         },
         { order: HIT.line + 2 },
       ),
       c.events.on('click', (p) => {
+        const b = this.findBunch(p);
+        if (b) return openBunch(this.itemsOf(c, b), p.clientX, p.clientY);
         // A tap shows what a mouse sees by pointing.
         const x = this.find(p);
         if (p.touch) show(x);
@@ -154,25 +166,30 @@ export class StrategyMarksPlugin implements ChartPlugin {
   }
 
   /** Orders of the bars on the screen, as places in the list. */
-  private window(c: ChartController, orders: readonly StrategyOrder[]): [number, number] {
+  private window(c: ChartController, orders: readonly StrategyOrder[], more = 1): [number, number] {
     const { from, to } = c.visibleBars();
     const { bars } = c.data;
-    const a = bars[Math.max(0, from - 1)]?.srcFrom ?? Infinity;
-    const b = bars[Math.min(bars.length - 1, to + 1)]?.srcTo ?? -Infinity;
+    const a = bars[Math.max(0, from - more)]?.srcFrom ?? Infinity;
+    const b = bars[Math.min(bars.length - 1, to + more)]?.srcTo ?? -Infinity;
     return [firstFrom(orders, a), firstFrom(orders, b + 1)];
   }
 
   /** Buys stand below their bar, sales above it, those of one bar behind each other. */
   private layout(c: ChartController): void {
     this.marks = [];
+    this.alone = [];
+    this.bunches = [];
     const { bars } = c.data;
     if (bars.length === 0) return;
     const v = view.get();
-    const roomy = c.lwc.timeScale().options().barSpacing >= ROOM;
+    const { barSpacing } = c.lwc.timeScale().options();
+    const roomy = barSpacing >= ROOM;
+    // Those a little outside count too: else a bunch at the edge would change while the chart is moved.
+    const more = 1 + Math.ceil((ARROW * 8) / barSpacing);
     const text = roomy ? Number(v.names) + Number(v.quantities) : 0;
     const stack = new Map<string, number>();
     for (const { key, orders } of this.shown(c)) {
-      const [a, b] = this.window(c, orders);
+      const [a, b] = this.window(c, orders, more);
       for (let n = a; n < b; n++) {
         const order = orders[n];
         const index = c.data.indexAt(order.t);
@@ -187,9 +204,35 @@ export class StrategyMarksPlugin implements ChartPlugin {
         const used = stack.get(place) ?? 0;
         const size = ARROW * 1.6 + text * LINE + 3;
         stack.set(place, used + size);
-        this.marks.push({ key, order, n, x, y: edge + (buy ? 1 : -1) * (5 + used), at, size });
+        const dir = buy ? 1 : -1;
+        this.marks.push({ key, order, n, x, y: edge + dir * (5 + used), at, size, dir });
       }
     }
+    ({ alone: this.alone, bunches: this.bunches } = bunchStood(this.marks, ARROW * 2 + 2, HIGHEST));
+  }
+
+  private itemsOf(c: ChartController, b: readonly Mark[]): BunchItem[] {
+    const css = getComputedStyle(c.root);
+    return b
+      .slice()
+      .sort((x, y) => y.order.t - x.order.t || y.n - x.n)
+      .map((m) => {
+        const about = { ids: [m.key], data: { order: m.order, mark: markId(m) } };
+        return {
+          sign: m.dir > 0 ? '↑' : '↓',
+          color: css.getPropertyValue(`--st-${m.order.side}`).trim(),
+          label: `${orderName(m.order)} ${signedQty(m.order)} @ ${plain(m.order.price)}`,
+          hint: c.formatTime(m.order.t),
+          menu: { target: 'strategy.mark', chart: c, pane: MAIN, ...about, title: orderName(m.order) },
+          open: () => commands.run('strategy.toTrade', { chart: c, ids: about.ids, ...about.data }),
+        };
+      });
+  }
+
+  private findBunch(p: PointerInfo): Mark[] | null {
+    if (p.area !== 'pane' || p.pane !== MAIN) return null;
+    const near = p.touch ? 16 : 10;
+    return this.bunches.find((b) => Math.hypot(p.paneX - bunchMiddle(b).x, p.paneY - bunchMiddle(b).y) <= near) ?? null;
   }
 
   private arrows(c: ChartController, g: CanvasRenderingContext2D): void {
@@ -202,8 +245,14 @@ export class StrategyMarksPlugin implements ChartPlugin {
     g.font = `11px ${css.fontFamily}`;
     g.textAlign = 'center';
     g.lineJoin = 'round';
-    for (const m of this.marks) {
-      const dir = m.order.side === 'buy' ? 1 : -1;
+    for (const b of this.bunches) {
+      // Where each of them filled is still to be seen.
+      g.fillStyle = colour[b[0].order.side];
+      for (const m of b) g.fillRect(m.x - 3, Math.round(m.at) - 1, 6, 2);
+      drawCount(g, bunchMiddle(b), b.length, { color: colour[b[0].order.side], bg });
+    }
+    for (const m of this.alone) {
+      const { dir } = m;
       const on = markId(m) === this.hovered;
       g.fillStyle = colour[m.order.side];
       g.strokeStyle = on ? text : bg;
@@ -315,8 +364,8 @@ export class StrategyMarksPlugin implements ChartPlugin {
   private find(p: PointerInfo): Mark | null {
     if (p.area !== 'pane' || p.pane !== MAIN) return null;
     const near = p.touch ? 12 : 3;
-    for (let i = this.marks.length - 1; i >= 0; i--) {
-      const m = this.marks[i];
+    for (let i = this.alone.length - 1; i >= 0; i--) {
+      const m = this.alone[i];
       const dy = (p.paneY - m.y) * (m.order.side === 'buy' ? 1 : -1);
       if (Math.abs(p.paneX - m.x) <= ARROW + near && dy >= -near && dy <= Math.max(m.size, ARROW * 1.6) + near) return m;
     }

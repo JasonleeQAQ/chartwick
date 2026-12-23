@@ -1,21 +1,30 @@
+import type { AbroadNumberId } from './abroad';
 import type { CoinNumberId } from './coins';
+import type { ExtendedId } from './extended';
 import type { FundamentalId, Period } from './fundamental';
+import type { ParamId } from './params';
 import type { PoolNumberId } from './pools';
 import type { SumId } from './sums';
 import type { TechnicalId } from './technical';
 
 /** `GET /api/markets/stocks`, `funds`, `coins`, `pairs` and `pools`. A number that is not known is left out; the technical ones come in `tech`, those of the companies' reports in `fund`; both are put beside the others. */
-export interface StockRow extends Partial<Record<TechnicalId | FundamentalId | CoinNumberId | PoolNumberId | SumId, number>> {
+export interface StockRow extends Partial<Record<TechnicalId | FundamentalId | CoinNumberId | PoolNumberId | SumId | ParamId | ExtendedId | AbroadNumberId, number>> {
   symbol: string;
   /** Of a coin: 'BTC', whatever pair its symbol is */
   code?: string;
   /** Of a pair: what it is priced in, the end of its code */
   quote?: string;
   name: string;
+  /** Of a stock of Hong Kong or China */
+  nameZh?: string;
   venue?: string;
   sector?: string;
   industry?: string;
   index?: string;
+  /** In the Nasdaq-100 */
+  ndx?: boolean;
+  /** Of the headquarters, ISO 3166 */
+  country?: string;
   price?: number;
   pct?: number;
   chg?: number;
@@ -44,12 +53,14 @@ export interface StockRow extends Partial<Record<TechnicalId | FundamentalId | C
   fromHigh?: number;
   fromLow?: number;
   at?: number;
-  tech?: Partial<Record<TechnicalId | SumId, number>>;
+  tech?: Partial<Record<TechnicalId | SumId | ParamId, number>>;
   fund?: Partial<Record<FundamentalId, number>>;
   /** The ends of the periods that are asked for */
   ends?: Partial<Record<Period, string>>;
   /** Why figures of its reports are missing: not read yet, nothing filed, too old, or amounts in another currency */
   fundWhy?: 'reading' | 'none' | 'old' | 'currency';
+  /** The last trade outside the regular hours, when one of its columns is asked for */
+  ext?: { price: number; chg: number; pct: number; volume?: number; at: number };
   /** The next ex-date that is announced */
   ex?: string;
 }
@@ -75,6 +86,10 @@ export interface StockReply {
   };
   /** There when columns of reports are asked for: how many stocks have them, and when the rest is read */
   fundamentals?: { stocks: number; left?: number; until?: number; next?: number };
+  /** There when columns of prices outside the regular hours are asked for; no session during those */
+  extended?: { session: 'pre' | 'post' | ''; asOf?: number; reading?: boolean };
+  /** Of the amounts, in the table of another country */
+  currency?: string;
   asOf: number;
   earningsAt?: number;
   next?: number;

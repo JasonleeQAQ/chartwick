@@ -1,6 +1,6 @@
 import { Disposer } from '../core/events';
 import { t } from '../core/i18n';
-import { getSeriesInfo } from '../net/api';
+import { getSeriesInfo } from '../net/api-first';
 import type { SymbolInfo } from '../net/types';
 import { h, setText, setTip } from '../ui/dom';
 import type { ChartController } from './controller';

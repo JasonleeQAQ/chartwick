@@ -4,6 +4,7 @@ import { MAIN } from '../../chart/panes';
 import { commands } from '../../core/commands';
 import { contextMenus } from '../../core/contextmenu';
 import { shortSymbol } from '../../core/format';
+import { chordMatches } from '../../core/hotkeys';
 import { t } from '../../core/i18n';
 import { perFrame } from '../../core/scheduler';
 import { indicatorsOf } from '../../indicators/manager';
@@ -13,7 +14,7 @@ import { h } from '../../ui/dom';
 import { icon } from '../../ui/icons';
 import type { PanelInstance } from '../registry';
 import './objecttree.css';
-import { objectTree, type TreeItem, type TreeSource } from './tree';
+import { arrangeTree, objectTree, type TreeItem, type TreeSource } from './tree';
 
 objectTree.addSource({
   id: 'series',
@@ -47,7 +48,7 @@ objectTree.addSource({
     const m = indicatorsOf(c);
     return (m?.list() ?? []).map((i): TreeItem => ({
       id: i.key,
-      title: m?.title(i.key) ?? i.id,
+      title: m?.label(i.key) ?? i.id,
       icon: 'indicators',
       pane: m?.paneOf(i.key) ?? MAIN,
       visible: i.visible,
@@ -66,6 +67,8 @@ objectTree.addSource({
     return () => off.forEach((f) => f());
   },
 });
+
+const CLIPBOARD = { copy: 'Mod+C', cut: 'Mod+X', paste: 'Mod+V' };
 
 type Row = TreeItem & { source: TreeSource; depth: number };
 
@@ -206,14 +209,16 @@ export function createObjectTree(host: HTMLElement): PanelInstance {
         all[all.indexOf(el) + (ev.key === 'ArrowDown' ? 1 : -1)]?.focus();
       } else if (ev.key === 'F2') rename(i);
       else {
-        const cmd = ev.key === 'Enter' ? i.open : ev.key === 'Delete' || ev.key === 'Backspace' ? i.remove : undefined;
+        const key = (['copy', 'cut', 'paste'] as const).find((k) => chordMatches(CLIPBOARD[k], ev));
+        const cmd = key ? i[key] : ev.key === 'Enter' ? i.open : ev.key === 'Delete' || ev.key === 'Backspace' ? i.remove : undefined;
         if (!cmd) return;
-        commands.run(cmd, i.selected && i.menu.ids ? { ...(i.arg as object), ids: i.menu.ids } : i.arg);
+        const { group } = (i.menu.data ?? {}) as { group?: string };
+        commands.run(cmd, i.selected && i.menu.ids ? { ...(i.arg as object), ids: i.menu.ids, group } : i.isGroup ? { ...(i.arg as object), group } : i.arg);
       }
       ev.preventDefault();
       ev.stopPropagation();
     });
-    menuTarget(el, () => ({ ...i.menu, target: 'objectTree.item', data: i.menu, title: i.menu.target === 'drawings' && !i.isGroup ? undefined : i.title }));
+    menuTarget(el, () => ({ ...i.menu, target: 'objectTree.item', data: i.menu, title: i.menu.target === 'drawings' && !i.menu.data ? undefined : i.title }));
     if (i.source.drop) dragging(el, i);
     return el;
   };
@@ -273,15 +278,7 @@ export function createObjectTree(host: HTMLElement): PanelInstance {
 
   /** Groups with what is in them below; while searching everything that matches, flat groups open. */
   const arrange = (source: TreeSource, all: TreeItem[], want: string): Row[] => {
-    const ids = new Set(all.filter((i) => i.isGroup).map((i) => i.id));
-    const at = (i: TreeItem): number => (i.isGroup ? all.findIndex((x) => !x.isGroup && i.menu.ids?.includes(x.id)) : all.indexOf(i));
-    const matches = (i: TreeItem): boolean => i.title.toLowerCase().includes(want) || (i.isGroup === true && all.some((x) => x.group === i.id && matches(x)));
-    const level = (parent: string | undefined, depth: number): Row[] =>
-      all
-        .filter((i) => (i.group && ids.has(i.group) ? i.group : undefined) === parent && (!want || matches(i)))
-        .sort((a, b) => at(a) - at(b))
-        .flatMap((i) => [{ ...i, source, depth }, ...(i.isGroup && (want || !folded.has(i.id)) ? level(i.id, depth + 1) : [])]);
-    return level(undefined, 0);
+    return arrangeTree(all, want, folded).map((i) => ({ ...i, source }));
   };
 
   const draw = perFrame(() => {
@@ -326,7 +323,7 @@ export function createObjectTree(host: HTMLElement): PanelInstance {
     rename(i);
     return true;
   };
-  menuTarget(list, () => {
+  menuTarget(host, () => {
     const c = chart;
     return c ? { target: 'objectTree.item', chart: c, data: null, title: t('panel.objects') } : null;
   });

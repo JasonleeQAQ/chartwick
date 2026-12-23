@@ -29,6 +29,9 @@ func engineHas(cfg Config) []string {
 	if cfg.Company != nil {
 		has = append(has, library.NeedsFinancials)
 	}
+	if cfg.Chains != nil {
+		has = append(has, library.NeedsCoins)
+	}
 	if cfg.Economy != nil {
 		has = append(has, library.NeedsEconomy)
 	}
@@ -41,35 +44,24 @@ var libraryCategories = map[string]string{
 	"patterns": "Patterns", "financials": "Financials", "strategies": "Strategies", "other": "Other",
 }
 
-// withLibrary adds the library as "lib:<id>".
-func withLibrary(list []*catalogEntry, byID map[string]*catalogEntry, has []string) []*catalogEntry {
-	var lib []*catalogEntry
+// ofLibrary are the scripts of our own library, "lib:<id>", that the engine has
+// all data for.
+func ofLibrary(has []string) (list []*catalogEntry) {
 	for _, e := range library.All() {
 		if slices.ContainsFunc(e.Needs, func(n string) bool { return !slices.Contains(has, n) }) {
 			continue
 		}
-		s, err := compile(e.Pine, nil)
-		if err != nil {
-			continue // the library's own tests report it
-		}
-		pane := "separate"
-		if s.Overlay {
-			pane = "overlay"
-		}
-		entry := &catalogEntry{
+		list = append(list, &catalogEntry{
 			info: IndicatorInfo{
 				ID: "lib:" + e.ID, Name: e.NameEN, Short: e.Short, Category: libraryCategories[e.Category], Kind: "builtin",
-				Alias: e.NameZH + " " + e.Aliases, Pane: pane, Inputs: extractInputSpecs(s, nil, nil),
-				Scan:        scannable(s) && !slices.ContainsFunc(e.Needs, func(n string) bool { return n != library.NeedsSymbol }),
+				Alias:       e.NameZH + " " + e.Aliases,
+				Scan:        !slices.ContainsFunc(e.Needs, func(n string) bool { return n != library.NeedsSymbol }),
 				LibraryMeta: &LibraryMeta{NameZH: e.NameZH, Desc: e.DescEN, DescZH: e.DescZH, Formula: e.Formula, Ref: e.Source},
 			},
 			source: e.Pine,
-			script: s,
 			lower:  slices.Contains(e.Needs, library.NeedsLowerTF),
 			bars:   e.Bars,
-		}
-		lib = append(lib, entry)
-		byID[entry.info.ID] = entry
+		})
 	}
-	return append(list, lib...)
+	return list
 }

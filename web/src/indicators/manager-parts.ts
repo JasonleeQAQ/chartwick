@@ -2,7 +2,7 @@ import type { LazyView } from '../chart/profile/lazy';
 import { MAIN } from '../chart/panes';
 import type { IndicatorInstance, IndicatorScale } from '../chart/state';
 import type { Unsub } from '../core/events';
-import type { IndicatorRunRequest, IndicatorRunResult, IndicatorSubMsg, WSIndicatorErrorMsg, WSIndicatorUpdateMsg } from '../net/types';
+import type { IndicatorRunRequest, IndicatorRunResult, IndicatorSubMsg, ScriptError, WSIndicatorErrorMsg, WSIndicatorUpdateMsg } from '../net/types';
 import type { NativeView } from './native/registry';
 import type { IndicatorView } from './render';
 
@@ -31,6 +31,8 @@ export interface Entry {
   pane: string;
   loading: boolean;
   error?: string;
+  /** The same with its place in the source and among the bars, where the server says so */
+  failure?: ScriptError;
   abort?: AbortController;
   row: { refresh(): void; remove: Unsub };
 }
@@ -51,5 +53,5 @@ export const shapeOf = (r: IndicatorRunResult): unknown[] => [
   r.aboveChart,
   r.scale,
   r.plots.map((p) => [p.index, p.style, p.color, p.width, p.hidden, p.forceOverlay, p.histbase, p.order]),
-  r.candles?.map((c) => [c.index, c.style, c.color, c.wickColor, c.borderColor, c.hidden, c.forceOverlay, c.order]),
+  r.candles?.map((c) => [c.index, c.style, c.color, c.wickColor, c.borderColor, c.hidden, c.forceOverlay, c.order, c.format, c.precision]),
 ];

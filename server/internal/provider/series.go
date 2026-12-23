@@ -22,6 +22,13 @@ const (
 	adjustedFor = "+" + AdjSplits // at the end of a Series' Interval
 )
 
+// AdjBack is the adjustment of a continuous contract for its changes of month:
+// the older bars are moved by the gaps between the months.
+const (
+	AdjBack      = "back"
+	backAdjusted = "+" + AdjBack // at the end of a Series' Interval
+)
+
 var (
 	ErrSymbol      = errors.New("invalid or missing symbol")
 	ErrTimeframe   = errors.New("invalid timeframe")
@@ -38,9 +45,9 @@ type Series struct {
 	// Interval is what the bar store, the feeds and the engine know the
 	// series by: OpenBar's key of the size ("1d"), with "+eth" or "+rth"
 	// after it where the session is not the symbol's own (DefaultSession), and
-	// "+splits" last of all.
+	// "+splits" or "+back" last of all.
 	Interval string
-	Adj      string // "" or AdjSplits
+	Adj      string // "", AdjSplits or AdjBack
 }
 
 // ResolveSeries checks and names a series as a request gives it. An empty tf
@@ -76,7 +83,8 @@ func ResolveSeries(m *Mapper, symbol, tf, session string) (Series, error) {
 }
 
 // ResolveAdjusted is ResolveSeries with the adjustment asked for: "" and
-// "dividends" are the usual one. A market without dividends has only that.
+// "dividends" are the usual one. A market without dividends, or without months,
+// has only that.
 func ResolveAdjusted(m *Mapper, symbol, tf, session, adj string) (Series, error) {
 	s, err := ResolveSeries(m, symbol, tf, session)
 	if err != nil {
@@ -87,6 +95,10 @@ func ResolveAdjusted(m *Mapper, symbol, tf, session, adj string) (Series, error)
 	case AdjSplits:
 		if PaysDividends(s.Symbol) {
 			s.Adj, s.Interval = AdjSplits, s.Interval+adjustedFor
+		}
+	case AdjBack:
+		if Rolled(s.Symbol) {
+			s.Adj, s.Interval = AdjBack, s.Interval+backAdjusted
 		}
 	default:
 		return Series{}, ErrAdj
@@ -101,6 +113,15 @@ func PaysDividends(sym string) bool {
 		return slices.ContainsFunc(e.Legs, PaysDividends)
 	}
 	return market.PaysDividends(sym)
+}
+
+// FromYahoo is whether sym's bars are Yahoo's; of a spread, whether those of
+// one leg are.
+func FromYahoo(sym string) bool {
+	if e := exprOf(sym); e != nil {
+		return slices.ContainsFunc(e.Legs, FromYahoo)
+	}
+	return market.IsYahoo(sym)
 }
 
 // SplitsOnly is whether a Series' interval is of prices with the dividends left
@@ -136,7 +157,7 @@ func DefaultSession(sym string) string {
 // SplitInterval takes a Series' Interval apart; session is "" for the
 // symbol's own.
 func SplitInterval(interval string) (size, session string) {
-	size, session, _ = strings.Cut(strings.TrimSuffix(interval, adjustedFor), "+")
+	size, session, _ = strings.Cut(strings.TrimSuffix(strings.TrimSuffix(interval, adjustedFor), backAdjusted), "+")
 	return size, session
 }
 

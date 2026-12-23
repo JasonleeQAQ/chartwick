@@ -52,6 +52,7 @@ type Yahoo struct {
 	SplitsOnly bool
 	dividends  *yahooDividends
 	more       *yahooMore
+	gaps       *yahooGaps
 }
 
 // yahooRest is the shared cool-off after a failed request. Yahoo answers
@@ -95,9 +96,10 @@ func (r *yahooRest) passed() {
 }
 
 // NewYahoo is the app's Yahoo with the free backup sources installed. The
-// backup only ever runs after one of Yahoo's requests has failed.
+// backup only ever runs after one of Yahoo's requests has failed, or for a day
+// that Yahoo lists without its prices.
 func NewYahoo(h *http.Client) Yahoo {
-	return Yahoo{HTTP: h, Backup: NewBackup(h), rest: &yahooRest{}, dividends: &yahooDividends{kept: map[string]*keptSteps{}}, more: &yahooMore{}}
+	return Yahoo{HTTP: h, Backup: NewBackup(h), rest: &yahooRest{}, dividends: &yahooDividends{kept: map[string]*keptSteps{}}, more: &yahooMore{}, gaps: &yahooGaps{days: map[gapKey]gapFill{}}}
 }
 
 func (y Yahoo) onBackup() bool { return y.rest != nil && y.rest.resting() }
@@ -601,6 +603,7 @@ func (y Yahoo) chart(ctx context.Context, in Instrument, yi yahooInterval, from,
 			b.O, b.H, b.L, b.C = b.O/r, b.H/r, b.L/r, b.C/r
 		}
 	}
+	c.Bars = y.filled(ctx, in, c.Bars, c.missing, c.Timezone)
 	return slices.DeleteFunc(c.Bars, func(b Bar) bool { return b.T < from*1000 }), nil
 }
 
@@ -1088,6 +1091,9 @@ type Chart struct {
 	Splits   int    // splits inside the range; prices are already adjusted for them
 	// ratios are what each of Bars was multiplied by for the dividends after it.
 	ratios []float64
+	// missing are when the days of the last week opened that are over and have
+	// no prices, Unix ms.
+	missing []int64
 }
 
 type chartResponse struct {
@@ -1101,6 +1107,12 @@ type chartResponse struct {
 				RegularTime int64   `json:"regularMarketTime"` // of that price, Unix seconds
 				// Intraday only: see tradingPeriods.
 				Sessions json.RawMessage `json:"tradingPeriods"`
+				Current  struct {
+					Regular struct {
+						Start int64 `json:"start"`
+						End   int64 `json:"end"`
+					} `json:"regular"`
+				} `json:"currentTradingPeriod"`
 			} `json:"meta"`
 			Timestamp []int64 `json:"timestamp"`
 			Events    struct {
@@ -1206,6 +1218,13 @@ func parseChart(body []byte, interval string) (Chart, error) {
 		}
 		if o == nil || h == nil || l == nil || cl == nil {
 			c.Skipped++
+			// A day is over when the last price is of a later one, or was the
+			// last of its session: that one has ended, or the next is listed.
+			price, now := res.Meta.RegularTime, res.Meta.Current.Regular
+			over := price >= ts+size || ts <= price && (ts < now.End && now.End <= price || ts < now.Start && price < now.Start)
+			if size == 86400 && over && ts <= price && ts > price-gapsBack {
+				c.missing = withGap(c.missing, ts*1000)
+			}
 			continue
 		}
 		// Yahoo's adjclose is the close of this same bar on the latest

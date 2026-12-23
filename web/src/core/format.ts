@@ -1,4 +1,3 @@
-import { t } from './i18n';
 
 const DASH = '—';
 
@@ -57,17 +56,4 @@ export function formatVolume(v: number): string {
   if (v >= 1e6) return `${(v / 1e6).toFixed(2)}M`;
   if (v >= 1e3) return `${(v / 1e3).toFixed(1)}K`;
   return v.toFixed(v < 10 && v % 1 !== 0 ? 2 : 0);
-}
-
-/** One line of short names for phones: 'ST · VWAP Stdev Ba… · RSI (off)'. One alone has the room for all of its name. */
-export function formatCompactNames(
-  items: ReadonlyArray<{ name: string; visible: boolean }>,
-): string {
-  return items
-    .map(({ name, visible }) => {
-      const raw = name.trim();
-      const label = items.length > 1 && raw.length > 14 ? `${raw.slice(0, 13)}…` : raw;
-      return visible ? label : `${label} (${t('common.off')})`;
-    })
-    .join(' · ');
 }

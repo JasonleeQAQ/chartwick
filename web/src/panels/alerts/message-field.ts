@@ -2,6 +2,7 @@ import { t } from '../../core/i18n';
 import { h } from '../../ui/dom';
 import { icon } from '../../ui/icons';
 import { openMenu, type MenuItem } from '../../ui/menu';
+import { companyOf } from './company';
 import { field } from './controls';
 import { insertAt, type Draft, type ScriptFacts } from './draft';
 import { planOf } from './format';
@@ -9,6 +10,8 @@ import { planOf } from './format';
 const PRICE = ['ticker', 'exchange', 'close', 'open', 'high', 'low', 'volume', 'interval', 'time', 'timenow'];
 const INFO = ['syminfo.currency', 'syminfo.basecurrency', 'alert.name'];
 const ORDER = ['strategy.order.action', 'strategy.order.contracts', 'strategy.order.price', 'strategy.order.id', 'strategy.order.comment', 'strategy.order.alert_message', 'strategy.position_size', 'strategy.market_position', 'strategy.market_position_size', 'strategy.prev_market_position', 'strategy.prev_market_position_size'];
+const EVENT = ['event.title', 'event.paper', 'event.url', 'event.date', 'event.text'];
+const FIGURE = ['figure.name', 'figure.value', 'figure.level', 'figure.forecast', 'figure.surprise', 'figure.period', 'figure.source', 'figure.text'];
 const MOST = 4000;
 
 /** The message, with a menu of the placeholders that mean something for this alert. */
@@ -40,6 +43,8 @@ export function messageField(o: { value(): string; change(v: string): void; draf
         if (facts?.plots.length) items.push('separator', { header: facts.title }, ...facts.plots.slice(0, 20).map((p) => item(p.title.includes('"') ? `plot_${p.index}` : `plot("${p.title}")`, p.title)));
         if (planOf(o.draft().conditions[0].right)) items.push('separator', item('position.level'));
         if (o.draft().conditions[0].left.type === 'order') items.push('separator', ...ORDER.map((x) => item(x)));
+        if (o.draft().conditions[0].left.type === 'event') items.push('separator', ...EVENT.map((x) => item(x)));
+        if (companyOf(o.draft())) items.push('separator', ...FIGURE.map((x) => item(x)));
         openMenu(add, items, { className: 'alert-placeholders', align: 'end' });
       };
       const add = h('button', { type: 'button', class: 'btn sm', data: { f: 'placeholder' }, on: { click: open } }, icon('code'), t('alert.ph.add'));

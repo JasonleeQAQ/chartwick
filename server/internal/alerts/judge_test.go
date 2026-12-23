@@ -133,7 +133,7 @@ func TestChartPricesStandInForSilentQuotes(t *testing.T) {
 		t.Fatal("two sources took turns")
 	}
 	b.mu.Lock()
-	b.last["US:SPY"] = lastPrice{99.9, time.Now().Add(-time.Minute)}
+	b.last["US:SPY"] = lastPrice{price: 99.9, at: time.Now().Add(-time.Minute)}
 	b.mu.Unlock()
 	if n := len(b.OnChartPrice("US:SPY", 100.1)); n != 1 {
 		t.Fatal("nobody watched")

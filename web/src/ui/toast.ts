@@ -1,7 +1,7 @@
 import { t } from '../core/i18n';
+import { menuTarget, type MenuTargetFn } from './contextmenu';
 import { h } from './dom';
 import { icon } from './icons';
-import { keepClear } from './toast-place';
 import './ui.css';
 
 export interface ToastOptions {
@@ -15,27 +15,55 @@ export interface ToastOptions {
   /** Whether it is also listed under the bell, where it can be read later; errors are, unless this is false. */
   keep?: boolean;
   /** A button, like Undo */
-  action?: { label: string; run(): void };
+  action?: ToastAction;
+  /** Several of them, under the text */
+  actions?: ToastAction[];
+  /** What a right click or a long press on it is about */
+  menu?: MenuTargetFn;
+}
+
+export interface ToastAction {
+  label: string;
+  run(): void;
 }
 
 /** Filled by the list of notifications. `forget`: the user signs out. */
 export const toastLog: { add: ((o: ToastOptions) => void) | null; forget: (() => void) | null } = { add: null, forget: null };
 
+/** What keeps messages off dialogs and panels; comes with app/later.ts. Until then they stand in their first corner. */
+export const toastPlace: { keepClear: ((stack: HTMLElement) => () => void) | null } = { keepClear: null };
+
 let stack: HTMLElement | null = null;
-let place = (): void => undefined;
+let placed: (() => void) | null = null;
+const place = (): void => {
+  if (stack) (placed ??= toastPlace.keepClear?.(stack) ?? null)?.();
+};
 
 export function toast(o: ToastOptions): () => void {
   if (o.keep ?? o.kind === 'error') toastLog.add?.(o);
-  if (!stack) {
-    stack = h('div', { class: 'toast-stack', role: 'status', 'aria-live': 'polite' });
-    place = keepClear(stack);
-  }
+  stack ??= h('div', { class: 'toast-stack', role: 'status', 'aria-live': 'polite' });
   if (!stack.isConnected) document.body.appendChild(stack);
   const close = (): void => {
     window.clearTimeout(timer);
     el.remove();
     place();
   };
+  const act = (a: ToastAction): HTMLElement =>
+    h(
+      'button',
+      {
+        type: 'button',
+        class: 'btn sm toast-action',
+        on: {
+          click: (ev) => {
+            ev.stopPropagation();
+            close();
+            a.run();
+          },
+        },
+      },
+      a.label,
+    );
   const el = h(
     'div',
     { class: `toast ${o.kind ?? 'info'}${o.onClick ? ' clickable' : ''}` },
@@ -43,22 +71,7 @@ export function toast(o: ToastOptions): () => void {
       'div',
       { class: 'toast-head' },
       h('strong', null, o.title),
-      o.action
-        ? h(
-            'button',
-            {
-              type: 'button',
-              class: 'btn sm toast-action',
-              on: {
-                click: () => {
-                  close();
-                  o.action?.run();
-                },
-              },
-            },
-            o.action.label,
-          )
-        : null,
+      o.action ? act(o.action) : null,
       h(
         'button',
         {
@@ -77,6 +90,7 @@ export function toast(o: ToastOptions): () => void {
     ),
     o.body ? h('div', { class: 'toast-body' }, o.body) : null,
     o.note ? h('div', { class: 'toast-note' }, o.note) : null,
+    o.actions ? h('div', { class: 'toast-actions' }, o.actions.map(act)) : null,
   );
   if (o.onClick) {
     el.addEventListener('click', () => {
@@ -84,6 +98,7 @@ export function toast(o: ToastOptions): () => void {
       close();
     });
   }
+  if (o.menu) menuTarget(el, o.menu);
   const ms = o.timeout ?? (o.kind === 'alert' ? 10_000 : 5000);
   const timer = ms > 0 ? window.setTimeout(close, ms) : 0;
   stack.appendChild(el);

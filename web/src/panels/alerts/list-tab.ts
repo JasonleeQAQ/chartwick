@@ -15,6 +15,7 @@ import { alertName, alertSummary, expiryText, isPast, momentOf, nearestLevel, ta
 import { toggleLook } from './menus';
 import { arrange } from './order';
 import { alertPrefs } from './prefs';
+import './quiet-messages';
 import { bindRows, Selection } from './selection';
 import { alerts } from './service';
 
@@ -84,6 +85,7 @@ export function createListTab(): PanelTab {
         h('span', { class: 'alert-status', tip: t(`alert.status.${a.status}`) }, icon(LOOK[a.status])),
         h('span', { class: 'alert-symbol' }, targetName(a)),
         a.watchlist ? icon('list', 'alert-kind') : null,
+        a.notify.loud ? h('span', { class: 'alert-status', tip: t('alert.loud'), data: { loud: a.id } }, icon('bell')) : null,
         a.tf ? h('span', { class: 'muted' }, a.tf) : null,
         h('span', { class: 'spacer' }),
         h('span', { class: 'alert-acts' }, a.enabled || !isPast(a) ? small('alert.toggle', look.icon, look.label, arg) : null, small('alert.edit', 'pencil', 'alert.edit', arg), small('alert.delete', 'trash', 'alert.delete', arg)),
@@ -103,6 +105,7 @@ export function createListTab(): PanelTab {
           ),
       !hide.includes('price') && a.symbol ? h('div', { class: 'alert-meta', data: { distance: a.id } }, distance(a)) : null,
       a.error ? h('div', { class: 'alert-bad' }, said(a.error.message, a.error.zh)) : null,
+      a.hint ? h('div', { class: 'alert-meta', data: { hinted: a.id } }, said(a.hint.message, a.hint.zh)) : null,
       bad.length > 0 ? h('div', { class: 'alert-bad' }, `${t('alert.status.error')}: ${bad.map(shortSymbol).join(', ')}`) : null,
     );
     menuTarget(card, () => {

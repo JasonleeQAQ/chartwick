@@ -1,0 +1,83 @@
+//@version=6
+indicator("matrix and map")
+// check
+type Node
+    float w
+    string name = "n"
+once barstate.isfirst
+    m = matrix.new<float>(2, 2, 0)
+    m.set(0, 0, 4), m.set(0, 1, 7), m.set(1, 0, 2), m.set(1, 1, 6)
+    eq(m.det(), 10, "det")
+    i = m.inv()
+    eq(i.get(0, 0), 0.6, "inv"), eq(i.get(0, 1), -0.7, "inv")
+    p = m.mult(i)
+    eq(p.get(0, 0), 1, "mult"), ok(math.abs(p.get(0, 1)) < 1e-9, "mult 0")
+    t = m.transpose()
+    eq(t.get(0, 1), 2, "transpose")
+    m.add_row(2, array.from(1.0, 1.0))
+    eq(m.rows(), 3, "rows"), eq(m.columns(), 2, "cols"), eq(m.elements_count(), 6, "count")
+    m.add_col(0, array.from(9.0, 8.0, 7.0))
+    st(str.tostring(m), "[9, 4, 7]\n[8, 2, 6]\n[7, 1, 1]", "text of a matrix")
+    r = m.row(1)
+    st(str.tostring(r), "[8, 2, 6]", "row")
+    st(str.tostring(m.col(1)), "[4, 2, 1]", "col")
+    st(str.tostring(m.remove_row(0)), "[9, 4, 7]", "remove row")
+    m.reshape(3, 2)
+    st(str.tostring(m), "[8, 2]\n[6, 7]\n[1, 1]", "reshape")
+    m.sort(1)
+    st(str.tostring(m), "[1, 1]\n[8, 2]\n[6, 7]", "sort by column")
+    m.swap_rows(0, 2)
+    eq(m.get(0, 0), 6, "swap"), eq(m.avg(), 25.0 / 6, "avg"), eq(m.max(), 8, "max"), eq(m.sum(2).get(0, 0), 8, "sum scalar")
+    v = matrix.new<float>(2, 1, 3)
+    w = matrix.new<float>(1, 2, 2)
+    eq(v.mult(w).get(1, 1), 6, "outer")
+    a = matrix.new<int>(2, 2, 1)
+    eq(a.pow(3).get(0, 0), 4, "pow"), eq(a.trace(), 2, "trace"), eq(a.rank(), 1, "rank")
+    k = a.kron(a)
+    eq(k.rows(), 4, "kron")
+    vec = m.submatrix(0, 2, 0, 2).mult(array.from(1.0, 2.0))
+    st(str.tostring(vec), "[20, 12]", "matrix by vector")
+    for [ri, rw] in a
+        eq(rw.sum(), 2, "rows in a loop " + str.tostring(ri))
+    names = matrix.new<string>(1, 2, "q")
+    st(names.get(0, 1), "q", "text matrix")
+
+    d = map.new<string, float>()
+    d.put("a", 1), d.put("b", 2), d.put("c", 3)
+    eq(d.put("b", 20), 2, "put gives the old one")
+    ok(na(d.get("zz")), "none is na"), eq(d.get("b"), 20, "get"), eq(d.size(), 3, "size")
+    st(d.keys().join(","), "a,b,c", "insertion order")
+    eq(d.remove("a"), 1, "remove"), ok(not d.contains("a"), "contains")
+    s = 0.0
+    for [key, val] in d
+        s += val
+        ok(key == "b" or key == "c", "key")
+    eq(s, 23, "for in a map")
+    st(str.tostring(d.values()), "[20, 3]", "values")
+    e = map.new<string, float>()
+    e.put("z", 5)
+    e.put_all(d)
+    eq(e.size(), 3, "put_all")
+    n = map.new<int, Node>()
+    n.put(1, Node.new(2.5)), n.put(2, Node.new(3.5, "two"))
+    st(n.get(2).name, "two", "object in a map")
+    n.get(1).w := 9
+    eq(n.get(1).w, 9, "field through a map")
+    c = map.new<color, int>()
+    c.put(color.red, 1)
+    eq(c.get(color.red), 1, "colour key")
+    cp = d.copy()
+    cp.clear()
+    eq(d.size(), 2, "copy apart")
+    b = map.new<bool, string>()
+    b.put(true, "yes")
+    st(b.get(true), "yes", "bool key")
+var hist = map.new<int, int>()
+key = math.round(close)
+hist.put(key, nz(hist.get(key)) + 1)
+if barstate.islast
+    tot = 0
+    for c in hist.values()
+        tot += c
+    eq(tot, bar_index + 1, "histogram")
+plot(hist.size())

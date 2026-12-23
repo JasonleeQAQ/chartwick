@@ -26,6 +26,7 @@ export default async function calendars(t) {
     await page.clock.setFixedTime(new Date(clock * 1000));
     await page.evaluate(() => window.__chartwick.workspace.setSymbol('US:TEST'));
     await ready(page);
+    await run(page, 'chart.zone', { zone: 'exchange' });
     return page;
   };
   const api = (page, path) => page.evaluate(async (p) => (await fetch(p)).json(), path);
@@ -103,6 +104,7 @@ export default async function calendars(t) {
     await page.waitForFunction(() => document.querySelector('.cal-week').textContent === 'Dec 7 – 13, 2026' && document.querySelector('.cal-row[data-id]'));
     t.ok((await rows(page)).some((r) => r.name.startsWith('CPI YoY') && /%/.test(r.actual)), 'the CPI of the week before');
     await page.fill('[data-act="date"]', '2026-09-10');
+    await page.press('[data-act="date"]', 'Enter');
     await page.waitForFunction(() => document.querySelector('.cal-week').textContent === 'Sep 7 – 13, 2026' && document.querySelector('.cal-row[data-id]'));
     await page.click('[data-act="today"]');
     await page.waitForFunction(() => document.querySelector('.cal-week').textContent === 'Dec 14 – 20, 2026' && document.querySelector('.cal-row[data-id]'));

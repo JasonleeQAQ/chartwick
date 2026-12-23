@@ -121,6 +121,34 @@ export default async function (t) {
     await page.evaluate(() => { document.querySelector('.mv-scroll').scrollTop = 0; });
   });
 
+  await t.step('the breadth by index and sector, and its course', async () => {
+    await until(page, async () => (await (await fetch('/api/markets/breadth')).json()).course !== undefined, undefined, { timeout: 60_000 });
+    await page.click('.mk-top [data-tip="Load again"]');
+    await page.waitForSelector('.br .br-chart');
+    const want = await api(page, 'breadth?group=500');
+    t.equal(await page.locator('[data-breadth]').evaluateAll((els) => els.map((e) => e.dataset.breadth)), want.groups.map((g) => g.id), 'all groups');
+    t.ok(want.groups.length === 16 && want.course.days.length >= 252, `${want.groups.length} groups, ${want.course.days.length} days`);
+    await page.click('[data-breadth="500"]');
+    await page.waitForFunction(() => document.querySelector('.br-chart')?.getAttribute('aria-label').endsWith('S&P 500'));
+    const row = await page.locator('[data-breadth="500"]').textContent();
+    const of = want.groups.find((g) => g.id === '500');
+    t.ok(row.includes(`${of.above50.toFixed(1)}%`) && row.endsWith(String(of.count)), row);
+    t.equal(await page.locator('.br-line').count(), 3, 'a line for each average');
+    t.ok((await page.textContent('.br-told')).includes(want.course.days.at(-1)), 'the last day is told');
+    const box = await page.locator('.br-chart').boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + 60);
+    await page.waitForFunction((last) => !document.querySelector('.br-told').textContent.includes(last), want.course.days.at(-1));
+    await page.locator('.br').scrollIntoViewIfNeeded();
+    await t.shot(page, 'breadth');
+    await page.click('.br [data-mode="moves"]');
+    await page.waitForSelector('.br-chart .br-up');
+    await t.shot(page, 'breadth-moves');
+    await reset(page);
+    await page.evaluate(() => { document.querySelector('.mv-scroll').scrollTop = 0; });
+    await run(page, 'markets.movers');
+    await calmMovers(page);
+  });
+
   await t.step('a size leaves the small ones out, also in the screener', async () => {
     await page.click('[data-pill="floor"]');
     await page.click('.menu-item:has-text("≥ 50B")');

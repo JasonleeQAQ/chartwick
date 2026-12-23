@@ -161,6 +161,7 @@ export const chartChecks = {
     },
   },
   'chart.crosshair': settingRadio('canvas.crosshair'),
+  'chart.crosshair.lines': settingRadio('canvas.crosshairLines'),
   'chart.zone': settingRadio('symbol.timezone'),
   'chart.currency': converted,
   'chart.unit': converted,
@@ -198,7 +199,10 @@ export const chartChecks = {
     before: (page) => page.evaluate(() => navigator.clipboard.writeText('nothing')),
     after: (page) => until(page, async () => (await navigator.clipboard.read())[0].types.includes('image/png'), undefined, { timeout: 5000 }),
   },
-  'chart.settings': dialog(''),
+  'chart.settings': dialog('.settings-dialog', async (page, item, t) => {
+    // Behind the switches of the price scale there is the page of the scales.
+    if (item.label.startsWith('More settings')) t.equal(await page.locator('.dialog .settings-tabs [aria-selected="true"]').getAttribute('data-tab'), 'scales', 'page of the settings');
+  }),
   'chart.series.hide': { read: () => window.__chartwick.chart().mainSeries().options().visible, undo: false, after: (page) => page.evaluate(() => window.__chartwick.commands.run('chart.series.hide')) },
   'chart.series.order': order,
   'chart.series.copy': {
@@ -211,6 +215,7 @@ export const chartChecks = {
   },
   'chart.volume': setting('volume.visible'),
   'chart.adj': { read: () => { const c = window.__chartwick.chart(); return [c.adj ?? null, c.data.bars[0]?.open]; } },
+  'chart.backAdjust': { read: () => { const c = window.__chartwick.chart(); return [c.adj ?? null, c.data.bars[0]?.open]; } },
   'chart.sessionBreaks': setting('events.sessionBreaks'),
   'chart.watermark': setting('canvas.watermark'),
   'chart.grid.vertical': setting('canvas.vertGrid'),
@@ -219,7 +224,7 @@ export const chartChecks = {
   'chart.line.lastPrice': setting('scales.priceLine'),
   'chart.label.lastPrice': setting('scales.lastPrice'),
   ...Object.fromEntries(['symbolName', 'countdown'].map((k) => [`chart.label.${k}`, setting(`scales.${k}`)])),
-  ...Object.fromEntries(['prevClose', 'ext', 'highLow', 'average'].flatMap((k) => [[`chart.label.${k}`, setting(`scales.${k}Label`)], [`chart.line.${k}`, setting(`scales.${k}Line`)]])),
+  ...Object.fromEntries(['prevClose', 'ext', 'bidAsk', 'highLow', 'average'].flatMap((k) => [[`chart.label.${k}`, setting(`scales.${k}Label`)], [`chart.line.${k}`, setting(`scales.${k}Line`)]])),
   'chart.plus': setting('scales.plus'),
   'chart.sessionShade': setting('events.sessionShade'),
   ...Object.fromEntries(['logo', 'market', 'changeColor', 'dayChange', 'folded', 'source', 'wrap'].map((k) => [`chart.status.${k}`, setting(`status.${k}`)])),
@@ -303,7 +308,9 @@ export const chartChecks = {
     before: (page) => page.evaluate(() => localStorage.removeItem('chartwick.compare')),
     after: (page) => page.waitForFunction(() => localStorage.getItem('chartwick.compare') !== null),
   },
-  'compare.makeMain': { read: () => { const c = window.__chartwick.chart(); return [c.symbol, c.plugin('compare').list().map((s) => s.symbol)]; }, undo: false, after: async (page) => {
+  'compare.makeMain': { read: () => { const c = window.__chartwick.chart(); return [c.symbol, c.plugin('compare').list().map((s) => s.symbol)]; }, undo: false, after: async (page, _item, [main, [first, ...rest]]) => {
+    // They change places.
+    await until(page, (want) => { const c = window.__chartwick.chart(); return JSON.stringify([c.symbol, c.plugin('compare').list().map((s) => s.symbol)]) === want; }, JSON.stringify([first, [main, ...rest]]));
     await page.evaluate(() => { window.__chartwick.commands.run('edit.undo'); window.__chartwick.commands.run('edit.undo'); });
     await page.waitForTimeout(600);
   } },
@@ -332,7 +339,7 @@ export const chartChecks = {
     },
   },
   'indicator.template.apply': { ...indicators, before: (page) => page.evaluate(() => { const m = window.__chartwick.chart().plugin('indicators'); const last = m.list().at(-1); const n = (last.inputs?.len ?? 70) + 1; m.setInputs(last.key, { ...last.inputs, len: n, length: n, slow: n }); }) },
-  'indicator.template.delete': { after: (page) => page.waitForSelector('.toast') },
+  'indicator.template.delete': { click: async (page, open, item) => { await clickItem(page, open, item); await page.click('.dialog .btn.danger'); }, after: (page) => page.waitForSelector('.toast') },
   'indicator.hideAll': indicators,
   'indicator.removeAll': indicators,
   'indicator.settings': dialog(''),

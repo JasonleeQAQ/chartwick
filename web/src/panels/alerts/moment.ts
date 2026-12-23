@@ -1,7 +1,8 @@
 import type { ChartController } from '../../chart/controller';
 import { zoneName } from '../../chart/zones';
 import { t } from '../../core/i18n';
-import { formatDateTime, parseDateTime } from '../../core/time';
+import { formatDateTime } from '../../core/time';
+import { parseDateTime } from '../../core/time-input';
 import type { AlertCondition } from '../../net/types';
 import { h } from '../../ui/dom';
 import { plain, select } from './controls';

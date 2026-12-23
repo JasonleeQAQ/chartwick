@@ -380,3 +380,20 @@ def _(b, i):
     use = i("Rating is based on", "Both")
     out = {"Moving averages": ma_rate, "Oscillators": osc_rate}.get(use) or each(lambda p, q: (p + q) / 2, ma_rate, osc_rate)
     return {"Rating": out, "Moving averages rating": ma_rate, "Oscillators rating": osc_rate, "labels": Obj([[b.n, out[-1]]])}
+
+
+@ref("forecast_osc", {"Length": 9, "Source": "hl2"}, {"Forecast of the bar before": True, "Length": 20})
+def _(b, i):
+    x, n, before = b.src(i("Source", "close")), i("Length", 14), i("Forecast of the bar before", False)
+    out = []
+    for j in range(b.n):
+        last = j - 1 if before else j
+        w = x[last - n + 1:last + 1] if last >= n - 1 else []
+        if not w:
+            out.append(NA)
+            continue
+        mean, mid = math.fsum(w) / n, (n - 1) / 2
+        slope = math.fsum((k - mid) * (v - mean) for k, v in enumerate(w)) / math.fsum((k - mid) ** 2 for k in range(n))
+        line = mean + slope * ((n if before else n - 1) - mid)
+        out.append(100 * (1 - line / x[j]))
+    return {"Forecast oscillator": out}

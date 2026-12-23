@@ -1,18 +1,21 @@
 import { copyText } from '../../chart/commands';
-import { argOf, chartOf, charts } from '../../chart/host';
+import { argOf, chartOf } from '../../chart/host';
 import { MAIN } from '../../chart/panes';
 import { commands, type Command } from '../../core/commands';
-import { shortSymbol } from '../../core/format';
 import { t } from '../../core/i18n';
 import { alertsLogCsv } from '../../net/api';
 import type { AlertDrawing, AlertItem, AlertLogEntry } from '../../net/types';
 import { confirmDialog } from '../../ui/dialog';
-import { toast } from '../../ui/toast';
 import { panels } from '../registry';
 import type { AlertDraft } from './editor';
 import { findDrawing, selectedDrawing } from './drawings';
+import { subjectOf } from './event';
 import { firedTitle, isPast } from './format';
+import { removeAlerts } from './made';
 import { registerAlertMenus } from './menus';
+import { presetCommands, registerPresetMenus } from './preset-commands';
+import { presets } from './presets';
+import { quietCommands, registerQuietMenus } from './quiet-commands';
 import './messages';
 import { alertPrefs, type AlertView, type ListColumn, type LogColumn, type SortKey } from './prefs';
 import { alerts } from './service';
@@ -46,33 +49,10 @@ const onAlerts = (id: string, title: string, icon: string, run: (list: AlertItem
   },
 });
 
-const editor = async (...args: Parameters<(typeof import('./editor'))['openAlertEditor']>): Promise<void> =>
-  (await import('./editor')).openAlertEditor(...args);
-
-/** Deletes alerts so that it can be undone. */
-async function remove(list: readonly AlertItem[]): Promise<void> {
-  let gone = list;
-  let there = true;
-  let last = Promise.resolve();
-  // One after the other, however fast undo and redo are pressed.
-  const make = (want: boolean): Promise<void> => {
-    last = last
-      .then(async () => {
-        if (want === there) return;
-        if (want) gone = await alerts.restore(gone);
-        else await alerts.bulk('delete', gone);
-        there = want;
-      })
-      .catch((err: Error) => void toast({ title: t('common.failed', { error: err.message }), kind: 'error' }));
-    return last;
-  };
-  const label = list.length === 1 ? t('alert.deleted') : t('alert.deleted.many', { n: list.length });
-  const deleted = make(false);
-  // Before the server has answered: an undo pressed meanwhile must not hit the step before this one.
-  charts.host?.undo.push({ label, undo: () => void make(true), redo: () => void make(false) });
-  await deleted;
-  if (!there) toast({ title: label, body: t('alert.deleted.undo'), onClick: () => void make(true) });
-}
+const editor = async (...args: Parameters<(typeof import('./editor'))['openAlertEditor']>): Promise<void> => {
+  const [{ openAlertEditor }] = await Promise.all([import('./editor'), presets.ready()]);
+  openAlertEditor(...args);
+};
 
 const list: Command[] = [
   {
@@ -87,7 +67,7 @@ const list: Command[] = [
       const cross = c?.crosshair;
       const here = cross?.own && cross.pane === MAIN && (!a.symbol || a.symbol === c?.symbol) ? (cross.price ?? undefined) : undefined;
       // Said nothing about what to watch: the drawing that is selected.
-      const open = !a.symbol && !a.indicator && !a.indicatorKey && !a.watchlist && a.price === undefined && a.time === undefined;
+      const open = !a.symbol && !a.indicator && !a.indicatorKey && !a.watchlist && !a.level && !a.event && !a.company && a.price === undefined && a.time === undefined;
       const drawing = a.drawing ?? (a.drawingId ? findDrawing(c, a.drawingId) : open ? selectedDrawing(c) : null);
       if (a.drawingId && !drawing) return;
       await editor(c, {
@@ -96,7 +76,10 @@ const list: Command[] = [
         indicator: a.indicator ?? (a.indicatorKey ? { key: a.indicatorKey, plot: a.plot } : undefined),
         drawing: drawing ?? undefined,
         time: a.time,
+        level: a.level,
         watchlist: a.watchlist,
+        event: a.event,
+        company: a.company,
       });
     },
   },
@@ -108,6 +91,10 @@ const list: Command[] = [
     ...onAlerts('alert.push', 'alert.push', 'send', (l) => alerts.bulk(l.every((a) => a.notify.push) ? 'no_push' : 'push', l)),
     checked: (raw) => about(raw).every((a) => a.notify.push),
   },
+  {
+    ...onAlerts('alert.loud', 'alert.loud', 'bell', (l) => alerts.bulk(l.every((a) => a.notify.loud) ? 'no_loud' : 'loud', l)),
+    checked: (raw) => about(raw).every((a) => a.notify.loud),
+  },
   onAlerts('alert.clone', 'alert.clone', 'copy', async (l, raw) => {
     const made: AlertItem[] = [];
     for (const a of l) made.push(await alerts.clone(a.id));
@@ -117,7 +104,7 @@ const list: Command[] = [
     // One can be brought back with a click; for many, or with Shift, the question is asked or skipped on purpose.
     const sure = l.length === 1 || argOf<{ force: boolean }>(raw).force === true;
     const ask = { title: t('alert.delete.many', { n: l.length }), message: t('alert.delete.ask', { n: l.length }), confirm: t('common.delete'), danger: true };
-    if (sure || (await confirmDialog(ask))) await remove(l);
+    if (sure || (await confirmDialog(ask))) await removeAlerts(l);
   }),
   onAlerts('alert.locate', 'alert.locate', 'alarm', ([a]) => {
     panels.open('alerts');
@@ -162,7 +149,7 @@ const list: Command[] = [
     run: async () => {
       const gone = inactive();
       const title = t('alert.deleteInactive').replace('…', '');
-      if (await confirmDialog({ title, message: t('alert.deleteInactive.ask', { n: gone.length }), confirm: t('common.delete'), danger: true })) await remove(gone);
+      if (await confirmDialog({ title, message: t('alert.deleteInactive.ask', { n: gone.length }), confirm: t('common.delete'), danger: true })) await removeAlerts(gone);
     },
   },
   {
@@ -219,7 +206,7 @@ const logCommands: Command[] = [
     hidden: true,
     run: (raw) => {
       const e = argOf<{ entry: AlertLogEntry }>(raw).entry as AlertLogEntry | undefined;
-      if (e) return copyText([e.name || shortSymbol(e.symbol), e.message].filter(Boolean).join(' — ') || firedTitle(e));
+      if (e) return copyText([e.name || subjectOf(e), e.message, e.url].filter(Boolean).join(' — ') || firedTitle(e));
     },
   },
   {
@@ -247,6 +234,6 @@ const logCommands: Command[] = [
 ];
 
 export function registerAlerts(): () => void {
-  const off = [commands.register([...list, ...viewCommands, ...logCommands]), registerAlertMenus()];
+  const off = [commands.register([...list, ...viewCommands, ...logCommands, ...quietCommands, ...presetCommands]), registerAlertMenus(), registerQuietMenus(), registerPresetMenus(), presets.start()];
   return () => off.forEach((f) => f());
 }

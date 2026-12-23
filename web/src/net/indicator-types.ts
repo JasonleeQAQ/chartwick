@@ -346,6 +346,8 @@ export interface CandleResult extends Shown {
   wickColors?: Array<string | null>;
   borderColor?: string;
   borderColors?: Array<string | null>;
+  format?: string;
+  precision?: number;
 }
 
 export interface TableCell extends TextLook {

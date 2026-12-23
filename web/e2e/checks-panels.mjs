@@ -66,7 +66,47 @@ export const closeEditor = async (page) => {
 
 export const isBelow = () => document.querySelector('.dt-below') !== null && !document.querySelector('.dt-below').hidden;
 
+const chartsPref = () => window.__chartwick.store.get().prefs['markets.charts'] ?? { on: false, span: '3M', shape: 'line' };
+/** How the screener shows its result; put back as it was */
+const chartsCheck = plain(chartsPref, {
+  radio: true,
+  after: async (page, _item, before) => {
+    if ((await page.evaluate(chartsPref)).on !== before.on) await run(page, 'markets.charts');
+    await run(page, 'markets.chartsSpan', { span: before.span });
+    await run(page, 'markets.chartsShape', { shape: before.shape });
+    await page.waitForFunction(() => document.querySelector('.mk-grid:not(.busy) .mk-row'));
+  },
+});
+
+const displayPref = () => window.__chartwick.store.get().prefs['markets.display'] ?? {};
+/** What is shown of a row; put back as it was */
+const displayCheck = plain(displayPref, {
+  radio: true,
+  after: async (page, _item, before) => {
+    const shown = { logo: true, name: true, kind: false, currency: false, money: 'USD', ...before };
+    const now = { logo: true, name: true, kind: false, currency: false, money: 'USD', ...(await page.evaluate(displayPref)) };
+    for (const part of ['logo', 'name', 'kind', 'currency']) if (now[part] !== shown[part]) await run(page, 'markets.display', { part });
+    await run(page, 'markets.money', { money: shown.money });
+  },
+});
+
+const pref = (key) => new Function('', `return window.__chartwick.store.get().prefs['${key}'] ?? null`);
+export const forget = (key) => (page) => page.evaluate((k) => window.__chartwick.store.update((s) => { delete s.prefs[k]; }), key);
 export const checks = {
+  'markets.display': displayCheck,
+  'markets.money': displayCheck,
+  // What is typed there is in markets-conditions.
+  'markets.columnOwn': dialog(''),
+  'markets.charts': chartsCheck,
+  'markets.chartsSpan': chartsCheck,
+  'markets.chartsShape': chartsCheck,
+  // --- The two bars
+  'bar.hide': plain(pref('bars.top'), { after: forget('bars.top') }),
+  'bar.part': plain(() => [window.__chartwick.store.get().prefs['bars.top'] ?? [], window.__chartwick.store.get().prefs['bars.status'] ?? []], { after: async (p) => { await forget('bars.top')(p); await forget('bars.status')(p); } }),
+  'bar.all': plain(() => document.querySelectorAll('.bar-off[data-part]').length, { want: (_i, _b, now) => now === 0 }),
+  'bar.interval': plain(pref('intervals'), { after: forget('intervals') }),
+  'bar.intervals.reset': plain(pref('intervals'), { want: (_i, _b, now) => now === null }),
+  'bar.type': plain(pref('chartTypes'), { after: forget('chartTypes') }),
   ...chartChecks,
   // --- Watchlist
   'watchlist.open': plain(symbolNow, { before: (page) => page.evaluate(() => window.__chartwick.workspace.setSymbol('US:TEST')) }),
@@ -264,6 +304,7 @@ export const checks = {
   'pine.log.copyAll': copies((text) => text.split('\n').length > 1),
   'pine.log.bar': plain(() => window.__chartwick.chart().visibleTimeRange(), { before: (page) => run(page, 'chart.latest') }),
   'pine.log.line': plain(() => document.querySelector('.pine-position').textContent, { before: (page) => caret(page, 1) }),
+  'pine.log.ofLine': plain(() => document.querySelector('.pine-log-line')?.hidden, { want: (_i, _b, now) => now === false, after: (page) => page.click('.pine-log-line') }),
   'pine.log.clear': plain(() => document.querySelectorAll('.pine-row.log').length, { want: (_i, _b, now) => now === 0 }),
 };
 

@@ -2,7 +2,6 @@ package server
 
 import (
 	"net/http"
-	"strings"
 
 	"chartwick/internal/company"
 	"chartwick/internal/provider"
@@ -39,26 +38,14 @@ func (s *Server) routesCompany() {
 		return s.deps.Company.Filings(r.Context(), i.Symbol)
 	}))
 	s.handle("GET /api/company/coin", s.about(func(r *http.Request, i provider.Info) any {
-		return s.deps.Company.Coin(r.Context(), i.Symbol, coinOf(i))
+		return s.deps.Company.Coin(r.Context(), i.Symbol, company.CoinOf(i))
+	}))
+	s.handle("GET /api/company/chain", s.about(func(r *http.Request, i provider.Info) any {
+		return s.deps.Company.Network(r.Context(), i.Symbol, company.CoinOf(i))
 	}))
 	s.handle("GET /api/news", s.about(func(r *http.Request, i provider.Info) any {
-		return s.deps.Company.News(r.Context(), company.Subject{
-			Symbol: i.Symbol, Kind: i.Kind, Code: i.Code, Name: i.Name, Base: coinOf(i),
-		}, r.URL.Query().Get("lang") == "zh")
+		return s.deps.Company.News(r.Context(), company.SubjectOf(i), r.URL.Query().Get("lang") == "zh")
 	}))
-}
-
-// coinOf is BTC of BITSTAMP:BTCUSD, "" of what is no pair of a coin.
-func coinOf(i provider.Info) string {
-	if i.Kind != "crypto" {
-		return ""
-	}
-	static, err := provider.StaticInfo(i.Symbol) // a search may have given it another name
-	base, _, ok := strings.Cut(static.Name, " / ")
-	if err != nil || !ok {
-		return ""
-	}
-	return base
 }
 
 // about answers what is known of a symbol. As with the events, a source that

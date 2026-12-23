@@ -179,7 +179,7 @@ export function createPinePanel(host: HTMLElement): PanelInstance {
     runtime = null;
     text.open(source, doc.readOnly, at);
     if (doc.id) recentScripts.add(doc.id);
-    drawer.resetLogs();
+    drawer.log.reset();
     drawer.setCosts(null);
     store();
     draw();
@@ -264,7 +264,7 @@ export function createPinePanel(host: HTMLElement): PanelInstance {
       try {
         const r = await m.preview(source, doc.id, doc.name, profiling);
         if (!doc.id) previewed = true;
-        drawer.resetLogs();
+        drawer.log.reset();
         drawer.setCosts(profiling ? (r.profile ?? []) : null);
         text.showCosts(profiling ? (r.profile ?? []) : null);
         report = { ok: true, kind: report?.kind, version: report?.version, errors: [], warnings: r.warnings ?? [], inputs: r.inputs };
@@ -390,14 +390,17 @@ export function createPinePanel(host: HTMLElement): PanelInstance {
       const d = w ? definitionOf(text.text, w, text.cursor.line) : undefined;
       if (d) text.goTo(d.line, d.col + 1);
     },
+    get line() {
+      return text.cursor.line;
+    },
     goTo: (line, col) => text.goTo(line, col),
     reference(word) {
       if (word === undefined && !book.el.hidden) return book.close();
       book.open(word ?? null);
     },
     drawer: (tab) => drawer.show(tab),
-    logText: () => drawer.allLogs(),
-    clearLogs: () => drawer.clearLogs(),
+    log: drawer.log,
+    logText: drawer.log.text,
     get openTab() {
       return drawer.tab;
     },

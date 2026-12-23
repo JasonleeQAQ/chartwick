@@ -58,9 +58,13 @@ const (
 // Parts are all of them, in the order they are shown.
 var Parts = []string{Settings, Watchlists, Layouts, Alerts, Scripts, Templates, Notes, Portfolios}
 
+// alertTimes is the field with the times at which alerts may make noise, and
+// the id of its entry in a plan. It belongs to the alerts.
+const alertTimes = "alertTimes"
+
 var kindsOf = map[string][]string{
 	Layouts:    {"layout", "drawings", "misc"},
-	Templates:  {"drawing_template", "indicator_template", "chart_template", "screener"},
+	Templates:  {"drawing_template", "indicator_template", "chart_template", "screener", "newsflow", alertPreset},
 	Notes:      {"note"},
 	Portfolios: {"portfolio"},
 }
@@ -121,6 +125,7 @@ type visitor struct {
 	layout   func(active string) error
 	doc      func(document) error
 	alert    func(alerts.Saved) error
+	times    func(alerts.Quiet) error
 }
 
 // writer writes the file piece by piece: all drawings together may be larger
@@ -322,6 +327,9 @@ func read(r io.Reader, v visitor) error {
 			err = many(dec, in, noLimit, v.doc, damaged)
 		case Alerts:
 			err = many(dec, in, entryParts, v.alert, damaged)
+		case alertTimes:
+			in.left = maxSettings
+			err = single(dec, entryParts, v.times, damaged)
 		default:
 			err = single[json.RawMessage](dec, noLimit, nil, damaged)
 		}

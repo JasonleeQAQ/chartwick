@@ -27,6 +27,8 @@ interface Point {
 interface Model extends Values {
   style: Values;
   text: string;
+  /** What belongs to this one drawing, as its tool names it */
+  own: Values;
   points: Record<string, Point>;
   shift: { add: number; times: number; bars: number };
   vis: Record<string, { on: boolean; min: number; max: number }>;
@@ -35,12 +37,13 @@ interface Model extends Values {
 const MOST_POINTS = 20;
 
 /** The tools' options describe the style; here the style is one part of the whole. */
-const inside = (s: OptionSpec): OptionSpec => ({
+const within = (part: 'style' | 'own') => (s: OptionSpec): OptionSpec => ({
   ...s,
-  key: `style.${s.key}`,
-  when: s.when && ((v) => s.when?.(v.style as Values) ?? true),
-  disabled: s.disabled && ((v) => s.disabled?.(v.style as Values) ?? false),
+  key: `${part}.${s.key}`,
+  when: s.when && ((v) => s.when?.(v[part] as Values) ?? true),
+  disabled: s.disabled && ((v) => s.disabled?.(v[part] as Values) ?? false),
 });
+const inside = within('style');
 
 const shared = (list: Drawing[]): OptionSpec[] =>
   (tool(list[0].tool)?.props ?? []).filter((p) => list.every((d) => tool(d.tool)?.props.some((q) => q.key === p.key && q.kind === p.kind)));
@@ -107,10 +110,12 @@ export function openDrawingSettings(m: DrawingManager, ids: readonly string[], t
   const style = props.filter((p) => !isText(p) && p.group !== 'dr.inputs').map(inside);
   const text = props.filter(isText).map(inside);
   const writes = one && Boolean(def.text);
+  const own = one ? def.inputs?.(first, ctx) : undefined;
 
   const initial: Model = {
     style: styleOf<Values>(first),
     text: first.text ?? '',
+    own: own?.values ?? {},
     points: one ? readPoints(first, ctx) : {},
     shift: { add: 0, times: 1, bars: 0 },
     vis: readVis(first.visibility),
@@ -122,7 +127,7 @@ export function openDrawingSettings(m: DrawingManager, ids: readonly string[], t
     { key: 'shift.bars', label: 'dr.shift.bars', kind: 'int', group: 'dr.tab.shift' },
   ];
   const tabs: SettingsTab[] = [
-    { id: 'inputs', title: 'dr.tab.inputs', icon: 'settings', specs: inputs },
+    { id: 'inputs', title: 'dr.tab.inputs', icon: 'settings', specs: [...(own?.specs.map(within('own')) ?? []), ...(own ? inputs.map((p) => ({ ...p, group: 'dr.inputs.more' })) : inputs)] },
     { id: 'style', title: 'dr.tab.style', icon: 'pencil', specs: style },
     { id: 'text', title: 'dr.tab.text', icon: 'text-color', specs: [...(writes ? [{ key: 'text', label: 'dr.text', kind: 'textarea', rows: 4, placeholder: 'dr.text.hint' } as OptionSpec] : []), ...text] },
     { id: 'points', title: 'dr.tab.points', icon: 'crosshair', specs: one ? pointSpecs(first, m) : [] },
@@ -144,8 +149,9 @@ export function openDrawingSettings(m: DrawingManager, ids: readonly string[], t
         if (def.screen) return { t: (now.x ?? 0) / 100, p: (now.y ?? 0) / 100 };
         return { t: now.bar === was.bar ? a.t : ctx.timeAt(now.bar ?? 0), p: now.price ?? a.p };
       });
-      next = { ...next, points };
+      next = def.settle?.({ ...next, points }, ctx, false) ?? { ...next, points };
     }
+    if (own && !deepEqual(v.own, initial.own)) next = { ...next, ...own.apply(next, initial.own, v.own, ctx) };
     const { add, times, bars } = v.shift;
     if ((add || times !== 1 || bars) && !tool(d.tool)?.screen) {
       const own = m.context(d.pane) ?? ctx;
@@ -165,6 +171,7 @@ export function openDrawingSettings(m: DrawingManager, ids: readonly string[], t
     tabs,
     tab: tab ?? tabs[0].id,
     values: initial,
+    ...(own?.note ? { note: () => own.note } : {}),
     defaults: { ...initial, style: same ? deepMerge(def.defaults, userDefault(first.tool)) : initial.style, vis: fullVis(), shift: { add: 0, times: 1, bars: 0 } },
     footerExtra: same
       ? h(

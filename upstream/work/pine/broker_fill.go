@@ -98,7 +98,7 @@ func (st *strategyState) fillExit(e exitOrder, l lot, why int, qty, price float6
 }
 
 // filled is what follows a fill: the others of its group, the exits left of
-// nothing, and the script, where it runs again.
+// nothing.
 func (st *strategyState) filled(id string, side int, qty, price float64, comment, alert string, silent bool, group, oca string) {
 	action := "buy"
 	if side < 0 {
@@ -129,10 +129,7 @@ func (st *strategyState) filled(id string, side int, qty, price float64, comment
 	}
 	st.prune()
 	st.risk.fills++
-	if st.again != nil && st.reruns < 100 {
-		st.reruns++
-		st.again()
-	}
+	st.moved = true
 }
 
 // enter opens a lot, unless the account cannot carry it.

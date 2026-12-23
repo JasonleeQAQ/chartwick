@@ -12,6 +12,8 @@ export type MenuTarget =
   /** The "+" at the price scale */
   | 'chart.plus'
   | 'chart.event'
+  /** Several marks in one place; `data` gives them */
+  | 'chart.marks'
   | 'indicator'
   | 'legend.symbol'
   | 'legend.indicator'
@@ -28,6 +30,8 @@ export type MenuTarget =
   | 'replay.bar'
   | 'positionLine'
   | 'strategy'
+  /** The tester while there is no strategy */
+  | 'strategy.none'
   /** Arrow of a simulated order on the chart */
   | 'strategy.mark'
   | 'strategy.trade'
@@ -45,6 +49,8 @@ export type MenuTarget =
   | 'watchlist.pick'
   /** A list in the dialog of all lists */
   | 'watchlist.item'
+  /** A row of the hot lists in the bar at the right */
+  | 'hot.row'
   /** A value or a whole block of the symbol's details */
   | 'details.block'
   | 'objectTree.item'
@@ -56,13 +62,25 @@ export type MenuTarget =
   | 'pine.script'
   | 'pine.console'
   | 'pine.problem'
+  /** A table of a script: over the bars, and in the panel for what scripts write */
+  | 'script.table'
+  | 'script.output'
+  /** A script in that panel */
+  | 'script.tab'
   | 'alert.item'
   | 'alert.logRow'
   | 'alert.list'
+  /** The bell of the alerts: until when they are quiet; one of the times in the settings */
+  | 'alert.quiet'
+  | 'alert.span'
+  /** A saved set of what an alert does */
+  | 'alert.preset'
   /** A file on the server from before a restore */
   | 'backup.kept'
   /** A message under the bell */
   | 'notice'
+  /** What lies around them */
+  | 'notice.list'
   /** A signed-in device */
   | 'session'
   /** The key or the recovery codes of the two-step sign-in */
@@ -72,6 +90,21 @@ export type MenuTarget =
   /** A device that gets alerts without an open page */
   | 'push.device'
   | 'panel.tab'
+  /** A button of the top or the status bar, and the empty places of one */
+  | 'bar.part'
+  | 'bar'
+  /** A symbol found in the search */
+  | 'search.hit'
+  /** A stored set of indicators, in the menu of them */
+  | 'indicator.template'
+  /** Sell and Buy on the chart, and the quantity between them */
+  | 'paper.quick'
+  /** The columns of the volume */
+  | 'volume'
+  /** What lies around the rows of the tables of paper trading */
+  | 'paper.table'
+  /** A line between two charts */
+  | 'layout.divider'
   /** A price of the depth ladder, and what lies above its rows */
   | 'depth.row'
   | 'depth.head'
@@ -80,11 +113,19 @@ export type MenuTarget =
   | 'markets.header'
   /** A column of the Pine screener */
   | 'scan.header'
+  /** Its rows beside the chart, one or several */
+  | 'scan.row'
   /** The heading of a sector, and what lies between the tiles */
   | 'markets.heat'
+  /** Above the small charts of the screener */
+  | 'markets.charts'
   | 'markets.stocks'
   | 'markets.refresh'
+  /** A page of the markets where nothing else answers, and its name in the bar */
+  | 'markets.page'
   | 'markets.screen'
+  /** A screen as a button in the bar */
+  | 'markets.pin'
   | 'markets.list'
   | 'markets.group'
   /** An index, a future or a currency of the overview, and the head of its table */
@@ -98,6 +139,11 @@ export type MenuTarget =
   | 'calendar.event'
   | 'calendar.company'
   | 'calendar.list'
+  /** A headline, a saved set of filters, one filter, and the list of them */
+  | 'news.story'
+  | 'news.flow'
+  | 'news.filter'
+  | 'news.list'
   /** A country, a figure of a country, a step of the colours, the map or the table, and the picture over time */
   | 'economy.country'
   | 'economy.figure'
@@ -225,6 +271,7 @@ export const isItem = (x: ResolvedMenu[number]): x is ResolvedItem => typeof x =
 export class ContextMenus {
   private providers: Array<{ targets: MenuTarget[]; fn: MenuProvider; order: number }> = [];
   private renderer: MenuRenderer | null = null;
+  private readonly shapes = new Map<MenuTarget, (list: MenuSection[]) => MenuSection[]>();
 
   constructor(private readonly registry: CommandRegistry = defaultCommands) {}
 
@@ -244,6 +291,12 @@ export class ContextMenus {
     return () => {
       this.providers = this.providers.filter((p) => p !== entry);
     };
+  }
+
+  /** What the features offer for a target is put in order by `fn`, for menus that would be too long. */
+  shape(target: MenuTarget, fn: (list: MenuSection[]) => MenuSection[]): Unsub {
+    this.shapes.set(target, fn);
+    return () => void this.shapes.delete(target);
   }
 
   setRenderer(fn: MenuRenderer | null): void {
@@ -281,7 +334,8 @@ export class ContextMenus {
         else sections.set(s.id, { ...s });
       }
     }
-    return Array.from(sections.values()).sort((a, b) => a.order - b.order);
+    const all = Array.from(sections.values()).sort((a, b) => a.order - b.order);
+    return this.shapes.get(ctx.target)?.(all) ?? all;
   }
 
   /** Set while providers are still being loaded: a menu asked for by then opens once it has all its entries. */

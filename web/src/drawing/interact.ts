@@ -59,6 +59,8 @@ export class Interaction {
   private box: Box | null = null;
   /** Where the eraser was last */
   private erasing: PointerInfo | null = null;
+  /** Where the mouse is, or the last tap was: some drawings say something of that place */
+  private over: { pane: string; at: Pt; tapped?: { t: number; p: number } } | null = null;
   private readonly cutter: Cutter;
   /** The last press was ours, so its click must not select again. */
   private took = false;
@@ -412,12 +414,17 @@ export class Interaction {
     const hit = this.hitAt(p);
     const layer = this.m.layer(p.pane);
     if (layer) layer.touch = p.touch;
+    const ctx = p.touch ? this.m.context(p.pane) : null;
+    // After a tap the chart may be scrolled; the figures stay with their bar.
+    if (ctx) this.over = { pane: p.pane, at: { x: p.paneX, y: p.paneY }, tapped: { t: ctx.tf(p.paneX), p: ctx.p(p.paneY) } };
     if (!hit) session.select(null, []);
     else if (p.ctrl) this.m.toggle(hit.d.id);
     else this.m.select([hit.d.id]);
   }
 
   private hover(p: PointerInfo | null): string | null {
+    // A finger that is lifted leaves the chart: what the tap asked for stays.
+    if (p || !this.over?.tapped) this.over = p?.area === 'pane' ? { pane: p.pane, at: { x: p.paneX, y: p.paneY } } : null;
     if (session.tool) return null;
     const hit = p ? this.hitAt(p) : null;
     this.setHover(hit?.d.id ?? null);
@@ -462,8 +469,19 @@ export class Interaction {
     this.creator.clearRuler();
   }
 
+  /** What the drawing under the mouse, or the one that was tapped, says of that place */
+  private readout(pane: string, ctx: GeoCtx): Shape[] {
+    const { over } = this;
+    if (!over || over.pane !== pane || session.tool || this.dragging) return [];
+    const id = over.tapped ? this.m.selected[0] : this.m.hover;
+    const d = id ? this.m.get(id) : undefined;
+    const say = d && this.m.isShown(d) && d.pane === pane ? tool(d.tool)?.readout : undefined;
+    const at = over.tapped ? { x: ctx.xf(over.tapped.t), y: ctx.y(over.tapped.p) } : over.at;
+    return (d && say?.(d, ctx, at)) ?? [];
+  }
+
   overlay(pane: string, ctx: GeoCtx): { shapes: Shape[]; handles: Handle[] } {
-    const shapes: Shape[] = [];
+    const shapes: Shape[] = this.readout(pane, ctx);
     const { box, aim } = this;
     if (box?.pane === pane) shapes.push(rect(box.a, box.b, { fill: withAlpha(BLUE, 0.12), stroke: { color: BLUE, width: 1, dash: 'dashed' } }));
     const made = this.creator.overlay(pane, ctx);

@@ -85,7 +85,7 @@ class Notes {
     if (this.reading) return this.reading;
     const reading: Promise<void> = docs.list<Note>('note').then(
       (l) => {
-        if (this.reading !== reading) return;
+        if (this.reading !== reading) return this.load(); // begun anew meanwhile
         this.map = new Map(l.filter((d) => isNote(d.data)).map((d) => [d.id, { ...clean(d.data), updatedAt: d.updatedAt }]));
         this.loaded = true;
         this.events.emit('changed', undefined);
@@ -130,7 +130,9 @@ class Notes {
     if (trimmed || now.length > 0) {
       const note: Note = { symbol, text: trimmed, ...(now.length > 0 ? { pictures: now } : {}) };
       const d = await docs.put<Note>('note', id, note, {
-        merge: () => {
+        merge: (server) => {
+          // Only the answer to one's own was lost.
+          if (isNote(server) && server.text === note.text && same(clean(server).pictures ?? [], now)) return note;
           // Somebody else's came unseen: what is here is old.
           this.reading = null;
           this.loaded = false;

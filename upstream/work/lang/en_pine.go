@@ -5,8 +5,7 @@ import "maps"
 // What the Pine engine says.
 func init() {
 	maps.Copy(en, map[string]string{
-		"array.slice 取的这一段超出了原来的数组：它现在只有 %d 个元素": "the part of an array taken by array.slice is past the array's end: it has %d elements now",
-		"%s 是 %s，放不进 %s":                               "%s is %s, which does not go into %s",
+		"array.slice 取的这一段超出了原来的数组：它现在只有 %d 个元素":       "the part of an array taken by array.slice is past the array's end: it has %d elements now",
 		"%s 的类型要写成 %s<类型>(…)":                          "write the type of %s as %s<type>(…)",
 		"sort_field 只能用在自定义类型的数组上":                     "sort_field is for arrays of a type of the script's own",
 		"sort_field 要是 %s 的一个数值或文字字段":                  "sort_field must be a number or text field of %s",
@@ -84,7 +83,6 @@ func init() {
 		"%s：不认识周期 %s":                                        "%s: no timeframe %s",
 		"request.security_lower_tf 的周期 %s 要比图表的短":            "request.security_lower_tf: the timeframe %s must be shorter than the chart's",
 		"没有 %s 换 %s 的汇率":                                     "no exchange rate from %s to %s",
-		"%s 要有品种、周期和表达式":                                     "%s takes a symbol, a timeframe and an expression",
 		"脚本里的 request.* 太多了":                                 "the script has too many request.*",
 		"request.security 不能给出画的图形":                          "request.security cannot give a drawing",
 		"request.security_lower_tf 的表达式不能是数组":                "request.security_lower_tf's expression cannot be an array",

@@ -1,0 +1,28 @@
+//@id rwi
+//@name.en Random Walk Index
+//@name.zh 随机漫步指数
+//@short RWI
+//@category trend
+//@aliases RWI random walk index Poulos trend 随机 漫步 趋势
+//@desc.en How many times farther price has come than a random walk would have, upwards and downwards; above 1 it is a trend.
+//@desc.zh 价格走出的距离是随机漫步预期的多少倍，分向上和向下两条线，大于 1 表示有趋势。
+//@formula high = largest of (high - low[n])/(A(n)*sqrt(n)) for n = 2..14, low = largest of (high[n] - low)/(A(n)*sqrt(n)); A(n) = mean true range of the n bars before this one
+//@source E. M. Poulos, Of Trends and Random Walks, Stocks & Commodities (1991)
+//@version=6
+indicator("Random Walk Index", "RWI", format = format.price, precision = 2, max_bars_back = 300)
+least = input.int(2, "Shortest span", minval = 1, maxval = 200, step = 1)
+most = input.int(14, "Longest span", minval = 1, maxval = 200, step = 1, tooltip = "2 to 7 is meant for the short term, 8 to 64 for the long term.")
+range1 = ta.tr(true)
+float up = na
+float down = na
+float sum = 0
+if bar_index >= math.max(least, most)
+    for n = 1 to math.max(least, most)
+        sum += range1[n]
+        if n >= math.min(least, most) and sum > 0
+            step = sum / n * math.sqrt(n)
+            up := math.max(nz(up, -1e10), (high - low[n]) / step)
+            down := math.max(nz(down, -1e10), (high[n] - low) / step)
+hline(1, "One", color = #787b86, linestyle = hline.style_dashed)
+plot(up, "High", color = #26a69a, linewidth = 2)
+plot(down, "Low", color = #ef5350, linewidth = 2)

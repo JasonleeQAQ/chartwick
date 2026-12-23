@@ -600,6 +600,9 @@ export class Workspace implements ChartHost {
     return this.doc.sizes !== undefined;
   }
 
+  dividerMoved = (i: number): boolean => this.grid.moved(i);
+  resetDivider = (i: number): void => this.grid.reset(i);
+
   evenSizes(): void {
     this.setSizes(undefined);
     this.arrange();

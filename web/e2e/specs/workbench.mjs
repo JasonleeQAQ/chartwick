@@ -196,7 +196,7 @@ export default async function (t) {
     await run(page, 'app.lang.zh');
     await page.waitForFunction(() => document.documentElement.lang === 'zh-CN');
     await ready(page);
-    await page.waitForFunction(() => /[一-鿿]/.test(document.querySelector('.legend-row[data-row^="ind-"] .legend-title')?.textContent ?? ''));
+    await page.waitForFunction(() => /[一-鿿]/.test(document.querySelector('.legend-row')?.textContent ?? ''));
     await run(page, 'indicator.add');
     await page.waitForSelector('.ind-row');
     await page.keyboard.type('bollinger');

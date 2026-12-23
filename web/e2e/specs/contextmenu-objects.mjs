@@ -59,8 +59,8 @@ export default async function (t) {
   await page.waitForSelector('.cell-notice.error .chart-error-card');
   await t.step('indicators keep their names without bars', () =>
     page.waitForFunction(() => {
-      const text = document.body.innerText;
-      return text.includes('Relative Strength Index') && !text.includes('lib:');
+      const names = Array.from(document.querySelectorAll('.legend-row[data-row] .legend-title'), (e) => e.textContent);
+      return names.includes('RSI') && !document.body.innerText.includes('lib:');
     }, undefined, { timeout: 10_000 }));
   await t.shot(page, 'error-card');
   await every('layout.cell', on('.chart-error-title'), {

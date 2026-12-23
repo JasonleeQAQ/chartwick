@@ -18,6 +18,10 @@ export interface TreeItem {
   remove?: string;
   lock?: string;
   locked?: boolean;
+  /** Commands of Ctrl+C and Ctrl+X, for all that is chosen with it, and of Ctrl+V */
+  copy?: string;
+  cut?: string;
+  paste?: string;
   /** Double click */
   open?: string;
   select?(): void;
@@ -67,3 +71,51 @@ export const objectTree = {
   /** Set by the open panel: starts renaming in place; false when the line is not on screen. */
   rename: null as ((id: string) => boolean) | null,
 };
+
+/** Groups with what is in them below, those of a folded one left out; with `want` whatever matches, and all groups open. Groups in a circle are at the top. */
+export function arrangeTree(all: readonly TreeItem[], want: string, folded: ReadonlySet<string>): Array<TreeItem & { depth: number }> {
+  const groups = new Map(all.filter((i) => i.isGroup).map((i) => [i.id, i]));
+  const places = new Map(all.map((i, n) => [i, n]));
+  const lines = new Map(all.flatMap((i, n) => (i.isGroup ? [] : [[i.id, n] as const])));
+  /** A group stands where the first of its lines does. */
+  const at = new Map(all.map((i) => [i, i.isGroup ? (i.menu.ids ?? []).reduce((min, id) => Math.min(min, lines.get(id) ?? Infinity), Infinity) : (places.get(i) as number)]));
+  const inside = new Map<string | undefined, TreeItem[]>();
+  for (const i of all) {
+    const parent = i.group && groups.has(i.group) ? i.group : undefined;
+    const list = inside.get(parent);
+    if (list) list.push(i);
+    else inside.set(parent, [i]);
+  }
+  for (const list of inside.values()) list.sort((a, b) => ((at.get(a) as number) === at.get(b) ? 0 : (at.get(a) as number) - (at.get(b) as number)));
+  /** What matches, with every group around it */
+  const found = new Set<TreeItem>();
+  for (const i of all) {
+    if (!i.title.toLowerCase().includes(want)) continue;
+    for (let x: TreeItem | undefined = i; x && !found.has(x); x = x.group ? groups.get(x.group) : undefined) found.add(x);
+  }
+  const out: Array<TreeItem & { depth: number }> = [];
+  const seen = new Set<TreeItem>();
+  const level = (list: readonly TreeItem[], depth: number): void => {
+    for (const i of list) {
+      if (seen.has(i) || !found.has(i)) continue;
+      seen.add(i);
+      out.push({ ...i, depth });
+      if (i.isGroup && (want || !folded.has(i.id))) level(inside.get(i.id) ?? [], depth + 1);
+    }
+  };
+  level(inside.get(undefined) ?? [], 0);
+  // Whoever goes up from a group and comes back to it never came to the top.
+  const reached = new Set(inside.get(undefined));
+  for (const i of reached) if (i.isGroup) inside.get(i.id)?.forEach((x) => reached.add(x));
+  for (const start of groups.values()) {
+    if (reached.has(start)) continue;
+    const way = new Set<TreeItem>();
+    let x: TreeItem | undefined = start;
+    while (x && !way.has(x)) {
+      way.add(x);
+      x = x.group ? groups.get(x.group) : undefined;
+    }
+    if (x === start) level([start], 0);
+  }
+  return out;
+}

@@ -15,7 +15,7 @@ import { createPlot, legendOf } from '../strategy/plot';
 import { basisOf, endOf, firstExpiry, priced, strikesOf, volHint, worldOf, type Basis } from './basis';
 import { expiryText, greekText } from './chain';
 import { chains } from './data';
-import { legRow, type LegRow } from './legs';
+import { isTyped, keepTyped, legRow, type LegRow } from './legs';
 import { outcome, planned, PLANS, position, stepOf, type Leg, type PlanId, type Position, type World } from './model';
 import type { Part } from './part';
 import { emptyDraft, look, MOST_LEGS } from './state';
@@ -58,6 +58,7 @@ export function createPayoff(): Part {
       if (text === '' || good) look.draft({ [id]: text === '' || (id === 'vol' && v === 0) ? none : v });
       draw();
     } } });
+    keepTyped(input);
     const note = h('small', { class: 'opt-muted' });
     return { input, note, el: h('label', { class: 'opt-setting', tip: t(`opt.set.${id}.tip`) }, h('span', null, t(`opt.set.${id}`)), input, note) };
   };
@@ -164,7 +165,7 @@ export function createPayoff(): Part {
     const est = (): HTMLElement | null => (guessed(s) ? h('small', { class: 'opt-from', data: { from: 'estimate' } }, t('opt.from.estimate')) : null);
     const later = legs.some((l) => l.kind !== 'asset' && w.endOf(l.expiry) > p.end);
     const tile = (id: string, value: string, cls = '', note: string = ''): HTMLElement => h('div', { class: 'opt-tile', data: { fact: id } }, h('span', null, t(`opt.fact.${id}`)), h('b', { class: cls }, value), note ? h('small', { class: 'opt-muted' }, note) : null, est());
-    const share = (v: number): string => (p.cost > 0 ? t('opt.ofCost', { n: `${Math.round((100 * v) / p.cost)}%` }) : '');
+    const share = (v: number): string => (p.cost > 0 ? t('opt.ofCost', { n: `${v < 0 ? '−' : ''}${Math.abs(Math.round((100 * v) / p.cost))}%` }) : '');
     facts.replaceChildren(
       tile('most', o.most === null ? t('opt.unlimited') : `${money(o.most, true)} ${unit}`, 'up', o.most === null ? '' : share(o.most)),
       tile('least', o.least === null ? t('opt.unlimited') : `${money(o.least, true)} ${unit}`, 'down', o.least === null ? '' : share(o.least)),
@@ -222,9 +223,11 @@ export function createPayoff(): Part {
   };
   const moves = (s: Scene): Array<{ by: number; x: number; then: number; end: number }> => {
     const at = chosenTime(s);
+    // At the price of now a premium that is an estimate gives nothing but the rest of the arithmetic.
+    const clean = (v: number): number => (Math.abs(v) < 1e-8 * s.w.spot * s.w.size ? 0 : v);
     return MOVES.map((by) => {
       const x = s.w.spot * (1 + by / 100);
-      return { by, x, then: s.p.at(x, at, more), end: s.p.at(x, s.p.end) };
+      return { by, x, then: clean(s.p.at(x, at, more)), end: clean(s.p.at(x, s.p.end)) };
     });
   };
 
@@ -238,7 +241,7 @@ export function createPayoff(): Part {
     trouble.hidden = !failed && !(b && !s);
     setText(trouble, failed || (b && !s ? t('opt.symbol.none', { symbol: shortSymbol(d.symbol) }) : ''));
     const text = (el: HTMLInputElement, v: string, hint: string): void => {
-      el.value = v;
+      if (!isTyped(el)) el.value = v;
       el.placeholder = hint;
     };
     const say = (v: number): string => String(Number(v.toFixed(2)));

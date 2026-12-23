@@ -25,7 +25,7 @@ func (e *Engine) limitOf(req RunRequest) int {
 	if limit <= 0 {
 		limit = bars.DefaultLimit
 	}
-	if c := e.catalogMap[req.ID]; c != nil && req.From == 0 {
+	if c := e.entry(req.ID); c != nil && req.From == 0 {
 		limit = max(limit, c.bars)
 	}
 	return min(limit, e.maxBars)
@@ -136,6 +136,9 @@ func (e *Engine) runSeries(ctx context.Context, series provider.Series, barList 
 	}
 
 	limit := e.limitOf(req)
+	if n := script.CalcBars; n > 0 {
+		limit = min(limit, n)
+	}
 	key := runCacheKey{
 		scriptHash: scriptHash,
 		inputsHash: hashInputs(inputFloats, inputTexts) + sourceHash + req.Strategy.Key(),
@@ -202,7 +205,7 @@ func (e *Engine) runSeries(ctx context.Context, series provider.Series, barList 
 	}
 	env.Broker = broker
 	store := storeData{e: e, chart: series, replay: req.To > 0, end: end}
-	if c := e.catalogMap[dispID]; c != nil && c.lower && req.Source == "" {
+	if c := e.entry(dispID); c != nil && c.lower && req.Source == "" {
 		store.lower = &lowerSeen{}
 	}
 	data := pine.Requests{Data: store.forStrategy(env)}
@@ -249,6 +252,15 @@ func (e *Engine) runSeries(ctx context.Context, series provider.Series, barList 
 
 	outCopy := *built
 	return &outCopy, entry.prev, nil, nil
+}
+
+// calculated is what of list a script runs on: no more of the newest bars than
+// its calc_bars_count.
+func calculated(script *pine.Script, list []provider.Bar) []provider.Bar {
+	if n := script.CalcBars; n > 0 && len(list) > n {
+		return list[len(list)-n:]
+	}
+	return list
 }
 
 // visible is the range in view in milliseconds: all of bars when the page

@@ -13,6 +13,8 @@ import './text';
 import './measure';
 import './position';
 import './forecast';
+import './option';
+import './expected-move';
 import './volume';
 import './profile';
 import './symbols';

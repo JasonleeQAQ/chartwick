@@ -1,7 +1,8 @@
 import type { ChartController } from '../../chart/controller';
 import { shortSymbol } from '../../core/format';
 import { t } from '../../core/i18n';
-import { parseDateTime, toInputDateTime } from '../../core/time';
+import { toInputDateTime } from '../../core/time';
+import { parseDateTime } from '../../core/time-input';
 import { quotes } from '../../net/market';
 import { button, openDialog, promptDialog } from '../../ui/dialog';
 import { h, setText } from '../../ui/dom';

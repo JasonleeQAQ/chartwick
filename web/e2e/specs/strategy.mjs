@@ -32,6 +32,41 @@ async function download(page, click) {
   return { name: file.suggestedFilename(), data: Buffer.concat(chunks), text: Buffer.concat(chunks).toString('utf8') };
 }
 
+/** The trades as the file has them, one object for each: another way to the same numbers. */
+async function tradesOf(page) {
+  const { text } = await download(page, () => run(page, 'strategy.exportTrades'));
+  const cells = (l) => Array.from(l.matchAll(/("(?:[^"]|"")*"|[^,]*)(?:,|$)/g), (m) => m[1].replace(/^"|"$/g, '').replace(/""/g, '"'));
+  const [head, ...rows] = text.replace(/^\ufeff/, '').trim().split('\r\n').map(cells);
+  const col = (name) => head.findIndex((x) => x.startsWith(name));
+  const at = (x) => Date.parse(`${x.replace(' ', 'T')}Z`) / 1000;
+  return rows.map((r) => ({
+    no: Number(r[col('Trade')]), side: r[col('Side')], signal: r[col('Entry signal')], from: at(r[col('Entry time')]), open: r[col('Exit time')] === '', to: at(r[col('Exit time')]),
+    pnl: Number(r[col('Net P&L (USD')]), pct: Number(r[col('Net P&L (%')]), cum: Number(r[col('Cumulative P&L (USD')]), fee: Number(r[col('Commission')]),
+  }));
+}
+/** What the plot says at each of its places, asked with the arrow keys. */
+async function tips(page) {
+  const plot = page.locator('[data-panel="tester"] .st-plot');
+  await plot.evaluate((el) => el.blur());
+  await plot.focus();
+  const out = [];
+  for (let i = 0; i < 80; i++) {
+    await page.keyboard.press('ArrowRight');
+    const tip = await readTip(page);
+    if (out.at(-1)?.title === tip.title) return out;
+    out.push(tip);
+  }
+  throw new Error('a plot without an end');
+}
+const readTip = (page) =>
+  page.locator('[data-panel="tester"] .st-plot-tip').evaluate((el) => ({
+    title: el.querySelector('.st-plot-tip-title').textContent,
+    rows: Object.fromEntries(Array.from(el.querySelectorAll('.st-plot-tip-row'), (r) => [r.querySelector('span').textContent, r.querySelector('b').textContent])),
+  }));
+const sum = (list, of = (x) => x.pnl) => list.reduce((n, x) => n + of(x), 0);
+/** Two decimals are shown. */
+const close = (a, b, by = 0.011) => Math.abs(a - b) <= by;
+
 /** A step that fails does not keep the ones after it from being looked at. */
 export function steps(t) {
   const failed = [];
@@ -107,6 +142,73 @@ async function desktop(t, { step }) {
     t.ok(Math.abs(all - (await figure(page, 'all.grossProfit')) + Math.abs(await figure(page, 'all.grossLoss'))) < 0.02, 'gross profit less gross loss is not the net profit');
   });
 
+  await step('largest trades and the profit for the drawdown are those of the list', async () => {
+    const trades = (await tradesOf(page)).filter((x) => !x.open);
+    const [wins, losses] = [trades.filter((x) => x.pnl > 0), trades.filter((x) => x.pnl < 0)];
+    await openTab(page, 'analysis');
+    const best = Math.max(...wins.map((x) => x.pnl));
+    const worst = Math.min(...losses.map((x) => x.pnl));
+    t.ok(close(await figure(page, 'all.largestWin'), best), `largest win ${best}`);
+    t.ok(close(Math.abs(await figure(page, 'all.largestLoss')), -worst), `largest loss ${worst}`);
+    t.ok(close(await figure(page, 'all.largestWinShare'), (100 * best) / sum(wins)), 'its share of the gross profit');
+    t.ok(close(await figure(page, 'all.largestLossShare'), (100 * worst) / sum(losses)), 'its share of the gross loss');
+    await openTab(page, 'performance');
+    const [net, fall] = [await figure(page, 'all.netProfit'), await figure(page, 'all.maxDrawdown')];
+    t.ok(close(net, sum(trades), 0.02), `net profit ${net}, the trades make ${sum(trades)}`);
+    await openTab(page, 'ratios');
+    t.ok(close(await figure(page, 'all.netToDrawdown'), net / Math.abs(fall), 0.002), `net profit to drawdown is ${net} / ${fall}`);
+  });
+
+  await step('breakdown, distribution and times count the trades of the list', async () => {
+    const trades = (await tradesOf(page)).filter((x) => !x.open);
+    const won = (l) => l.filter((x) => x.pnl > 0);
+    const lost = (l) => l.filter((x) => x.pnl < 0);
+    await openTab(page, 'analysis');
+    const part = (id) => page.click(`[data-panel="tester"] [data-choice="${id}"]`);
+
+    await part('breakdown');
+    for (const [by, key] of [['side', (x) => x.side], ['signal', (x) => x.signal]]) {
+      await part(by);
+      const got = await tips(page);
+      t.equal(got.map((g) => g.title.toLowerCase()).sort(), [...new Set(trades.map((x) => key(x).toLowerCase()))].sort(), `parts by ${by}`);
+      for (const g of got) {
+        const own = trades.filter((x) => key(x).toLowerCase() === g.title.toLowerCase());
+        const [profit, loss, fee, net] = Object.values(g.rows).map(number);
+        t.ok(close(profit, sum(won(own))) && close(loss, sum(lost(own))) && close(fee, -sum(own, (x) => x.fee)) && close(net, sum(own)), `${by} ${g.title}: ${JSON.stringify(g.rows)}`);
+        t.ok(Object.values(g.rows)[4].startsWith(`${own.length} (`), `${by} ${g.title}: ${own.length} trades, not ${Object.values(g.rows)[4]}`);
+      }
+    }
+
+    await part('distribution');
+    const bins = (await tips(page)).map((g) => ({ edges: g.title.split(' … ').map(number), n: number(Object.values(g.rows)[0]) }));
+    t.equal(bins.reduce((n, b) => n + b.n, 0), trades.length, 'trades in all steps');
+    for (const [i, { edges: [from, to], n }] of bins.entries()) {
+      if (i > 0) t.equal(bins[i - 1].edges[1], from, 'a gap between two steps');
+      t.equal(n, trades.filter((x) => x.pct >= from - 1e-9 && (x.pct < to - 1e-9 || i === bins.length - 1)).length, `trades from ${from}% to ${to}%`);
+    }
+    const legend = await page.locator('[data-panel="tester"] .st-legend-item').allTextContents();
+    t.ok(legend[0].includes(` ${won(trades).length} (`) && legend[1].includes(` ${lost(trades).length} (`), `won and lost: ${legend.join(', ')}`);
+
+    await part('times');
+    const zone = 'America/New_York';
+    for (const [unit, name] of [['hour', { hour: '2-digit', hourCycle: 'h23' }], ['weekday', { weekday: 'short' }], ['month', { month: 'short' }]]) {
+      await part(unit);
+      const of = (x) => new Intl.DateTimeFormat('en-US', { ...name, timeZone: zone }).format(new Date(x.from * 1000));
+      const got = await tips(page);
+      t.equal(got.length, { hour: 24, weekday: 7, month: 12 }[unit], `places by ${unit}`);
+      for (const g of got) {
+        const own = trades.filter((x) => of(x) === g.title.replace(':00', ''));
+        const [w, l, net] = Object.values(g.rows).map(number);
+        t.ok(w === won(own).length && l === lost(own).length && close(net, sum(own)), `${g.title}: ${JSON.stringify(g.rows)} for ${won(own).length} won, ${lost(own).length} lost, ${sum(own)}`);
+      }
+      const best = got.reduce((a, b) => (number(b.rows['Net P&L']) > number(a.rows['Net P&L']) ? b : a));
+      const facts = await page.locator('[data-panel="tester"] .st-facts b').allTextContents();
+      t.ok(facts[0].startsWith(`${best.title} (`), `best is ${best.title}, not ${facts[0]}`);
+      const days = sum(trades, (x) => x.to - x.from) / trades.length / 86_400;
+      t.ok(close(number(facts[1]), days >= 1 ? days : days * 24, 0.051), `held for ${days} days, not ${facts[1]}`);
+    }
+  });
+
   await step('the unit, the axis and the curves', async () => {
     await openTab(page, 'overview');
     await page.click('[data-choice="percent"]');
@@ -114,19 +216,38 @@ async function desktop(t, { step }) {
     await page.locator('[data-toggle="excursions"]').check();
     await drawn(page);
     const plot = await page.locator('[data-panel="tester"] canvas').boundingBox();
-    await page.mouse.move(plot.x + plot.width / 2, plot.y + 60);
+    await page.mouse.move(plot.x + plot.width / 4, plot.y + 60);
     await t.shot(page, 'overview-trades');
-    await page.mouse.click(plot.x + plot.width / 2, plot.y + 60);
-    await page.waitForTimeout(400);
+    // What the curve says there is that trade, and a click goes to it.
+    const tip = await readTip(page);
+    const x = (await tradesOf(page)).find((e) => e.no === Number(/^#(\d+)/.exec(tip.title)?.[1]));
+    t.ok(x && tip.title.toLowerCase().startsWith(`#${x.no} ${x.side.toLowerCase()} · `), `the curve speaks of no trade: ${JSON.stringify(tip)}`);
+    t.ok(close(number(tip.rows['Net P&L'].split('(')[0]), x.pnl), `trade ${x.no} made ${x.pnl}: ${JSON.stringify(tip.rows)}`);
+    const start = await page.evaluate(() => { const m = window.__chartwick.chart().plugin('indicators'); return m.result(m.list()[0].key).strategy.config.initialCapital; });
+    t.ok(close(number(tip.rows.Equity.split('(')[0]), start + x.cum), `equity after trade ${x.no} is ${start + x.cum}: ${JSON.stringify(tip.rows)}`);
+    await run(page, 'chart.reset');
+    const inView = (sec) => { const r = window.__chartwick.chart().visibleTimeRange(); return r.from <= sec && sec <= r.to; };
+    t.ok(!(await page.evaluate(inView, x.from)), 'the trade is in view before the click');
+    await page.mouse.click(plot.x + plot.width / 4, plot.y + 60);
+    await until(page, inView, x.from);
     await t.shot(page, 'trade-from-curve');
+    await openTab(page, 'trades');
+    t.ok((await page.locator('.st-row.selected').first().textContent()).includes(`#${x.no}`), 'another trade is marked in the list');
+    await openTab(page, 'overview');
+    await run(page, 'chart.reset');
     await page.click('[data-choice="money"]');
     await page.click('[data-choice="time"]');
   });
 
   await step('a trade is found on the chart', async () => {
     await openTab(page, 'trades');
-    const first = page.locator('.st-row').first();
+    // The list stands where the trade chosen on the curve is: to its top first.
+    await page.evaluate(() => {
+      for (let el = document.querySelector('.st-row'); el && !el.classList.contains('strategy'); el = el.parentElement) el.scrollTop = 0;
+    });
     const n = (await orders(page))[0].trades;
+    const first = page.locator('.st-row').first();
+    await page.waitForFunction((no) => [`#${no}`, `#${no + 1}`].some((x) => document.querySelector('.st-row')?.textContent.includes(x)), n).catch(() => {});
     t.ok((await first.textContent()).includes(`#${n}`) || (await first.textContent()).includes(`#${n + 1}`), 'the newest trade is not on top');
     const was = await page.evaluate(() => window.__chartwick.chart().visibleBars());
     await page.click('.th-btn:text("Trade")');

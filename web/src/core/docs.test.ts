@@ -171,10 +171,35 @@ describe('document store client', () => {
     await vi.advanceTimersByTimeAsync(100);
     expect(await saved).toBe(true); // the note is still on screen, where its writer was told
 
+    // On its way when the page is to go, it counts: its window goes too.
+    server.put = () => new Promise((_, no) => setTimeout(() => no(new TypeError('no connection')), 50));
+    void store.put('note', 'c', { n: 1 }).catch(() => undefined);
+    const note = store.saved();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(await note).toBe(false);
+    server.put = put;
+
     server.gate = new Promise(() => undefined);
     void store.put('layout', 'b', { n: 1 });
     const hangs = store.saved();
     await vi.advanceTimersByTimeAsync(3100);
     expect(await hangs).toBe(false);
+  });
+
+  it('sends once more what failed, but not over what somebody else has stored since', async () => {
+    const { put } = server;
+    server.put = () => Promise.reject(new TypeError('no connection'));
+    for (const id of ['a', 'b']) void store.put('layout', id, { name: 'mine' }).catch(() => undefined);
+    await vi.runAllTimersAsync();
+    server.put = put;
+    server.docs.set('layout/b', { id: 'b', rev: 4, updatedAt: 2, data: { name: 'theirs' } });
+    const saved = store.saved();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await saved).toBe(true);
+    expect(server.docs.get('layout/a')?.data).toEqual({ name: 'mine' });
+    expect(server.docs.get('layout/b')?.data).toEqual({ name: 'theirs' });
+    const { puts } = server;
+    expect(await store.saved()).toBe(true);
+    expect(server.puts).toBe(puts);
   });
 });

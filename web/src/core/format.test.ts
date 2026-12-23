@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import './messages';
-import { formatCompactNames, formatFraction, formatPct, formatPrice, formatVolume, shortSymbol } from './format';
+import { formatFraction, formatPct, formatPrice, formatVolume, shortSymbol } from './format';
 
 describe('formatting', () => {
   it('formats prices, percents, volumes and symbols', () => {
@@ -25,17 +25,5 @@ describe('formatting', () => {
     expect(formatFraction(-0.001, 4)).toBe("0'0");
     expect(formatFraction(1234.999, 128)).toBe("1,235'000");
     expect(formatFraction(NaN, 8)).toBe('—');
-  });
-
-  it('formats the compact indicator summary for phones', () => {
-    expect(formatCompactNames([])).toBe('');
-    expect(
-      formatCompactNames([
-        { name: 'ST', visible: true },
-        { name: 'VWAP Stdev Bands v2', visible: true },
-        { name: 'RSI', visible: false },
-      ]),
-    ).toBe('ST · VWAP Stdev Ba… · RSI (off)');
-    expect(formatCompactNames([{ name: 'Exponential Moving Average', visible: true }])).toBe('Exponential Moving Average');
   });
 });

@@ -1,5 +1,5 @@
-import type { BarsQuery } from '../net/api';
-import { isAbort } from '../net/api';
+import type { BarsQuery } from '../net/api-first';
+import { isAbort } from '../net/api-first';
 import type { Bar, BarsResponse, Adj, Session, SymbolInfo, WSBarMsg } from '../net/types';
 import { intervalSeconds } from '../core/time';
 import { Disposer, type Unsub } from '../core/events';

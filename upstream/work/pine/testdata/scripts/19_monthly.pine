@@ -1,0 +1,26 @@
+//@version=6
+strategy("Monthly returns table", overlay = true, initial_capital = 10000, default_qty_type = strategy.percent_of_equity, default_qty_value = 50, margin_long = 50)
+// check
+if ta.rsi(close, 5) < 30
+    strategy.entry("L", strategy.long)
+if ta.rsi(close, 5) > 70
+    strategy.close("L")
+new_month = ta.change(time("M")) != 0
+new_day = timeframe.change("D")
+var days = array.new_float()
+var labels = array.new_string()
+var float begin = strategy.initial_capital
+if new_day and bar_index > 0
+    days.push(strategy.equity[1] / begin - 1)
+    labels.push(str.format("{0,date,MM/dd}", time[1]))
+    begin := strategy.equity[1]
+if barstate.islast
+    var table t = table.new(position.bottom_right, columns = 3, rows = 60, border_width = 1)
+    comp = 1.0
+    for [k, r] in days
+        comp *= 1 + r
+        t.cell(0, k, labels.get(k)), t.cell(1, k, str.tostring(100 * r, "0.00") + "%", bgcolor = r > 0 ? color.new(color.green, 100 - math.min(math.abs(r) * 5000, 80)) : color.new(color.red, 60))
+    eq(comp, begin / strategy.initial_capital, "days compound to the equity")
+    t.merge_cells(0, 50, 2, 50)
+    t.cell(0, 50, str.format("PF {0,number,#.##} DD {1,number,#.##}%", strategy.grossprofit / strategy.grossloss, strategy.max_drawdown_percent))
+plot(strategy.equity)

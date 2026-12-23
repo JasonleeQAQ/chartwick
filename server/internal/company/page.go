@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"chartwick/internal/events"
 	"chartwick/internal/fetch"
@@ -127,6 +128,7 @@ func (s *Service) Page(ctx context.Context, symbol, period string) Reply[Page] {
 type Filing struct {
 	Form  string `json:"form"`
 	Filed string `json:"filed"`
+	At    int64  `json:"at,omitempty"` // when the SEC took it, Unix seconds
 	Of    string `json:"of,omitempty"` // the end of the period, or the day of what is told
 	Title string `json:"title,omitempty"`
 	// Items are the numbers of what an 8-K tells: 2.02 are results.
@@ -159,7 +161,7 @@ var (
 // readFilings takes the columns in use out of the SEC's list; code is "" for a
 // company that has no symbol any more.
 func readFilings(r io.Reader, cik, code string) ([]Filing, error) {
-	columns := map[string][]string{"accessionNumber": nil, "filingDate": nil, "reportDate": nil, "form": nil, "items": nil, "primaryDocument": nil, "primaryDocDescription": nil}
+	columns := map[string][]string{"accessionNumber": nil, "filingDate": nil, "acceptanceDateTime": nil, "reportDate": nil, "form": nil, "items": nil, "primaryDocument": nil, "primaryDocDescription": nil}
 	dec := json.NewDecoder(r)
 	var skipped json.RawMessage
 	skip := func() error { skipped = skipped[:0]; return dec.Decode(&skipped) }
@@ -187,6 +189,9 @@ func readFilings(r io.Reader, cik, code string) ([]Filing, error) {
 					}
 					list, err := fetch.List[string](skipped, mostFilings)
 					columns[name] = list
+					if name == "acceptanceDateTime" { // it can be done without
+						return nil
+					}
 					return err
 				})
 			})
@@ -217,6 +222,9 @@ func readFilings(r io.Reader, cik, code string) ([]Filing, error) {
 			f.URL += doc
 		} else {
 			f.URL += number + "-index.htm"
+		}
+		if t, err := time.Parse(time.RFC3339, at("acceptanceDateTime", i)); err == nil && t.Unix() > 0 {
+			f.At = t.Unix()
 		}
 		if of := at("reportDate", i); isDate(of) {
 			f.Of = of

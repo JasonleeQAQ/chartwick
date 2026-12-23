@@ -48,6 +48,7 @@ export function propertySpecs(script: StrategyConfig): OptionSpec[] {
     { ...p('closeRule'), kind: 'select', choices: choices('closeRule', ['FIFO', 'ANY']), group: fills },
     { ...p('calcOnOrderFills'), kind: 'bool', group: when },
     { ...p('calcOnEveryTick'), kind: 'bool', group: when },
+    { ...p('calcOnEveryHistoryTick'), kind: 'bool', group: when },
   ];
 }
 

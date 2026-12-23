@@ -1,7 +1,10 @@
 import { docs } from '../../core/docs';
+import { t } from '../../core/i18n';
 import { store } from '../../core/store';
 import { workspace } from '../../layout/workspace';
 import { ApiError, CLIENT_ID, isAbort, request } from '../../net/api';
+import { toast } from '../../ui/toast';
+import './messages';
 
 export const PARTS = ['settings', 'watchlists', 'layouts', 'alerts', 'scripts', 'templates', 'notes', 'portfolios'] as const;
 export type Part = (typeof PARTS)[number];
@@ -50,13 +53,17 @@ export interface Options {
   name?: string;
 }
 
+/** A slow server gets more time than at signing out: nobody waits to leave. */
+const WAIT_MS = 15_000;
+
 const enc = encodeURIComponent;
 const post = <T>(url: string, body: unknown): Promise<T> => request<T>(url, { method: 'POST', body: JSON.stringify(body), headers: { 'X-Client-Id': CLIENT_ID } });
 
-/** Sends what still waits in this page, so that a file has it and an import comes after it. */
+/** Sends what still waits in this page, so that a file has it and an import comes after it. Says when it could not. */
 export async function settle(): Promise<void> {
   workspace.flush();
-  await Promise.all([store.saved(), docs.saved()]);
+  const sent = await Promise.all([store.saved(WAIT_MS), docs.saved(WAIT_MS)]);
+  if (!sent.every(Boolean)) toast({ title: t('backup.unsent'), kind: 'error', timeout: 0 });
 }
 
 async function file(url: string): Promise<Blob> {

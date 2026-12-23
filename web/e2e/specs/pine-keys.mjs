@@ -108,6 +108,8 @@ export default async function (t) {
   await t.step('find and replace, line at 80 characters, wrapping', async () => {
     await start([1, 1]);
     await page.keyboard.press('Control+Alt+f');
+    // The field gets the focus a frame later, and would take what is typed before.
+    await page.waitForSelector('.cm-search [name=replace]:focus');
     await page.fill('.cm-search [name=search]', 'aa');
     await page.fill('.cm-search [name=replace]', 'zz');
     await t.shot(page, 'replace');

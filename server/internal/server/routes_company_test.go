@@ -24,6 +24,9 @@ func (companies) Filings(context.Context, string) ([]company.Filing, error) {
 func (companies) Coins(context.Context) ([]company.Coin, error) {
 	return []company.Coin{{Code: "BTC", Name: "Bitcoin"}}, nil
 }
+func (companies) Chain(_ context.Context, code string) (company.Chain, error) {
+	return company.Chain{Code: code, Series: map[string]company.Days{"fees": {First: 20000, V: []float64{1, 2}}}}, nil
+}
 func (companies) News(_ context.Context, q company.Query) ([]company.Headline, error) {
 	return []company.Headline{{Title: q.Words}}, nil
 }
@@ -38,6 +41,7 @@ func TestCompanyRoutes(t *testing.T) {
 	for path, want := range map[string]string{
 		"/api/company/profile?symbol=US:MU": "US:MU ok MU ", "/api/company/financials?symbol=US:MU": "US:MU ok  USD",
 		"/api/company/coin?symbol=BITSTAMP:BTCUSD": "BITSTAMP:BTCUSD ok Bitcoin ", "/api/company/coin?symbol=US:MU": "US:MU none  ",
+		"/api/company/chain?symbol=BITSTAMP:BTCUSD": "BITSTAMP:BTCUSD ok  ", "/api/company/chain?symbol=US:MU": "US:MU none  ",
 		"/api/company/statements?symbol=US:MU&period=TTM": "US:MU ok  USD", "/api/company/statements?symbol=US:MU&period=FH": "US:MU none  ",
 		"/api/company/profile?symbol=BITSTAMP:BTCUSD": "BITSTAMP:BTCUSD none  ",
 		"/api/company/segments?symbol=US:MU&all=1":    "US:MU off  ", "/api/company/segments": " off  ",
@@ -51,7 +55,7 @@ func TestCompanyRoutes(t *testing.T) {
 	if s := env.call(t, cookie, "GET", "/api/news?symbol=BITSTAMP:BTCUSD&lang=zh", "", &news); s != 200 || len(news.Data) != 1 || news.Data[0].Title != "比特币" {
 		t.Errorf("%d %+v", s, news)
 	}
-	for _, p := range []string{"/api/company/profile", "/api/company/financials", "/api/company/statements", "/api/company/filings", "/api/company/segments", "/api/company/coin", "/api/news"} {
+	for _, p := range []string{"/api/company/profile", "/api/company/financials", "/api/company/statements", "/api/company/filings", "/api/company/segments", "/api/company/coin", "/api/company/chain", "/api/news"} {
 		if s := env.call(t, cookie, "GET", p+"?symbol=../x", "", nil); s != 400 {
 			t.Errorf("%s = %d", p, s)
 		}

@@ -136,6 +136,7 @@ export default async function (t) {
     const change = page.locator('.dialog:has(input[autocomplete="new-password"])');
     const fields = change.locator('.auth-label:visible input');
     await run(page, 'account.password');
+    await fields.nth(2).waitFor();
     t.equal(await fields.count(), 3, 'fields at first');
     for (const [n, v] of [PASSWORD, next, next].entries()) await fields.nth(n).fill(v);
     await page.keyboard.press('Enter');

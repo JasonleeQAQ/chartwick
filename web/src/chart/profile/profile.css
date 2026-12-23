@@ -1,0 +1,39 @@
+.own-sessions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+}
+
+.own-session {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.own-session-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.own-session-line .field.text,
+.own-session-line select.field {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
+/* On a phone the times are as wide as the line: the place goes under them. */
+.own-session-line select.field {
+  flex-basis: 90px;
+}
+
+.own-sessions > .btn {
+  align-self: flex-start;
+}

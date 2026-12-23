@@ -560,7 +560,7 @@ export class ChartController {
   setTheme(theme: Theme): void {
     if (theme === this.theme) return;
     this.theme = theme;
-    this.lwc.applyOptions(chartOptions(this.full, theme));
+    this.lwc.applyOptions(chartOptions(this.full, theme, this.lockedTime !== null));
     this.main.restyle();
     this.events.emit('theme', undefined);
   }
@@ -573,7 +573,7 @@ export class ChartController {
     this.state = { ...this.state, settings: patch };
     if (!patch) delete this.state.settings;
     this.root.style.setProperty('--canvas', next.canvas.color);
-    this.lwc.applyOptions(chartOptions(next, this.theme));
+    this.lwc.applyOptions(chartOptions(next, this.theme, this.lockedTime !== null));
     if (prev.scales.rightOffset !== next.scales.rightOffset) this.applyRightOffset();
     if (prev.symbol.timezone !== next.symbol.timezone) this.applyZone();
     if (prev.symbol.precision !== next.symbol.precision) this.syncTick();
@@ -669,6 +669,7 @@ export class ChartController {
 
   lockCrosshair(time: number | null): void {
     this.lockedTime = time;
+    this.lwc.applyOptions(chartOptions(this.full, this.theme, time !== null));
     if (time === null) this.syncCrosshair(null);
     else this.pinCrosshair(MAIN, this.lockedClose());
     this.events.emit('settings', undefined);

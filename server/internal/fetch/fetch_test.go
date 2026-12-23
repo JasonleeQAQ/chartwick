@@ -57,6 +57,9 @@ func TestAHostIsAskedPolitely(t *testing.T) {
 	if _, err := other.Get(ctx, "/away?secret", 9); err == nil || strings.Contains(err.Error(), "secret") {
 		t.Fatalf("a redirect to another host: %v", err)
 	}
+	if _, err := other.Get(ctx, "/ok", 9); !errors.Is(err, ErrResting) {
+		t.Fatalf("asked again after it: %v", err)
+	}
 	stopped, cancel := context.WithCancel(ctx)
 	cancel()
 	if _, err := New(srv.URL, 0, time.Hour).Get(stopped, "/ok", 9); !errors.Is(err, context.Canceled) {
@@ -90,4 +93,21 @@ func TestLateAnswersAreBorne(t *testing.T) {
 	late(true)
 	late(true)
 	late(false)
+}
+
+func TestRefusalsRestLonger(t *testing.T) {
+	h := New("http://127.0.0.1:1", 0, time.Hour)
+	for _, want := range []time.Duration{time.Hour, time.Hour} { // as it always was
+		h.refused()
+		if got := time.Until(h.down).Round(time.Minute); got != want {
+			t.Errorf("%v", got)
+		}
+	}
+	h.no, h.Most = 0, 5*time.Hour
+	for _, want := range []time.Duration{1, 2, 4, 5, 5} {
+		h.refused()
+		if got := time.Until(h.down).Round(time.Minute); got != want*time.Hour {
+			t.Errorf("%v, want %d hours", got, want)
+		}
+	}
 }

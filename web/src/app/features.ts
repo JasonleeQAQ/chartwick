@@ -1,13 +1,15 @@
 import '../chart/setup';
 import { registerChartPlugin } from '../chart/plugins';
 import { charts } from '../chart/host';
-import '../features/paper/icons';
+import '../features/news/icons';
 import '../features/strategy/icons';
 import { contextMenus } from '../core/contextmenu';
+import { registerDockedSettings } from '../indicators/docked-panel';
 import { IndicatorManager } from '../indicators/manager';
 import { workspace } from '../layout/workspace';
 import { indicatorApi } from '../net/market';
 import { panelEntry, panels, type PanelDef } from '../panels/registry';
+import { isPhone } from '../ui/dom';
 import { createWatchlistPanel } from '../panels/watchlist/panel';
 import { complete } from './complete';
 
@@ -53,6 +55,35 @@ export function registerFeatures(): () => void {
       create: later(async (host) => (await import('../panels/alerts/panel')).createAlertsPanel(host)),
     }),
     panels.register({
+      id: 'hot',
+      title: 'panel.hot',
+      icon: 'flame',
+      area: 'right',
+      spare: true,
+      order: 22,
+      create: later(async (host) => (await import('../features/markets/hot-panel')).createHotPanel(host)),
+    }),
+    panels.register({
+      id: 'scan',
+      title: 'scan.title',
+      icon: 'filter',
+      area: 'right',
+      movable: true,
+      width: 340,
+      spare: true,
+      order: 23,
+      create: later(async (host) => (await import('../features/markets/scan-panel')).createScanPanel(host)),
+    }),
+    panels.register({
+      id: 'calendar',
+      title: 'panel.calendar',
+      icon: 'calendar',
+      area: 'right',
+      spare: true,
+      order: 24,
+      create: later(async (host) => (await import('../features/world/today-panel')).createTodayPanel(host)),
+    }),
+    panels.register({
       id: 'objects',
       title: 'panel.objects',
       icon: 'layers',
@@ -69,6 +100,15 @@ export function registerFeatures(): () => void {
       spare: true,
       order: 40,
       create: later(async (host) => (await import('../chart/readout/panel')).createDataWindow(host)),
+    }),
+    panels.register({
+      id: 'news',
+      title: 'panel.news',
+      icon: 'newspaper',
+      area: 'right',
+      spare: true,
+      order: 42,
+      create: later(async (host) => (await import('../features/news/panel')).createNewsPanel(host)),
     }),
     panels.register({
       id: 'depth',
@@ -90,6 +130,17 @@ export function registerFeatures(): () => void {
       create: later(async (host) => (await import('../features/pine/panel')).createPinePanel(host)),
     }),
     panels.register({
+      id: 'output',
+      title: 'panel.output',
+      icon: 'table',
+      // A phone shows it as a sheet over the chart.
+      area: isPhone() ? 'right' : 'bottom',
+      movable: true,
+      spare: true,
+      order: 12,
+      create: later(async (host) => (await import('../features/output/panel')).createOutputPanel(host)),
+    }),
+    panels.register({
       id: 'tester',
       title: 'panel.tester',
       icon: 'strategy',
@@ -105,6 +156,7 @@ export function registerFeatures(): () => void {
       order: 20,
       create: later(async (host) => (await import('../features/paper/panel')).createPaperPanel(host)),
     }),
+    registerDockedSettings(),
     // From anything on the chart to its place in the list of objects; pointless while that list is open.
     contextMenus.register(['chart.empty', 'chart.series', 'legend.symbol', 'chart.pane', 'indicator', 'legend.indicator'], () => [
       { id: 'objects', order: 50, items: [panelEntry('objects')] },

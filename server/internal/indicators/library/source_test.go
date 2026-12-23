@@ -64,7 +64,7 @@ func (s source) Bars(_ context.Context, symbol, interval string, from, to int64,
 	group, isCOT := strings.CutPrefix(symbol, "COT:088691_")
 	k := int64(map[string]int{"NONCOMMERCIAL_NET": 20, "COMMERCIAL_NET": 21, "NONREPORTABLE_NET": 22}[group])
 	switch {
-	case symbol == "AMEX:SPY":
+	case symbol == "AMEX:SPY" || symbol == "TVC:SPX":
 		for _, b := range s.f.bars {
 			if draw(b.T, 5)%8 != 0 {
 				add(priceBar(b.T, 400+float64(draw(b.T, 6)%1000)/10, 400+float64(draw(b.T, 7)%1000)/10, 1000))
@@ -129,11 +129,26 @@ func (s source) economy(q pine.ValueQuery) (out []pine.Value) {
 	}
 }
 
+// coin has a number out of the figure's name and the day, out at 6:00 of the next.
+func (s source) coin(q pine.ValueQuery) (out []pine.Value) {
+	first := time.UnixMilli(s.f.bars[0].T).In(s.f.env.Loc)
+	for i := 0; ; i++ {
+		t := time.Date(first.Year(), first.Month(), first.Day()+i, 6, 0, 0, 0, s.f.env.Loc).UnixMilli()
+		if t > s.f.bars[len(s.f.bars)-1].T {
+			return out
+		}
+		out = append(out, pine.Value{T: t, V: float64(1000*len(q.Field) + i*i%97)})
+	}
+}
+
 // Values has the dividends and some figures of the statements of stock_1d: one each 91
 // days, from 10 (20 for the statements) days after the first bar's day.
 func (s source) Values(_ context.Context, q pine.ValueQuery) ([]pine.Value, error) {
 	if q.Kind == "economic" {
 		return s.economy(q), nil
+	}
+	if q.Kind == "financial" && strings.HasPrefix(q.Field, "COIN_") && q.Period == "D" {
+		return s.coin(q), nil
 	}
 	if s.f.name != "stock_1d" || q.Symbol != s.f.env.Ticker {
 		return nil, pine.ErrNoSource

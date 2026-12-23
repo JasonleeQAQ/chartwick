@@ -24,7 +24,8 @@ type HistoryQuery struct {
 // History returns q's bars, oldest first, and whether older ones that were
 // asked for are missing because of q.Max. What the cache has is taken from
 // there; the rest comes from the source page by page and is not kept, so a
-// long history does not push the charts' bars out.
+// long history does not push the charts' bars out. Of seconds there is what is
+// kept and one page of PageLimit, as for everybody who asks.
 func (s *Store) History(ctx context.Context, q HistoryQuery) (list []provider.Bar, cut bool, err error) {
 	if q.Loaded == nil {
 		q.Loaded = func(int) {}
@@ -36,6 +37,7 @@ func (s *Store) History(ctx context.Context, q HistoryQuery) (list []provider.Ba
 	}
 	pages := [][]provider.Bar{first.Bars} // the newest first
 	total, more := len(first.Bars), first.More
+	paged := !ofSeconds(q.Interval)
 	enough := func() bool {
 		if total >= q.Max || total == 0 {
 			return true
@@ -52,7 +54,7 @@ func (s *Store) History(ctx context.Context, q HistoryQuery) (list []provider.Ba
 		return before >= q.Before
 	}
 	q.Loaded(total)
-	for more && !enough() {
+	for paged && more && !enough() {
 		end := pages[len(pages)-1][0].T - 1
 		ask := min(historyPage, q.Max-total)
 		got, err := s.prov.Klines(ctx, q.Symbol, q.Interval, min(end, now), ask)

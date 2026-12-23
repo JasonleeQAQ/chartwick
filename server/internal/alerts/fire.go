@@ -34,25 +34,28 @@ func (m *Manager) fire(r *runner, h hit, now time.Time) firing {
 		a.Enabled, a.Stopped = false, StatusTriggered
 	}
 
-	f := facts{symbol: r.symbol, ticker: m.ticker(r.symbol), interval: a.TF, bar: h.bar, now: now, name: a.Name, plots: h.plots, at: h.at, order: h.order, parts: partNames(h.parts)}
+	f := facts{symbol: r.symbol, ticker: m.ticker(r.symbol), interval: a.TF, bar: h.bar, now: now, name: a.Name, plots: h.plots, at: h.at, order: h.order, parts: partNames(h.parts), event: h.event, figure: h.figure}
 	if info, err := provider.StaticInfo(r.symbol); err == nil {
 		f.currency = info.Currency
 		if info.Kind == "crypto" {
 			f.base = strings.TrimSuffix(info.Code, info.Currency)
 		}
 	}
-	template, final := a.Message, false
+	template, final, scripts := a.Message, false, false
 	switch {
 	case template != "":
 	case h.text != nil: // alert() has put its values in itself; other texts have placeholders
-		template, final = *h.text, r.conds[0].left.Type == SrcAlert
+		scripts = r.conds[0].left.Type == SrcAlert
+		template, final = *h.text, scripts
 	default:
 		template, final = m.describe(r, h), true
 	}
 	message, body, format := "", "", "text/plain; charset=utf-8"
 	if final {
 		message = cut(printable(template), maxRendered)
-		if body = message; looksJSON(body) {
+		// Only a script writes JSON of its own; a headline that looks like it is
+		// somebody else's.
+		if body = message; scripts && looksJSON(body) {
 			format = "application/json; charset=utf-8"
 		}
 	} else {
@@ -60,12 +63,13 @@ func (m *Manager) fire(r *runner, h hit, now time.Time) firing {
 		body, format = f.webhookBody(template)
 	}
 
+	notify, quiet := m.hush(a.Notify, now)
 	e := LogEntry{
 		ID: newID("ev"), AlertID: a.ID, Name: a.Name, Type: a.typeOf(), Symbol: r.symbol, TF: a.TF, Message: message,
 		Price: h.bar.C, Parts: partNames(h.parts), BarTime: h.bar.T / 1000, FiredAt: now.Unix(),
 		Kind: a.Kind, Condition: a.Conditions[0].Op, IndicatorID: a.Conditions[0].script(), PlotTitle: a.Legacy.PlotTitle,
 		Note:   cut(message, MaxNoteLen),
-		Notify: &Notify{Popup: a.Notify.Popup, Push: a.Notify.Push, Sound: a.Notify.Sound},
+		Notify: &Notify{Popup: notify.Popup, Push: notify.Push, Sound: notify.Sound}, Quiet: quiet,
 	}
 	if finite(h.value) {
 		v := h.value
@@ -80,8 +84,11 @@ func (m *Manager) fire(r *runner, h hit, now time.Time) firing {
 	if at, ok := a.moment(); ok {
 		e.DueAt, e.BarTime = at, at
 	}
+	if h.event != nil {
+		e.BarTime, e.URL = h.event.At, h.event.URL
+	}
 	out := firing{}
-	if w := a.Notify.Webhook; w != nil {
+	if w := notify.Webhook; w != nil {
 		e.Webhook = &WebhookResult{Status: webhookPending}
 		out.hook = &hookJob{entry: e.ID, url: w.URL, body: body, format: format}
 	}
@@ -119,6 +126,9 @@ func (m *Manager) write(e LogEntry) {
 
 // allDone is whether a has fired on all its symbols.
 func (m *Manager) allDone(a *Alert) bool {
+	if a.company() != nil {
+		return m.companyDone(a)
+	}
 	for _, symbol := range m.members[a.ID] {
 		if st := m.states[stateKey(a.ID, symbol)]; st == nil || !st.Done {
 			return false
@@ -153,6 +163,12 @@ func (m *Manager) describe(r *runner, h hit) string {
 	_, code, ok := strings.Cut(r.symbol, ":")
 	if !ok {
 		code = r.symbol
+	}
+	if h.event != nil {
+		return h.event.Text
+	}
+	if h.figure != nil {
+		return h.figure.text
 	}
 	if o := h.order; o != nil {
 		return code + ": " + o.Action + " " + formatNumber(o.Contracts) + " @ " + formatNumber(o.Price) +
@@ -208,6 +224,8 @@ func (m *Manager) operandName(o *Operand, code string) string {
 			return formatNumber(o.Drawing.Points[0].P)
 		}
 		return "drawing"
+	case SrcLevel:
+		return levelName(o)
 	}
 	if o.PlotTitle != "" {
 		return o.PlotTitle

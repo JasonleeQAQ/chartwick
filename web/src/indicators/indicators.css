@@ -127,11 +127,19 @@
 .ind-cats {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   gap: 6px;
   padding: 8px 14px;
-  overflow-x: auto;
   border-bottom: 1px solid var(--border);
-  scrollbar-width: none;
+}
+
+/* Their lines would take the room of the list. */
+@media (max-width: 640px) {
+  .ind-cats {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
 }
 
 .chip {
@@ -223,4 +231,74 @@
   box-shadow: var(--shadow);
   font-size: 13px;
   transform: translateX(-50%);
+}
+
+/* The same settings in the panel at the right, which is as narrow as a phone. */
+.dock-settings {
+  display: flex;
+  flex-direction: column;
+}
+
+.dock-settings .settings-body {
+  flex: 1;
+  flex-direction: column;
+  height: auto;
+}
+
+.dock-settings .settings-tabs {
+  width: 100%;
+  padding: 0 4px;
+  border-right: none;
+  border-bottom: 1px solid var(--border);
+}
+
+.dock-settings .settings-pane {
+  padding: 12px;
+}
+
+/* The look of a curve is five controls: under its name they need two lines and not three beside it. */
+.dock-settings .form-row:has(.form-controls > :nth-child(4)) {
+  grid-template-columns: 1fr;
+  gap: 4px;
+  padding: 6px 0;
+}
+
+.dock-settings .form-row:has(.form-controls > :nth-child(4)) .form-controls {
+  justify-content: flex-start;
+}
+
+.dock-settings .panel-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 28px;
+  border-radius: var(--radius);
+}
+
+.dock-settings .panel-title:hover:enabled {
+  background: var(--hover);
+}
+
+.dock-settings .panel-title .icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.dock-settings .panel-title:disabled .icon {
+  display: none;
+}
+
+.dock-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dock-settings [data-choose] {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  text-align: start;
 }

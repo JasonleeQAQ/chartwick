@@ -1,0 +1,35 @@
+//@version=6
+indicator("MTF trend table", overlay = true)
+// check
+string tf1 = input.timeframe("240", "First")
+string tf2 = input.timeframe("D", "Second")
+int len = input.int(5, "Length", minval = 1)
+type Frame
+    string tf
+    float ma
+    float rsi
+    bool up
+frame(string tf) =>
+    [m, r, c] = request.security(syminfo.tickerid, tf, [ta.ema(close, len), ta.rsi(close, 14), close])
+    Frame.new(tf, m, r, c > m)
+var table t = table.new(position.top_right, 3, 4, border_width = 1)
+Frame[] frames = array.from(frame(tf1), frame(tf2), frame("W"))
+if barstate.islast
+    t.cell(0, 0, "TF"), t.cell(1, 0, "EMA"), t.cell(2, 0, "RSI")
+    for [i, f] in frames
+        t.cell(0, i + 1, f.tf, bgcolor = f.up ? color.green : color.red)
+        t.cell(1, i + 1, str.tostring(f.ma, format.mintick))
+        t.cell(2, i + 1, str.tostring(f.rsi, "#.00"))
+        log.info("{0}: {1,number,#.##} {2}", f.tf, f.ma, f.up)
+dayHigh = request.security(syminfo.tickerid, "D", high[1], lookahead = barmerge.lookahead_on)
+plot(dayHigh, "PDH", style = plot.style_stepline)
+// own reckoning of the day's high
+var float h = na
+var float ph = na
+if timeframe.change("D")
+    ph := h
+    h := high
+else
+    h := math.max(h, high)
+if bar_index > 30
+    eq(dayHigh, ph, "previous day's high")

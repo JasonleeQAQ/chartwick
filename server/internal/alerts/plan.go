@@ -42,7 +42,7 @@ type condPlan struct {
 // A source is an operand with the run of the script it reads.
 type source struct {
 	*Operand
-	run string // key of view.runs
+	run string // key of view.runs, or of view.levels
 }
 
 // runState is how far the judging of a runner has got. It is kept on disk, so
@@ -82,6 +82,7 @@ type said struct {
 type job struct {
 	series provider.Series
 	req    indicators.RunRequest
+	level  *levelJob // instead of a script
 }
 
 // A group is what is judged on one row of bars.
@@ -89,6 +90,7 @@ type group struct {
 	series  provider.Series
 	runners []*runner
 	jobs    map[string]job
+	levels  map[string]levelJob
 	depth   int   // bars wanted
 	anchor  int64 // the first point of its lines, Unix ms, 0 for none
 	closes  bool  // something waits for bars to be complete
@@ -118,6 +120,7 @@ func (m *Manager) plan(a *Alert, symbol string) (*runner, map[string]job, *Probl
 				return nil, nil, &Problem{Code: ErrNoData, Message: err.Error()}
 			}
 		}
+		var failed error
 		src := func(o *Operand) *source {
 			if o == nil {
 				return nil
@@ -130,12 +133,23 @@ func (m *Manager) plan(a *Alert, symbol string) (*runner, map[string]job, *Probl
 					Symbol: on.Symbol, TF: on.TF, Session: on.Session, Adj: on.Adj, ID: o.IndicatorID, Inputs: o.Inputs, Strategy: o.Strategy, Limit: runBars, Theme: "dark",
 				}}
 			}
+			if o.Type == SrcLevel {
+				key, j, err := m.levelJobOf(a, symbol, o)
+				if err != nil {
+					failed = err
+				}
+				s.run, quotes = key, false
+				jobs[key] = job{series: j.series, level: &j}
+			}
 			if o.IndicatorID != "" || o.Field != "" || o.Drawing != nil && !o.Drawing.fixed() {
 				quotes = false
 			}
 			return s
 		}
 		p := condPlan{op: c.Op, bars: c.Bars, left: src(&c.Left), right: src(c.Right), right2: src(c.Right2), event: isEvent(c.Op), plan: c.plan()}
+		if failed != nil {
+			return nil, nil, &Problem{Code: ErrNoData, Message: failed.Error()}
+		}
 		if isMoving(c.Op) {
 			quotes = false
 		}
@@ -190,12 +204,25 @@ func (m *Manager) rebuild() {
 			}
 			continue
 		}
+		if e := a.event(); e != nil { // eventClock looks after it
+			if e.Flow == "" {
+				symbols, problem := m.symbolsOf(a)
+				if problem != nil {
+					m.problems[a.ID] = problem
+				}
+				m.members[a.ID] = symbols
+			}
+			continue
+		}
 		symbols, problem := m.symbolsOf(a)
 		if problem != nil {
 			m.problems[a.ID] = problem
 			continue
 		}
 		m.members[a.ID] = symbols
+		if a.company() != nil { // figureClock looks after it
+			continue
+		}
 		for _, symbol := range symbols {
 			key := stateKey(a.ID, symbol)
 			used[key] = true
@@ -279,11 +306,15 @@ func (m *Manager) enter(r *runner, jobs map[string]job) {
 	}
 	g := m.groups[r.series]
 	if g == nil {
-		g = &group{series: r.series, jobs: map[string]job{}, depth: plainBars}
+		g = &group{series: r.series, jobs: map[string]job{}, levels: map[string]levelJob{}, depth: plainBars}
 		m.groups[r.series] = g
 	}
 	g.runners = append(g.runners, r)
 	for k, j := range jobs {
+		if j.level != nil {
+			g.levels[k] = *j.level
+			continue
+		}
 		g.jobs[k] = j
 		if m.ind != nil {
 			g.depth = max(g.depth, m.ind.LiveBars(j.req))

@@ -3,6 +3,7 @@ import { defineConfig } from 'vitest/config';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
+import { textsApart, TEXTS } from './texts-apart';
 
 const COMPRESS_EXTS = new Set(['.js', '.css', '.html', '.svg', '.json']);
 
@@ -46,9 +47,13 @@ function precompressPlugin(): Plugin {
   };
 }
 
-/** A device that changes its network drops the requests under way: every import() is tried once more before it fails. */
+/**
+ * A device that changes its network drops the requests under way: every import() is tried once more before it fails.
+ * What leans on app/later.ts needs its texts too, which come apart from it (texts-apart.ts).
+ */
 function secondTry(): Plugin {
   const from = 'return baseModule().catch(handlePreloadError)';
+  const texts = '.then((m) => (deps?.some((d) => d.includes("/later-")) ? textsUnderWay().then(() => m) : m))';
   return {
     name: 'second-try',
     apply: 'build',
@@ -56,52 +61,60 @@ function secondTry(): Plugin {
       if (id !== '\0vite/preload-helper.js') return null;
       if (!code.includes(from)) this.error('The code Vite puts around import() has changed: see secondTry() in vite.config.ts');
       return {
-        code: code.replace(from, 'return baseModule().catch(() => new Promise((ok) => setTimeout(ok, 400)).then(baseModule)).catch(handlePreloadError)'),
+        code: `import { textsUnderWay } from '/src/core/texts.ts';\n${code.replace(from, `return baseModule().catch(() => new Promise((ok) => setTimeout(ok, 400)).then(baseModule))${texts}.catch(handlePreloadError)`)}`,
         map: null,
       };
     },
   };
 }
 
+const STEPS = [
+  ['lightweight-charts', '/node_modules/lightweight-charts/'],
+  ['index', '/src/main.ts'],
+  ['boot', '/src/app/boot.ts'],
+  // May be needed before the charts, see typesFor
+  ['types', '/src/chart/types/more.ts'],
+  // For signing in, too, where nothing else is loaded
+  ['dialog', '/src/ui/dialog.ts'],
+  ['later', '/src/app/later.ts'],
+] as const;
+
+export interface Graph {
+  getModuleIds(): Iterable<string>;
+  getModuleInfo(id: string): { importedIds: readonly string[] } | null;
+}
+
+/** The step each module belongs to: the first that needs it. Not in it: what is loaded at first use. */
+function stepsOf(graph: Graph): Map<string, string> {
+  const partOf = new Map<string, string>();
+  const ids = [...graph.getModuleIds()];
+  for (const [name, file] of STEPS) {
+    const add = (m: string): void => {
+      if (partOf.has(m)) return;
+      partOf.set(m, name);
+      graph.getModuleInfo(m)?.importedIds.forEach(add);
+    };
+    ids.filter((x) => (file.endsWith('/') ? x.includes(file) : x.endsWith(file))).forEach(add);
+  }
+  return partOf;
+}
+
 /**
  * One file for each of the steps the page is loaded in: Rollup alone would cut out every module that a dialog
- * shares with them, and make 45 requests of the second step. A module belongs to the first step that needs it.
+ * shares with them, and make 45 requests of the second step.
  */
-function parts(): (id: string, graph: { getModuleIds(): Iterable<string>; getModuleInfo(id: string): { importedIds: readonly string[] } | null }) => string | undefined {
-  const STEPS = [
-    ['lightweight-charts', '/node_modules/lightweight-charts/'],
-    ['index', '/src/main.ts'],
-    ['boot', '/src/app/boot.ts'],
-    // May be needed before the charts, see typesFor
-    ['types', '/src/chart/types/more.ts'],
-    // For signing in, too, where nothing else is loaded
-    ['dialog', '/src/ui/dialog.ts'],
-    ['later', '/src/app/later.ts'],
-  ] as const;
+function parts(): (id: string, graph: Graph) => string | undefined {
   let partOf: Map<string, string> | null = null;
-  return (id, graph) => {
-    if (!partOf) {
-      partOf = new Map();
-      const ids = [...graph.getModuleIds()];
-      for (const [name, file] of STEPS) {
-        const add = (m: string): void => {
-          if (partOf?.has(m)) return;
-          partOf?.set(m, name);
-          graph.getModuleInfo(m)?.importedIds.forEach(add);
-        };
-        ids.filter((x) => (file.endsWith('/') ? x.includes(file) : x.endsWith(file))).forEach(add);
-      }
-    }
-    return partOf.get(id);
-  };
+  return (id, graph) => (partOf ??= stepsOf(graph)).get(id);
 }
 
 /** Most the browser may have to load before the first chart shows, without the chart library: gzip, in bytes. */
-const FIRST_SCREEN_LIMIT = 100_000;
+const FIRST_SCREEN_LIMIT = 90_000;
 
 /**
  * Fails the build when the first screen gets too heavy: index.html's script, src/app/boot.ts and all
- * they import statically. Load what the first picture can do without from src/app/later.ts or with import().
+ * they import statically, and their texts in the language that takes more. Load what the first picture can do
+ * without from src/app/later.ts or with import().
  */
 function firstScreenBudget(): Plugin {
   return {
@@ -110,15 +123,19 @@ function firstScreenBudget(): Plugin {
     enforce: 'post',
     generateBundle(_, bundle) {
       const chunks = Object.values(bundle).filter((c) => c.type === 'chunk');
-      const wanted = chunks.filter((c) => c.isEntry || c.moduleIds.some((id) => id.endsWith('/src/app/boot.ts')));
-      if (wanted.length < 2) this.error('First screen: the chunk of src/app/boot.ts is not there. Has it moved?');
+      // Vite writes the entry into index.html when it has nothing but an import of the first.
+      const wanted = ['/src/main.ts', '/src/app/boot.ts'].map((file) => chunks.find((c) => c.moduleIds.some((id) => id.endsWith(file))) ?? this.error(`First screen: the chunk of ${file} is not there. Has it moved?`));
       for (const c of wanted) {
         for (const file of c.imports) {
           const next = chunks.find((x) => x.fileName === file);
           if (next && !wanted.includes(next) && next.name !== 'lightweight-charts') wanted.push(next);
         }
       }
-      const sizes = wanted.map((c) => ({ name: c.name, size: gzipSync(c.code, { level: 9 }).length }));
+      const gz = (x: string | Uint8Array): number => gzipSync(x, { level: 9 }).length;
+      const sizes = wanted.map((c) => ({ name: c.name, size: gz(c.code) }));
+      const texts = Object.values(bundle).flatMap((c) => (c.type === 'asset' && c.names.some((n) => n.startsWith(`${TEXTS}-first-`)) ? [gz(c.source)] : []));
+      if (texts.length !== 2) this.error('First screen: its texts are not there, see texts-apart.ts');
+      sizes.push({ name: 'texts', size: Math.max(...texts) });
       const total = sizes.reduce((sum, c) => sum + c.size, 0);
       const kb = (n: number) => (n / 1000).toFixed(1);
       const text = `First screen: ${kb(total)} of ${kb(FIRST_SCREEN_LIMIT)} kB gzip (${sizes.map((c) => `${c.name} ${kb(c.size)}`).join(', ')})`;
@@ -134,7 +151,7 @@ function firstScreenBudget(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [secondTry(), firstScreenBudget(), precompressPlugin()],
+  plugins: [secondTry(), textsApart(stepsOf), firstScreenBudget(), precompressPlugin()],
   test: { setupFiles: ['src/test-setup.ts'] },
   server: {
     port: 5173,
@@ -146,6 +163,8 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: false,
+    // Browsers from before 2023 do without the preloading.
+    modulePreload: { polyfill: false },
     // Of the logos only those that are seen are loaded; small ones would else be part of the script.
     assetsInlineLimit: (file) => (file.includes('/ui/logos/') ? false : undefined),
     rollupOptions: {

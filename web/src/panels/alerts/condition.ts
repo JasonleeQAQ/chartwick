@@ -1,24 +1,32 @@
 import type { ChartController } from '../../chart/controller';
 import { t } from '../../core/i18n';
-import { INTERVAL_GROUPS } from '../../core/time';
+import { INTERVAL_GROUPS } from '../../core/time-input';
 import { changedInputs, inputOption } from '../../indicators/inputs-tab';
-import type { AlertCondition, AlertOp, AlertOperand } from '../../net/types';
+import type { AlertCondition, AlertLevels, AlertOp, AlertOperand } from '../../net/types';
 import { settingsDialog } from '../../ui/dialog';
 import { h, type Child } from '../../ui/dom';
 import { icon } from '../../ui/icons';
 import type { Values } from '../../ui/options';
 import { numberField, plain, select, type Choice, type ChoiceGroup } from './controls';
+import { isCompany } from './company';
+import type { CompanyBook } from './company-facts';
+import { companyWhat, companyWith } from './company-form';
 import { changeOp, MOST_BARS, needsBars, ofScript, opsFor, scriptOf, settle, sourceKey, speaks } from './draft';
+import { eventLines } from './event';
 import { momentLine } from './moment';
 import { fibLevels, twoSided } from './drawings';
 import { isFacts, type FactsState } from './facts';
 import { indicatorName, isChannel, isMoving, planOf, timeOf } from './format';
+import { isLevel, levelInputs, whenText, withLevel, type LevelKind } from './level-text';
+import { kindsOf, valueText } from './profile-level';
 import type { Source, SourceGroup } from './sources';
 
 export interface ConditionHost {
   chart: ChartController | null;
   sources(): SourceGroup[];
   facts(o: AlertOperand, tf?: string): FactsState;
+  /** Where the levels of a profile are; null while that is not known */
+  levels(o: AlertOperand): AlertLevels | null;
   /** Something to compare with when nothing is known better */
   price(): number;
   /** Interval of the alert, for conditions with their own */
@@ -26,6 +34,9 @@ export interface ConditionHost {
   count(): number;
   /** Is it for a whole list? */
   many(): boolean;
+  /** What is known of the company of `sample`, whose figures stand for those of a list */
+  company: CompanyBook;
+  sample(): string;
   /** Draws the form anew, unless `quiet`: then the field in use keeps its focus and caret. */
   change(c: AlertCondition, quiet?: boolean): void;
   remove?(): void;
@@ -42,9 +53,11 @@ export function conditionRows(x: ConditionHost, c: AlertCondition, n: number): H
     const o = c[part] ?? { type: 'value' as const };
     const joined = x.count() > 1;
     const fits = (s: Source): boolean => {
-      if (part === 'left') return !s.key.startsWith('drawing:');
-      if (s.key === 'time' || (s.key === 'price' && c.left.type === 'price')) return false;
+      if (part === 'left') return !/^(drawing|level):/.test(s.key);
+      if (s.key.startsWith('level:') && (c.left.type !== 'price' || x.many())) return false;
+      if (s.key === 'time' || s.key.startsWith('event:') || (s.key === 'price' && c.left.type === 'price')) return false;
       const side = s.make();
+      if (isCompany(side)) return false;
       if (planOf(side)) return part === 'right' && c.left.type === 'price' && !joined;
       return timeOf(side) === null;
     };
@@ -52,7 +65,7 @@ export function conditionRows(x: ConditionHost, c: AlertCondition, n: number): H
       .sources()
       .map((g) => ({
         label: g.label,
-        items: g.items.filter(fits).map((s): Choice => ({ value: s.key, label: s.label, disabled: s.key === 'time' && (joined || x.many()) })),
+        items: g.items.filter(fits).map((s): Choice => ({ value: s.key, label: s.label, disabled: (s.key === 'time' && (joined || x.many())) || ((s.key.startsWith('event:') || isCompany(s.make())) && joined) })),
       }))
       .filter((g) => g.items.length > 0);
     if (part !== 'left') {
@@ -64,7 +77,7 @@ export function conditionRows(x: ConditionHost, c: AlertCondition, n: number): H
       if (part === 'left') {
         const left = made ?? { type: 'price' as const };
         // A price says nothing about an indicator, nor the other way round: the value is set again from what is watched now.
-        const keep = c.right?.type !== 'value' || isMoving(c.op);
+        const keep = (c.right?.type !== 'value' || isMoving(c.op)) && !isCompany(left) && !isCompany(c.left);
         return x.change({ ...c, left, right: keep ? c.right : undefined, right2: keep ? c.right2 : undefined });
       }
       const same = ofScript(c.left) && key === sourceKey(c.left) ? { type: 'plot' as const, ...scriptOf(c.left) } : undefined;
@@ -75,7 +88,7 @@ export function conditionRows(x: ConditionHost, c: AlertCondition, n: number): H
   /** Which plot, price, edge or level of the source. */
   const detail = (part: 'left' | 'right' | 'right2'): Child => {
     const o = c[part];
-    if (!o || o.type === 'time' || (part === 'left' && planOf(c.right))) return null;
+    if (!o || o.type === 'time' || o.type === 'event' || isCompany(o) || (part === 'left' && planOf(c.right))) return null;
     const set = (v: AlertOperand): void => put({ ...c, [part]: v });
     if (o.type === 'value') {
       return numberField(name(`${part}.value`), t('alert.src.value'), o.value, (value) => x.change({ ...c, [part]: { type: 'value', value } }, true), { cls: 'wide' });
@@ -85,6 +98,7 @@ export function conditionRows(x: ConditionHost, c: AlertCondition, n: number): H
       return select(name(`${part}.field`), t('alert.src.price'), plain(fields), o.field ?? 'close', (f) => set({ type: 'price', ...(f === 'close' ? {} : { field: f as 'open' }) }));
     }
     if (o.type === 'drawing') return drawingDetail(part, o);
+    if (isLevel(o)) return levelDetail(part, o);
     const facts = x.facts(o, c.tf);
     if (facts === 'loading') return text(t('common.loading'));
     if (!isFacts(facts)) return h('span', { class: 'alert-bad' }, t('alert.plots.failed', { error: facts.error }));
@@ -136,6 +150,18 @@ export function conditionRows(x: ConditionHost, c: AlertCondition, n: number): H
     return select(name(`${part}.edge`), t('alert.f.edge'), plain(edges), d.edge ?? '', (v) => set({ edge: (v || undefined) as 'upper' | undefined }));
   };
 
+  /** Which level of the profile, with its price now, and of which period. */
+  const levelDetail = (part: 'left' | 'right' | 'right2', o: AlertOperand): Child => {
+    const now = x.levels(o);
+    const i = levelInputs(o);
+    const set = (p: Partial<typeof i>): void => put({ ...c, [part]: withLevel(o, p) });
+    const kinds = kindsOf(o).map((k) => ({ value: k, label: `${t(`profile.level.${k}`)} ${valueText(now, k)}`.trim() }));
+    return [
+      select(name(`${part}.back`), t('alert.f.when'), plain([0, 1].map((n) => ({ value: String(n), label: whenText(o, n) }))), String(i.back ?? 0), (v) => set({ back: Number(v) })),
+      select(name(`${part}.level`), t('alert.f.level'), plain(kinds), i.level, (v) => set({ level: v as LevelKind }), 'grow'),
+    ];
+  };
+
   /** The inputs of the script that is watched, as in its own settings. */
   const inputsButton = (part: 'left' | 'right' | 'right2'): Child => {
     const o = c[part];
@@ -183,6 +209,8 @@ export function conditionRows(x: ConditionHost, c: AlertCondition, n: number): H
   const wide = c.right?.type === 'drawing' && twoSided(c.right.drawing);
   const compare = (): Child[] => {
     if (speaks(c.left)) return [];
+    if (c.left.type === 'event') return eventLines(c, name('event'), (next, quiet) => x.change(next, quiet));
+    if (isCompany(c.left)) return [companyWith(c, `c${n}`, (next, quiet) => x.change(next, quiet)), x.company.lines(c, x.sample(), x.many())];
     if (c.left.type === 'time') return [momentLine(x, c, name('right'))];
     if (planOf(c.right)) return [row('right'), h('div', { class: 'alert-line muted', data: { hint: 'plan' } }, t('alert.f.plan'))];
     if (isMoving(c.op)) {
@@ -198,7 +226,8 @@ export function conditionRows(x: ConditionHost, c: AlertCondition, n: number): H
         ),
       ];
     }
-    return [row('right'), isChannel(c.op) && !wide ? row('right2') : null];
+    const moves = [c.right, c.right2].some((o) => o && isLevel(o) && !levelInputs(o).back);
+    return [row('right'), isChannel(c.op) && !wide ? row('right2') : null, moves && h('div', { class: 'alert-line muted', data: { hint: 'moves' } }, t('alert.f.level.moves'))];
   };
 
   // Its own interval only makes sense beside other conditions, and only for something judged on bars.
@@ -219,6 +248,7 @@ export function conditionRows(x: ConditionHost, c: AlertCondition, n: number): H
     'div',
     { class: 'alert-cond', data: { condition: String(n) } },
     row('left', x.remove && h('button', { type: 'button', class: 'icon-btn sm', tip: t('alert.cond.remove'), data: { f: name('remove') }, on: { click: x.remove } }, icon('x'))),
+    isCompany(c.left) && companyWhat(c, `c${n}`, (next) => x.change(next)),
     opSelect && h('div', { class: 'alert-line' }, opSelect),
     compare(),
     own,

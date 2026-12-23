@@ -1,6 +1,6 @@
 import { serverHelpers } from '../checks-panels.mjs';
 import { PHONE, ready, until } from '../lib.mjs';
-import { clickEvery, clickItem, closeMenus, dialog, drawn, longPress, rightClick, spot } from '../menus.mjs';
+import { clickEvery, clickItem, closeMenus, dialog, drawn, longPress, pick, readMenu, rightClick, spot } from '../menus.mjs';
 import { detailChecks } from './details.mjs';
 
 export const serverArgs = ['-tick', '0'];
@@ -197,7 +197,7 @@ export default async function (t) {
     t.equal([seen.failures, seen.disabled], [[], []], 'failures and greyed out');
     t.ok(seen.clicked.length >= 14, seen.clicked.join(', '));
     await bars();
-    await page.click('.menu-item[data-item="indicator.financials"]');
+    await pick(page, 'indicator.financials');
     await page.waitForSelector('.ind-dialog .ind-row');
     t.equal(await page.locator('.ind-dialog .chip.active').textContent(), 'Financials', 'the category');
     t.ok(await page.locator('.ind-dialog .chip.active').evaluate((e) => { const [a, b] = [e.getBoundingClientRect(), e.closest('.dialog').getBoundingClientRect()]; return a.left >= b.left && a.right <= b.right; }), 'its chip is out of sight');
@@ -227,9 +227,7 @@ export default async function (t) {
     await t.shot(page, 'price-to-earnings');
     await page.evaluate(() => window.__chartwick.commands.run('indicator.removeAll'));
     await show(page, 'BITSTAMP:BTCUSD');
-    await bars();
-    t.equal(await page.locator('.menu-item[data-item="indicator.financials"], .menu-item:has-text("Company data")').count(), 0, 'a coin has no reports');
-    await closeMenus(page);
+    t.equal((await readMenu(page, bars)).filter((x) => x.id === 'indicator.financials' || x.parent === 'Company data'), [], 'a coin has no reports');
   });
 
   await t.step('from a row of the watchlist: stocks have the entry, the rest has not; a fund says that it has no reports', async () => {

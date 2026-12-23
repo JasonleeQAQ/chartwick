@@ -92,6 +92,7 @@ func TestDrawingBounds(t *testing.T) {
 		{"retracement", Drawing{Shape: ShapeLevels, Points: []Anchor{{0, 100}, {60, 200}}, Level: &half}, 0, 150, 150},
 		{"extension", Drawing{Shape: ShapeLevels, Points: []Anchor{{0, 100}, {60, 200}, {120, 150}}, Level: &tenth}, 0, 160, 160},
 		{"extension, reversed", Drawing{Shape: ShapeLevels, Points: []Anchor{{0, 100}, {60, 200}, {120, 150}}, Level: &tenth, Reverse: true}, 0, 240, 240},
+		{"line drawn to the left, extended beyond its first point", Drawing{Shape: ShapeLine, Tool: "trendline", Points: []Anchor{{60, 11}, {0, 10}}, ExtendLeft: true}, 6_000_000, 12, 12},
 		{"ray to the left", Drawing{Shape: ShapeLine, Tool: "ray", Points: []Anchor{{60, 11}, {0, 10}}, ExtendRight: true}, -60_000, 9, 9},
 	} {
 		lo, hi := c.d.bounds(x, c.t)

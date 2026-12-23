@@ -84,8 +84,8 @@ var ops2 = []string{":=", "+=", "-=", "*=", "/=", "%=", "==", "!=", "<=", ">=", 
 const ops1 = "+-*/%<>=?:,()[].!"
 
 // lines splits src into logical lines. A physical line goes on the one
-// before it while brackets are open, when it ends with an operator or a
-// comma, or when it is indented by a number of spaces that is not a whole
+// before it while brackets are open, when that ends with a comma, or with an
+// operator and this one is indented further, or when it is indented by a number of spaces that is not a whole
 // number of levels (four spaces, or a tab). Lines that do not read are left
 // out, marked bad, and what is wrong with them given back. base is added to
 // every position, telling the sources of several modules apart.
@@ -136,7 +136,7 @@ func splitLines(src string, base int, alone map[int]bool) (out []line, errs []*E
 		if n > 0 && !joined && indent%4 != 0 { // goes on a line that did not read
 			continue
 		}
-		if n > 0 && joined && (depth > 0 || indent%4 != 0 || continues(out[n-1].toks)) {
+		if n > 0 && joined && (depth > 0 || indent%4 != 0 || continues(out[n-1].toks, indent/4 > out[n-1].level)) {
 			out[n-1].toks = append(out[n-1].toks, toks...)
 		} else {
 			out = append(out, line{level: indent / 4, toks: toks})
@@ -169,17 +169,21 @@ func splitLines(src string, base int, alone map[int]bool) (out []line, errs []*E
 // maxErrors is how many problems of a script one pass gives.
 const maxErrors = 20
 
-// continues reports whether a line ending with toks goes on on the next.
-func continues(toks []token) bool {
+// continues reports whether a line ending with toks goes on on the next, which
+// is indented further or not.
+func continues(toks []token, further bool) bool {
 	t := toks[len(toks)-1]
-	if t.kind == tkIdent {
-		return t.text == "and" || t.text == "or" || t.text == "not"
+	if t.kind == tkOp && t.text == "," {
+		return true
 	}
-	if t.kind != tkOp {
+	if t.kind == tkIdent {
+		return further && (t.text == "and" || t.text == "or" || t.text == "not")
+	}
+	if t.kind != tkOp || !further {
 		return false
 	}
 	switch t.text {
-	case ",", "+", "-", "*", "/", "%", "?", ":", "==", "!=", "<", ">", "<=", ">=", "(", "[", "=", ":=", "+=", "-=", "*=", "/=", "%=":
+	case "+", "-", "*", "/", "%", "?", ":", "==", "!=", "<", ">", "<=", ">=", "(", "[", "=", ":=", "+=", "-=", "*=", "/=", "%=":
 		return true
 	}
 	return false
@@ -281,13 +285,33 @@ func tokenize(s string, i, base int) ([]token, int, *Error) {
 			}
 			if op == "" {
 				r, n := utf8.DecodeRuneInString(s[i:])
-				return nil, nextLine(s, i), saidAt(base+i, base+i+n, lang.W("看不懂的符号 %q", r))
+				return nil, nextLine(s, i), saidAt(base+i, base+i+n, strange(r))
 			}
 			toks = append(toks, token{kind: tkOp, text: op, start: base + i, end: base + i + len(op)})
 			i += len(op)
 		}
 	}
 	return toks, i, nil
+}
+
+// strange is what is wrong with r, a character of no token.
+func strange(r rune) lang.Words {
+	switch r {
+	case '{', '}':
+		return lang.W("Pine 不用 { }：代码块靠每行开头的四个空格")
+	case '&':
+		return lang.W("“并且”要写成 and，不是 &&")
+	case '|':
+		return lang.W("“或者”要写成 or，不是 ||")
+	case ';':
+		return lang.W("行末不用分号；一行写几句时用逗号隔开")
+	case '“', '”', '‘', '’':
+		return lang.W("%s 是排版用的引号，代码里要用 \" 或 '", string(r))
+	}
+	if r >= 0xff01 && r <= 0xff5e || r == '。' || r == '、' {
+		return lang.W("%s 是全角符号，要换成半角的", string(r))
+	}
+	return lang.W("看不懂的符号 %q", r)
 }
 
 // lineEnd is where the physical line that i is on ends, before its newline.

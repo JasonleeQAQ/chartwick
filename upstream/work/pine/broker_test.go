@@ -369,8 +369,8 @@ if bar_index == 1
     strategy.exit("X", "L", limit = 103.5)
 `, bars)
 	checkDeals(t, r, deal{1, 0, 1, 102, 104, 1, "X"}) // both met by the close
-	// Each fill runs the script again: L at the open of 1, its close at the
-	// next point of the path.
+	// Each fill runs the script again where the price is: L at the open of 1,
+	// and its close, a market order, there too.
 	r, m := trade(t, "calc_on_order_fills = true", `
 var int runs = 0
 varip int all = 0
@@ -386,12 +386,69 @@ plot(runs)
 plot(log.size())
 plot(all)
 `, bars)
-	checkDeals(t, r, deal{1, 1, 1, 102, 101, 1, "L"}) // 102, 101 (the low is nearer), 105, 104
+	checkDeals(t, r, deal{1, 1, 1, 102, 102, 1, "L"})
 	checkPlot(t, m, 0, 1, 2, 3)
 	checkPlot(t, m, 1, 1, 2, 3)
 	checkPlot(t, m, 2, 1, 4, 5)
 	r, _ = trade(t, "", "if bar_index == 0\n    strategy.entry(\"L\", strategy.long)\nif bar_index == 1\n    strategy.close(\"L\", immediately = true)", bars)
 	checkDeals(t, r, deal{1, 1, 1, 102, 104, 1, "L"})
+}
+
+// One that runs again at every fill trades at the open twice, at the nearer
+// end of the bar and at the farther one, and no more.
+func TestFillsWithinABar(t *testing.T) {
+	bars := []market.Bar{bar(0, 100, 101, 99, 100), bar(1, 102, 105, 101, 104), bar(2, 104, 106, 100, 101)}
+	r, _ := trade(t, "calc_on_order_fills = true", `
+if strategy.position_size == 0
+    strategy.entry("L", strategy.long)
+else
+    strategy.close("L")
+`, bars)
+	checkDeals(t, r, deal{1, 1, 1, 102, 102, 1, "L"}, deal{1, 1, 1, 101, 105, 1, "L"}, deal{1, 2, 2, 104, 104, 1, "L"}, deal{1, 2, 2, 106, 100, 1, "L"})
+}
+
+// calc_on_every_history_tick runs the script at the four points of a bar's
+// path, or with the magnifier at the end of each smaller bar, on the whole
+// bar each time. What it orders at the market is filled where it stands.
+func TestEveryHistoryTick(t *testing.T) {
+	bars := []market.Bar{bar(0, 100, 101, 99, 100), bar(1, 102, 105, 101, 104), bar(2, 104, 106, 100, 101)}
+	body := `
+varip int all = 0
+var int runs = 0
+varip float seen = na
+all += 1
+runs += 1
+if strategy.position_size == 0 and strategy.closedtrades == 0
+    strategy.entry("L", strategy.long)
+if strategy.position_size > 0
+    seen := strategy.openprofit * 1000 + high
+    strategy.close("L")
+plot(runs)
+plot(all)
+plot(seen)
+`
+	for _, more := range []string{"", ", calc_on_order_fills = true"} { // every fill has a run on it already
+		r, m := trade(t, "calc_on_every_history_tick = true"+more, body, bars)
+		checkDeals(t, r, deal{1, 0, 0, 100, 99, 1, "L"})
+		checkPlot(t, m, 0, 1, 2, 3)
+		checkPlot(t, m, 1, 4, 8, 12)
+		checkPlot(t, m, 2, -1000+101, -1000+101)
+	}
+	s, err := Compile("//@version=6\nstrategy(\"t\", calc_on_every_history_tick = true, use_bar_magnifier = true)" + body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tens []market.Bar
+	for i, b := range [][4]float64{{102, 103, 102, 103}, {103, 105, 103, 104}, {104, 104, 101, 102}, {102, 104, 102, 104}} {
+		tens = append(tens, market.Bar{T: hour + int64(i)*600_000, O: b[0], H: b[1], L: b[2], C: b[3], V: 1})
+	}
+	env := hourly()
+	env.Tick = 0.01
+	m := s.RunData(context.Background(), nil, bars[:2], nil, 0, env, Requests{Data: &source{bars: map[string][]market.Bar{"AAA 10": tens}}})
+	if m.Err != nil {
+		t.Fatal(m.Err)
+	}
+	checkPlot(t, m, 1, 4, 8) // no smaller bars for the first; four in the second
 }
 
 func TestBarMagnifier(t *testing.T) {

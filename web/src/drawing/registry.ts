@@ -59,12 +59,20 @@ export interface ToolDef {
   handles?(d: Drawing, ctx: GeoCtx): Handle[];
   /** What changes when such a grip is dragged */
   moveHandle?(d: Drawing, handle: string, to: Pt, ctx: GeoCtx, shift: boolean): Partial<Drawing>;
+  /** After it was moved as a whole: puts right what only stands on certain days or prices. */
+  settle?(d: Drawing, ctx: GeoCtx, upright: boolean): Drawing;
+  /** Its anchors say nothing on the price axis; what counts is in `axisPrices`. */
+  quietAxis?: boolean;
   /** Prices to mark on the price axis */
-  axisPrices?(d: Drawing): Array<{ price: number; color: string }>;
+  axisPrices?(d: Drawing, ctx?: GeoCtx): Array<{ price: number; color: string }>;
   /** Its prices by name (i18n key), each for an alert of its own and to be copied */
   levels?(d: Drawing, ctx: GeoCtx): Array<{ name: string; price: number }>;
   axisTimes?(d: Drawing): Array<{ time: number; color: string }>;
   stats?(d: Drawing, ctx: GeoCtx): string[];
+  /** What it says of the place the pointer is at, over everything else */
+  readout?(d: Drawing, ctx: GeoCtx, at: Pt): Shape[];
+  /** Settings that belong to this one drawing and to no template: legs, a typed volatility */
+  inputs?(d: Drawing, ctx: GeoCtx): ToolInputs;
   /** Own menu entries: commands about this drawing, or about the part of it that was clicked */
   menu?(d: Drawing, part?: string): ToolAction[];
   /** Text in a part of the drawing (a table's cell) that is edited where it stands */
@@ -80,6 +88,15 @@ export interface PartText {
   /** Parts that Tab and Shift+Tab go to */
   next: string | null;
   previous: string | null;
+}
+
+export interface ToolInputs {
+  specs: OptionSpec[];
+  values: Values;
+  /** A line under them */
+  note?: string;
+  /** What changes when the first values have become the second */
+  apply(d: Drawing, was: Values, now: Values, ctx: GeoCtx): Partial<Drawing>;
 }
 
 export type Reach = number | 'own' | { sides: number };

@@ -1,6 +1,6 @@
 import type { MarketApi } from '../chart/loader';
 import type { IndicatorApi } from '../indicators/manager';
-import { getBars, getSymbolInfo, runIndicator } from './api';
+import { getBars, getSymbolInfo, runIndicator } from './api-first';
 import { QuoteHub } from './quotes';
 import { MarketSocket } from './ws';
 

@@ -19,7 +19,7 @@ function item(x: MenuContext): MenuSection[] {
     { id: 'place', order: 40, items: [cmd('portfolio.watchlist', a), cmd('portfolio.marks', undefined, { toggle: true })] },
     { id: 'edit', order: 50, items: [cmd('portfolio.duplicate', a), cmd('portfolio.new'), cmd('portfolio.offers.back', a)] },
     { id: 'file', order: 80, items: [cmd('portfolio.import', a), cmd('portfolio.export', a), others && cmd('portfolio.exportAll'), cmd('portfolio.xlsx', a), cmd('portfolio.fromPaper')] },
-    { id: 'remove', order: 90, items: [cmd('portfolio.remove', a, { danger: true })] },
+    { id: 'remove', order: 90, items: [cmd('portfolio.deleted'), cmd('portfolio.remove', a, { danger: true })] },
   ];
 }
 
@@ -83,6 +83,7 @@ function offer(x: MenuContext): MenuSection[] {
 export function registerMenus(): () => void {
   const off = [
     contextMenus.register('portfolio.item', item),
+    contextMenus.register('markets.page', (x) => (of(x) as { tab?: string }).tab !== 'portfolio' || portfolios.list().length > 0 ? [] : [{ id: 'open', order: 10, items: [cmd('portfolio.new'), cmd('portfolio.import'), cmd('portfolio.fromPaper')] }]),
     contextMenus.register('portfolio.holding', holding),
     contextMenus.register(['portfolio.tx', 'portfolio.mark'], tx),
     contextMenus.register('portfolio.chart', chart),

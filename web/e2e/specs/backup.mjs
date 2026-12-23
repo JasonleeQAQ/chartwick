@@ -75,11 +75,11 @@ export default async function (t) {
     const x = JSON.parse(file.text);
     t.equal([x.scripts.length, x.alerts.some((a) => a.name === 'With a hook' && a.webhookLeftOut), x.docs.some((d) => d.kind === 'drawings'), x.watchlists.flags], [1, true, true, { red: ['US:AAPL'] }], 'in the file');
     t.ok(!file.text.includes('secret'), 'the address of the webhook is in the file');
-    await page.check('[data-part="webhooks"]');
+    await page.check('.check[data-part="webhooks"]');
     t.ok((await save(page, () => page.click('.backup-do .btn'), 'hooks.json')).text.includes('key=secret'), 'it is not there though asked for');
-    for (const id of ['settings', 'watchlists', 'layouts', 'alerts', 'scripts', 'templates', 'notes', 'portfolios']) await page.uncheck(`[data-part="${id}"]`);
+    for (const id of ['settings', 'watchlists', 'layouts', 'alerts', 'scripts', 'templates', 'notes', 'portfolios']) await page.uncheck(`.check[data-part="${id}"]`);
     t.ok(await page.locator('.backup-do .btn').isDisabled(), 'nothing chosen can be saved');
-    await page.check('[data-part="notes"]');
+    await page.check('.check[data-part="notes"]');
     t.equal(Object.keys(JSON.parse((await save(page, () => page.click('.backup-do .btn'), 'notes.json')).text)), ['format', 'version', 'madeAt', 'parts', 'webhooks', 'docs'], 'only the notes');
   });
 

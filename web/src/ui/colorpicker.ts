@@ -1,6 +1,7 @@
 import { t } from '../core/i18n';
 import { prefs } from '../core/store';
-import { PALETTE, parseColor, toCss, toHex, type Rgba } from './color';
+import { parseColor, toCss, toHex, type Rgba } from './color';
+import { PALETTE } from './palette';
 import { h } from './dom';
 import './messages';
 import { openPopover } from './popover';

@@ -1,7 +1,10 @@
 import type { Adj, AlertCondition, AlertItem, AlertNotify, AlertOp, AlertOperand, AlertTrigger, AlertUpsertInput, InputSpec } from '../../net/types';
 import { deepEqual } from '../../core/equal';
+import { companyOf, companyOps, isCompany, settleCompany } from './company';
 import { isFlat, twoSided } from './drawings';
-import { CHANNEL, COMPARES, isChannel, isMoving, MOVING, momentOf, planOf, timeOf } from './format';
+import { eventOf } from './event';
+import { CHANNEL, COMPARES, CROSSINGS, isChannel, isMoving, MOVING, momentOf, planOf, timeOf } from './format';
+import { isLevel, isSingle, opposite, profileKey } from './level-text';
 
 export const MOST_CONDITIONS = 5;
 export const MOST_BARS = 500;
@@ -43,7 +46,7 @@ export const speaks = (o: AlertOperand): boolean => o.type === 'condition' || o.
 /** These cannot be joined with other conditions, and set their own pace. */
 export const standsAlone = (o: AlertOperand): boolean => o.type === 'alert' || o.type === 'order';
 /** No other condition can be beside this one. */
-export const isAlone = (c: AlertCondition): boolean => standsAlone(c.left) || c.left.type === 'time' || planOf(c.right) !== null;
+export const isAlone = (c: AlertCondition): boolean => standsAlone(c.left) || c.left.type === 'time' || c.left.type === 'event' || isCompany(c.left) || planOf(c.right) !== null;
 
 const some = (o: object | undefined): boolean => o !== undefined && Object.keys(o).length > 0;
 /** Which script an operand is of, and with which settings. */
@@ -62,6 +65,8 @@ export const isOf = (o: AlertOperand, i: OnChart): boolean =>
 /** Names a source in the select: the same indicator with other inputs is another one. */
 export function sourceKey(o: AlertOperand): string {
   if (o.type === 'drawing') return `drawing:${o.drawing?.docId ?? ''}/${o.drawing?.id ?? ''}`;
+  if (isLevel(o)) return profileKey(o);
+  if (o.type === 'event') return `event:${o.event?.kind ?? ''}`;
   if (!ofScript(o)) return o.type;
   const text = (v: object | undefined): string => (some(v) ? JSON.stringify(Object.entries(v ?? {}).sort(([a], [b]) => a.localeCompare(b))) : '');
   return `script:${o.indicatorId}${text(o.inputs)}${some(o.strategy) ? `|${text(o.strategy)}` : ''}`;
@@ -71,9 +76,12 @@ export function sourceKey(o: AlertOperand): string {
 export function opsFor(c: AlertCondition): AlertOp[] {
   if (speaks(c.left)) return ['fires'];
   if (c.left.type === 'time') return ['reaches'];
+  if (c.left.type === 'event') return ['happens'];
+  if (isCompany(c.left)) return companyOps(c.left);
   if (planOf(c.right)) return ['crossing'];
   if (c.right?.type === 'drawing' && twoSided(c.right.drawing)) return [...CHANNEL];
-  return [...COMPARES, ...CHANNEL, ...MOVING];
+  if (isSingle(c.right)) return [...CROSSINGS];
+  return isLevel(c.right) ? [...COMPARES, ...CHANNEL] : [...COMPARES, ...CHANNEL, ...MOVING];
 }
 
 const number = (value: number): AlertOperand => ({ type: 'value', value });
@@ -83,16 +91,21 @@ export const nextHour = (now = Date.now() / 1000): number => Math.ceil((now + 30
 
 /** Fills in and takes away sides so that the condition says something after its operator or a side changed. */
 export function settle(c: AlertCondition, price: number): AlertCondition {
+  if (c.left.type === 'event') return { left: c.left, op: 'happens' };
+  if (isCompany(c.left)) return settleCompany(c);
   if (speaks(c.left)) return { left: c.left, op: 'fires', ...(c.tf ? { tf: c.tf } : {}) };
   if (c.left.type === 'time') return { left: { type: 'time' }, op: 'reaches', right: timeOf(c.right) === null ? { type: 'time', at: nextHour() } : c.right };
   const out: AlertCondition = { ...c };
-  if (out.op === 'fires' || out.op === 'reaches') out.op = 'crossing';
+  if (out.op === 'fires' || out.op === 'reaches' || out.op === 'happens') out.op = 'crossing';
   if (planOf(out.right)) {
     // Only the price itself is watched at the prices of a position.
     if (out.left.type === 'price' && !out.left.field) return { left: out.left, op: 'crossing', right: out.right };
     out.right = undefined;
   }
   if (timeOf(out.right) !== null) out.right = undefined;
+  // The levels of a profile are prices.
+  if (out.left.type !== 'price') for (const side of ['right', 'right2'] as const) if (isLevel(out[side])) delete out[side];
+  if (isSingle(out.right) && !CROSSINGS.includes(out.op)) out.op = 'crossing';
   const wide = out.right?.type === 'drawing' && twoSided(out.right.drawing);
   if (wide && !isChannel(out.op)) out.op = 'entering';
   if (isMoving(out.op)) {
@@ -105,6 +118,7 @@ export function settle(c: AlertCondition, price: number): AlertCondition {
   }
   delete out.bars;
   out.right ??= number(price);
+  if (isChannel(out.op) && isLevel(out.right)) out.right2 ??= opposite(out.right);
   if (isChannel(out.op) && !wide) {
     const v = out.right.type === 'value' ? (out.right.value ?? price) : price;
     out.right2 ??= number(Number((v * 1.01).toPrecision(6)));
@@ -131,11 +145,13 @@ export function needsBars(conditions: readonly AlertCondition[]): boolean {
 export const perBar = (t: AlertTrigger): boolean => t === 'once_per_bar' || t === 'once_per_bar_close';
 
 /** The interval matters: for what is judged, or for when it may fire again. */
-export const showsTf = (d: Pick<Draft, 'conditions' | 'trigger'>): boolean => momentOf(d) === null && (needsBars(d.conditions) || perBar(d.trigger));
+export const showsTf = (d: Pick<Draft, 'conditions' | 'trigger'>): boolean => momentOf(d) === null && eventOf(d) === null && companyOf(d) === null && (needsBars(d.conditions) || perBar(d.trigger));
 
 /** i18n key of what is missing, or null. */
 export function problemOf(d: Draft, now: number, paused = false): string | null {
-  if (!d.watchlist && !d.symbol.trim()) return 'alert.err.symbol';
+  const event = eventOf(d);
+  if (!d.watchlist && !d.symbol.trim() && !event?.flow) return 'alert.err.symbol';
+  if (event?.kind === 'earnings' && event.days === undefined) return 'alert.err.value';
   const at = momentOf(d);
   if (at !== null && !(at > 0)) return 'alert.err.time';
   if (at !== null && at <= now && !paused) return 'alert.err.past';
@@ -172,17 +188,20 @@ export function draftOf(a: AlertItem): Draft {
 export function inputOf(d: Draft, before?: AlertItem): AlertUpsertInput {
   const alone = standsAlone(d.conditions[0].left);
   const timed = momentOf(d) !== null;
+  const event = eventOf(d);
+  const company = companyOf(d);
   const { webhook } = d.notify;
   const input: AlertUpsertInput = {
     name: d.name.trim(),
-    symbol: d.watchlist ? '' : d.symbol.trim(),
-    watchlist: d.watchlist,
+    symbol: d.watchlist || event?.flow ? '' : d.symbol.trim(),
+    watchlist: event?.flow ? '' : d.watchlist,
     tf: showsTf(d) ? d.tf : '',
-    session: d.watchlist || timed ? '' : d.session,
-    adj: d.watchlist || timed ? '' : d.adj,
+    session: d.watchlist || timed || event || company ? '' : d.session,
+    adj: d.watchlist || timed || event || company ? '' : d.adj,
     conditions: d.conditions,
-    trigger: timed ? 'once' : alone ? 'every' : d.trigger,
-    cooldownSec: !alone && !timed && d.trigger === 'every' ? Math.max(0, Math.round(d.cooldown)) : 0,
+    trigger: timed ? 'once' : alone || ((event || company) && d.trigger !== 'once') ? 'every' : d.trigger,
+    // Of a company the editor has no field for it: what was set by other means stays.
+    cooldownSec: company ? (before && companyOf(before) ? (before.cooldownSec ?? 0) : 0) : !alone && !timed && !event && d.trigger === 'every' ? Math.max(0, Math.round(d.cooldown)) : 0,
     expiresAt: timed ? 0 : d.expiresAt,
     message: d.message,
     notify: { ...d.notify, webhook: webhook?.url.trim() ? { url: webhook.url.trim() } : undefined },
@@ -234,6 +253,11 @@ export function complete(c: AlertCondition, facts: (o: AlertOperand) => ScriptFa
     const o = out[side];
     const next = o && choose(o, side === 'left');
     if (next !== o) out = { ...out, [side]: next };
+  }
+  if (out.left.type === 'event') return out.op === 'happens' ? out : settle(out, price);
+  if (isCompany(out.left)) {
+    const next = settleCompany(out);
+    return deepEqual(next, out) ? out : next;
   }
   if (speaks(out.left)) return out.op === 'fires' ? out : settle(out, price);
   if (out.left.type === 'time' || out.op === 'reaches') return out.left.type === 'time' && timeOf(out.right) !== null && out.op === 'reaches' ? out : settle(out, price);

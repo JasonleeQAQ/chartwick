@@ -6,6 +6,7 @@ import { isOld } from './block';
 import { columns, quarterText, yearText } from './columns';
 import { yearlyYields, yearOfDividends } from './dates';
 import { newsTime, outside, webPage } from './news';
+import { segmentsOffer, sheets } from './offer';
 import { marginOf } from './reports';
 import { readDetails } from './settings';
 
@@ -89,6 +90,12 @@ describe('what comes from outside', () => {
     await expect(PARTS.profile.load('US:X', '')).rejects.toThrow();
     answer({ symbol: 'US:X', status: 'none', asOf: 5 });
     expect(await PARTS.profile.load('US:X', '')).toEqual({ asOf: 5, data: null });
+    answer({ symbol: 'US:X', status: 'off', asOf: 0 });
+    segmentsOffer.set(true);
+    expect(await PARTS.news.load('US:X', 'en')).toEqual({ asOf: 0, data: null, off: true });
+    expect(sheets()).toContain('segments');
+    expect((await PARTS.segments.load('US:X', '')).off).toBe(true);
+    expect(sheets()).not.toContain('segments');
   });
   it('asks again soon while the price to earnings is not there', async () => {
     vi.stubGlobal('fetch', () => Promise.resolve(new Response('{"error":"not found"}', { status: 404, headers: { 'Content-Type': 'application/json' } })));

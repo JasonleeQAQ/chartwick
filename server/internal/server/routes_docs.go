@@ -17,6 +17,8 @@ func (s *Server) routesDocs() {
 	s.handle("GET /api/docs/{kind}/{id}", s.withDocs(s.handleGetDoc))
 	s.handle("PUT /api/docs/{kind}/{id}", s.withDocs(s.handlePutDoc))
 	s.handle("DELETE /api/docs/{kind}/{id}", s.withDocs(s.handleDeleteDoc))
+	s.handle("GET /api/deleted/{kind}", s.withDocs(s.handleListDeleted))
+	s.handle("POST /api/deleted/{kind}/{key}", s.withDocs(s.handleRestoreDeleted))
 }
 
 func (s *Server) withDocs(h http.HandlerFunc) http.HandlerFunc {
@@ -94,6 +96,29 @@ func (s *Server) handleDeleteDoc(w http.ResponseWriter, r *http.Request) {
 	}
 	s.docChanged(r, kind, id, rev, true)
 	writeJSON(w, r, http.StatusOK, map[string]any{"ok": true, "rev": rev})
+}
+
+// handleListDeleted lists what can still be brought back.
+func (s *Server) handleListDeleted(w http.ResponseWriter, r *http.Request) {
+	list, err := s.deps.Docs.Deleted(r.PathValue("kind"))
+	if err != nil {
+		writeDocError(w, r, err, docs.Doc{})
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"deleted": list})
+}
+
+// handleRestoreDeleted brings one back. The change goes to every tab, also the
+// one that asked: none has its content.
+func (s *Server) handleRestoreDeleted(w http.ResponseWriter, r *http.Request) {
+	kind := r.PathValue("kind")
+	d, err := s.deps.Docs.Restore(kind, r.PathValue("key"))
+	if err != nil {
+		writeDocError(w, r, err, docs.Doc{})
+		return
+	}
+	s.docChanged(r, kind, d.ID, d.Rev, false)
+	writeJSON(w, r, http.StatusOK, docs.Meta{ID: d.ID, Rev: d.Rev, UpdatedAt: d.UpdatedAt, Size: len(d.Data)})
 }
 
 func (s *Server) docChanged(r *http.Request, kind, id string, rev int64, deleted bool) {

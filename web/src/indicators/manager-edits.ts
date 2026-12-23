@@ -3,18 +3,27 @@ import { MAIN } from '../chart/panes';
 import type { IndicatorInstance, IndicatorScale } from '../chart/state';
 import { deepEqual } from '../core/equal';
 import { t } from '../core/i18n';
+import type { UndoEntry } from '../core/undo';
 import { defaultProps } from '../features/strategy/defaults';
 import type { StrategyProps } from '../features/strategy/types';
 import { isNative, changedValues, nativeDef, nativeValues } from './native/registry';
 import { applyStack, BARS, canMoveInStack, moveInStack, stackOf, type OrderStep } from './order';
 import { dependents, withoutKeys } from './sources';
 import { defaultsOf } from './defaults';
+import type { ItemStyle } from './styles';
 
 export const MOST_INDICATORS = 25;
 export const indicatorPane = (key: string): string => `ind:${key}`;
 
+/** Over the bars, in the panel for what scripts write, or nowhere */
+export type TablePlace = 'chart' | 'below' | 'hidden';
 /** 'new': a pane below the present one, 'newAbove': above it; else the id of a pane */
 export type MoveTarget = 'above' | 'below' | 'new' | 'newAbove' | string;
+
+/** One that is recorded; what a redo brings back can still be completed. */
+export interface Step {
+  after: IndicatorInstance[];
+}
 
 /** What the user can do to a chart's list of indicators. Every change is one undo step. */
 export abstract class IndicatorEdits {
@@ -32,12 +41,16 @@ export abstract class IndicatorEdits {
     return this.list().find((i) => i.key === key);
   }
 
+  /** Just added and not drawn yet, with the step that added them */
+  protected readonly fresh = new Map<string, Step>();
+
   /** Runs one change of the list and records it. */
-  edit(label: string, fn: (list: IndicatorInstance[]) => IndicatorInstance[]): void {
+  edit(label: string, fn: (list: IndicatorInstance[]) => IndicatorInstance[]): Step | undefined {
     const before = this.list();
     const names = this.names();
     const after = fn(before);
-    if (deepEqual(before, after)) return;
+    if (deepEqual(before, after)) return undefined;
+    const step: Step = { after };
     const { panes } = this.c;
     const look = () => ({ order: panes.ids(), heights: panes.snapshot() });
     const was = look();
@@ -57,9 +70,27 @@ export abstract class IndicatorEdits {
         then = look();
         go(before, was);
       },
-      redo: () => go(after, then),
+      redo: () => go(step.after, then),
     });
     this.c.changed();
+    return step;
+  }
+
+  /** Changes one indicator again and again, as a single step as long as nothing else was done in between. */
+  session(key: string): (next: IndicatorInstance) => void {
+    let step: Step | undefined;
+    let entry: UndoEntry | undefined;
+    return (next) => {
+      const change = (l: IndicatorInstance[]): IndicatorInstance[] => l.map((i) => (i.key === key ? next : i));
+      if (!step || entry !== this.c.undo.last) {
+        step = this.edit(`${t('ind.settings')}: ${this.title(key)}`, change);
+        entry = step && this.c.undo.last;
+        return;
+      }
+      step.after = change(this.list());
+      this.apply(step.after);
+      this.c.changed();
+    };
   }
 
   protected newKey(): string {
@@ -77,10 +108,11 @@ export abstract class IndicatorEdits {
     const first = nativeDef(info.id)?.initial?.(this.c);
     const props = defaultProps(info.id);
     const initial = { ...(first ? { inputs: first } : {}), ...(props ? { strategy: props } : {}) };
-    this.edit(t('ind.undo.add', { name: info.name }), (l) => [
+    const step = this.edit(t('ind.undo.add', { name: info.name }), (l) => [
       ...l,
       { id: info.id, visible: true, ...initial, ...defaultsOf(info.id), ...over, key },
     ]);
+    if (step) this.fresh.set(key, step);
     return key;
   }
 
@@ -111,7 +143,7 @@ export abstract class IndicatorEdits {
 
   /** Back to what the script itself says: inputs, look and interval. */
   resetSettings(key: string): void {
-    this.patch(key, t('ind.reset'), { inputs: undefined, sources: undefined, styles: undefined, calcTf: undefined, waitClose: undefined, layer: undefined, scale: undefined, axis: undefined });
+    this.patch(key, t('ind.reset'), { inputs: undefined, sources: undefined, styles: undefined, tables: undefined, calcTf: undefined, waitClose: undefined, layer: undefined, scale: undefined, axis: undefined });
   }
 
   /** Changes options of a native indicator, as one step. */
@@ -141,6 +173,19 @@ export abstract class IndicatorEdits {
     // Those computed in the browser are drawn behind or in front of all series, never between two.
     if (isNative(this.get(key)?.id)) return step === (stack.indexOf(key) < stack.indexOf(BARS) ? 'front' : 'back');
     return canMoveInStack(stack, key, step);
+  }
+
+  /** Where the tables of its script are to be seen. */
+  tablesAt(key: string): TablePlace {
+    const i = this.get(key);
+    return i?.styles?.items?.tables?.visible === false ? 'hidden' : (i?.tables ?? 'chart');
+  }
+
+  setTables(key: string, to: TablePlace): void {
+    const { tables: _, ...items } = this.get(key)?.styles?.items ?? {};
+    if (to === 'hidden') (items as Record<string, ItemStyle>).tables = { visible: false };
+    const styles = prune({ ...this.get(key)?.styles, items: Object.keys(items).length > 0 ? items : undefined });
+    this.patch(key, t(`ind.tables.${to}`), { styles: Object.keys(styles).length > 0 ? styles : undefined, ...(to === 'hidden' ? {} : { tables: to === 'below' ? to : undefined }) });
   }
 
   setIntervals(key: string, intervals: IndicatorInstance['intervals']): void {

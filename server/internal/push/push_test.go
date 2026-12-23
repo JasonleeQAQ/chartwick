@@ -373,3 +373,19 @@ func TestBadSubscriptions(t *testing.T) {
 		t.Error("an address in the file was not checked")
 	}
 }
+
+func TestAQuietAlertComesWithoutASound(t *testing.T) {
+	quiet, loud := Alert{ID: "a", Silent: true}, Alert{ID: "b"}
+	if n := alertNote(quiet, "en"); !n.Silent || n.urgent {
+		t.Errorf("a quiet one: %+v", n)
+	}
+	if n := alertNote(loud, "en"); n.Silent || !n.urgent {
+		t.Errorf("a loud one: %+v", n)
+	}
+	if n := manyNote([]Alert{quiet, quiet}, "en"); !n.Silent || n.urgent {
+		t.Errorf("quiet ones: %+v", n)
+	}
+	if n := manyNote([]Alert{quiet, loud}, "en"); n.Silent || !n.urgent {
+		t.Errorf("a loud one among them: %+v", n)
+	}
+}

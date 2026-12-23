@@ -1,4 +1,5 @@
 import type { Block } from './block';
+import { chainBlock } from './chain';
 import { coinBlock } from './coin';
 import { dividendsBlock, earningsBlock } from './dates';
 import { factsBlock, performanceBlock, riskBlock } from './figures';
@@ -17,6 +18,7 @@ export const makeBlocks = (again: (id: Block['id']) => () => void): Block[] => [
   rangesBlock,
   factsBlock,
   coinBlock,
+  chainBlock(again('chain')),
   optionsBlock,
   newsBlock(again('news')),
   performanceBlock,

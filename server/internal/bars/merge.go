@@ -127,6 +127,21 @@ func sortAndDedupe(in []provider.Bar) []provider.Bar {
 	return out[:k]
 }
 
+// withoutLeftOut is old without those of its newest two days, or longer bars,
+// that got leaves out between bars of its own: they were kept while they were
+// being made, and the source does not say what became of them.
+func withoutLeftOut(old, got []provider.Bar, interval string) []provider.Bar {
+	if len(got) == 0 || provider.IntervalMs(interval) < 86_400_000 {
+		return old
+	}
+	newest := old[max(len(old)-2, 0):]
+	kept := slices.DeleteFunc(slices.Clone(newest), func(b provider.Bar) bool {
+		_, there := slices.BinarySearchFunc(got, b.T, func(x provider.Bar, t int64) int { return cmp.Compare(x.T, t) })
+		return !there && got[0].T < b.T && b.T < got[len(got)-1].T
+	})
+	return append(slices.Clone(old[:len(old)-len(newest)]), kept...)
+}
+
 // mergeBars combines a and b sorted by T; when timestamps match, b wins.
 func mergeBars(a, b []provider.Bar) []provider.Bar {
 	if len(a) == 0 {

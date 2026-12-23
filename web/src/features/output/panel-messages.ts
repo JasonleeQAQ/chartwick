@@ -1,0 +1,43 @@
+import { defineMessages } from '../../core/i18n';
+
+/** Texts of the panel itself, which come with its code */
+export default defineMessages({
+  en: {
+    'output.view.table': 'Table',
+    'output.view.log': 'Log',
+    'output.held': 'Paused while text is marked',
+    'output.none': 'What a script writes stands here: its log, and its tables if you put them below the chart (right-click a table on the chart).',
+    'output.offer': 'The table of {name} is on the chart. Show it here',
+    'output.offer.hidden': 'The table of {name} is hidden. Show it here',
+    'output.empty': 'The script has not filled its table.',
+    'output.cut': 'Shown: {cols} of {allCols} columns, {rows} of {allRows} rows. A copy and the CSV file have all of them.',
+    'output.at.top_left': 'Top left',
+    'output.at.top_center': 'Top centre',
+    'output.at.top_right': 'Top right',
+    'output.at.middle_left': 'Middle left',
+    'output.at.middle_center': 'Centre',
+    'output.at.middle_right': 'Middle right',
+    'output.at.bottom_left': 'Bottom left',
+    'output.at.bottom_center': 'Bottom centre',
+    'output.at.bottom_right': 'Bottom right',
+  },
+  zh: {
+    'output.view.table': '表格',
+    'output.view.log': '日志',
+    'output.held': '选中文字时暂停更新',
+    'output.none': '这里显示脚本写出的内容：日志，以及放到图表下方的表格（右键点图上的表格）。',
+    'output.offer': '{name} 的表格在图上，改为在这里显示',
+    'output.offer.hidden': '{name} 的表格已隐藏，改为在这里显示',
+    'output.empty': '脚本还没有填写表格。',
+    'output.cut': '显示 {allCols} 列中的 {cols} 列、{allRows} 行中的 {rows} 行。复制和 CSV 文件包含全部内容。',
+    'output.at.top_left': '左上',
+    'output.at.top_center': '上方居中',
+    'output.at.top_right': '右上',
+    'output.at.middle_left': '左侧居中',
+    'output.at.middle_center': '正中',
+    'output.at.middle_right': '右侧居中',
+    'output.at.bottom_left': '左下',
+    'output.at.bottom_center': '下方居中',
+    'output.at.bottom_right': '右下',
+  },
+});

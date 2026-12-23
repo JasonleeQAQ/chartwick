@@ -1,0 +1,20 @@
+//@id forecast_osc
+//@name.en Chande Forecast Oscillator
+//@name.zh 钱德预测振荡
+//@short CFO
+//@category oscillators
+//@aliases CFO %F Chande forecast oscillator linear regression 钱德 预测 振荡 线性回归
+//@desc.en The percentage by which the close is above or below the value that a line through the last closes forecasts for it.
+//@desc.zh 收盘价比最近收盘价的回归直线预测值高出或低于多少，以百分比表示。
+//@formula CFO = 100*(x - forecast)/x; forecast = end of the least-squares line through the last 14 values
+//@source T. S. Chande and S. Kroll, The New Technical Trader (1994); T. S. Chande, Stocks & Commodities (1992)
+//@version=6
+indicator("Chande Forecast Oscillator", "CFO", format = format.price, precision = 2)
+len = input.int(14, "Length", minval = 2, maxval = 1000, step = 1)
+src = input.source(close, "Source")
+ahead = input.bool(false, "Forecast of the bar before", tooltip = "The line ends at the bar before and is drawn on by one bar, so that the close itself is not in it.")
+now = ta.linreg(src, len, 0)
+next = ta.linreg(src, len, -1)
+forecast = ahead ? next[1] : now
+hline(0, "Zero", color = #787b86, linestyle = hline.style_dashed)
+plot(100 * (src - forecast) / src, "Forecast oscillator", color = #2962ff, linewidth = 2)

@@ -18,7 +18,8 @@ import (
 // company that reports once a year in its own currency. HOOD has just been
 // listed and has filed three quarters.
 type CompanySource struct {
-	P *Provider
+	P    *Provider
+	Desk *NewsDesk // may be nil
 	// NoReports is as on a server without a contact for the SEC.
 	NoReports bool
 }
@@ -192,6 +193,7 @@ func (s CompanySource) Filings(ctx context.Context, code string) ([]company.Fili
 		return nil, err
 	}
 	out := []company.Filing{}
+	out = append(out, s.Desk.filed(code)...)
 	add := func(form, end string, late int, items ...string) {
 		at, _ := time.Parse(time.DateOnly, end)
 		filed := at.AddDate(0, 0, late).Format(time.DateOnly)
@@ -239,7 +241,7 @@ func (s CompanySource) News(_ context.Context, q company.Query) ([]company.Headl
 	if q.Code == "NVDA" {
 		return nil, errRefused
 	}
-	out := []company.Headline{}
+	out := s.Desk.about(q)
 	for i := range 12 {
 		h := company.Headline{
 			Title: fmt.Sprintf("Headline %d of %s <i>with a tag</i> & more of what a paper writes when it has room", i+1, q.Words),
@@ -250,6 +252,41 @@ func (s CompanySource) News(_ context.Context, q company.Query) ([]company.Headl
 			h.Title, h.Paper = fmt.Sprintf("%s 的第 %d 条样例新闻，标题很长，长到一行写不下，要看它怎样换行", q.Words, i+1), "样例日报"
 		}
 		out = append(out, h)
+	}
+	return out, nil
+}
+
+// Chain are made-up figures of three years for the coins the fixture trades:
+// BTC has all there are, SOL only what one source tells, any other none.
+func (s CompanySource) Chain(_ context.Context, code string) (company.Chain, error) {
+	size := map[string]float64{"BTC": 1, "ETH": 3, "SOL": 2}[code]
+	if size == 0 {
+		return company.Chain{}, company.ErrNone
+	}
+	out := company.Chain{Code: code, Series: map[string]company.Days{}, Sources: []string{"DefiLlama"}}
+	today := s.P.Now().Unix() / 86_400
+	add := func(id string, level, growth, swing float64) {
+		d := company.Days{First: today - 1100}
+		for i := range 1100 {
+			x := float64(i)
+			d.V = append(d.V, level*size*(1+growth*x/1100)*(1+swing*math.Sin(x/9)+swing/2*math.Sin(x*1.3)))
+		}
+		out.Series[id] = d
+	}
+	add("fees", 4e5, 0.8, 0.3)
+	add("revenue", 1.5e5, 0.8, 0.3)
+	add("tvl", 6e9, 0.6, 0.05)
+	if code == "SOL" {
+		return out, nil
+	}
+	out.Sources = []string{"Coin Metrics", "DefiLlama"}
+	add("supply", 1.95e7, 0.03, 0)
+	add("addresses", 5e7, 0.12, 0.001)
+	add("active", 7e5, 0.1, 0.1)
+	add("transactions", 4e5, 0.4, 0.15)
+	add("mvrv", 1.6, 0.2, 0.15)
+	if code == "BTC" {
+		add("hashrate", 5e8, 0.9, 0.04)
 	}
 	return out, nil
 }

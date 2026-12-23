@@ -1,7 +1,7 @@
 import { charts } from '../../chart/host';
 import { commands } from '../../core/commands';
 import { Disposer } from '../../core/events';
-import { formatPrice, shortSymbol } from '../../core/format';
+import { formatPrice } from '../../core/format';
 import { t } from '../../core/i18n';
 import { said } from '../../core/said';
 import { debounce } from '../../core/scheduler';
@@ -12,9 +12,11 @@ import type { AlertLogEntry, AlertLogQuery } from '../../net/types';
 import { menuTarget } from '../../ui/contextmenu';
 import { h } from '../../ui/dom';
 import { icon } from '../../ui/icons';
+import { subjectOf } from './event';
 import { deliveryText, firedNote, firedTitle } from './format';
 import type { PanelTab } from './list-tab';
 import { alertPrefs } from './prefs';
+import './quiet-messages';
 import { bindRows, Selection } from './selection';
 import { alerts } from './service';
 
@@ -53,15 +55,16 @@ export function createLogTab(): PanelTab {
       h(
         'div',
         { class: 'alert-top' },
-        h('span', { class: 'alert-symbol' }, shortSymbol(e.symbol)),
+        h('span', { class: 'alert-symbol' }, subjectOf(e)),
         e.tf ? h('span', { class: 'muted' }, e.tf) : null,
         h('span', { class: 'spacer' }),
+        e.quiet ? h('span', { class: 'alert-status', tip: t('alert.quiet.logged'), data: { quiet: e.id } }, icon('bell-off')) : null,
         h('span', { class: 'alert-meta' }, formatLocal(e.firedAt)),
       ),
       e.name && !logHide.includes('name') ? h('div', { class: 'alert-name' }, e.name) : null,
       logHide.includes('message') ? null : h('div', { class: e.problem ? 'alert-bad' : 'alert-summary' }, (e.problem?.zh ? said(e.message, `${t('alert.status.error')}：${e.problem.zh}`) : e.message) || firedTitle(e)),
       firedNote(e).length > 0 ? h('div', { class: 'alert-meta', data: { note: e.id } }, firedNote(e).join(' · ')) : null,
-      logHide.includes('values') || e.problem || e.type === 'time' || e.type === 'script' || e.type === 'strategy'
+      logHide.includes('values') || e.problem || e.type === 'time' || e.type === 'event' || e.type === 'company' || e.type === 'script' || e.type === 'strategy'
         ? null
         : h('div', { class: 'alert-meta' }, t('alert.log.values', { value: formatPrice(e.value ?? e.price), level: formatPrice(e.level) })),
       hook && !logHide.includes('webhook') ? h('div', { class: hook.status === 'failed' ? 'alert-bad' : 'alert-meta' }, icon('link', 'alert-hook-icon'), deliveryText(hook)) : null,
@@ -72,7 +75,7 @@ export function createLogTab(): PanelTab {
         target: 'alert.logRow',
         ids: [...ids],
         data: { entries: entries.filter((x) => ids.has(x.id)), query: query() },
-        title: ids.size > 1 ? t('alert.selected', { n: ids.size }) : `${shortSymbol(e.symbol)} · ${formatLocal(e.firedAt)}`,
+        title: ids.size > 1 ? t('alert.selected', { n: ids.size }) : `${subjectOf(e)} · ${formatLocal(e.firedAt)}`,
       };
     });
     return card;
@@ -116,6 +119,7 @@ export function createLogTab(): PanelTab {
   bindRows(body, sel, {
     open: (id) => {
       const e = entries.find((x) => x.id === id);
+      if (e && !e.symbol && e.url) return void commands.run('news.openStory', { url: e.url });
       if (e) commands.run('alert.open', { symbol: e.symbol, tf: e.tf, time: e.barTime ?? e.firedAt });
     },
     remove: (ids) => commands.run('alert.log.remove', { ids }),

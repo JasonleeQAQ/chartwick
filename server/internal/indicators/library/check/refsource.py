@@ -106,6 +106,15 @@ def economy(b, code):
     return out
 
 
+def coin(b, code):
+    """Pairs of 6:00 of a day and the figure of the day before, which is out then."""
+    out, day = [], datetime(b.at[0].year, b.at[0].month, b.at[0].day, 6)
+    while day.replace(tzinfo=b.tz) <= b.at[-1]:
+        out.append((day.replace(tzinfo=b.tz), 1000 * len(code) + len(out) ** 2 % 97))
+        day += timedelta(days=1)
+    return out
+
+
 def statements(b, item, period):
     base = {"Revenue": 90e9, "Total debt": 110e9, "EPS diluted": 1.5, "Diluted shares": 15e9}.get(item)
     if b.name != "stock_1d" or base is None:

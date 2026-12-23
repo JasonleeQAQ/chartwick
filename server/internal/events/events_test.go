@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -39,6 +40,9 @@ func site(t *testing.T, refuse *atomic.Bool) (*Web, *atomic.Int32) {
 			file = "div"
 		case strings.HasPrefix(r.URL.Path, "/v8/finance/chart/"):
 			file = "yahoo"
+			if r.URL.Query().Get("interval") != "1d" {
+				t.Errorf("%s: with longer bars Yahoo leaves dividends out", r.URL)
+			}
 		}
 		data, err := os.ReadFile("testdata/" + file + ".json")
 		if err != nil {
@@ -67,7 +71,7 @@ func TestWebEvents(t *testing.T) {
 			t.Errorf("date of %+v", e)
 		}
 	}
-	if n[Earnings] != 5 || n[Dividend] != 4 || n[Split] != 1 || strings.Join(from, ",") != "Nasdaq,Yahoo Finance" {
+	if n[Earnings] != 5 || n[Dividend] != 7 || n[Split] != 1 || strings.Join(from, ",") != "Nasdaq,Yahoo Finance" {
 		t.Fatalf("%v from %v", n, from)
 	}
 	first, next, div := list[0], list[4], list[5]
@@ -80,7 +84,7 @@ func TestWebEvents(t *testing.T) {
 	if div.Date != "2026-11-12" || div.Amount != 0.3 || div.Paid != "2026-11-16" {
 		t.Errorf("%+v", div)
 	}
-	if s := list[len(list)-1]; s.Ratio != "4:1" || s.Date != "2020-08-31" {
+	if s := list[slices.IndexFunc(list, func(e Event) bool { return e.Kind == Split })]; s.Ratio != "4:1" || s.Date != "2020-08-31" {
 		t.Errorf("%+v", s)
 	}
 }
@@ -100,7 +104,7 @@ func TestStoreKeepsWhatItKnows(t *testing.T) {
 	ctx := context.Background()
 	s := open()
 	got := s.Get(ctx, "US:AAPL")
-	if got.Status != "ok" || len(got.Events) != 10 {
+	if got.Status != "ok" || len(got.Events) != 13 {
 		t.Fatalf("%+v", got)
 	}
 	for i := 1; i < len(got.Events); i++ {
@@ -121,7 +125,7 @@ func TestStoreKeepsWhatItKnows(t *testing.T) {
 			break
 		}
 	}
-	if got = s.Get(ctx, "US:AAPL"); got.Status != "ok" || len(got.Events) != 10 {
+	if got = s.Get(ctx, "US:AAPL"); got.Status != "ok" || len(got.Events) != 13 {
 		t.Errorf("after a refusal: %+v", got)
 	}
 	if got = s.Get(ctx, "US:MSFT"); got.Status != "unavailable" || got.Events == nil {

@@ -1,7 +1,8 @@
 import { charts } from '../../chart/host';
 import { commands } from '../../core/commands';
 import { Disposer } from '../../core/events';
-import { formatChord, isTypingTarget } from '../../core/hotkeys';
+import { isTypingTarget } from '../../core/hotkeys';
+import { formatChord } from '../../core/chord-text';
 import { t } from '../../core/i18n';
 import { focusables, h } from '../../ui/dom';
 import { isOverlayOpen, overlayWatch, topOverlay } from '../../ui/overlay';

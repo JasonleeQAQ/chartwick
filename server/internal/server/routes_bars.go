@@ -1,10 +1,12 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"hash/maphash"
 	"log"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -120,10 +122,26 @@ func (s *Server) handleBars(w http.ResponseWriter, r *http.Request) {
 		query.Limit = min(v, bars.MaxLimit)
 	}
 
-	res, err := s.deps.Bars.Fetch(r.Context(), query)
+	fetch := s.deps.Bars.Fetch
+	if q.Get("brief") == "1" {
+		if query.From > 0 || query.To > 0 || query.Limit == 0 {
+			writeError(w, http.StatusBadRequest, "brief takes a limit, and neither before, from nor to")
+			return
+		}
+		fetch = func(ctx context.Context, q bars.Query) (bars.Result, error) {
+			return s.deps.Bars.Brief(ctx, q.Symbol, q.Interval, q.Limit)
+		}
+	}
+	res, err := fetch(r.Context(), query)
 	if err != nil {
 		if isBadRequest(err) {
 			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		var later *bars.LaterError
+		if errors.As(err, &later) {
+			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(later.After.Seconds()))))
+			writeJSON(w, r, http.StatusTooManyRequests, map[string]any{"error": later.Error(), "retryMs": later.After.Milliseconds()})
 			return
 		}
 		var none *market.NoBarsError

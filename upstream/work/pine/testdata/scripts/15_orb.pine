@@ -1,0 +1,30 @@
+//@version=6
+strategy("Opening range breakout", overlay = true, initial_capital = 25000, default_qty_type = strategy.cash, default_qty_value = 5000, commission_type = strategy.commission.cash_per_order, commission_value = 1, currency = currency.USD, calc_on_every_tick = false, process_orders_on_close = true, max_boxes_count = 100)
+// check
+i_sess = input.session("0800-1000", "Range", group = "Time")
+i_end = input.session("2000-2100", "Flat", group = "Time")
+i_rr = input.float(2, "Reward to risk", minval = 0.5, step = 0.5, group = "Risk", tooltip = "of the range")
+i_dir = input.string("Both", "Direction", options = ["Long", "Short", "Both"], group = "Risk", inline = "d")
+in_range = not na(time(timeframe.period, i_sess, "UTC"))
+in_flat = not na(time(timeframe.period, i_end, "UTC"))
+var float top = na, var float bot = na, var bool traded = false
+if in_range and not in_range[1]
+    top := high
+    bot := low
+    traded := false
+else if in_range
+    top := math.max(top, high), bot := math.min(bot, low)
+can = not in_range and not in_flat and not traded and not na(top)
+if can and (i_dir == "Long" or i_dir == "Both") and close > top
+    strategy.entry("L", strategy.long)
+    strategy.exit("LX", "L", stop = bot, limit = close + i_rr * (top - bot))
+    traded := true
+if can and (i_dir == "Short" or i_dir == "Both") and close < bot
+    strategy.entry("S", strategy.short)
+    strategy.exit("SX", "S", stop = top, limit = close - i_rr * (top - bot))
+    traded := true
+if in_flat
+    strategy.close_all(comment = "flat", immediately = true)
+if in_flat[1]
+    eq(strategy.position_size, 0, "flat after the session")
+plot(top, "top", color.green, style = plot.style_linebr), plot(bot, "bottom", color.red, style = plot.style_linebr)

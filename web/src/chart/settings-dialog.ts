@@ -1,5 +1,8 @@
+import { commands } from '../core/commands';
+import type { Adj } from '../net/types';
 import { t } from '../core/i18n';
 import { settingsDialog } from '../ui/dialog';
+import { h } from '../ui/dom';
 import type { OptionSpec, Values } from '../ui/options';
 import type { ChartController } from './controller';
 import { editValue } from './host';
@@ -10,6 +13,10 @@ import type { ScaleMode, ScaleState } from './state';
 import './profile/type-options';
 import { chartType, type ChartTypeDef } from './types/registry';
 import './menu-messages';
+
+/** How alerts make themselves known belongs to the program, not to this chart: a dialog of its own. */
+const alertLink = (): HTMLElement | undefined =>
+  commands.get('alert.settings') && h('button', { type: 'button', class: 'btn', style: { marginTop: '10px' }, data: { open: 'alert.settings' }, on: { click: () => void commands.run('alert.settings') } }, t('menu.alertSettings'));
 
 /** The options of the chart type among those of the chart, under a name of their own. */
 const OWN = 'type';
@@ -57,9 +64,16 @@ function putAxis(c: ChartController, a: Axis): void {
   if (a.lock && a.ratio > 0 && a.ratio !== ratio && (a.mode === 'normal' || !same.lock)) c.scales.lockRatio(true, a.ratio);
 }
 
-/** Whether the older bars are adjusted for dividends: of the chart too, and only where there are any. */
+/** How the older bars are adjusted, for dividends or for changes of the contract month: of the chart too, and only where there are any. */
 const SERIES = 'series';
-const seriesSpecs: OptionSpec[] = [{ kind: 'bool', key: `${SERIES}.dividends`, label: 'cmd.adj' }];
+const seriesSpecs = (c: ChartController): OptionSpec[] =>
+  c.info?.dividends
+    ? [{ kind: 'bool', key: `${SERIES}.dividends`, label: 'cmd.adj' }]
+    : c.info?.rolls
+      ? [{ kind: 'bool', key: `${SERIES}.back`, label: 'cmd.backAdjust', tooltip: 'legend.back.tip' }]
+      : [];
+const seriesOf = (c: ChartController): Values => ({ dividends: c.adj !== 'splits', back: c.adj === 'back' });
+const adjOf = (c: ChartController, v: Values): Adj | undefined => (c.info?.dividends ? (v.dividends ? undefined : 'splits') : c.info?.rolls ? (v.back ? 'back' : undefined) : c.adj);
 
 const SHARED = 'shared';
 type Shared = Record<string, boolean>;
@@ -72,12 +86,12 @@ const applies = (def: ChartTypeDef) => (s: OptionSpec): boolean =>
 export function openChartSettings(c: ChartController, tab?: string, reveal?: string): void {
   const def = chartType(c.type);
   const withOwn = (s: ChartSettings, own: Values): Values => ({ ...s, ...(def.options.length > 0 ? { [OWN]: own } : {}) });
-  const read = (): Values => ({ ...withOwn(c.settings.get(), c.typeOptions()), [AXIS]: axisFrom(c.scales.get(), c.scales.ratio() ?? 1), [SERIES]: { dividends: !c.adj }, [SHARED]: sharedNow('get') });
+  const read = (): Values => ({ ...withOwn(c.settings.get(), c.typeOptions()), [AXIS]: axisFrom(c.scales.get(), c.scales.ratio() ?? 1), [SERIES]: seriesOf(c), [SHARED]: sharedNow('get') });
   const put = (v: Values): void => {
     const { [OWN]: own, [AXIS]: axis, [SERIES]: series, [SHARED]: shared, ...settings } = v;
     if (own && own !== ownValues(shown)) c.setType(def.id, own as Values);
     if (axis !== shown[AXIS]) putAxis(c, axis as Axis);
-    void c.switchTo({ adj: (series as Values).dividends ? undefined : 'splits' });
+    void c.switchTo({ adj: adjOf(c, series as Values) });
     const were = shown[SHARED] as Shared;
     for (const [k, on] of Object.entries(shared as Shared)) if (on !== were[k]) sharedOptions.get(k)?.set(on);
     shown = v;
@@ -88,11 +102,11 @@ export function openChartSettings(c: ChartController, tab?: string, reveal?: str
   const label = t('cmd.settings').replace('…', '');
   settingsDialog({
     title: label,
-    tabs: chartSettingsTabs().map((x) => ({ ...x, specs: x.id === 'symbol' ? [...ownSpecs(def), ...x.specs.filter(applies(def)), ...(c.info?.dividends ? seriesSpecs : [])] : x.id === 'scales' ? [...axisSpecs, ...x.specs] : x.specs })),
+    tabs: chartSettingsTabs().map((x) => ({ ...x, after: x.id === 'trading' ? alertLink() : undefined, specs: x.id === 'symbol' ? [...ownSpecs(def), ...x.specs.filter(applies(def)), ...seriesSpecs(c)] : x.id === 'scales' ? [...axisSpecs, ...x.specs] : x.specs })),
     tab,
     reveal,
     values: before,
-    defaults: { ...withOwn(DEFAULT_SETTINGS, def.defaults), [AXIS]: axisFrom({}), [SERIES]: { dividends: true }, [SHARED]: sharedNow('dflt') },
+    defaults: { ...withOwn(DEFAULT_SETTINGS, def.defaults), [AXIS]: axisFrom({}), [SERIES]: { dividends: true, back: false }, [SHARED]: sharedNow('dflt') },
     onChange: put,
     onOk: (v) => {
       put(before);
@@ -101,13 +115,14 @@ export function openChartSettings(c: ChartController, tab?: string, reveal?: str
   });
 }
 
-export function openTypeOptions(c: ChartController): void {
+export function openTypeOptions(c: ChartController, reveal?: string): void {
   const def = chartType(c.type);
   const before = c.typeOptions();
   const put = (v: Values): void => c.setType(def.id, v);
   settingsDialog({
     title: t(def.title),
     tabs: [{ id: 'type', title: def.title, specs: def.options }],
+    reveal,
     values: before,
     defaults: def.defaults,
     onChange: put,

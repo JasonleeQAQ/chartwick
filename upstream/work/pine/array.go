@@ -180,6 +180,7 @@ func (m *Machine) newArray(v []float64, refs bool) float64 {
 	m.chargeArray(len(v))
 	m.arrs.next++
 	m.arrs.add(m.arrs.next, v)
+	m.hasMore(1, arrayBytes+int64(len(v))*numberSize)
 	if refs {
 		if m.arrs.refs == nil {
 			m.arrs.refs = map[int]bool{}
@@ -233,6 +234,26 @@ func (m *Machine) indexBack(i float64, n int, upto int) int {
 	return k
 }
 
+// bound is i, or without where i is na, of an array of n elements, not
+// counted from the end.
+func (m *Machine) bound(i float64, without, n, upto int) int {
+	if math.IsNaN(i) {
+		i = float64(without)
+	}
+	if i < 0 || i >= float64(upto) {
+		m.runErr("数组下标 %v 超出范围（数组有 %d 个元素）", i, n)
+	}
+	return int(i)
+}
+
+// percent is v as a percentage.
+func (m *Machine) percent(v float64) float64 {
+	if v < 0 || v > 100 {
+		m.runErr("百分数 %v 要在 0 到 100 之间", v)
+	}
+	return v
+}
+
 // arrOp is a function on an array: what it is given after the array, and
 // what it does with the array and those values.
 type arrOp struct {
@@ -251,6 +272,7 @@ func store(m *Machine, id float64, a []float64) {
 	if p := m.arrs.find(id); p != nil {
 		if len(a) > len(p.v) {
 			m.chargeArray(len(a) - len(p.v))
+			m.hasMore(0, int64(len(a)-len(p.v))*numberSize)
 		}
 		p.v = a
 		return
@@ -335,10 +357,15 @@ func eqNa(a, b float64) bool { return a == b || math.IsNaN(a) && math.IsNaN(b) }
 var arrOps = map[string]arrOp{
 	"size": {gives: kFloat, typ: "int", run: func(_ *Machine, _ float64, a []float64, _ [3]float64) float64 { return float64(len(a)) }},
 	"get": {params: []string{"index"}, gives: kFloat, elem: true, run: func(m *Machine, _ float64, a []float64, v [3]float64) float64 {
+		if v[0] != v[0] {
+			return nan
+		}
 		return a[m.index(v[0], len(a), len(a))]
 	}},
 	"set": {params: []string{"index", "value"}, gives: kVoid, run: func(m *Machine, _ float64, a []float64, v [3]float64) float64 {
-		a[m.index(v[0], len(a), len(a))] = v[1]
+		if v[0] == v[0] {
+			a[m.index(v[0], len(a), len(a))] = v[1]
+		}
 		return nan
 	}},
 	"push": {params: []string{"value"}, gives: kVoid, run: func(m *Machine, id float64, a []float64, v [3]float64) float64 {
@@ -350,7 +377,11 @@ var arrOps = map[string]arrOp{
 		return nan
 	}},
 	"insert": {params: []string{"index", "value"}, gives: kVoid, run: func(m *Machine, id float64, a []float64, v [3]float64) float64 {
-		store(m, id, slices.Insert(a, m.index(v[0], len(a), len(a)+1), v[1]))
+		k := len(a)
+		if v[0] == v[0] {
+			k = m.index(v[0], len(a), len(a)+1)
+		}
+		store(m, id, slices.Insert(a, k, v[1]))
 		return nan
 	}},
 	"pop": {gives: kFloat, elem: true, run: func(m *Machine, id float64, a []float64, _ [3]float64) float64 {
@@ -364,6 +395,9 @@ var arrOps = map[string]arrOp{
 		return x
 	}},
 	"remove": {params: []string{"index"}, gives: kFloat, elem: true, run: func(m *Machine, id float64, a []float64, v [3]float64) float64 {
+		if v[0] != v[0] {
+			return nan
+		}
 		k := m.index(v[0], len(a), len(a))
 		x := a[k]
 		store(m, id, slices.Delete(a, k, k+1))
@@ -390,7 +424,11 @@ var arrOps = map[string]arrOp{
 		return boolF(slices.ContainsFunc(a, func(x float64) bool { return eqNa(x, v[0]) }))
 	}},
 	"min": {params: []string{"nth"}, gives: kFloat, typ: "elem", run: func(_ *Machine, _ float64, a []float64, v [3]float64) float64 {
-		return ranked(a, int(nzOr(v[0], 0)))
+		k, s := int(nzOr(v[0], 0)), numbers(a)
+		if k < len(a) { // na has no rank of its own
+			k = min(k, len(s)-1)
+		}
+		return ranked(s, k)
 	}},
 	"max": {params: []string{"nth"}, gives: kFloat, typ: "elem", run: func(_ *Machine, _ float64, a []float64, v [3]float64) float64 {
 		k := int(nzOr(v[0], 0))
@@ -398,6 +436,9 @@ var arrOps = map[string]arrOp{
 			return nan
 		}
 		s := numbers(a)
+		if k < len(a) {
+			k = min(k, len(s)-1)
+		}
 		return ranked(s, len(s)-1-k)
 	}},
 	"range": {gives: kFloat, typ: "elem", run: func(_ *Machine, _ float64, a []float64, _ [3]float64) float64 {
@@ -443,13 +484,7 @@ var arrOps = map[string]arrOp{
 		return nan
 	}},
 	"fill": {params: []string{"value", "index_from", "index_to"}, gives: kVoid, run: func(m *Machine, _ float64, a []float64, v [3]float64) float64 {
-		from, to := 0, len(a)
-		if !math.IsNaN(v[1]) {
-			from = m.index(v[1], len(a), len(a)+1)
-		}
-		if !math.IsNaN(v[2]) {
-			to = m.index(v[2], len(a), len(a)+1)
-		}
+		from, to := m.bound(v[1], 0, len(a), len(a)), m.bound(v[2], len(a), len(a), len(a)+1)
 		for k := from; k < to; k++ {
 			a[k] = v[0]
 		}
@@ -459,7 +494,7 @@ var arrOps = map[string]arrOp{
 		return m.newArray(slices.Clone(a), m.holds(id))
 	}},
 	"slice": {params: []string{"index_from", "index_to"}, gives: kFloat, newArr: true, run: func(m *Machine, id float64, a []float64, v [3]float64) float64 {
-		from, to := m.index(v[0], len(a), len(a)+1), m.index(v[1], len(a), len(a)+1)
+		from, to := m.bound(v[0], 0, len(a), len(a)), m.bound(v[1], len(a), len(a), len(a)+1)
 		if to < from {
 			m.runErr("数组下标 %v 超出范围（数组有 %d 个元素）", v[1], len(a))
 		}
@@ -469,6 +504,7 @@ var arrOps = map[string]arrOp{
 		}
 		m.arrs.next++
 		m.arrs.views.add(m.arrs.next, w, 0)
+		m.hasMore(1, viewBytes)
 		return float64(m.arrs.next)
 	}},
 	"concat": {params: []string{"id2"}, gives: kFloat, newArr: true, run: func(m *Machine, id float64, a []float64, v [3]float64) float64 {
@@ -496,20 +532,23 @@ var arrOps = map[string]arrOp{
 		return covariance(a, m.array(v[0]), nzOr(v[1], 1))
 	}},
 	"every": {gives: kFloat, typ: "bool", run: func(_ *Machine, _ float64, a []float64, _ [3]float64) float64 {
-		return boolF(!slices.ContainsFunc(a, func(x float64) bool { return !truth(x) }))
+		return boolF(len(a) > 0 && !slices.ContainsFunc(a, func(x float64) bool { return !truth(x) }))
 	}},
 	"some": {gives: kFloat, typ: "bool", run: func(_ *Machine, _ float64, a []float64, _ [3]float64) float64 {
 		return boolF(slices.ContainsFunc(a, truth))
 	}},
 	"mode": {gives: kFloat, elem: true, run: func(_ *Machine, _ float64, a []float64, _ [3]float64) float64 { return modeOf(a) }},
-	"percentile_linear_interpolation": {params: []string{"percentage"}, gives: kFloat, typ: "float", run: func(_ *Machine, _ float64, a []float64, v [3]float64) float64 {
-		return percentile(a, v[0])
+	"percentile_linear_interpolation": {params: []string{"percentage"}, gives: kFloat, typ: "float", run: func(m *Machine, _ float64, a []float64, v [3]float64) float64 {
+		return percentile(a, m.percent(v[0]))
 	}},
-	"percentile_nearest_rank": {params: []string{"percentage"}, gives: kFloat, elem: true, run: func(_ *Machine, _ float64, a []float64, v [3]float64) float64 {
-		return nearestRank(a, v[0])
+	"percentile_nearest_rank": {params: []string{"percentage"}, gives: kFloat, elem: true, run: func(m *Machine, _ float64, a []float64, v [3]float64) float64 {
+		return nearestRank(a, m.percent(nzOr(v[0], 0)))
 	}},
 	"percentrank": {params: []string{"index"}, gives: kFloat, typ: "float", run: func(m *Machine, _ float64, a []float64, v [3]float64) float64 {
-		k := m.index(v[0], len(a), len(a))
+		if len(a) == 0 {
+			return nan
+		}
+		k := m.bound(v[0], 0, len(a), len(a))
 		n := 0
 		for i, x := range a {
 			if i != k && x <= a[k] {
@@ -588,7 +627,7 @@ func nearestRank(a []float64, pct float64) float64 {
 }
 
 // An ordering says how two elements of an array go: x before y when
-// negative, na after everything.
+// negative, na after all numbers and before all texts.
 type ordering func(m *Machine, x, y float64) int
 
 func byNumber(_ *Machine, x, y float64) int {
@@ -600,7 +639,7 @@ func byNumber(_ *Machine, x, y float64) int {
 
 func byText(m *Machine, x, y float64) int {
 	if math.IsNaN(x) || math.IsNaN(y) {
-		return boolInt(math.IsNaN(x)) - boolInt(math.IsNaN(y))
+		return boolInt(math.IsNaN(y)) - boolInt(math.IsNaN(x))
 	}
 	return m.compareText(m.unbox(x), m.unbox(y))
 }
@@ -624,7 +663,7 @@ var orderOps = map[string]struct {
 }{
 	"sort": {[]string{"order", "sort_field"}, kVoid, false, func(m *Machine, a []float64, v float64, by ordering) float64 {
 		slices.SortStableFunc(a, func(x, y float64) int {
-			if v < 0 && !math.IsNaN(x) && !math.IsNaN(y) {
+			if v < 0 {
 				x, y = y, x
 			}
 			return by(m, x, y)
@@ -638,7 +677,7 @@ var orderOps = map[string]struct {
 		}
 		slices.SortStableFunc(at, func(i, j float64) int {
 			x, y := a[int(i)], a[int(j)]
-			if v < 0 && !math.IsNaN(x) && !math.IsNaN(y) {
+			if v < 0 {
 				x, y = y, x
 			}
 			return by(m, x, y)
@@ -658,7 +697,7 @@ var orderOps = map[string]struct {
 		if ok {
 			return float64(i)
 		}
-		return float64(i - 1)
+		return float64(max(i-1, 0))
 	}},
 	"binary_search_rightmost": {[]string{"val", "sort_field"}, kFloat, false, func(m *Machine, a []float64, v float64, by ordering) float64 {
 		j, _ := slices.BinarySearchFunc(a, v, func(x, t float64) int {
@@ -719,7 +758,7 @@ func (c *compiler) arrayCall(name string, recv *cx, x *callX, sc *scope) (cx, er
 		op, ok = arrOp{params: order.params, gives: order.gives, typ: "int"}, true
 	}
 	if !ok {
-		return cx{}, errAt(x.t, "Chartwick 不认识函数 %s", fn)
+		return cx{}, c.noFunc(x.t, fn)
 	}
 	params := op.params
 	if recv == nil {
@@ -807,7 +846,7 @@ func (c *compiler) fitElem(fn string, r ref, v cx) error {
 		return errAt(v.tok, "%s 的参数要是数值", fn)
 	}
 	if r.elem != "" && fitOf(r.elemRef(), r.elem == "string", v) == fitNone && !(r.elem == "int" && typeOf(v) == "float") {
-		return errAt(v.tok, "%s 是 %s，放不进 %s", fn, refText(r), valueText(v))
+		return errAt(v.tok, "%s：这里放的是 %s，给的是 %s", fn, refText(r.elemRef()), valueText(v))
 	}
 	return nil
 }
@@ -834,7 +873,7 @@ func (c *compiler) newArray(typ string, x *callX, sc *scope) (cx, error) {
 		out := ref{arr: true}
 		for i, v := range a {
 			if !given(v) {
-				return cx{}, errAt(x.t, "%s 少了参数 %s", x.fn, "arg0")
+				return cx{}, lacks(x.t, x.fn, "arg0")
 			}
 			if err := c.fitElem(x.fn, out, v); err != nil {
 				if t := typeOf(v); !(out.elem == "int" && t == "float") {

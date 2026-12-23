@@ -6,10 +6,13 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"chartwick/internal/bars"
+	"chartwick/internal/happening"
 	"chartwick/internal/indicators"
 	"chartwick/internal/provider"
 	"chartwick/internal/safehttp"
@@ -26,6 +29,10 @@ type bench struct {
 	scripts *indicators.ScriptStore
 	store   *bars.Store
 	hooks   *safehttp.Client
+	found   func(happening.Watch) happening.Found
+	firms   *firms
+	room    func([]happening.Watch) []bool
+	kept    atomic.Int32      // for how many alerts room was kept
 	silent  string            // the symbol no bars come of
 	late    provider.Lateness // of the source the bars come from now
 }
@@ -79,6 +86,22 @@ func (b *bench) open() {
 	b.Manager, err = Open(Config{
 		DataDir: b.dir, Mapper: mapper, Bars: b.store, Indicators: engine, Now: now, Webhooks: b.webhooks(),
 		Watchlist: func(id string) ([]string, bool) { l, ok := b.lists[id]; return l, ok },
+		Events: func(_ context.Context, w happening.Watch) happening.Found {
+			if b.found == nil {
+				return happening.Found{}
+			}
+			return b.found(w)
+		},
+		Companies: b.companies(), quiet: true,
+		EventRoom: func(list []happening.Watch, keep bool) []bool {
+			if keep {
+				b.kept.Store(int32(len(list)))
+			}
+			if b.room == nil {
+				return slices.Repeat([]bool{true}, len(list))
+			}
+			return b.room(list)
+		},
 	})
 	if err != nil {
 		b.t.Fatal(err)

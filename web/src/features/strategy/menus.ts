@@ -122,6 +122,10 @@ function chartMenu(x: MenuContext): MenuSection[] {
 export function registerStrategyMenus(): () => void {
   const off = [
     contextMenus.register('strategy', strategyMenu),
+    contextMenus.register('strategy.none', (x) => [
+      { id: 'strategies', order: 10, items: [cmd('strategy.add', { chart: x.chart }), cmd('panel.pine')] },
+      { id: 'panel', order: 60, items: [cmd('panel.tall'), cmd('panel.tester', undefined, { label: 'panel.close', icon: 'x', checked: undefined })] },
+    ]),
     contextMenus.register(['indicator', 'legend.indicator'], onChart),
     contextMenus.register('strategy.mark', markMenu),
     contextMenus.register('strategy.trade', tradeMenu),

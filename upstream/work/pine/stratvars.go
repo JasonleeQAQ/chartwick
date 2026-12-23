@@ -54,7 +54,7 @@ func initStrategyVars() {
 	}
 	builtinVars["strategy.position_size"] = kept(func(_ *Machine, st *strategyState) float64 { return float64(st.posSide) * st.posQty },
 		func(st *strategyState) []float64 { return st.posSizeHist })
-	builtinVars["strategy.equity"] = kept(func(m *Machine, st *strategyState) float64 { return st.equity(m.bars[m.i].C) },
+	builtinVars["strategy.equity"] = kept(func(m *Machine, st *strategyState) float64 { return st.equity(st.price) },
 		func(st *strategyState) []float64 { return st.equityCurve })
 
 	pct := func(v float64, st *strategyState) float64 { return v / st.cfg.InitialCapital * 100 }
@@ -62,8 +62,8 @@ func initStrategyVars() {
 		"initial_capital":     func(_ *Machine, st *strategyState) float64 { return st.cfg.InitialCapital },
 		"netprofit":           func(_ *Machine, st *strategyState) float64 { return st.cash - st.cfg.InitialCapital },
 		"netprofit_percent":   func(_ *Machine, st *strategyState) float64 { return pct(st.cash-st.cfg.InitialCapital, st) },
-		"openprofit":          func(m *Machine, st *strategyState) float64 { return st.openProfit(m.bars[m.i].C) },
-		"openprofit_percent":  func(m *Machine, st *strategyState) float64 { return ratio(st.openProfit(m.bars[m.i].C)*100, st.cash) },
+		"openprofit":          func(m *Machine, st *strategyState) float64 { return st.openProfit(st.price) },
+		"openprofit_percent":  func(m *Machine, st *strategyState) float64 { return ratio(st.openProfit(st.price)*100, st.cash) },
 		"grossprofit":         func(_ *Machine, st *strategyState) float64 { return st.both().profit },
 		"grossprofit_percent": func(_ *Machine, st *strategyState) float64 { return pct(st.both().profit, st) },
 		"grossloss":           func(_ *Machine, st *strategyState) float64 { return st.both().loss },
@@ -86,7 +86,7 @@ func initStrategyVars() {
 		},
 		"margin_liquidation_price": func(_ *Machine, st *strategyState) float64 { return st.liquidation() },
 		"opentrades.capital_held": func(m *Machine, st *strategyState) float64 {
-			return m.bars[m.i].C * st.posQty * st.point * st.margin(st.posSide)
+			return st.price * st.posQty * st.point * st.margin(st.posSide)
 		},
 		"max_drawdown":              func(_ *Machine, st *strategyState) float64 { return st.down },
 		"max_drawdown_percent":      func(_ *Machine, st *strategyState) float64 { return st.downPct },
@@ -144,7 +144,7 @@ func initStrategyVars() {
 				for k := range m.strat.lots {
 					if l := &m.strat.lots[k]; l.qty > 0 {
 						if n--; n < 0 {
-							t := m.strat.openTrade(l, m.bars[m.i].C)
+							t := m.strat.openTrade(l, m.strat.price)
 							return &t
 						}
 					}

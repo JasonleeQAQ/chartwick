@@ -1,0 +1,44 @@
+//@id market_breadth
+//@name.en Market Breadth
+//@name.zh 市场宽度
+//@short Breadth
+//@category breadth & calendar
+//@aliases advance decline line ratio ADL volume index CVI new highs lows percent above moving average S&P 500 Nasdaq-100 sector 市场宽度 腾落线 涨跌比 涨跌家数 交易量指数 新高 新低 均线 广度
+//@desc.en How many US stocks rise and fall, reach new highs and lows or are above their averages, one value a session. It counts the roughly 1,500 stocks of the screener, not the whole exchange, by the members of today: companies that have gone since are missing from the past. The sums begin about two and a half years back, where the days that are kept begin.
+//@desc.zh 美股每个交易日的涨跌家数、新高新低和高于均线的占比。只统计选股器里约 1,500 只股票，不是整个交易所；过去也按今天的成分算，已经离开的公司不在内。累计值从约两年半前、保存的日线开始处算起。
+//@formula line = running sum of (risers - fallers); volume index = running sum of (volume of the risers - volume of the fallers); ratio = risers/fallers; new high = highest high of 252 sessions
+//@source the server's own daily bars; S. B. Achelis, Technical Analysis from A to Z
+//@needs economy
+//@version=6
+indicator("Market Breadth", "Breadth", format = format.volume)
+group = input.string("All stocks", "Stocks", options = ["All stocks", "S&P 500", "Nasdaq-100", "S&P MidCap 400", "S&P SmallCap 600", "Technology", "Communication", "Consumer discretionary", "Consumer staples", "Financials", "Health care", "Industrials", "Energy", "Materials", "Utilities", "Real estate"])
+item = input.string("Advance/decline line", "Figure", options = ["Advance/decline line", "Advance/decline ratio", "Risers less fallers", "Volume index (CVI)", "Above 20-day average, %", "Above 50-day average, %", "Above 200-day average, %", "New 52-week highs", "New 52-week lows"])
+of = switch group
+    "S&P 500" => "500"
+    "Nasdaq-100" => "ndx"
+    "S&P MidCap 400" => "400"
+    "S&P SmallCap 600" => "600"
+    "Technology" => "tech"
+    "Communication" => "communication"
+    "Consumer discretionary" => "discretionary"
+    "Consumer staples" => "staples"
+    "Financials" => "financials"
+    "Health care" => "health"
+    "Industrials" => "industrials"
+    "Energy" => "energy"
+    "Materials" => "materials"
+    "Utilities" => "utilities"
+    "Real estate" => "realestate"
+    => "all"
+what = switch item
+    "Advance/decline ratio" => "ratio"
+    "Risers less fallers" => "net"
+    "Volume index (CVI)" => "volume"
+    "Above 20-day average, %" => "above20"
+    "Above 50-day average, %" => "above50"
+    "Above 200-day average, %" => "above200"
+    "New 52-week highs" => "highs"
+    "New 52-week lows" => "lows"
+    => "line"
+value = request.economic("US", "breadth-" + of + "-" + what, ignore_invalid_symbol = true)
+plot(value, "Value", color = #2962ff, linewidth = 2)

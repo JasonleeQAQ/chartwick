@@ -18,6 +18,8 @@ type view struct {
 	axis   axis
 	runs   map[string]*indicators.RunResult
 	errs   map[string]*Problem // of the runs that failed
+	levels map[string]*levelRun
+	size   int64 // of the bars, ms
 }
 
 // quoteView is a price as a bar.
@@ -37,6 +39,8 @@ type hit struct {
 	text         *string // what the script says itself
 	plots        []indicators.PlotResult
 	at           int
+	event        *Happening
+	figure       *toldFigure
 }
 
 // secondsAt is the last of times at or before t (Unix ms), -1 for none.
@@ -92,6 +96,8 @@ func (s *source) at(v *view, i int) (lo, hi float64) {
 		default:
 			one = b.C
 		}
+	case SrcLevel:
+		one = s.level(v, i)
 	case SrcDrawing:
 		return s.Drawing.bounds(v.axis, v.bars[i].T)
 	case SrcPlot:
@@ -156,7 +162,11 @@ func (r *runner) step(v *view, i int, went span) bool {
 				}
 			}
 		} else {
-			holds = st.holds(c.op, c.sample(v, i, went))
+			s := c.sample(v, i, went)
+			if c.follows() {
+				st.follow(c, v, i, &s)
+			}
+			holds = st.holds(c.op, s)
 		}
 		if c.event && len(r.conds) > 1 {
 			if holds {
@@ -219,6 +229,9 @@ func (r *runner) hit(v *view, i int) hit {
 		lo, hi := c.right.at(v, i)
 		if c.right2 != nil {
 			hi, _ = c.right2.at(v, i)
+		}
+		if c.follows() {
+			lo, hi = r.st.Conds[0].R, r.st.Conds[0].R2
 		}
 		// Of a channel, the bound it is nearer to.
 		if h.level = lo; math.Abs(h.value-hi) < math.Abs(h.value-lo) {
@@ -365,6 +378,12 @@ func (r *runner) trouble(v *view) *Problem {
 	for _, c := range r.conds {
 		for _, s := range []*source{c.left, c.right, c.right2} {
 			if s == nil {
+				continue
+			}
+			if p := s.levelTrouble(v); p != nil {
+				return p
+			}
+			if s.Type == SrcLevel {
 				continue
 			}
 			if p := v.errs[s.run]; p != nil && s.run != "" {

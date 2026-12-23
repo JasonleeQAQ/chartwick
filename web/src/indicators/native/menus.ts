@@ -9,6 +9,7 @@ import { contextMenus, type ContextEntry, type MenuContext, type MenuSection } f
 import { t } from '../../core/i18n';
 import type { Values } from '../../ui/options';
 import { indicatorsOf } from '../manager';
+import { optionItems } from './profile-items';
 import { isNative, nativeValues } from './registry';
 
 interface OptionArg {
@@ -59,9 +60,8 @@ function joined(raw: unknown): { x: NonNullable<ReturnType<typeof targetOf>>; al
   const view = (x.o.view ?? (x.arg as { view?: unknown }).view) as Partial<PeriodView> | undefined;
   if (!isPeriods(view)) return null;
   const s = view.profiles.startOf(x.arg.time, view.config());
-  const item = view.layer.at(s?.start ?? null);
   const all = (x.o.values.merged as number[] | undefined) ?? [];
-  return { x, all, here: item ? all.filter((n) => n > item.from && n <= item.to) : [], start: s && s.before !== null ? s.start : null };
+  return { x, all, here: s ? all.filter((n) => n > s.start && n < s.next) : [], start: s && s.before !== null ? s.start : null };
 }
 
 const list: Command[] = [
@@ -104,6 +104,20 @@ const list: Command[] = [
     },
   },
   {
+    id: 'profile.settings',
+    title: 'menu.settings',
+    category: 'chart',
+    hidden: true,
+    when: (raw) => targetOf(raw) !== null,
+    run: async (raw) => {
+      const c = chartOf(raw);
+      const { ids, reveal } = argOf<{ reveal: string }>(raw);
+      if (!c) return;
+      if (ids?.[0] !== undefined) (await import('../settings')).openIndicatorSettings(c, ids[0], undefined, reveal);
+      else (await import('../../chart/settings-dialog')).openTypeOptions(c, reveal);
+    },
+  },
+  {
     id: 'profile.takeVisible',
     title: 'native.menu.visible',
     category: 'chart',
@@ -121,58 +135,6 @@ const list: Command[] = [
 
 const cmd = (command: string, arg: unknown, look: object = {}): ContextEntry => ({ command, arg, ...look });
 
-/** Items for a profile or for the options of a chart type. `a`: what tells the commands whose options they are. */
-function optionItems(v: Values, a: object, x: MenuContext, hit: ProfileHit | undefined): MenuSection[] {
-  const c = x.chart as ChartController;
-  const has = (k: string): boolean => k in v;
-  const toggle = (key: string, label: string): ContextEntry | false => has(key) && cmd('profile.option', { ...a, key }, { label });
-  const choose = (key: string, label: string, values: unknown[], name: (v: unknown) => string): ContextEntry | false =>
-    has(key) && { label, submenu: values.map((value) => cmd('profile.option', { ...a, key, value }, { label: name(value) })) };
-  const p = hit?.item.volume ?? hit?.item.tpo;
-  const isProfile = has('pocShow') && has('extendPoc');
-  const at = { ...a, time: hit?.item.from };
-  return [
-    {
-      id: 'price',
-      order: 20,
-      items: p
-        ? (['poc', 'vah', 'val'] as const).map((k) =>
-            cmd('price.copy', { chart: c, price: p[k] }, { label: 'profile.menu.copyLevel', vars: { level: k.toUpperCase(), price: c.formatPrice(p[k]) } }),
-          )
-        : [],
-    },
-    {
-      id: 'profile',
-      order: 55,
-      items: [
-        has('merged') && hit && cmd('profile.merge', at),
-        has('merged') && hit && cmd('profile.unmerge', at),
-        has('merged') &&
-          (v.merged as unknown[]).length > 0 &&
-          cmd('profile.option', { ...a, patch: { merged: [] } }, { label: 'profile.menu.unmergeAll' }),
-        isProfile && has('mode') && choose('mode', 'profile.opt.mode', ['updown', 'total', 'delta'], (m) => `profile.mode.${m}`),
-        isProfile && {
-          label: 'profile.menu.show',
-          submenu: [
-            toggle('pocShow', 'profile.opt.poc'),
-            toggle('vaShow', 'profile.opt.va'),
-            toggle('devPoc', 'profile.opt.devPoc'),
-            toggle('devVa', 'profile.opt.devVa'),
-            toggle('numbers', 'profile.opt.numbers'),
-            toggle('singles', 'profile.opt.singles'),
-            toggle('balance', 'profile.opt.showBalance'),
-            toggle('openClose', 'profile.opt.openClose'),
-          ].filter((i): i is ContextEntry => i !== false),
-        },
-        isProfile && choose('extendPoc', 'profile.opt.extendPoc', ['none', 'touch', 'right'], (m) => `profile.extend.${m}`),
-        isProfile && choose('extendVa', 'profile.opt.extendVa', ['none', 'touch', 'right'], (m) => `profile.extend.${m}`),
-        has('split') && toggle('split', 'profile.opt.split'),
-        choose('bars', 'profile.opt.bars', ['full', 'faint', 'none'], (m) => `profile.bars.${m}`),
-      ],
-    },
-  ];
-}
-
 const RANGES = [1, 10, 100, 1000];
 
 /** Quick options of the present chart type. */
@@ -186,7 +148,7 @@ function typeSections(x: MenuContext): MenuSection[] {
   const a = { chart: c, view: hit?.view };
   const toggle = (key: string): ContextEntry | false => key in v && cmd('profile.option', { ...a, key }, { label: `type.opt.${key}` });
   return [
-    ...optionItems(v, a, x, hit?.profile),
+    ...optionItems(v, a, x, hit?.profile, hit?.view),
     {
       id: 'type',
       order: 56,
@@ -240,7 +202,7 @@ function nativeSections(x: MenuContext): MenuSection[] {
           ]
         : [],
     },
-    ...optionItems(v, a, x, hit),
+    ...optionItems(v, a, x, hit, m.nativeView(inst.key)),
   ];
 }
 

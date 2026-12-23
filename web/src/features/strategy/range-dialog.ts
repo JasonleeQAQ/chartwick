@@ -1,5 +1,6 @@
 import { t } from '../../core/i18n';
-import { formatDate, parseDateTime } from '../../core/time';
+import { formatDate } from '../../core/time';
+import { parseDateTime } from '../../core/time-input';
 import { button, openDialog } from '../../ui/dialog';
 import { h } from '../../ui/dom';
 import { tester } from './service';

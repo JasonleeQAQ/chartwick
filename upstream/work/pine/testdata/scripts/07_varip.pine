@@ -1,0 +1,22 @@
+//@version=6
+indicator("varip")
+// check
+varip int ticks = 0
+varip float lastVol = 0.0
+varip float buys = 0
+varip string note = ""
+var int bars = 0
+bars += 1
+if barstate.isnew
+    ticks := 0
+    lastVol := 0
+    buys := 0
+ticks += 1
+delta = volume - lastVol
+buys += close > open ? delta : 0
+lastVol := volume
+note := str.tostring(ticks)
+if bar_index < last_bar_index
+    eq(ticks, 1, "one run a bar of history")
+eq(bars, bar_index + 1, "var")
+plot(ticks), plot(buys)

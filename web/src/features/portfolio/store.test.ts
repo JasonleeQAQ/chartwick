@@ -379,3 +379,16 @@ it('stopped at any moment of a save, nothing is lost and nothing deleted', async
     expect([ms, server.ids(id), a.waiting(), kept()]).toEqual([ms, ['one'], false, []]);
   }
 });
+
+it('what has no portfolio any more is gone after signing out all the same, and is not asked about again', async () => {
+  const id = await closedTab();
+  server.docs.delete(id);
+  const b = await open('b');
+  expect(await saved(b, 3200)).toBe(false);
+  b.stop();
+  (await import('../../core/unsent')).unsent.forget(); // "Sign out and lose it"
+  const c = await open('c');
+  await vi.advanceTimersByTimeAsync(200_000);
+  expect(kept()).toEqual([]);
+  expect(await saved(c, 100)).toBe(true);
+});

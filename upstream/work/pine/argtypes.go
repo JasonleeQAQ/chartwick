@@ -31,7 +31,7 @@ const (
 // paramKinds are those of the parameters that mean the same in every function.
 var paramKinds = kindsOf(map[argKind]string{
 	argNumber: `active adxSmoothing anchor atrPeriod backtest_fill_limits_assumption bars_back base begin_pos biased blue border_width bottom bottom_value
-		calc_on_every_tick calc_on_order_fills closed column column1 column2 columns commission_value condition confirm contracts count curved day
+		calc_bars_count calc_on_every_history_tick calc_on_every_tick calc_on_order_fills closed column column1 column2 columns commission_value condition confirm contracts count curved day
 		default_qty_value developing diLength disable_alert display editable end_column end_pos end_row exponent factor fastlen fill_orders_on_standard_ohlc
 		fill_price fillgaps floor force_overlay frame_width freq from_column from_row gaps green handle_na height histbase hour ignore_invalid_currency
 		ignore_invalid_symbol ignore_invalid_timeframe imbalance_percent immediately inc index index_from index_to initial_capital join left leftbars

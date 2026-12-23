@@ -2,6 +2,7 @@ import { commands, type Command } from '../../core/commands';
 import { contextMenus } from '../../core/contextmenu';
 import { t } from '../../core/i18n';
 import { writeText } from '../../ui/clipboard';
+import { menuTarget } from '../../ui/contextmenu';
 import { h, setText } from '../../ui/dom';
 import { saveFile } from '../../ui/download';
 import { toast } from '../../ui/toast';
@@ -148,8 +149,10 @@ export function createOptions(status: Status): View {
   ];
   show();
 
+  const el = h('div', { class: 'mk-view opt' }, notice, h('div', { class: 'opt-top' }, h('div', { class: 'opt-views', role: 'tablist' }, views), h('span', { class: 'spacer' }), coinBox, source), body);
+  menuTarget(el, () => (view === 'payoff' ? { target: 'options.chart', data: { which: 'payoff' }, title: t('opt.payoff') } : null));
   return {
-    el: h('div', { class: 'mk-view opt' }, notice, h('div', { class: 'opt-top' }, h('div', { class: 'opt-views', role: 'tablist' }, views), h('span', { class: 'spacer' }), coinBox, source), body),
+    el,
     refresh: () => {
       load();
       part?.refresh?.();

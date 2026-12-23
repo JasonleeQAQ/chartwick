@@ -135,6 +135,10 @@
   flex: none;
 }
 
+.paper-result .table th {
+  white-space: nowrap;
+}
+
 .paper-stats .table th[scope='row'] {
   background: none;
   color: var(--text-muted);
@@ -193,6 +197,11 @@
 }
 
 @media (max-width: 700px) {
+  /* All five fit side by side. */
+  .paper-tabs .tab {
+    padding: 0 7px;
+  }
+
   .paper-head {
     flex-wrap: wrap;
     gap: 4px 8px;

@@ -121,6 +121,7 @@ type figured struct {
 	version int
 	got     int64
 	day     int32 // of the last bar
+	n       int   // bars
 	indexed int   // of the index's days, for beta
 	live    bool
 }
@@ -352,7 +353,7 @@ func (d *daily) figure(j job) {
 	same := have.of != nil && have.indexed == out.indexed && have.version == out.version && have.got == out.got
 	if kept, live, ok := d.withNow(j.symbol, j.quote); ok {
 		bars := ofDay(kept.bars)
-		out.day, out.live = kept.last().Day, live
+		out.day, out.n, out.live = kept.last().Day, len(bars), live
 		if same { // only a line is missing
 			out.of = have.of
 			for _, id := range j.lines { // not all it has: each question may name others

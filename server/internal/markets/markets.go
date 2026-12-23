@@ -107,6 +107,9 @@ type Store struct {
 
 	days   *daily  // nil when the source has none
 	papers *papers // nil without Reports
+
+	trails   map[string]*trail // the stocks that are followed
+	trailing bool              // their quotes are being read
 }
 
 // kept is what is on disk.

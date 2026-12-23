@@ -100,6 +100,7 @@ type variable struct {
 	konst       *cx
 	hasInputSrc bool
 	inputSrc    int
+	varip       int // its place in Script.varips, counted from 1
 }
 
 type scope struct {
@@ -228,6 +229,9 @@ func (c *compiler) runs(v cx) instr {
 // idle tells a statement of which there is nothing to run.
 func (s instr) idle() bool { return s.f == nil && s.give == nil }
 
+// newestVersion is the newest version of the language there was when this was written.
+const newestVersion = 6
+
 var versionRE = regexp.MustCompile(`//\s*@version\s*=\s*(\d+)`)
 
 // CompileLazy validates the source and keeps its public declarations available
@@ -271,6 +275,9 @@ func CompileWith(src string, opt Options) (*Script, error) {
 			stopped = stopped || opt.Stop()
 			return stopped
 		}
+	}
+	if at := versionRE.FindStringIndex(src); at != nil && mod.version > newestVersion {
+		c.warn(token{start: at[0], end: at[1]}, "Chartwick 认识版本 1 到 %d，这个脚本按版本 %d 来读", newestVersion, newestVersion)
 	}
 	body, errs := parse(src, 0)
 	for _, e := range errs {
@@ -323,6 +330,9 @@ func (c *compiler) finish() {
 		return r.arr, r.mat || r.dict || !r.arr && c.live(r.obj)
 	}
 	for _, v := range c.held {
+		if v.varip > 0 && (v.held() && !isDrawing(v.elem) || c.live(v.obj) || isDrawing(v.obj)) {
+			c.s.varipHeld = append(c.s.varipHeld, heldSlot{v.varip - 1, v.ref})
+		}
 		switch arr, obj := kind(v.ref); {
 		case arr:
 			c.s.arrSlots = append(c.s.arrSlots, v.slot)
@@ -818,6 +828,9 @@ func (c *compiler) decl(st *declS, sc *scope) (instr, error) {
 	}
 	vr := &variable{k: kFloat, slot: slot, simple: v.simple && st.mode == "", ref: v.ref, tok: st.t, konst: konst,
 		hasInputSrc: v.hasInputSrc && st.mode == "", inputSrc: v.inputSrc}
+	if st.mode == "varip" {
+		vr.varip = len(c.s.varips)
+	}
 	sc.vars[st.name] = vr
 	if st.mode != "" {
 		c.held = append(c.held, vr)
@@ -1783,7 +1796,7 @@ func (c *compiler) name(t token, sc *scope) (cx, error) {
 			return c.fields(recv, path, t)
 		}
 	}
-	return cx{}, errAt(t, "不认识 %s", t.text)
+	return cx{}, c.noName(t, sc)
 }
 
 // reassigned is whether the module being compiled assigns name again
@@ -2046,15 +2059,23 @@ func (c *compiler) call(x *callX, sc *scope) (cx, error) {
 		if x.fn == "max_bars_back" {
 			return cx{k: kVoid}, nil
 		}
-		return cx{}, errAt(x.t, "Chartwick 不认识函数 %s", x.fn)
+		return cx{}, c.noFunc(x.t, x.fn)
 	}
 	args, err := c.builtinArgs(x, b.params, sc)
+	if err == nil {
+		err = complete(x.fn, x.t, b.params, args, required[x.fn])
+	}
 	if err != nil {
 		return cx{}, err
 	}
 	for i, p := range b.params { // plotshape(style = shape.circle): the shape's number
 		if enumParams[p] && ns != "ticker" {
+			if err := noEnum(x.fn, p, args[i]); err != nil {
+				return cx{}, err
+			}
 			args[i] = enumNum(args[i])
+		} else if p == "direction" && args[i].k == kStr {
+			return cx{}, errAt(args[i].tok, "%s 的参数 direction 要写 strategy.long 或 strategy.short", x.fn)
 		}
 	}
 	if b.global && (c.local > 0 || c.depth > 0) {
@@ -2176,10 +2197,7 @@ func (c *compiler) args(x *callX, params []string, sc *scope) ([]cx, error) {
 				continue
 			}
 			if at < 0 {
-				if ignoredArgs[a.name] {
-					continue
-				}
-				return nil, errAt(a.t, "%s 没有叫 %s 的参数", x.fn, a.name)
+				return nil, noParam(a.t, x.fn, a.name, params)
 			}
 		} else if named {
 			return nil, errAt(a.t, "带名字的参数后面不能再跟不带名字的")
@@ -2189,7 +2207,7 @@ func (c *compiler) args(x *callX, params []string, sc *scope) ([]cx, error) {
 				params = append(params, params[len(params)-1])
 				out = append(out, cx{k: kMissing})
 			} else {
-				return nil, errAt(a.t, "%s 最多 %d 个参数", x.fn, len(params))
+				return nil, tooMany(a.x.at(), x.fn, params)
 			}
 		}
 		if _, ok := a.x.(*tupleX); ok && params[at] == "options" { // read as it is written, by the input
@@ -2219,14 +2237,6 @@ func variadic(params []string) bool {
 	return len(params) > 0 && strings.HasSuffix(params[len(params)-1], "…")
 }
 
-// Arguments OpenBar has no use for, which any call may be given.
-var ignoredArgs = map[string]bool{"editable": true, "tooltip": true, "inline": true, "group": true, "confirm": true,
-	"display": true, "show_last": true, "trackprice": true, "join": true, "fillgaps": true, "force_overlay": true,
-	"max_bars_back": true, "explicit_plot_zorder": true, "max_lines_count": true, "max_labels_count": true,
-	"max_boxes_count": true, "max_polylines_count": true, "calc_bars_count": true, "dynamic_requests": true,
-	"behind_chart": true, "timeframe": true, "timeframe_gaps": true, "scale": true, "active": true,
-	"histbase": true, "textcolor": true, "size": true, "text": true, "offset": true}
-
 // fitCall is how well the arguments raw fit the function f, more the
 // better, and them lined up with its parameters; err is why they do not.
 func (c *compiler) fitCall(f *funcS, x *callX, raw []argv) (score int, args []argv, err error) {
@@ -2243,11 +2253,11 @@ func (c *compiler) fitCall(f *funcS, x *callX, raw []argv) (score int, args []ar
 				at = named(otherNames[a.name])
 			}
 			if at < 0 {
-				return 0, nil, errAt(a.v.tok, "%s 没有叫 %s 的参数", x.fn, a.name)
+				return 0, nil, noParam(a.v.tok, x.fn, a.name, f.names())
 			}
 		}
 		if at >= len(args) {
-			return 0, nil, errAt(a.v.tok, "%s 最多 %d 个参数", x.fn, len(args))
+			return 0, nil, tooMany(a.v.tok, x.fn, f.names())
 		}
 		if given(args[at].v) {
 			return 0, nil, errAt(a.v.tok, "%s 的参数 %s 给了两次", x.fn, f.params[at].t.text)

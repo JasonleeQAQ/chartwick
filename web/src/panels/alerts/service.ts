@@ -1,8 +1,8 @@
 import { Emitter } from '../../core/events';
 import { debounce } from '../../core/scheduler';
-import { bulkAlerts, clearAlertsLog, cloneAlert, createAlert, deleteAlertLog, getAlertsLog, listAlerts, patchAlert, updateAlert } from '../../net/api';
+import { bulkAlerts, clearAlertsLog, cloneAlert, createAlert, deleteAlertLog, getAlertsLog, getQuiet, listAlerts, loudUntil, patchAlert, setQuiet, updateAlert } from '../../net/api';
 import { socket } from '../../net/market';
-import type { AlertBulkAction, AlertItem, AlertLogEntry, AlertUpsertInput } from '../../net/types';
+import type { AlertBulkAction, AlertItem, AlertLogEntry, AlertQuiet, AlertQuietNow, AlertUpsertInput } from '../../net/types';
 import { announce } from './fired';
 import { isPast, toInput } from './format';
 import { alertPrefs } from './prefs';
@@ -18,12 +18,16 @@ export interface LogChange {
 
 /** The alerts on the server, as this tab knows them. */
 class Alerts {
-  readonly events = new Emitter<{ changed: void; log: LogChange; unread: number; reveal: string; showLog: void }>();
+  readonly events = new Emitter<{ changed: void; log: LogChange; unread: number; reveal: string; showLog: void; quiet: void }>();
   list: readonly AlertItem[] = [];
   /** The newest entries of the log, for the count of unread ones */
   recent: readonly AlertLogEntry[] = [];
   logTotal = 0;
   unread = 0;
+  /** When alerts may make noise, and whether they may now; null until it is known */
+  quiet: AlertQuietNow | null = null;
+  /** What the clock of the server is ahead of ours, seconds */
+  private ahead = 0;
   /** An alert the list should show as soon as it is there */
   reveal: string | null = null;
   /** The panel should begin with its log */
@@ -65,13 +69,15 @@ class Alerts {
       this.events.clear();
       this.list = [];
       this.recent = [];
+      this.quiet = null;
       this.logTotal = this.unread = 0;
     };
   }
 
   async refresh(): Promise<void> {
     try {
-      const [list, log] = await Promise.all([listAlerts(), getAlertsLog({ limit: RECENT })]);
+      const [list, log, quiet] = await Promise.all([listAlerts(), getAlertsLog({ limit: RECENT }), getQuiet().catch(() => null)]);
+      if (quiet) this.setQuietNow(quiet);
       this.set(list);
       this.recent = log.entries;
       this.logTotal = log.total;
@@ -93,6 +99,26 @@ class Alerts {
 
   private keep(a: AlertItem): void {
     this.set(this.get(a.id) ? this.list.map((x) => (x.id === a.id ? a : x)) : [a, ...this.list]);
+  }
+
+  // --- Quiet times --------------------------------------------------------------
+
+  private setQuietNow(q: AlertQuietNow): void {
+    this.quiet = q;
+    this.ahead = q.now - Date.now() / 1000;
+    this.events.emit('quiet', undefined);
+  }
+
+  /** The time by the clock that decides whether it is quiet */
+  now = (): number => Math.floor(Date.now() / 1000 + this.ahead);
+
+  async setQuiet(q: AlertQuiet): Promise<void> {
+    this.setQuietNow(await setQuiet(q));
+  }
+
+  /** Loud until then whatever the times say; 0 ends that. */
+  async loudUntil(until: number): Promise<void> {
+    this.setQuietNow(await loudUntil(until));
   }
 
   // --- The log --------------------------------------------------------------

@@ -70,6 +70,7 @@ type papers struct {
 	soonAt  time.Time
 	state   daysState
 	running bool
+	wake    chan struct{}        // there may be something to read now
 	failed  map[string]time.Time // what could not be read, and when
 
 	disk sync.Mutex
@@ -86,7 +87,7 @@ func (s *Store) openSheets(src Reports) {
 	if src == nil {
 		return
 	}
-	p := &papers{src: src, dir: filepath.Join(s.dir, "sheets"), began: s.now(), sheets: map[string]*sheet{}, soon: map[string]soon{}, failed: map[string]time.Time{}}
+	p := &papers{src: src, dir: filepath.Join(s.dir, "sheets"), began: s.now(), wake: make(chan struct{}, 1), sheets: map[string]*sheet{}, soon: map[string]soon{}, failed: map[string]time.Time{}}
 	if err := os.MkdirAll(p.dir, 0o700); err != nil {
 		log.Printf("warn markets sheets err=%v", err)
 		return
@@ -172,7 +173,7 @@ func (s *Store) wantSheets() {
 
 func (s *Store) keepSheets() {
 	p := s.papers
-	if !s.ranked() {
+	if list, _ := s.followed(); len(list) == 0 && !s.ranked() {
 		return
 	}
 	p.mu.Lock()
@@ -190,9 +191,14 @@ func (s *Store) keepSheets() {
 			if s.pause == 0 && wait <= sheetsPause { // a test does not wait
 				wait = 0
 			}
+			wake := p.wake
+			if wait <= sheetsPause { // the source has its pause
+				wake = nil
+			}
 			select {
 			case <-s.ctx.Done():
 				return
+			case <-wake:
 			case <-time.After(wait):
 			}
 		}
@@ -200,11 +206,14 @@ func (s *Store) keepSheets() {
 }
 
 // sheetsStep reads the next company there is to read and says when to come
-// again. more is false when nobody has looked at the table for long.
+// again. more is false when nobody has looked at the table for long and no
+// stock is followed.
 func (s *Store) sheetsStep() (wait time.Duration, more bool) {
 	p, now := s.papers, s.now()
+	first, reported := s.followed()
 	p.mu.Lock()
-	if now.UnixMilli()-p.state.Asked > daysForgotten.Milliseconds() {
+	forgotten := now.UnixMilli()-p.state.Asked > daysForgotten.Milliseconds()
+	if forgotten && len(first) == 0 {
 		p.running = false
 		p.mu.Unlock()
 		return 0, false
@@ -214,14 +223,19 @@ func (s *Store) sheetsStep() (wait time.Duration, more bool) {
 	if calendar {
 		s.readSoon(now)
 	}
-	list := s.daysWanted()
-	next, ok := s.nextSheet(list, now)
+	var list []Listed
+	if !forgotten {
+		list = s.daysWanted()
+	}
+	next, ok := s.nextSheet(firstOf(first, list), reported, now)
 	s.mu.Lock()
 	busy, down := s.filing, s.down(filedDown, now)
 	s.mu.Unlock()
 	switch {
 	case !ok:
-		s.dropSheets(list, now)
+		if len(list) > 0 {
+			s.dropSheets(firstOf(first, list), now)
+		}
 		return sheetsIdle, true
 	case now.UnixMilli() < until || down:
 		return sheetsIdle, true
@@ -257,7 +271,7 @@ func (s *Store) readSoon(now time.Time) {
 func (s *Store) sharesOf(symbol string) float64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if q := s.kept.Quotes[symbol]; q.Cap > 0 && q.Price > 0 && !math.IsInf(q.Cap/q.Price, 0) {
+	if q, _ := s.lately(symbol); q.Cap > 0 && q.Price > 0 && !math.IsInf(q.Cap/q.Price, 0) {
 		return q.Cap / q.Price
 	}
 	return 0
@@ -270,7 +284,7 @@ func (x *sheet) split(shares float64) bool {
 
 // nextSheet is the company to be read next: one that was not yet, the largest
 // first, then one that may have something new.
-func (s *Store) nextSheet(list []Listed, now time.Time) (Listed, bool) {
+func (s *Store) nextSheet(list []Listed, reported map[string]string, now time.Time) (Listed, bool) {
 	newest := make(map[string]string, len(list))
 	shares := make(map[string]float64, len(list))
 	for _, l := range list {
@@ -299,7 +313,7 @@ func (s *Store) nextSheet(list []Listed, now time.Time) (Listed, bool) {
 			switch {
 			case x.None:
 				return days >= noneAgain
-			case x.split(shares[l.Symbol]):
+			case x.split(shares[l.Symbol]), x.unfiled(reported[l.Symbol], now):
 				return days >= 1
 			case x.SplitsOpen || !x.Dividends:
 				return days >= partAgain

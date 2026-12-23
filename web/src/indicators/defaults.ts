@@ -2,7 +2,7 @@ import type { IndicatorInstance } from '../chart/state';
 import { prefs } from '../core/store';
 
 /** What "save as default" keeps: everything but where the indicator stands and what it takes from others. */
-const KEPT = ['inputs', 'styles', 'calcTf', 'waitClose', 'layer', 'scale', 'spans', 'intervals'] as const;
+const KEPT = ['inputs', 'styles', 'tables', 'calcTf', 'waitClose', 'layer', 'scale', 'spans', 'intervals'] as const;
 type Kept = Pick<IndicatorInstance, (typeof KEPT)[number]>;
 
 const PREF = 'indicatorDefaults';

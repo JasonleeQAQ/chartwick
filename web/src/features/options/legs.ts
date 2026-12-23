@@ -13,6 +13,17 @@ export interface LegRow {
   set(l: Leg, w: World): void;
 }
 
+const typing = new WeakSet<Element>();
+/** What is being typed in the field stays when the page is drawn again, until it is entered or left. */
+export function keepTyped(el: HTMLInputElement): HTMLInputElement {
+  const done = (): void => void typing.delete(el);
+  el.addEventListener('input', () => typing.add(el));
+  el.addEventListener('change', done, { capture: true });
+  el.addEventListener('blur', done);
+  return el;
+}
+export const isTyped = (el: Element): boolean => typing.has(el);
+
 const round = (v: number): string => String(Number(v.toFixed(v < 10 ? 4 : 2)));
 
 export function legRow(i: number, change: (i: number, patch: Partial<Leg>) => void): LegRow {
@@ -32,7 +43,7 @@ export function legRow(i: number, change: (i: number, patch: Partial<Leg>) => vo
         },
       },
     });
-    return el;
+    return keepTyped(el);
   };
   const side = h('button', { type: 'button', class: 'opt-side', data: { field: 'side' }, on: { click: () => commands.run('options.leg.flip', { i }) } });
   const count = number('count', 0.001, (v) => change(i, { count: v }));
@@ -58,7 +69,7 @@ export function legRow(i: number, change: (i: number, patch: Partial<Leg>) => vo
   menuTarget(el, (p) => (p.el instanceof HTMLInputElement ? 'none' : { target: 'options.leg', data: { i }, title: t('opt.leg', { n: i + 1 }) }));
 
   const put = (input: HTMLInputElement | HTMLSelectElement, text: string): void => {
-    if (input.value !== text) input.value = text;
+    if (input.value !== text && !isTyped(input)) input.value = text;
   };
   return {
     el,

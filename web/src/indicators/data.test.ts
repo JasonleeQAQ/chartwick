@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { IndicatorRunResult, PlotResult, WSIndicatorUpdateMsg } from '../net/types';
-import { mergeIndicatorUpdate, plotPoints, plotValues, type Placement } from './data';
+import { mergeIndicatorUpdate, plotValues, type Placement } from './data';
+import { plotPoints } from './plot-points';
 
 /** Display bars that are the source bars, spaced by their last distance after the end. */
 const plain = (times: number[]): Placement => ({
@@ -162,6 +163,15 @@ describe('mergeIndicatorUpdate, the rarer parts', () => {
     expect(merged.lines).toBeUndefined();
   });
 
+  it('keeps a table, and the cells of one, that have not changed', () => {
+    const tables = (last: string) => [['x', 'y'], ['x', last]].map((row, i) => ({ position: i ? 'top_left' : 'top_right', cols: 2, rows: 1, cells: row.map((text, col) => ({ col, row: 0, text, hAlign: 'center' as const, vAlign: 'center' as const, size: 'normal' })) }));
+    const one = mergeIndicatorUpdate(makeBaseResult(), update({ tables: tables('1') }));
+    const two = mergeIndicatorUpdate(one, update({ tables: tables('2') }));
+    expect(two.tables?.[0]).toBe(one.tables?.[0]);
+    expect(two.tables?.[1].cells[0]).toBe(one.tables?.[1].cells[0]);
+    expect(two.tables?.[1].cells[1].text).toBe('2');
+  });
+
   it('replaces the log from the first changed bar on', () => {
     const log = (t: number, msg: string) => ({ t, level: 'info' as const, msg });
     const base = { ...makeBaseResult(), logs: [log(1000, 'a'), log(1600, 'b')] };
@@ -178,6 +188,17 @@ describe('mergeIndicatorUpdate, the rarer parts', () => {
 });
 
 describe('plotValues', () => {
+  it('gives candles the format and the precision that are their own', () => {
+    const candle = { index: 3, title: 'HA', style: 'candles' as const, o: [1, 2, 3], h: [4, 5, 6], l: [0, 1, 2], c: [2, 3, 4], format: 'volume', precision: 3 };
+    const values = plotValues({ ...makeBaseResult(), plots: [], candles: [candle] }, null);
+    expect(values.map((v) => [v.title, v.value, v.format, v.precision])).toEqual([
+      ['HA O', 3, 'volume', 3],
+      ['HA H', 6, 'volume', 3],
+      ['HA L', 2, 'volume', 3],
+      ['HA C', 4, 'volume', 3],
+    ]);
+  });
+
   it('returns visible plots at the requested crosshair time and skips hidden plots', () => {
     const res = makeBaseResult();
     const atMiddle = plotValues(res, 1300);

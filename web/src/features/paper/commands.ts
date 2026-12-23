@@ -1,8 +1,11 @@
 import { argOf, chartOf, charts, editSettings, type ChartArg } from '../../chart/host';
 import { MAIN } from '../../chart/panes';
 import { commands, type Command } from '../../core/commands';
+import { isTypingTarget } from '../../core/hotkeys';
 import { t } from '../../core/i18n';
+import { prefs } from '../../core/store';
 import { promptDialog } from '../../ui/dialog';
+import { toast } from '../../ui/toast';
 import { replay } from '../replay/service';
 import { ask, attempt, classOf, failed, lastOf, lastPrice, marketOrder, noRate, orderAt, quick } from './actions';
 import { formatQty, positionText } from './format';
@@ -131,6 +134,19 @@ const hot = (id: string, title: string, keys: string, side: Side, limit: boolean
     },
     { keys: [keys], when: () => options.flag('hotkeys') && charts.active() !== null },
   );
+
+const HINT = 'paper.hotkeysHint';
+/** Shift+B and Shift+S go to the symbol search as long as order hotkeys are off; the first time it is said where they are. */
+export function hintHotkeys(): () => void {
+  const fn = (ev: KeyboardEvent): void => {
+    if (!ev.shiftKey || ev.ctrlKey || ev.altKey || ev.metaKey || !['KeyB', 'KeyS'].includes(ev.code) || isTypingTarget(ev.target)) return;
+    if (options.flag('hotkeys') || prefs.get(HINT, false) || !charts.active() || document.querySelector('.dialog, .menu-pop, .menu-sheet')) return;
+    prefs.set(HINT, true);
+    toast({ title: t('paper.hotkeys.hint'), action: { label: t('paper.hotkeys.on'), run: () => void commands.run('paper.hotkeys') }, timeout: 10_000 });
+  };
+  window.addEventListener('keydown', fn, true);
+  return () => window.removeEventListener('keydown', fn, true);
+}
 
 const accountOf = (raw: unknown): PaperAccount | null => {
   const { data } = argOf<Arg>(raw) as Arg;
@@ -307,6 +323,23 @@ export const list: Command[] = [
       if (data.time) await c.goTo(data.time);
     },
     { hidden: true, when: (raw) => Boolean((argOf<Arg>(raw) as Arg).data?.symbol) },
+  ),
+  trade(
+    'paper.qty',
+    'paper.quantity',
+    undefined,
+    (raw) => {
+      const { qty } = argOf<{ qty: number }>(raw);
+      const c = chartOf(raw);
+      if (c && qty) options.setQty(classOf(c), qty);
+    },
+    {
+      hidden: true,
+      checked: (raw) => {
+        const c = chartOf(raw);
+        return Boolean(c) && options.qty(classOf(c)) === argOf<{ qty: number }>(raw).qty;
+      },
+    },
   ),
   // Look
   flag('paper.buttons', 'paper.buttons', 'buttons'),

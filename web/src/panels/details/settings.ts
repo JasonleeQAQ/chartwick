@@ -1,7 +1,7 @@
 import { prefs } from '../../core/store';
 
 /** All blocks below the price, in the order they are shown. */
-export const BLOCKS = ['ranges', 'facts', 'coin', 'options', 'news', 'performance', 'rating', 'earnings', 'financials', 'segments', 'dividends', 'seasons', 'risk', 'profile'] as const;
+export const BLOCKS = ['ranges', 'facts', 'coin', 'chain', 'options', 'news', 'performance', 'rating', 'earnings', 'financials', 'segments', 'dividends', 'seasons', 'risk', 'profile'] as const;
 export type BlockId = (typeof BLOCKS)[number];
 export const SHEETS = ['overview', 'income', 'balance', 'cash', 'ratios', 'segments', 'filings'] as const;
 export type Sheet = (typeof SHEETS)[number];

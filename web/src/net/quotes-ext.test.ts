@@ -39,3 +39,22 @@ it('tells who only listens, and asks for nothing on their behalf', () => {
   expect(hub.live('BTCUSDT')).toBeUndefined();
   expect(asked).not.toHaveBeenCalled();
 });
+
+it('asks for nothing while nobody sees the page, and takes no price from before to trade at', async () => {
+  const asked: string[][] = [];
+  const hub = new QuoteHub((l) => void asked.push(l));
+  const q: QuoteItem = { symbol: 'BTCUSDT', last: 100, open: 99, chg: 0.01 };
+  hub.subscribe(['BTCUSDT'], () => undefined);
+  await Promise.resolve();
+  hub.receive([q]);
+  hub.rest(true);
+  hub.subscribe(['US:AAPL'], () => undefined);
+  await Promise.resolve();
+  hub.rest(false);
+  await Promise.resolve();
+  expect(asked).toEqual([['BTCUSDT'], [], ['BTCUSDT', 'US:AAPL']]);
+  expect(hub.get('BTCUSDT')).toBe(q);
+  expect(hub.live('BTCUSDT')).toBeUndefined();
+  hub.receive([q]);
+  expect(hub.live('BTCUSDT')).toBe(q);
+});

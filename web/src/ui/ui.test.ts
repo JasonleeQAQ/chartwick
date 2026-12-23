@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import '../core/messages';
-import { contrastText, parseColor, PALETTE, toCss, withAlpha } from './color';
+import { contrastText, parseColor, toCss, withAlpha } from './color';
+import { PALETTE } from './palette';
 import { confirmDialog, promptDialog } from './dialog';
 import { openSettingsDialog } from './settings-dialog';
 import { h, setText } from './dom';

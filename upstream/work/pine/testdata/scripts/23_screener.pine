@@ -1,0 +1,28 @@
+//@version=6
+indicator("Screener", overlay = true, dynamic_requests = true)
+// check
+string list = input.text_area("X:BBB, X:CCC, X:DDD, X:EEE,X:FFF", "Symbols")
+string[] syms = str.split(str.replace_all(list, " ", ""), ",")
+type Row
+    string sym
+    float price
+    float change
+    float rsi
+calc() => Row.new(syminfo.ticker, close, 100 * (close / close[1] - 1), ta.rsi(close, 14))
+rows = array.new<Row>()
+for s in syms
+    r = request.security(s, "D", calc())
+    if not na(r)
+        rows.push(r)
+if barstate.islastconfirmedhistory
+    eq(rows.size(), 5, "five symbols")
+    ok(rows.get(0).sym == "BBB" and rows.get(4).sym == "FFF", "of the symbols " + rows.get(0).sym)
+    ok(rows.get(0).price != rows.get(1).price, "each its own")
+    rows.sort(order.descending, "change")
+    t = table.new(position.middle_right, 4, 6)
+    for [i, r] in rows
+        t.cell(0, i + 1, r.sym, text_color = chart.fg_color), t.cell(1, i + 1, str.tostring(r.price, "#.##"))
+        t.cell(2, i + 1, str.tostring(r.change, "+0.00;-0.00") + "%")
+        log.info(r.sym + " " + str.tostring(r.change, "+0.00;-0.00"))
+    eq(rows.get(0).change, math.max(rows.get(0).change, rows.get(4).change), "sorted")
+plot(rows.size())

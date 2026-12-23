@@ -77,7 +77,7 @@ export function createWatchlistPanel(host: HTMLElement, active: { symbol(): stri
   const bar = h('div', { class: 'wl-bar' });
   const scroll = h('div', { class: 'wl-scroll', tabIndex: -1 });
   host.append(head, cols, bar, scroll);
-  for (const el of [head, cols, scroll]) menuTarget(el, about);
+  for (const el of [head, cols, scroll]) menuTarget(el, (p) => ({ ...about(), data: { column: p.el.closest('.wl-head')?.querySelector<HTMLElement>('[data-order]')?.dataset.order } }));
 
   const heights = isTouch() ? { row: 40, head: 34 } : { row: 28, head: 26 };
   const cells = new WeakMap<HTMLElement, Cells>();
@@ -105,8 +105,9 @@ export function createWatchlistPanel(host: HTMLElement, active: { symbol(): stri
         if (!c) continue;
         write(c, q.symbol, q);
         if (before === undefined || before === q.last) continue;
-        // An animation, not a class change with a forced reflow: hundreds of ticks a second stay cheap.
-        price(c)?.animate([{ background: `var(--${q.last > before ? 'up' : 'down'}-soft)` }, { background: 'transparent' }], 600);
+        // An animation, not a class change with a forced reflow: hundreds of ticks a second stay cheap. Of the colour
+        // alone, which the browser draws beside the script; `background` costs five times as much, a third of a processor.
+        price(c)?.animate([{ backgroundColor: `var(--${q.last > before ? 'up' : 'down'}-soft)` }, { backgroundColor: 'transparent' }], 600);
       }
     },
     () => redraw(),
@@ -124,12 +125,12 @@ export function createWatchlistPanel(host: HTMLElement, active: { symbol(): stri
       h('span', { class: 'wl-acts' }, h('button', { type: 'button', class: 'icon-btn sm', tip: t('watch.remove'), tabIndex: -1, data: { act: 'remove' } }, icon('x'))),
     );
     cells.set(el, c);
-    menuTarget(el, () => {
+    menuTarget(el, (p) => {
       const it = itemOf.get(el) as RowItem;
       const several = picked.has(it.symbol) && picked.size > 1;
       return several
         ? { target: 'watchlist.rows', ids: picked.list(), title: t('watch.picked', { n: picked.size }) }
-        : { target: 'watchlist.row', ids: [it.symbol], data: { symbol: it.symbol, section: it.section }, title: it.display };
+        : { target: 'watchlist.row', ids: [it.symbol], data: { symbol: it.symbol, section: it.section, column: look.columns[c.values.findIndex((v) => v.contains(p.el))]?.id }, title: it.display };
     });
     return el;
   };

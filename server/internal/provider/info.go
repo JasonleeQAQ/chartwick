@@ -44,6 +44,9 @@ type Info struct {
 
 	// Dividends is whether its bars come adjusted for dividends or not, by adj=.
 	Dividends bool `json:"dividends,omitempty"`
+	// Rolls is whether they can be had without the jumps between contract
+	// months, by adj=back.
+	Rolls bool `json:"rolls,omitempty"`
 
 	// Months are the continuous contracts of the same future, the front month
 	// first, where there is more than one.
@@ -200,6 +203,19 @@ var liveListed = map[string]bool{
 
 var quoteCurrencies = []string{"USDT", "USDC", "FDUSD", "TUSD", "BUSD", "USD", "EUR", "GBP", "JPY", "TRY", "BRL", "BTC", "ETH", "BNB"}
 
+// CoinOf is BTC of BITSTAMP:BTCUSD, "" of what is no pair of a coin.
+func CoinOf(sym string) string {
+	if exprOf(sym) != nil {
+		return ""
+	}
+	info, err := StaticInfo(sym)
+	base, _, ok := strings.Cut(info.Name, " / ")
+	if err != nil || !ok || info.Kind != "crypto" {
+		return ""
+	}
+	return base
+}
+
 // StaticInfo is what OpenBar's own tables tell of sym, without asking anyone.
 func StaticInfo(sym string) (Info, error) {
 	if e := exprOf(sym); e != nil {
@@ -221,7 +237,7 @@ func StaticInfo(sym string) (Info, error) {
 	}
 	info := Info{
 		Symbol: sym, Timezone: ZoneOf(sym), Delay: DelayUnknown, HasVolume: true,
-		Ticker: TickerOf(sym, ""), HasSecond: HasBars(sym, "1s"), Sessions: Sessions(sym), DefaultSession: DefaultSession(sym), Dividends: PaysDividends(sym),
+		Ticker: TickerOf(sym, ""), HasSecond: HasBars(sym, "1s"), Sessions: Sessions(sym), DefaultSession: DefaultSession(sym), Dividends: PaysDividends(sym), Rolls: Rolled(sym),
 		Hours: Hours{Regular: [][2]string{}, Extended: [][2]string{}},
 	}
 	prefix, _, _ := strings.Cut(sym, ":")

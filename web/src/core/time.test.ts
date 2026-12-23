@@ -1,16 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import {
-  formatClock,
-  formatDate,
-  formatDateTime,
-  formatTick,
-  intervalSeconds,
-  parseTicks,
-  isIntraday,
-  parseDateTime,
-  parseInterval,
-  zoneOffset,
-} from './time';
+import { formatClock, formatDate, formatDateTime, formatTick, intervalSeconds, isIntraday, parseInterval, zoneOffset } from './time';
+import { parseDateTime, parseTicks } from './time-input';
 
 describe('intervals', () => {
   it('reads the size of range bars', () => {

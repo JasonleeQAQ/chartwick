@@ -7,30 +7,19 @@ import { commands } from '../core/commands';
 import { t } from '../core/i18n';
 import { prefs } from '../core/store';
 import { currentTheme } from '../core/theme';
-import { INTERVAL_GROUPS, intervalSeconds } from '../core/time';
+import { INTERVAL_GROUPS } from '../core/time-input';
 import { indicatorTemplates } from '../indicators/templates';
 import { isPhone } from '../ui/dom';
 import { commandItem, compactItems, openMenu, type MenuItem } from '../ui/menu';
 import './later-messages';
 import './messages';
-import { pinned, pinnedTypes } from './pins';
+import { pinned, pinnedTypes, sortIntervals, togglePin, togglePinType } from './pins';
 
 export const openLayouts = (anchor: HTMLElement): void => void import('../layout/picker').then((m) => m.openLayouts(anchor));
 export const openFavorites = (anchor: HTMLElement): void => void import('../indicators/favorites-menu').then((m) => m.openFavoriteIndicators(anchor));
 export const openArrangements = (anchor: HTMLElement): void => void import('../layout/picker').then((m) => m.openArrangements(anchor));
 
-function togglePin(tf: string): void {
-  const now = pinned();
-  prefs.set('intervals', now.includes(tf) ? now.filter((x) => x !== tf) : sortIntervals([...now, tf]));
-}
-
-function togglePinType(id: string): void {
-  const now = pinnedTypes();
-  prefs.set('chartTypes', now.includes(id) ? now.filter((x) => x !== id) : [...now, id]);
-}
-
 const ORDER = INTERVAL_GROUPS.flatMap((g) => g.items);
-const sortIntervals = (list: string[]): string[] => list.sort((a, b) => intervalSeconds(a) - intervalSeconds(b));
 
 export function openIntervals(anchor: HTMLElement): void {
   const now = charts.active()?.tf;
@@ -52,7 +41,8 @@ export function openIntervals(anchor: HTMLElement): void {
     compactItems([
       commandItem('chart.interval', { label: 'app.interval.other', icon: 'plus' }),
       ...own.map(row),
-      ...INTERVAL_GROUPS.flatMap((g): Array<MenuItem | null> => [{ header: g.title }, ...g.items.map(row)]),
+      // Only coins have trades that are free to all, and so bars of seconds.
+      ...INTERVAL_GROUPS.filter((g) => g.title !== 'time.seconds' || charts.active()?.info?.hasSeconds !== false).flatMap((g): Array<MenuItem | null> => [{ header: g.title }, ...g.items.map(row)]),
       // The status bar with these buttons is not on phones.
       ...(phone ? [{ header: 'nav.range' }, ...RANGES.map((r) => commandItem(`chart.range.${r.id}`, { icon: undefined }))] : []),
     ]),
@@ -79,6 +69,7 @@ export function openIndicatorTemplates(anchor: HTMLElement): void {
       arg: { chart, id: d.id },
       label: d.data.name,
       actions: [{ icon: 'trash', title: t('ind.tpl.delete'), danger: true, run: () => commands.run('indicator.template.delete', { id: d.id }) }],
+      about: () => ({ target: 'indicator.template', chart, ids: [d.id], title: d.data.name }),
     }),
   );
   openMenu(anchor, compactItems([commandItem('indicator.template.save', { arg: { chart } }), 'separator', ...saved]), { sheet: true, title: t('ind.tpl') });
@@ -127,8 +118,13 @@ export function openAppMenu(anchor: HTMLElement): void {
       'separator',
       { label: 'layout.menu', icon: 'folder', run: () => openLayouts(anchor) },
       { label: 'layout.arrangement', icon: 'layout', run: () => openArrangements(anchor) },
+      commandItem('panel.news'),
       commandItem('panel.data'),
+      commandItem('panel.hot'),
+      commandItem('panel.scan'),
+      commandItem('panel.calendar'),
       commandItem('panel.depth'),
+      commandItem('panel.output'),
       'separator',
       ...viewItems(),
       commandItem('app.fullscreen'),

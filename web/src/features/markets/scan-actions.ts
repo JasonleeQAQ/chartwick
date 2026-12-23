@@ -6,12 +6,14 @@ import { catalog } from '../../indicators/catalog';
 import { indicatorsOf } from '../../indicators/manager';
 import { writeText } from '../../ui/clipboard';
 import { saveFile } from '../../ui/download';
+import { panels } from '../../panels/registry';
 import { deepEqual } from '../../core/equal';
 import { toCsv } from '../paper/csv';
 import { rowCode } from './format';
 import { chooseIndicator, openInputs, openScanCondition, setupName, visibleColumns } from './scan-bar';
 import { choose, columnName, PRICE_COLUMNS, valueOf, valueText, type ScannedRow } from './scan-model';
 import { scanner, scanSetup } from './scan-state';
+import { symbolSections, symbolsSections } from './symbol-menu';
 
 interface Arg {
   column?: string;
@@ -98,8 +100,18 @@ const list = (): Command[] => {
       icon: 'filter',
       run: (raw) => {
         const { column } = read(raw);
-        const at = document.querySelector<HTMLElement>('.scan-bar [data-pill="add"]');
+        const at = [...document.querySelectorAll<HTMLElement>('.scan-bar [data-pill="add"], .scan-side-what')].find((el) => el.getClientRects().length > 0);
         if (at && column) openScanCondition(at, column);
+      },
+    },
+    {
+      ...hidden,
+      id: 'scan.beside',
+      title: 'scan.beside',
+      icon: 'panes',
+      run: () => {
+        panels.open('scan');
+        commands.run('markets.close');
       },
     },
     {
@@ -167,8 +179,22 @@ const headerMenu: MenuProvider = (x) => {
   ];
 };
 
-/** Commands and menus of the Pine screener, as long as it is open */
+/** A row beside the chart */
+const sideMenu: MenuProvider = (x) => {
+  const { row } = (x.data ?? {}) as { row?: ScannedRow };
+  if (!row) return symbolsSections(x.ids ?? []);
+  return [...symbolSections(row.symbol, row.price), { id: 'open', order: 10, items: [cmd('scan.chart', { symbol: row.symbol })] }, { id: 'edit', order: 50, items: [cmd('scan.copyRow', { row })] }];
+};
+
+let users = 0;
+let off: Array<() => void> = [];
+/** Commands and menus of the Pine screener, as long as its page or its panel is there */
 export function registerScan(): () => void {
-  const off = [commands.register(list()), contextMenus.register('markets.stock', rowMenu, { order: 1 }), contextMenus.register('scan.header', headerMenu)];
-  return () => off.forEach((f) => f());
+  if (users++ === 0) off = [commands.register(list()), contextMenus.register('markets.stock', rowMenu, { order: 1 }), contextMenus.register('scan.header', headerMenu), contextMenus.register('scan.row', sideMenu)];
+  let there = true;
+  return () => {
+    if (!there) return;
+    there = false;
+    if (--users === 0) off.forEach((f) => f());
+  };
 }

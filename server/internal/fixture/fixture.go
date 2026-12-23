@@ -7,6 +7,7 @@ package fixture
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -25,6 +26,10 @@ const (
 	minuteHistory = 60 * 24 * time.Hour
 	dayHistory    = 10 // years
 	ahead         = 10 // days the clock may run on
+
+	// mostSeries are kept, half a MB each: more than are ever watched at once
+	// (300), fewer than the stocks whose reports are read for the tables.
+	mostSeries = 320
 )
 
 // Provider makes the bars and quotes up.
@@ -38,6 +43,7 @@ type Provider struct {
 
 	mu     sync.Mutex
 	series map[string]*series
+	uses   int64
 	wake   chan struct{} // closed when a price was pushed or the clock moved
 }
 
@@ -59,7 +65,9 @@ func (p *Provider) Now() time.Time {
 func (p *Provider) of(sym string) (*series, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.uses++
 	if w := p.series[sym]; w != nil {
+		w.used.Store(p.uses)
 		return w, nil
 	}
 	s, ok := specOf(sym)
@@ -67,8 +75,24 @@ func (p *Provider) of(sym string) (*series, error) {
 		return nil, fmt.Errorf("fixture: no market %q", sym)
 	}
 	w := newSeries(s, p.start.AddDate(0, 0, ahead))
+	w.used.Store(p.uses)
+	if len(p.series) >= mostSeries {
+		p.forgetLocked()
+	}
 	p.series[sym] = w
 	return w, nil
+}
+
+// forgetLocked drops the market longest unused. It is made up the same way when
+// it is needed again, but for the prices set by hand: one with those stays.
+func (p *Provider) forgetLocked() {
+	oldest := ""
+	for sym, w := range p.series {
+		if !w.byHand.Load() && (oldest == "" || w.used.Load() < p.series[oldest].used.Load()) {
+			oldest = sym
+		}
+	}
+	delete(p.series, oldest)
 }
 
 // minutesUpTo are d's minutes that opened by t, the one t is in as it stands
@@ -91,13 +115,16 @@ func (w *series) minutesUpTo(d day, t, now int64) []provider.Bar {
 }
 
 func (p *Provider) Klines(ctx context.Context, symbol, interval string, end int64, limit int) ([]provider.Bar, error) {
+	if provider.BackAdjusted(interval) {
+		return provider.BackKlines(ctx, symbol, interval, end, limit, p.Klines, p.Rolls)
+	}
 	w, err := p.of(symbol)
 	if err != nil {
 		return nil, err
 	}
 	size, session := provider.SplitInterval(interval)
 	iv, ok := market.ParseInterval(size)
-	if !ok || iv.Unit == 's' {
+	if !ok || !provider.HasBars(symbol, size) {
 		return nil, provider.ErrNoTimeframe
 	}
 	now := p.Now().UnixMilli()
@@ -158,7 +185,9 @@ func (w *series) intraday(interval, session string, size, end, now int64, limit 
 			}
 		}
 		got := src
-		if size > 60_000 {
+		if size < 60_000 {
+			got = seconds(w, src, size, now)
+		} else if size > 60_000 {
 			got = provider.GroupBars(src, size, start)
 		}
 		for len(got) > 0 && got[len(got)-1].T > end {
@@ -192,6 +221,27 @@ func (w *series) dayBar(d day, now int64) (provider.Bar, bool) {
 		}
 	}
 	return out, out.T != 0
+}
+
+// seconds are the bars of size ms, less than a minute, that minutes are made of.
+func seconds(w *series, minutes []provider.Bar, size, now int64) []provider.Bar {
+	var out []provider.Bar
+	for _, m := range minutes {
+		n := min(60_000, now-m.T+1000) / 1000 // of a minute that still runs
+		price := func(s int64) float64 {
+			if n < 60 { // its close is that of now
+				return w.round(m.O + (m.C-m.O)*float64(s)/float64(n))
+			}
+			return w.within(m, int(s)).C
+		}
+		for from := int64(0); from < n; from += size / 1000 {
+			to := min(from+size/1000, n)
+			b := provider.Bar{T: m.T + from*1000, O: price(from), C: price(to), V: math.Round(m.V * float64(to-from) / float64(n))}
+			b.H, b.L = max(b.O, b.C), min(b.O, b.C)
+			out = append(out, b)
+		}
+	}
+	return out
 }
 
 // daily are the bars of days and longer, all of them.
@@ -370,7 +420,7 @@ func (p *Provider) Info(_ context.Context, sym string, _ bool) (provider.Info, e
 	if info.Delay <= 0 {
 		info.Delay = provider.DelayUnknown
 	}
-	info.HasVolume, info.HasSecond = s.volume > 0, false
+	info.HasVolume, info.HasSecond = s.volume > 0, provider.HasBars(sym, "1s")
 	info.SetTick(s.tick)
 	return info, nil
 }

@@ -8,6 +8,7 @@ import type { ChartController } from '../controller';
 import { editSettings } from '../host';
 import { addChartOptions } from '../settings';
 import { corporateEvents } from './corporate';
+import { registerBunches } from './bunch';
 import { eventMarksOf } from './marks';
 import './messages';
 import { eventSources } from './source';
@@ -61,6 +62,7 @@ export function registerEvents(): () => void {
   ]);
   const off = [
     eventSources.add(corporateEvents),
+    registerBunches(),
     commands.register([
       toggle('chart.events.marks', 'marks', 'ev.marks'),
       toggle('chart.events.earnings', 'earnings', 'ev.show.earnings'),

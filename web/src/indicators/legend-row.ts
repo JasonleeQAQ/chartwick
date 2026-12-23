@@ -8,7 +8,6 @@ import type { IndicatorRunResult } from '../net/types';
 import { plotValues, type PlotValue } from './data';
 import type { IndicatorManager } from './manager';
 import { lowerValue } from './lower';
-import { optionName, settingNames } from './option-names';
 import { nativeDef, nativeValues, type NativeView } from './native/registry';
 import { shownAt } from './order';
 
@@ -24,7 +23,7 @@ export interface RowSource {
 /** What app/later.ts adds to the row of an indicator with a result: values before those of its plots, buttons before the source. */
 export interface RowExtra {
   values(r: IndicatorRunResult): LegendValue[];
-  actions(r: IndicatorRunResult): Array<{ id: string; icon: string; tip: string; command: string }>;
+  actions(r: IndicatorRunResult, inst: IndicatorInstance): Array<{ id: string; icon: string; tip: string; command: string }>;
 }
 export const rowExtras: RowExtra[] = [];
 
@@ -47,7 +46,9 @@ export function legendRow(c: ChartController, m: IndicatorManager, e: RowSource,
     },
     target: 'legend.indicator',
     title,
-    detail: () => (e.native ? nativeText(e.inst, e.native) : inputText(m, key)),
+    detail: () => (e.inst.styles?.statusInputs === false ? '' : m.inputText(key)),
+    label: () => m.label(key),
+    tip: () => m.title(key),
     visible: () => shownAt(e.inst, c.tf),
     selected: () => m.selection === key,
     values: (i) => (e.native ? e.native.legend(i) : values(c, e.result, i)),
@@ -61,7 +62,7 @@ export function legendRow(c: ChartController, m: IndicatorManager, e: RowSource,
     actions: () => [
       act('visible', e.inst.visible ? 'eye' : 'eye-off', e.inst.visible ? 'ind.hide' : 'ind.show', 'indicator.visible'),
       act('settings', 'settings', 'ind.settings', 'indicator.settings'),
-      ...(e.result ? rowExtras.flatMap((x) => x.actions(e.result as IndicatorRunResult)).map((a) => act(a.id, a.icon, a.tip, a.command)) : []),
+      ...(e.result ? rowExtras.flatMap((x) => x.actions(e.result as IndicatorRunResult, e.inst)).map((a) => act(a.id, a.icon, a.tip, a.command)) : []),
       ...(e.native ? [] : [act('source', 'code', 'ind.source', 'indicator.source')]),
       act('remove', 'x', 'common.remove', 'indicator.remove'),
     ],
@@ -73,19 +74,8 @@ const nativeStatus = (v: NativeView): { kind: 'loading' | 'error'; text: string 
   return text ? { kind: 'error', text } : v.loading ? { kind: 'loading', text: '…' } : null;
 };
 
-const nativeText = (inst: IndicatorInstance, v: NativeView): string =>
-  [nativeDef(inst.id)?.detail(nativeValues(inst.id, inst.inputs)), v.tf].filter(Boolean).join(' · ');
-
-function inputText(m: IndicatorManager, key: string): string {
-  if (m.get(key)?.styles?.statusInputs === false) return '';
-  if (settingNames.has(m.get(key)?.id ?? '')) return '';
-  const { specs, values: v } = m.inputValues(key);
-  return specs
-    .filter((s) => !s.quiet && s.kind !== 'color' && s.kind !== 'bool')
-    .map((s) => optionName(m.get(key)?.id, String(v[s.id])))
-    .filter(Boolean)
-    .join(' ');
-}
+export const nativeText = (inst: IndicatorInstance, v: NativeView | undefined): string =>
+  [nativeDef(inst.id)?.detail(nativeValues(inst.id, inst.inputs)), v?.tf].filter(Boolean).join(' · ');
 
 function values(c: ChartController, result: IndicatorRunResult | undefined, index: number | null): LegendValue[] {
   if (!result) return [];

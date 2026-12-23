@@ -204,3 +204,24 @@ func TestTheEconomiesAreThoseOfThePage(t *testing.T) {
 		}
 	}
 }
+
+// The page offers the figures of "coin_figures" by the names the script has.
+func TestCoinFiguresAreThoseOfThePage(t *testing.T) {
+	page, err := os.ReadFile("../../../../web/src/indicators/coin-figures.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, _ := Get("coin_figures")
+	list := regexp.MustCompile(`"Figure", options = \[(.*?)\]`).FindStringSubmatch(e.Pine)
+	if list == nil {
+		t.Fatal("no options")
+	}
+	want := strings.Split(strings.Trim(list[1], `"`), `", "`)
+	var got []string
+	for _, m := range regexp.MustCompile(`(?m)^  \['[a-z]+', '([^']+)'`).FindAllStringSubmatch(string(page), -1) {
+		got = append(got, m[1])
+	}
+	if len(want) != 9 || !slices.Equal(want, got) {
+		t.Errorf("the script has\n%q\nthe page\n%q", want, got)
+	}
+}

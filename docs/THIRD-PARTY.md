@@ -59,6 +59,13 @@ None of them is in this repository. The page names the office below each picture
 
 The page draws from them: values are shown as they came, changes and indexed lines are worked out here.
 
+## Figures of coins, fetched by a running server
+
+Both are off until they are turned on, none is in this repository, and none is written to disk. The page names the source below them. Terms as read on 2026-12-23.
+
+- [Coin Metrics](https://coinmetrics.io), Community Data: [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (`CHARTWICK_COIN_METRICS=true`)
+- [DefiLlama](https://defillama.com/terms), public API: personal and non-commercial use, no mirror and no republishing (`CHARTWICK_DEFILLAMA=true`)
+
 ## Logos, fetched by a running server
 
 Names and logos are trademarks of their owners. None of a company, a fund or a coin is in this repository, but for the badges and flags named above.

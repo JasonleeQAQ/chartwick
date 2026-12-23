@@ -33,6 +33,16 @@ export function arrangementIcon(tree: Tree): SVGElement {
   return svg;
 }
 
+/** "4 charts, 2 × 2" where they stand in rows and columns, else only how many. */
+function describe(tree: Parameters<typeof layOut>[0], n: number): string {
+  if (n === 1) return t('layout.cell');
+  const { cells } = layOut(tree);
+  const places = (k: 'x' | 'y'): number => new Set(cells.map((b) => Math.round(b[k] * 1000))).size;
+  const [across, down] = [places('x'), places('y')];
+  const text = t('layout.cells', { n });
+  return across * down === n ? `${text}, ${across} × ${down}` : text;
+}
+
 /** Popover with all arrangements and the sync switches. */
 export function openArrangements(anchor: HTMLElement): void {
   const byCount = new Map<number, typeof ARRANGEMENTS[number][]>();
@@ -53,7 +63,7 @@ export function openArrangements(anchor: HTMLElement): void {
             {
               type: 'button',
               class: `arrangement${a.id === workspace.arrangement ? ' active' : ''}`,
-              'aria-label': `${t('layout.cells', { n })} (${a.id})`,
+              'aria-label': describe(a.tree, n),
               data: { grid: a.id },
               on: {
                 click: () => {

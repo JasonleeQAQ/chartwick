@@ -30,6 +30,9 @@ func (c *compiler) arrayRun(name string, op arrOp, id cx, rest []cx, pos int32) 
 			h := of.get(m)
 			m.at = pos
 			a := m.array(h)
+			if i != i {
+				return nan
+			}
 			return a[m.index(i, len(a), len(a))]
 		}
 	case "set":
@@ -40,6 +43,9 @@ func (c *compiler) arrayRun(name string, op arrOp, id cx, rest []cx, pos int32) 
 			h := of.get(m)
 			m.at = pos
 			a := m.array(h)
+			if i != i {
+				return nan
+			}
 			j := m.index(i, len(a), len(a))
 			m.arrs.changing(int(h), j, false)
 			a[j] = v
@@ -154,7 +160,7 @@ var searches = map[string]func(a []float64, v float64) float64{
 		if i < len(a) && eqNa(a[i], v) {
 			return float64(i)
 		}
-		return float64(i - 1)
+		return float64(max(i-1, 0))
 	},
 	"binary_search_rightmost": func(a []float64, v float64) float64 {
 		j := upperBound(a, v)

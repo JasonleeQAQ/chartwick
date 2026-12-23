@@ -1,0 +1,331 @@
+.nw {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  container-type: inline-size;
+}
+
+.nw-panel {
+  height: 100%;
+}
+
+.nw-flows,
+.nw-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+}
+
+.nw-bar {
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--border);
+}
+
+.nw-flows {
+  padding-bottom: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.nw-flows[hidden],
+.nw-notice[hidden],
+.nw-new[hidden] {
+  display: none;
+}
+
+.nw-pill,
+.nw-flow {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  max-width: 240px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.nw-flow {
+  border-color: transparent;
+  border-radius: var(--radius);
+}
+
+.nw-pill:hover,
+.nw-flow:hover {
+  background: var(--hover);
+}
+
+.nw-pill.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.nw-flow.on {
+  background: var(--active);
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.nw-flow i {
+  color: var(--warn);
+  font-style: normal;
+}
+
+.nw-pill .icon,
+.nw-flow .icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.nw-pill-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nw-notice {
+  flex: none;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-alt);
+  font-size: 12px;
+}
+
+.nw-body {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.nw-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden auto;
+  outline: none;
+  overscroll-behavior: contain;
+}
+
+.nw-new {
+  position: absolute;
+  z-index: 2;
+  top: 8px;
+  left: 50%;
+  height: 28px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--accent);
+  box-shadow: var(--shadow);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transform: translateX(-50%);
+}
+
+.nw-day {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  margin: 0;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-alt);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.nw-row {
+  display: grid;
+  grid-template: 'time title meta' auto / 44px minmax(0, 1fr) auto;
+  gap: 2px 10px;
+  align-items: baseline;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.nw-row:hover {
+  background: var(--hover);
+}
+
+.nw-row.fresh {
+  box-shadow: inset 3px 0 var(--accent);
+}
+
+.nw-other {
+  padding-left: 32px;
+  background: var(--panel-alt);
+}
+
+.nw-time {
+  grid-area: time;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.nw-title {
+  grid-area: title;
+  color: var(--text-strong);
+  font-size: 13px;
+  line-height: 1.4;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.nw-title:hover,
+.nw-title:focus-visible {
+  text-decoration: underline;
+}
+
+.nw-title:visited {
+  color: var(--text-muted);
+}
+
+.nw-meta {
+  display: flex;
+  grid-area: meta;
+  gap: 8px;
+  align-items: baseline;
+  justify-content: flex-end;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.nw-tags {
+  display: inline-flex;
+  flex: none;
+  gap: 5px;
+}
+
+.nw-tags:empty {
+  display: none;
+}
+
+.nw-paper {
+  width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nw-code,
+.nw-more {
+  padding: 0 5px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  color: var(--text-strong);
+  font: inherit;
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.nw-more {
+  flex: none;
+  min-width: 72px;
+  background: var(--active);
+}
+
+.nw-code:hover,
+.nw-more:hover {
+  text-decoration: underline;
+}
+
+.nw-none {
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+  padding: 48px 16px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.nw-foot {
+  padding: 12px;
+  font-size: 12px;
+  text-align: center;
+}
+
+.nw-hint {
+  margin: 0;
+  font-size: 12px;
+}
+
+/* The papers stand under each other, with others behind them or not. */
+.nw-meta:not(:has(.nw-more))::after {
+  flex: none;
+  width: 72px;
+  content: '';
+}
+
+/* Under each other: the panel, a phone */
+@container (max-width: 640px) {
+  .nw-row {
+    grid-template: 'title title' auto 'time meta' auto / auto minmax(0, 1fr);
+    gap: 3px 8px;
+  }
+
+  .nw-meta {
+    justify-content: flex-start;
+  }
+
+  .nw-paper {
+    flex: 0 1 auto;
+    width: auto;
+  }
+
+  .nw-more {
+    min-width: 0;
+  }
+
+  .nw-meta:not(:has(.nw-more))::after {
+    display: none;
+  }
+
+  .nw-time:empty {
+    display: none;
+  }
+}
+
+@media (max-width: 700px) {
+  .nw-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .nw-pill,
+  .nw-flow {
+    height: 34px;
+    border-radius: 17px;
+  }
+
+  .nw-code,
+  .nw-more {
+    padding: 0 8px;
+    font-size: 12px;
+    line-height: 26px;
+  }
+}
+
+.alert-event .muted {
+  min-width: 110px;
+}

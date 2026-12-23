@@ -4,12 +4,16 @@ import type { ChartPlugin } from '../../chart/plugins';
 import { Disposer } from '../../core/events';
 import { t } from '../../core/i18n';
 import { quotes } from '../../net/market';
+import { menuTarget } from '../../ui/contextmenu';
 import { h, setText } from '../../ui/dom';
 import { replay } from '../replay/service';
 import { classOf, lastPrice, marketOrder, quick } from './actions';
 import { options } from './options';
 import { paper } from './service';
-import type { Side } from './types';
+import { DEFAULT_QTY } from './math';
+import type { AssetClass, Side } from './types';
+
+const CLASSES = Object.keys(DEFAULT_QTY) as AssetClass[];
 
 /** Buy and sell at the market, under the legend of the chart. */
 export class TradeButtonsPlugin implements ChartPlugin {
@@ -20,13 +24,14 @@ export class TradeButtonsPlugin implements ChartPlugin {
     const price = { buy: h('b'), sell: h('b') };
     const side = (s: Side): HTMLButtonElement =>
       h('button', { type: 'button', class: `paper-quick ${s}`, data: { side: s }, tip: t('paper.badge'), on: { click: () => !c.stale && void quick(c, marketOrder(c, s)) } }, price[s], h('span', null, t(`paper.${s}`)));
-    const qty = h('input', { type: 'number', min: '0', step: 'any', inputMode: 'decimal', class: 'paper-quick-qty', 'aria-label': t('paper.quantity') });
+    const qty = h('input', { type: 'number', min: '0', step: 'any', inputMode: 'decimal', class: 'paper-quick-qty', 'aria-label': t('paper.quantity'), data: { ownMenu: '' } });
     qty.addEventListener('change', () => {
       const n = qty.valueAsNumber;
       if (n > 0) options.setQty(classOf(c), n);
       else show();
     });
     const el = h('div', { class: 'paper-quick-box', data: { overChart: '' } }, side('sell'), qty, side('buy'));
+    menuTarget(el, (p) => ({ target: 'paper.quick', chart: c, data: { side: p.el.closest<HTMLElement>('[data-side]')?.dataset.side }, title: t('paper.badge') }));
     c.root.append(el);
 
     const show = (): void => {
@@ -68,6 +73,7 @@ export class TradeButtonsPlugin implements ChartPlugin {
       paper.events.on('changed', show),
       replay.events.on('time', prices),
       options.onFlag('buttons', show),
+      ...CLASSES.map((k) => options.onQty(k, show)),
       () => el.remove(),
     );
     show();

@@ -3,6 +3,13 @@ import { touch } from '../menus.mjs';
 
 const run = (page, id, arg) => page.evaluate(([i, a]) => window.__chartwick.commands.run(i, a), [id, arg]);
 const LATER = /\/assets\/later-[^/]*\.js/;
+const TEXTS = /\/assets\/texts-\w+-\w+-[^/]*\.json/;
+/** Texts that are keys, and icons that are empty */
+const bare = (page) =>
+  page.evaluate(() => [
+    ...[...document.querySelectorAll('.shell *')].flatMap((e) => [e.dataset?.tip, e.getAttribute('aria-label'), e.getAttribute('placeholder'), e.childElementCount ? '' : e.textContent]).filter((x) => /^[a-z]\w*(\.\w+)+$/.test(x ?? '')),
+    ...[...document.querySelectorAll('.shell svg.icon')].filter((e) => !e.childElementCount).map((e) => `no icon in ${e.parentElement.outerHTML.slice(0, 120)}`),
+  ]);
 
 /** The features loaded after the first bars: the chart works before, does not move when they come, and what they own stays stored. */
 export default async function (t) {
@@ -52,10 +59,8 @@ export default async function (t) {
     await until('the interval', (c) => c.tf === '1h');
     const c = await chart();
     t.equal([c.compares?.map((x) => x.symbol), share(c)], [['US:AAPL'], 0.77], 'what is stored without the later part');
-    // Every text of the first screen is there, not its key.
-    const keys = await page.evaluate(() =>
-      [...document.querySelectorAll('.shell *')].flatMap((e) => [e.dataset?.tip, e.getAttribute('aria-label'), e.getAttribute('placeholder'), e.childElementCount ? '' : e.textContent]).filter((x) => /^[a-z]\w*(\.\w+)+$/.test(x ?? '')));
-    t.equal(keys, [], 'keys instead of texts');
+    // Every text of the first screen is there, not its key, and every icon.
+    t.equal(await bare(page), [], 'keys instead of texts, or empty icons');
     await t.shot(page, 'before');
     // A key whose command comes later is not lost.
     await page.keyboard.press('Alt+KeyI');
@@ -204,6 +209,27 @@ export default async function (t) {
     await page.waitForFunction(() => window.__chartwick.chart().plugin('drawings').list().length === 1 && window.__chartwick.chart().plugin('compare').list().length === 1);
     t.equal(await page.evaluate(() => window.__chartwick.commands.list().filter((c) => c.id === 'drawing.palette').length), 1, 'commands of the later part');
     t.ok((await page.locator('.left-bar button').count()) > 5, 'no tools at the left');
+    t.equal(await bare(page), [], 'keys instead of texts, or empty icons, in the other language');
+  });
+
+  await t.step('only the texts of one language are fetched; a request that the network drops is sent again', async () => {
+    t.expected.push(/Failed to load resource/);
+    const asked = [];
+    await page.route(TEXTS, (r) => {
+      const name = /texts-\w+-\w+/.exec(r.request().url())[0];
+      asked.push(name);
+      return asked.indexOf(name) === asked.length - 1 ? r.abort() : r.continue();
+    });
+    await page.reload();
+    await ready(page);
+    t.equal([...new Set(asked)].sort(), ['texts-first-zh', 'texts-later-zh'], 'the texts asked for');
+    t.equal(await bare(page), [], 'keys instead of texts');
+    await page.unrouteAll();
+    // The browser has another language than the owner: the page is drawn when it has the right one.
+    await page.evaluate(() => localStorage.setItem('chartwick.lang', 'en'));
+    await page.reload();
+    await ready(page);
+    t.equal([await bare(page), await page.locator('.topbar [data-open="account"]').getAttribute('data-tip')], [[], '账户'], 'after a start in the other language');
   });
 
   await t.step('the later part cannot be loaded: the chart works, and the page says so', async () => {

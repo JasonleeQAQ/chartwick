@@ -1,4 +1,5 @@
 import { charts } from '../chart/host';
+import { CROSSHAIR_LINES } from '../chart/settings';
 import { commands } from '../core/commands';
 import { t } from '../core/i18n';
 import { h } from '../ui/dom';
@@ -35,7 +36,15 @@ function groupItems(group: ToolGroupId): MenuItem[] {
   return out;
 }
 
-const cursorItems = (): MenuItem[] => compactItems([commandItem('drawing.cursor'), commandItem('drawing.eraser')]);
+const cursorItems = (): MenuItem[] => {
+  const chart = charts.active();
+  return compactItems([
+    commandItem('drawing.cursor'),
+    commandItem('drawing.eraser'),
+    'separator',
+    ...CROSSHAIR_LINES.map((lines) => chart && commandItem('chart.crosshair.lines', { arg: { chart, lines }, label: `set.crosshairLines.${lines}` })),
+  ]);
+};
 const magnetItems = (): MenuItem[] => compactItems([commandItem('drawing.magnet.weak'), commandItem('drawing.magnet.strong'), 'separator', commandItem('drawing.magnet.plots')]);
 
 const hideItems = (): MenuItem[] => {

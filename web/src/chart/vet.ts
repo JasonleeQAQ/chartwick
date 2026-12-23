@@ -48,6 +48,7 @@ const INDICATOR: Shape = {
     statusValues: bool,
     statusInputs: bool,
   },
+  tables: oneOf('below'),
   calcTf: tf,
   waitClose: bool,
   sources: { '*': (v) => isObj(v) && text(v.key) && num(0, 1e4)(v.plot) },
@@ -152,7 +153,7 @@ export function vetLook(raw: Record<string, unknown>, left: Left[]): Pick<ChartC
 
 const REST: Shape = {
   session: oneOf('rth', 'eth'),
-  adj: oneOf('splits'),
+  adj: oneOf('splits', 'back'),
   scale,
   secondScales: { '*': scale },
   scaleBefore: scale.mode,

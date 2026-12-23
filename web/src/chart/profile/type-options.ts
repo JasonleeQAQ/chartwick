@@ -1,7 +1,7 @@
 import type { OptionSpec } from '../../ui/options';
 import { footprint } from '../types/footprint';
 import { marketProfile, sessionProfile } from '../types/session-profile';
-import { areaSpec, developingSpecs, hourSpecs, levelSpecs, modeSpec, periodSpecs, placeSpecs, rowSpecs, tpoLookSpecs, tpoSpecs, volumeLookSpecs } from './options';
+import { areaSpec, developingSpecs, hourSpecs, labelsSpec, levelSpecs, modeSpec, partSpecs, periodSpecs, placeSpecs, rowSpecs, tpoLevelSpecs, tpoLookSpecs, tpoSpecs, volumeLookSpecs } from './options';
 
 /** The settings of the chart types made of profiles. They are many, and the first screen can do without them. */
 const barsSpec: OptionSpec = {
@@ -52,7 +52,8 @@ sessionProfile.options = [
   barsSpec,
   ...volumeLookSpecs,
   ...levelSpecs,
+  labelsSpec,
   ...developingSpecs,
 ];
 
-marketProfile.options = [...tpoSpecs, ...hourSpecs, ...tpoLookSpecs, barsSpec, ...levelSpecs];
+marketProfile.options = [...tpoSpecs, ...partSpecs, ...hourSpecs, ...tpoLookSpecs, barsSpec, ...levelSpecs, ...tpoLevelSpecs, labelsSpec];

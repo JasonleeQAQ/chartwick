@@ -2,6 +2,7 @@
 export const COIN_NUMBERS = {
   rank: 'place',
   pct1h: 'percent',
+  pct4h: 'percent',
   pct7d: 'percent',
   pct30d: 'percent',
   pct1y: 'percent',

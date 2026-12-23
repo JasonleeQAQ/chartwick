@@ -33,6 +33,9 @@ function items(c: ChartController): TreeItem[] {
         hide: 'drawing.hide',
         lock: 'drawing.lock',
         remove: 'drawing.remove',
+        copy: 'drawing.copy',
+        cut: 'drawing.cut',
+        paste: 'drawing.paste',
         open: 'drawing.settings',
         select: () => m.select(ids),
         rename: (name) => m.rename(d.id, name),
@@ -42,6 +45,9 @@ function items(c: ChartController): TreeItem[] {
     const list = m.members(g.id);
     if (list.length === 0) continue;
     const ids = list.map((d) => d.id);
+    const selected = ids.every(m.isSelected);
+    // Chosen together with others, it is one of several, as a line is.
+    const several = selected && m.selected.length > ids.length;
     out.push({
       id: g.id,
       isGroup: true,
@@ -49,14 +55,17 @@ function items(c: ChartController): TreeItem[] {
       icon: 'folder',
       pane: list[0].pane,
       visible: list.some((d) => m.isShown(d)),
-      selected: list.every((d) => m.isSelected(d.id)),
+      selected,
       locked: list.every((d) => Boolean(d.locked)),
       group: g.parent,
-      menu: { target: 'drawings', chart: c, pane: list[0].pane, ids, data: { group: g.id } },
+      menu: { target: 'drawings', chart: c, pane: list[0].pane, ids: several ? m.selected.slice() : ids, data: several ? undefined : { group: g.id } },
       arg: { chart: c, ids },
       hide: 'drawing.hide',
       lock: 'drawing.lock',
       remove: 'drawing.remove',
+      copy: 'drawing.copy',
+      cut: 'drawing.cut',
+      paste: 'drawing.paste',
       select: () => m.select(ids),
       rename: (name) => m.editGroup(g.id, { name: name.trim() || g.name }),
     });
@@ -72,7 +81,9 @@ function drop(m: DrawingManager, dragged: string[], to: TreeDrop): void {
   const near = to.before ?? to.after ?? '';
   const target = m.get(near);
   const group = to.into ?? target?.group ?? m.groups().find((g) => g.id === near)?.parent;
-  // A group cannot go into itself.
+  // A group cannot go into itself, nor into one that is inside it.
+  const around = new Map(m.groups().map((g) => [g.id, g.parent]));
+  for (let g = group; g; g = around.get(g)) if (g !== group && dragged.includes(g)) return;
   if (group && moving.some((id) => m.get(id)?.group === group) && dragged.includes(group)) return;
   m.c.undo.group('dr.do.order', () => {
     m.setGroup(loose, group);

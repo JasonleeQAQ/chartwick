@@ -1,5 +1,9 @@
 import { COIN_NUMBERS, isCoinNumber } from './coins';
 import { FUNDAMENTAL, FUNDAMENTAL_PRESETS, FUNDAMENTAL_RANGES, FUNDAMENTAL_SETS, isFundamental, type FundamentalKind, type FundamentalPreset } from './fundamental';
+import { comparisonQuery, readComparison, type Op } from './compare';
+import { EXTENDED, isExtended } from './extended';
+import { isParam, MOST_PARAMS, paramOf, PARAMS, type ParamId } from './params';
+import { ABROAD_NUMBERS, ABROAD_RANGES, isAbroadNumber } from './abroad';
 import { isPoolNumber, POOL_NUMBERS } from './pools';
 import { isSum, SUMS } from './sums';
 import { isTechnical, TECHNICAL, TECHNICAL_PRESETS, TECHNICAL_RANGES, TECHNICAL_SETS, type TechnicalKind, type TechnicalPreset } from './technical';
@@ -14,11 +18,11 @@ export type NumberId = Exclude<
   }[keyof StockRow],
   'at' | 'eps' // the ratio's hint has it
 >;
-export type WordId = 'symbol' | 'name' | 'sector' | 'industry';
+export type WordId = 'symbol' | 'name' | 'sector' | 'industry' | 'country';
 export type SortId = NumberId | WordId;
-export type ColumnId = NumberId | 'sector' | 'industry';
+export type ColumnId = NumberId | 'sector' | 'industry' | 'country';
 
-export const NUMBERS: Record<NumberId, NumberKind> = {
+const NUMBERS: Record<Exclude<NumberId, ParamId>, NumberKind> = {
   price: 'price',
   pct: 'percent',
   chg: 'price',
@@ -41,14 +45,22 @@ export const NUMBERS: Record<NumberId, NumberKind> = {
   ...FUNDAMENTAL,
   ...COIN_NUMBERS,
   ...POOL_NUMBERS,
+  ...ABROAD_NUMBERS,
   ...SUMS,
+  ...EXTENDED,
 };
-export const isNumber = (id: string): id is NumberId => id in NUMBERS;
+export const isNumber = (id: string): id is NumberId => id in NUMBERS || isParam(id);
+export function kindOf(id: NumberId): NumberKind {
+  const p = paramOf(id);
+  return p ? PARAMS[p.family].kind : NUMBERS[id as Exclude<NumberId, ParamId>];
+}
 
 export const SECTORS = ['tech', 'financials', 'health', 'discretionary', 'communication', 'industrials', 'staples', 'energy', 'utilities', 'materials', 'realestate', 'other'] as const;
 /** Of stocks; of the others the kinds they are told apart by, of pools the networks */
 export type SectorId = (typeof SECTORS)[number] | 'equity' | 'bonds' | 'commodities' | 'coins' | 'options' | 'leveraged' | 'coin' | 'stable' | 'spot' | 'perp' | 'eth' | 'solana' | 'bsc' | 'base' | 'arbitrum' | 'polygon_pos' | 'sui-network' | 'ton';
-export const INDICES = ['500', '400', '600'] as const;
+export const INDICES = ['500', '400', '600', 'ndx'] as const;
+/** Where the companies of the table have their headquarters, as the server has them */
+export const COUNTRIES: readonly string[] = 'AE AR AU BE BM BR BS CA CH CL CN CO CY DE DK ES FI FR GB GR HK ID IE IL IN IT JP KR KZ LU MC MX NL NO PA PE SE SG TW US VN ZA other'.split(' ');
 
 /** Sets of columns with a name */
 const COLUMN_SETS = {
@@ -56,6 +68,7 @@ const COLUMN_SETS = {
   day: ['price', 'pct', 'chg', 'gap', 'open', 'high', 'low', 'range'],
   volume: ['price', 'pct', 'volume', 'avgVolume', 'relVolume', 'turnover'],
   year: ['price', 'pct', 'yearHigh', 'fromHigh', 'yearLow', 'fromLow', 'cap'],
+  extended: ['price', 'pct', 'extPrice', 'extChg', 'extPct', 'extVolume', 'volume'],
   ...TECHNICAL_SETS,
   ...FUNDAMENTAL_SETS,
 } as const satisfies Record<string, readonly ColumnId[]>;
@@ -65,7 +78,13 @@ export interface Condition {
   col: NumberId;
   from?: number;
   to?: number;
+  /** Instead of `from` and `to`: compared with `right`, see compare.ts */
+  op?: Op;
+  right?: string;
+  bars?: number;
 }
+/** Tells the conditions apart: a column has one range, and any number of comparisons. */
+export const keyOf = (c: Condition): string => (c.op ? `${c.col} ${c.op} ${c.right}` : c.col);
 
 /** What is asked for and how it is shown; also what a saved screen holds. */
 export interface Screen {
@@ -75,6 +94,7 @@ export interface Screen {
   /** Exchanges, and industries by the names the server has; none for all */
   venues: string[];
   industries: string[];
+  countries: string[];
   /** Id of a watchlist */
   list: string;
   where: Condition[];
@@ -83,7 +103,10 @@ export interface Screen {
   cols: ColumnId[];
 }
 
-export const EMPTY: Screen = { q: '', sectors: [], index: [], venues: [], industries: [], list: '', where: [], sort: 'cap', up: false, cols: [...COLUMN_SETS.overview] };
+export const EMPTY: Screen = { q: '', sectors: [], index: [], venues: [], industries: [], countries: [], list: '', where: [], sort: 'cap', up: false, cols: [...COLUMN_SETS.overview] };
+
+/** As many as the server takes */
+const MOST_CONDITIONS = 40;
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 const finite = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
@@ -92,31 +115,48 @@ const finite = (v: unknown): number | undefined => (typeof v === 'number' && Num
 export function readScreen(raw: unknown, m: Market = STOCKS): Screen {
   const o = (raw ?? {}) as Partial<Record<keyof Screen, unknown>>;
   const where: Condition[] = [];
+  /** Only stocks have columns with a length of one's own; more of them than the server takes are left out. */
+  const lengths = new Set<string>();
+  const fits = (id: unknown): boolean => {
+    if (typeof id !== 'string' || !isParam(id)) return true;
+    if (!m.indices || (!lengths.has(id) && lengths.size === MOST_PARAMS)) return false;
+    lengths.add(id);
+    return true;
+  };
+  const known = (id: unknown): id is NumberId => typeof id === 'string' && (m.numbers.includes(id as NumberId) || isParam(id)) && fits(id);
   for (const x of Array.isArray(o.where) ? (o.where as Array<Partial<Condition> | null>) : []) {
-    const c = { col: x?.col as NumberId, from: finite(x?.from), to: finite(x?.to) };
-    if (m.numbers.includes(c.col) && (c.from !== undefined || c.to !== undefined) && !where.some((w) => w.col === c.col)) where.push(c);
+    if (!x || !known(x.col)) continue;
+    const than = x.op === undefined ? null : readComparison(x.col, x, m.indices);
+    if (x.op !== undefined && !(than && fits(than.right))) continue;
+    const c: Condition = than ? { col: x.col, ...than } : { col: x.col, from: finite(x.from), to: finite(x.to) };
+    if ((than || c.from !== undefined || c.to !== undefined) && where.length < MOST_CONDITIONS && !where.some((w) => keyOf(w) === keyOf(c))) where.push(c);
   }
-  const cols = [...new Set(strings(o.cols))].filter((c): c is ColumnId => m.columns.includes(c as ColumnId));
+  const sort = typeof o.sort === 'string' && ([...m.columns, 'symbol', 'name'].includes(o.sort) || (isParam(o.sort) && fits(o.sort))) ? (o.sort as SortId) : m.empty.sort;
+  const cols = [...new Set(strings(o.cols))].filter((c): c is ColumnId => m.columns.includes(c as ColumnId) || (isParam(c) && fits(c)));
   return {
     q: typeof o.q === 'string' ? o.q.slice(0, 100) : '',
     sectors: m.kinds.filter((s) => strings(o.sectors).includes(s)),
     index: m.indices ? INDICES.filter((i) => strings(o.index).includes(i)) : [],
     venues: m.venues.filter((v) => strings(o.venues).includes(v)),
     industries: m.indices ? [...new Set(strings(o.industries))].slice(0, 40) : m.quotes.filter((x) => strings(o.industries).includes(x)),
+    countries: m.countries.filter((c) => strings(o.countries).includes(c)),
     list: typeof o.list === 'string' ? o.list : '',
     where,
-    sort: typeof o.sort === 'string' && [...m.columns, 'symbol', 'name'].includes(o.sort) ? (o.sort as SortId) : m.empty.sort,
+    sort,
     up: o.up === true,
     cols: cols.length > 0 ? cols : [...m.empty.cols],
   };
 }
 
 /** The part that decides which stocks are listed */
-export const isFiltered = (s: Screen): boolean => s.q !== '' || s.sectors.length > 0 || s.index.length > 0 || s.venues.length > 0 || s.industries.length > 0 || s.list !== '' || s.where.length > 0;
-export const unfiltered = (s: Screen): Screen => ({ ...s, q: '', sectors: [], index: [], venues: [], industries: [], list: '', where: [] });
+export const isFiltered = (s: Screen): boolean => s.q !== '' || s.sectors.length > 0 || s.index.length > 0 || s.venues.length > 0 || s.industries.length > 0 || s.countries.length > 0 || s.list !== '' || s.where.length > 0;
+export const unfiltered = (s: Screen): Screen => ({ ...s, q: '', sectors: [], index: [], venues: [], industries: [], countries: [], list: '', where: [] });
 
 /** The columns a reply has only when they are asked for */
-export const askedCols = (s: Screen): ColumnId[] => s.cols.filter((c) => isTechnical(c) || isFundamental(c));
+export const askedCols = (s: Screen): ColumnId[] => s.cols.filter((c) => isTechnical(c) || isFundamental(c) || isParam(c) || isExtended(c));
+
+/** The columns with a length of one's own that a screen has to do with */
+export const lengthsOf = (s: Screen): Set<string> => new Set([...s.cols, s.sort, ...s.where.flatMap((w) => [w.col, w.right ?? ''])].filter(isParam));
 
 export function queryOf(s: Screen, page: { offset: number; limit: number }): string {
   const p = new URLSearchParams({ sort: s.sort, dir: s.up ? 'asc' : 'desc', offset: String(page.offset), limit: String(page.limit) });
@@ -125,19 +165,22 @@ export function queryOf(s: Screen, page: { offset: number; limit: number }): str
   if (s.index.length > 0) p.set('index', s.index.join(','));
   if (s.venues.length > 0) p.set('venue', s.venues.join(','));
   for (const x of s.industries) p.append('industry', x);
+  if (s.countries.length > 0) p.set('country', s.countries.join(','));
   if (s.list) p.set('list', s.list);
   const cols = askedCols(s);
   if (cols.length > 0) p.set('cols', cols.join(','));
-  for (const w of s.where) p.append('f', `${w.col}:${w.from ?? ''}:${w.to ?? ''}`);
+  for (const w of s.where) p.append('f', w.op && w.right !== undefined ? comparisonQuery(w.col, { op: w.op, right: w.right, bars: w.bars }) : `${w.col}:${w.from ?? ''}:${w.to ?? ''}`);
   return p.toString();
 }
 
-export type PresetId = 'gainers' | 'losers' | 'active' | 'unusual' | 'gapUp' | 'gapDown' | 'nearHigh' | 'nearLow' | 'cheap' | 'largest' | 'volatile' | TechnicalPreset | FundamentalPreset | CoinPreset;
+export type PresetId = 'gainers' | 'losers' | 'active' | 'unusual' | 'gapUp' | 'gapDown' | 'nearHigh' | 'nearLow' | 'cheap' | 'largest' | 'volatile' | ExtendedPreset | TechnicalPreset | FundamentalPreset | CoinPreset | AbroadPreset;
+export type ExtendedPreset = 'extGainers' | 'extLosers' | 'extActive';
+export type AbroadPreset = 'monthUp' | 'monthDown' | 'yields';
 export type CoinPreset = 'weekUp' | 'weekDown' | 'nearTop' | 'newest' | 'busiest';
 export type Preset = Pick<Screen, 'where' | 'sort' | 'up'> & { cols: ColumnSet };
 
 /** Screens to begin with. The small ones are left out where they would fill the top of the list. */
-export const PRESETS: Record<Exclude<PresetId, CoinPreset>, Preset> = {
+export const PRESETS: Record<Exclude<PresetId, CoinPreset | AbroadPreset>, Preset> = {
   largest: { where: [], sort: 'cap', up: false, cols: 'overview' },
   gainers: { where: [{ col: 'pct', from: 0 }], sort: 'pct', up: false, cols: 'overview' },
   losers: { where: [{ col: 'pct', to: 0 }], sort: 'pct', up: true, cols: 'overview' },
@@ -148,6 +191,9 @@ export const PRESETS: Record<Exclude<PresetId, CoinPreset>, Preset> = {
   nearHigh: { where: [{ col: 'fromHigh', from: -3 }], sort: 'fromHigh', up: false, cols: 'year' },
   nearLow: { where: [{ col: 'fromLow', to: 5 }], sort: 'fromLow', up: true, cols: 'year' },
   volatile: { where: [], sort: 'range', up: false, cols: 'day' },
+  extGainers: { where: [{ col: 'extPct', from: 0 }], sort: 'extPct', up: false, cols: 'extended' },
+  extLosers: { where: [{ col: 'extPct', to: 0 }], sort: 'extPct', up: true, cols: 'extended' },
+  extActive: { where: [], sort: 'extVolume', up: false, cols: 'extended' },
   cheap: { where: [{ col: 'pe', to: 12 }, { col: 'cap', from: 1e10 }], sort: 'pe', up: true, cols: 'overview' },
   ...(FUNDAMENTAL_PRESETS as Record<FundamentalPreset, Preset>),
   ...(TECHNICAL_PRESETS as Record<TechnicalPreset, Preset>),
@@ -165,13 +211,15 @@ export interface Market {
   venues: readonly string[];
   /** Whether its members are in an index, and of an industry */
   indices: boolean;
-  /** What pairs are priced in, which is their `industry` */
+  /** Where its members can be from; none when that is not told */
+  countries: readonly string[];
+  /** What pairs are priced in, which is their `industry`; the names of the industries of another country's stocks */
   quotes: readonly string[];
   empty: Screen;
 }
 
-const NUMBER_IDS = (Object.keys(NUMBERS) as NumberId[]).filter((id) => !isCoinNumber(id) && !isPoolNumber(id) && !isSum(id));
-export const STOCKS: Market = { numbers: NUMBER_IDS, columns: [...NUMBER_IDS, 'sector', 'industry'], sets: COLUMN_SETS, presets: PRESETS, kinds: SECTORS, venues: ['NASDAQ', 'NYSE', 'AMEX'], indices: true, quotes: [], empty: EMPTY };
+const NUMBER_IDS = (Object.keys(NUMBERS) as NumberId[]).filter((id) => !isCoinNumber(id) && !isPoolNumber(id) && !isAbroadNumber(id) && !isSum(id));
+export const STOCKS: Market = { numbers: NUMBER_IDS, columns: [...NUMBER_IDS, 'sector', 'industry', 'country'], sets: COLUMN_SETS, presets: PRESETS, kinds: SECTORS, venues: ['NASDAQ', 'NYSE', 'AMEX'], indices: true, countries: COUNTRIES, quotes: [], empty: EMPTY };
 
 export const presetIds = (m: Market = STOCKS): PresetId[] => Object.keys(m.presets) as PresetId[];
 export const setIds = (m: Market): ColumnSet[] => Object.keys(m.sets) as ColumnSet[];
@@ -186,6 +234,8 @@ export const RANGES: Partial<Record<NumberId, ReadonlyArray<readonly [number | u
   price: [[undefined, 10], [10, 50], [50, 200], [200, undefined]],
   pct: [[0, undefined], [2, undefined], [5, undefined], [undefined, 0], [undefined, -2], [undefined, -5]],
   gap: [[1, undefined], [3, undefined], [undefined, -1], [undefined, -3]],
+  extPct: [[1, undefined], [3, undefined], [undefined, -1], [undefined, -3]],
+  extVolume: [[1e4, undefined], [1e5, undefined], [1e6, undefined]],
   range: [[2, undefined], [5, undefined], [undefined, 1]],
   volume: [[1e6, undefined], [1e7, undefined], [5e7, undefined]],
   avgVolume: [[1e6, undefined], [1e7, undefined], [undefined, 1e6]],
@@ -195,11 +245,13 @@ export const RANGES: Partial<Record<NumberId, ReadonlyArray<readonly [number | u
   pe: [[undefined, 15], [15, 25], [25, 50], [50, undefined]],
   fromHigh: [[-3, undefined], [-10, undefined], [undefined, -20], [undefined, -50]],
   fromLow: [[undefined, 5], [undefined, 20], [100, undefined]],
+  ...ABROAD_RANGES,
   ...TECHNICAL_RANGES,
   ...FUNDAMENTAL_RANGES,
   age: [[undefined, 30], [undefined, 90], [undefined, 365], [1000, undefined]],
   rank: [[undefined, 100], [undefined, 300], [2, undefined]],
   pct1h: [[1, undefined], [undefined, -1]],
+  pct4h: [[1, undefined], [3, undefined], [undefined, -1], [undefined, -3]],
   pct7d: [[0, undefined], [10, undefined], [undefined, 0], [undefined, -10]],
   pct30d: [[0, undefined], [25, undefined], [undefined, 0], [undefined, -25]],
   pct1y: [[0, undefined], [100, undefined], [undefined, 0], [undefined, -50]],
@@ -233,16 +285,21 @@ export function shortNumber(v: number): string {
   return String(Number(v.toFixed(4)));
 }
 
+/** A number of a condition, with the sign of percent where it is one */
+export const numberWith = (v: number, kind: NumberKind): string => shortNumber(v) + (['percent', 'span', 'part', 'growth'].includes(kind) ? '%' : '');
+
 /** '≥ 10B', '15 – 25' */
 export function rangeText(c: Pick<Condition, 'from' | 'to'>, kind: NumberKind): string {
-  const one = (v: number): string => shortNumber(v) + (['percent', 'span', 'part', 'growth'].includes(kind) ? '%' : '');
+  const one = (v: number): string => numberWith(v, kind);
   if (c.from !== undefined && c.to !== undefined) return `${one(c.from)} – ${one(c.to)}`;
   return c.from !== undefined ? `≥ ${one(c.from)}` : `≤ ${one(c.to ?? 0)}`;
 }
 
-export const withCondition = (s: Screen, c: Condition): Screen => {
-  const rest = s.where.filter((w) => w.col !== c.col);
-  if (c.from === undefined && c.to === undefined) return { ...s, where: rest };
-  const at = s.where.findIndex((w) => w.col === c.col);
-  return { ...s, where: at < 0 ? [...rest, c] : s.where.map((w, i) => (i === at ? c : w)) };
+export const withoutCondition = (s: Screen, key: string): Screen => ({ ...s, where: s.where.filter((w) => keyOf(w) !== key) });
+/** With this condition in the place of the one of `old`, or of the one with the same key; one without a range only takes that away. */
+export const withCondition = (s: Screen, c: Condition, old = keyOf(c)): Screen => {
+  if (!c.op && c.from === undefined && c.to === undefined) return withoutCondition(s, old);
+  const at = s.where.findIndex((w) => keyOf(w) === old);
+  const put = at < 0 ? [...s.where, c] : s.where.map((w, i) => (i === at ? c : w));
+  return { ...s, where: put.filter((w) => w === c || keyOf(w) !== keyOf(c)) };
 };

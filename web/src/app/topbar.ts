@@ -1,5 +1,4 @@
 import type { ChartController } from '../chart/controller';
-import '../features/replay/icons';
 import { charts } from '../chart/host';
 import { chartType, typeOf } from '../chart/types/registry';
 import { commands } from '../core/commands';
@@ -12,6 +11,7 @@ import { workspace } from '../layout/workspace';
 import { menuTarget } from '../ui/contextmenu';
 import { h, setText, setTip } from '../ui/dom';
 import { icon } from '../ui/icons';
+import { barParts } from './bars';
 import { complete, menu, onceComplete } from './complete';
 import { pinned, pinnedTypes } from './pins';
 
@@ -28,8 +28,8 @@ const SOON: Record<string, [icon: string, title: string, keys?: string]> = {
 };
 
 /** Button for a command: icon, tooltip with shortcut. */
-const tool = (id: string, cls = ''): HTMLButtonElement => {
-  const b = h('button', { type: 'button', class: `icon-btn ${cls}`, data: { command: id }, on: { click: () => commands.run(id) } });
+const tool = (id: string, cls = '', part?: string): HTMLButtonElement => {
+  const b = h('button', { type: 'button', class: `icon-btn ${cls}`, data: { command: id, ...(part ? { part } : {}) }, on: { click: () => commands.run(id) } });
   const draw = (): void => {
     const c = commands.get(id);
     const def = typeOf(id.replace('chart.type.', ''));
@@ -47,6 +47,12 @@ const popup = (cls: string, tip: string, name: string, open: (el: HTMLElement) =
   return b;
 };
 
+/** Says which part of the bar an element is, for its menu and for taking it away. */
+const part = <T extends HTMLElement>(id: string, el: T): T => {
+  el.dataset.part = id;
+  return el;
+};
+
 const sep = (cls = ''): HTMLElement => h('span', { class: `bar-sep ${cls}` });
 
 export function createTopBar(): { el: HTMLElement; destroy(): void } {
@@ -54,35 +60,35 @@ export function createTopBar(): { el: HTMLElement; destroy(): void } {
   const symbolText = h('span', { class: 'symbol-text' });
   const symbol = h(
     'button',
-    { type: 'button', class: 'bar-btn symbol-btn', tip: t('app.symbol').replace('…', ''), data: { command: 'symbol.search' }, on: { click: () => commands.run('symbol.search') } },
+    { type: 'button', class: 'bar-btn symbol-btn', tip: t('app.symbol').replace('…', ''), data: { command: 'symbol.search', part: 'symbol' }, on: { click: () => commands.run('symbol.search') } },
     icon('search'),
     symbolText,
   );
-  const quick = h('div', { class: 'intervals not-phone', role: 'group' });
+  const quick = h('div', { class: 'intervals not-phone', role: 'group', data: { part: 'intervals' } });
   const tfText = h('span', { class: 'only-phone' });
-  const intervals = popup('bar-btn interval-menu', 'app.interval', 'intervals', (el) => menu('openIntervals', el), tfText, icon('chevron-down'));
-  const types = popup('icon-btn type-btn', 'menu.chartType', 'types', (el) => menu('openChartTypes', el));
-  const quickTypes = h('div', { class: 'quick-types only-wide', role: 'group' });
-  const undo = tool('edit.undo', 'not-phone');
-  const redo = tool('edit.redo', 'not-phone');
+  const intervals = part('intervals', popup('bar-btn interval-menu', 'app.interval', 'intervals', (el) => menu('openIntervals', el), tfText, icon('chevron-down')));
+  const types = part('types', popup('icon-btn type-btn', 'menu.chartType', 'types', (el) => menu('openChartTypes', el)));
+  const quickTypes = h('div', { class: 'quick-types only-wide', role: 'group', data: { part: 'types' } });
+  const undo = tool('edit.undo', 'not-phone', 'undo');
+  const redo = tool('edit.redo', 'not-phone', 'undo');
   const layoutName = h('span', { class: 'layout-name' });
-  const layouts = popup('bar-btn layout-btn not-phone', 'layout.menu', 'layouts', (el) => menu('openLayouts', el), layoutName, icon('chevron-down'));
+  const layouts = part('layouts', popup('bar-btn layout-btn not-phone', 'layout.menu', 'layouts', (el) => menu('openLayouts', el), layoutName, icon('chevron-down')));
   menuTarget(layouts, () => ({ target: 'layout.tab', ids: [workspace.id], title: workspace.name }));
-  const theme = tool('app.theme', 'not-phone');
+  const theme = tool('app.theme', 'not-phone', 'theme');
   const indicators = h(
     'button',
-    { type: 'button', class: 'bar-btn', tip: t('ind.add').replace('…', ''), tipKeys: '/', data: { command: 'indicator.add' }, on: { click: () => commands.run('indicator.add') } },
+    { type: 'button', class: 'bar-btn', tip: t('ind.add').replace('…', ''), tipKeys: '/', data: { command: 'indicator.add', part: 'indicators' }, on: { click: () => commands.run('indicator.add') } },
     icon('indicators'),
     h('span', { class: 'only-wide' }, t('cat.indicator')),
   );
-  const favorites = popup('icon-btn only-wide', 'app.favorites', 'indicator-favorites', (el) => menu('openFavorites', el), icon('star'));
-  const templates = popup('icon-btn only-wide', 'ind.tpl', 'indicator-templates', (el) => menu('openIndicatorTemplates', el), icon('template'));
+  const favorites = part('favorites', popup('icon-btn only-wide', 'app.favorites', 'indicator-favorites', (el) => menu('openFavorites', el), icon('star')));
+  const templates = part('templates', popup('icon-btn only-wide', 'ind.tpl', 'indicator-templates', (el) => menu('openIndicatorTemplates', el), icon('template')));
 
   const el = h(
     'header',
     { class: 'topbar' },
     symbol,
-    tool('compare.add', 'not-phone'),
+    tool('compare.add', 'not-phone', 'compare'),
     sep('not-phone'),
     quick,
     intervals,
@@ -93,23 +99,23 @@ export function createTopBar(): { el: HTMLElement; destroy(): void } {
     indicators,
     favorites,
     templates,
-    tool('alert.create', 'not-phone'),
-    tool('replay.toggle', 'not-phone'),
-    tool('markets.open', 'not-phone'),
+    tool('alert.create', 'not-phone', 'alert'),
+    tool('replay.toggle', 'not-phone', 'replay'),
+    tool('markets.open', 'not-phone', 'markets'),
     sep('not-phone'),
     undo,
     redo,
     h('span', { class: 'spacer' }),
     popup('icon-btn only-phone', 'app.drawing', 'drawing', (el) => onceComplete(() => commands.run('drawing.palette', { anchor: el })), icon('pencil')),
     layouts,
-    popup('icon-btn not-phone', 'layout.arrangement', 'arrangements', (el) => menu('openArrangements', el), icon('layout')),
+    part('arrangement', popup('icon-btn not-phone', 'layout.arrangement', 'arrangements', (el) => menu('openArrangements', el), icon('layout'))),
     sep('not-phone'),
-    tool('chart.screenshot.save', 'only-wide'),
-    tool('app.fullscreen', 'only-wide'),
+    tool('chart.screenshot.save', 'only-wide', 'camera'),
+    tool('app.fullscreen', 'only-wide', 'fullscreen'),
     theme,
-    tool('chart.settings', 'not-phone'),
-    popup('icon-btn not-phone', 'notices.title', 'notices', () => commands.run('notices.open'), icon('bell')),
-    popup('icon-btn not-phone', 'account.title', 'account', (el) => menu('openAccount', el), icon('user')),
+    tool('chart.settings', 'not-phone', 'settings'),
+    part('notices', popup('icon-btn not-phone', 'notices.title', 'notices', () => commands.run('notices.open'), icon('bell'))),
+    part('account', popup('icon-btn not-phone', 'account.title', 'account', (el) => menu('openAccount', el), icon('user'))),
   );
 
   const drawIntervals = (): void => {
@@ -173,6 +179,7 @@ export function createTopBar(): { el: HTMLElement; destroy(): void } {
     prefs.on('chartTypes', drawTypes),
     prefs.on('indicatorFavorites', drawFavorites),
     onTheme(drawTheme),
+    barParts('top', el),
   );
   // Buttons for types that this version does not have go.
   void complete.then(drawTypes);

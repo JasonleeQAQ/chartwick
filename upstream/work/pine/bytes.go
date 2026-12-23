@@ -72,7 +72,7 @@ func (m *Machine) ownBytes() int64 {
 	for _, c := range m.constants {
 		n += inMap + room(c)
 	}
-	n += int64(len(m.Display)+len(m.ShowLast)+len(m.tradingDays.others))*inMap + room(m.tradingDays.late)
+	n += int64(len(m.Display)+len(m.ShowLast)+len(m.Chosen)+len(m.tradingDays.others))*inMap + room(m.tradingDays.late)
 	n += said(all(m.str)...) + said(all(m.savedStrings)...) + m.savedVarip.size() + m.texts.size()
 	for _, text := range m.env.InputText {
 		n += inMap + said(text)
@@ -86,7 +86,7 @@ func (m *Machine) ownBytes() int64 {
 	for expr, p := range m.regexps {
 		n += inMap + said(expr) + 2048 + int64(p.size)*100
 	}
-	n += m.notesSize() + m.arrs.size() + m.obj.size() + int64(len(m.marks.arrs)+len(m.marks.objs))*inMap
+	n += m.notesSize() + m.arrs.size() + m.obj.size() + int64(len(m.marks.arrs)+len(m.marks.objs))*inMap + room(m.marks.todo)
 	if m.prof != nil {
 		n += int64(len(m.prof.at)) * (inMap + sizeOf[LineProfile]())
 	}

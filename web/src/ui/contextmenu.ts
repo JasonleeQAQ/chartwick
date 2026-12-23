@@ -34,9 +34,12 @@ function openAt(p: MenuPoint): boolean {
   return false;
 }
 
+/** A field with a menu of its own, for the finger too, until it is being written in. */
+const ownsPress = (el: Element, active: Element | null): boolean => el.matches('[data-own-menu]') && el !== active;
+
 /** Fields, editors and links keep the browser's own menu: copy and paste need it. An editor with its own menu gives it for the mouse only; a long press selects text there. */
-const keepsNativeMenu = (target: EventTarget | null, touch = false): boolean =>
-  (isTypingTarget(target) && (touch || !targets.has((target as Element).closest('[contenteditable="true"]') ?? (target as Element)))) || Boolean((target as Element | null)?.closest?.('[data-native-menu], a[href]:not([data-own-menu])'));
+const keepsNativeMenu = (target: EventTarget | null, touch = false, active = document.activeElement): boolean =>
+  (isTypingTarget(target) && !ownsPress(target as Element, active) && (touch || !targets.has((target as Element).closest('[contenteditable="true"]') ?? (target as Element)))) || Boolean((target as Element | null)?.closest?.('[data-native-menu], a[href]:not([data-own-menu])'));
 
 const HOLD_MS = 500;
 const SLOP = 8;
@@ -54,13 +57,13 @@ export function installContextMenus(doc: Document = document): Unsub {
     hold = null;
   };
 
-  /** Where the right button went down: a drag with it is no click. */
-  let right: { x: number; y: number } | null = null;
+  /** Where the right button went down: a drag with it is no click. And what was being written in then: the press itself puts the cursor into a field. */
+  let right: { x: number; y: number; active: Element | null } | null = null;
 
   const onDown = (ev: PointerEvent): void => {
     held = false;
     if (ev.pointerType === 'mouse') {
-      right = ev.button === 2 ? { x: ev.clientX, y: ev.clientY } : null;
+      right = ev.button === 2 ? { x: ev.clientX, y: ev.clientY, active: doc.activeElement } : null;
       return;
     }
     touches.add(ev.pointerId);
@@ -102,18 +105,18 @@ export function installContextMenus(doc: Document = document): Unsub {
   };
 
   const onContextMenu = (ev: MouseEvent): void => {
-    // Shift asks for the browser's menu on purpose.
-    if (keepsNativeMenu(ev.target, touches.size > 0) || (ev.shiftKey && ev.button === 2)) return;
-    ev.preventDefault();
-    const moved = right && Math.hypot(ev.clientX - right.x, ev.clientY - right.y) > SLOP;
+    const press = right;
     right = null;
+    const active = press ? press.active : doc.activeElement;
+    // Shift asks for the browser's menu on purpose.
+    if (keepsNativeMenu(ev.target, touches.size > 0, active) || (ev.shiftKey && ev.button === 2)) return;
+    ev.preventDefault();
+    const moved = press && Math.hypot(ev.clientX - press.x, ev.clientY - press.y) > SLOP;
     if (moved) return;
     // During a touch our own timer decides, so that every browser behaves the same.
     if (held || touches.size > 0) return;
-    if (ev.defaultPrevented && isOverlayOpen()) {
-      const inMenu = (ev.target as Element).closest?.('.menu-pop, .menu-sheet');
-      if (inMenu) return;
-    }
+    // Nobody writes in the field whose own menu opens: the next press finds that menu again.
+    if (ev.target === doc.activeElement && ev.target !== active) (ev.target as HTMLElement).blur();
     openAt({ x: ev.clientX, y: ev.clientY, el: ev.target as Element, origin: 'mouse' });
   };
 

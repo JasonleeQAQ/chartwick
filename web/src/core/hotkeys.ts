@@ -69,26 +69,6 @@ export function chordMatches(text: string, ev: KeyLike, mac = isMac): boolean {
   return (c.alt || c.shift || c.mod || c.ctrl) && physicalKey(ev.code) === c.key;
 }
 
-/** 'Mod+Z' → 'Ctrl+Z' or '⌘Z'. */
-export function formatChord(text: string, mac = isMac): string {
-  const c = parseChord(text);
-  const names: Record<string, string> = {
-    escape: 'Esc',
-    ' ': 'Space',
-    arrowup: '↑',
-    arrowdown: '↓',
-    arrowleft: '←',
-    arrowright: '→',
-    delete: 'Del',
-    enter: 'Enter',
-  };
-  const key = names[c.key] ?? (c.key.length === 1 ? c.key.toUpperCase() : c.key[0].toUpperCase() + c.key.slice(1));
-  if (mac) {
-    return `${c.ctrl ? '⌃' : ''}${c.alt ? '⌥' : ''}${c.shift ? '⇧' : ''}${c.mod ? '⌘' : ''}${key}`;
-  }
-  return [c.ctrl || c.mod ? 'Ctrl' : '', c.alt ? 'Alt' : '', c.shift ? 'Shift' : '', key].filter(Boolean).join('+');
-}
-
 export function isTypingTarget(target: EventTarget | null): boolean {
   if (!target || typeof (target as Element).closest !== 'function') return false;
   const el = target as HTMLElement;
@@ -140,6 +120,8 @@ export class HotkeyDispatcher {
   handle(ev: KeyboardEvent): boolean {
     if (ev.defaultPrevented || ev.isComposing) return false;
     if (isTypingTarget(ev.target) || this.blockers.some((b) => b())) return false;
+    // Text the user has marked is what they want to copy, whatever is selected on the chart.
+    if (ev.key.toLowerCase() === 'c' && (ev.ctrlKey || ev.metaKey) && globalThis.getSelection?.()?.toString()) return false;
     const cmd = this.find(ev);
     if (cmd) {
       ev.preventDefault();

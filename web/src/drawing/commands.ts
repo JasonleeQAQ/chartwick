@@ -10,7 +10,7 @@ import { confirmDialog, promptDialog } from '../ui/dialog';
 import type { LineStyleName, Values } from '../ui/options';
 import { indicatorsOf } from '../indicators/manager';
 import { toast } from '../ui/toast';
-import { beside, copyDrawings, pasteDrawings, readClip } from './clipboard';
+import { beside, copyDrawings, cutDrawings, pasteDrawings, readClip } from './clipboard';
 import { moveBy, nearestSegment } from './edit';
 import './icons';
 import { drawingsOf, type DrawingManager, type OrderTo } from './manager';
@@ -205,9 +205,11 @@ const listCommands: Command[] = [
     if (session.hideAll) session.hideAll = false;
     m.setHidden(m.list().filter((d) => d.hidden).map((d) => d.id), false);
   }, { icon: 'eye', need: (m) => session.hideAll || m.list().some((d) => d.hidden) }),
-  plain('paste', 'dr.paste', (m) => {
+  plain('paste', 'dr.paste', (_m, arg) => {
+    // Onto the chart in use, not the one whose drawings are still chosen.
+    const m = drawingsOf(chartOf(arg));
     const clip = readClip();
-    if (clip) pasteDrawings(m, clip);
+    if (m && clip) pasteDrawings(m, clip);
   }, { icon: 'paste', keys: ['Mod+V'], need: () => readClip() !== null }),
 ];
 
@@ -286,7 +288,8 @@ const objectCommands: Command[] = [
       return ctx ? beside(d, ctx, (p) => (d.pane === MAIN ? c.roundToTick(p) : p)) : d;
     });
   }, { icon: 'copy' }),
-  about('copy', 'dr.copy', ({ m, ids }) => copyDrawings(m, ids), { icon: 'copy', keys: ['Mod+C'] }),
+  about('copy', 'dr.copy', ({ m, ids, arg }) => copyDrawings(m, ids, arg.group), { icon: 'copy', keys: ['Mod+C'] }),
+  about('cut', 'dr.cut', ({ m, ids, arg }) => cutDrawings(m, ids, arg.group), { icon: 'cut', keys: ['Mod+X'], need: ({ m, list }) => m.removable(list).length > 0 }),
   about('lock', 'dr.lock', (o) => o.m.setLocked(o.ids, !every(o, (d) => Boolean(d.locked))), { icon: 'lock', on: (o) => every(o, (d) => Boolean(d.locked)) }),
   about('hide', 'dr.hide', (o) => o.m.setHidden(o.ids, !every(o, (d) => Boolean(d.hidden))), { icon: 'eye-off' }),
   about('remove', 'dr.remove', ({ m, ids }) => m.remove(ids), { icon: 'trash', keys: ['Delete', 'Backspace'], need: ({ m, list }) => m.removable(list).length > 0 }),

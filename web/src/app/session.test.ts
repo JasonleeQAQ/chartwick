@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest';
 const auth = { needsSetup: false, authenticated: true };
 let silent: boolean[] = []; // for each question to come, whether nobody answers
 const unauthorized: { tell: () => void } = { tell: () => undefined };
-vi.mock('../net/api', () => ({
+vi.mock('../net/api-first', () => ({
   getAuthStatus: () => (silent.shift() ? Promise.reject(new Error('offline')) : Promise.resolve({ ...auth })),
   postLogout: vi.fn(),
   postLogoutAll: vi.fn(),
@@ -96,7 +96,7 @@ it('connects again after a time without any answer, still signed in', async () =
 
 it('asks before something that was not sent is lost, and deletes it only when the server has ended the session', async () => {
   const { session } = await import('./session');
-  const { postLogout } = await import('../net/api');
+  const { postLogout } = await import('../net/api-first');
   const { showAuth } = await import('./auth');
   const kept = (): string[] => Object.keys(localStorage).filter((k) => k !== 'other').sort();
   const all = ['chartwick.portfolio.unsent.a', 'chartwick.unsaved.b'];

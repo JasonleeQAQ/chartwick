@@ -40,7 +40,8 @@ export interface ProfileRect {
   fill?: number;
   /** x to which each level goes on; default: the other edge */
   pocTo?: number;
-  vaTo?: number;
+  vahTo?: number;
+  valTo?: number;
   y(price: number): number;
   /** Height of the pane, to leave out what cannot be seen */
   height: number;
@@ -85,8 +86,8 @@ export function drawProfile(ctx: CanvasRenderingContext2D, p: Profile, r: Profil
     const y = r.y(price);
     if (y >= -2 && y <= r.height + 2) drawLevel(ctx, r.left, Math.max(r.right, to ?? 0), y, l, r.hpr, r.vpr);
   };
-  line(p.vah, r.vaTo, s.vah);
-  line(p.val, r.vaTo, s.val);
+  line(p.vah, r.vahTo, s.vah);
+  line(p.val, r.valTo, s.val);
   line(p.poc, r.pocTo, s.poc);
 }
 

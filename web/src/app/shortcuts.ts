@@ -1,5 +1,5 @@
 import { commands, type CommandCategory } from '../core/commands';
-import { formatChord } from '../core/hotkeys';
+import { formatChord } from '../core/chord-text';
 import { t } from '../core/i18n';
 import { h } from '../ui/dom';
 import { openDialog } from '../ui/dialog';

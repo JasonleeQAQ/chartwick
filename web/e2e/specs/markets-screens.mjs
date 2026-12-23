@@ -199,6 +199,8 @@ export default async function (t) {
       'markets.copyScreen': { after: async (p) => { await p.waitForFunction(() => /^Ours \(\d\)$/.test(document.querySelector('[data-pill="screens"] .mk-pill-text').textContent)); await own(); } },
       'markets.renameScreen': { after: async () => { await typed('Theirs'); await run(page, 'markets.renameScreen'); await typed('Ours'); await own(); } },
       'markets.newScreen': { after: async (p) => { await p.waitForFunction(() => document.querySelector('[data-pill="screens"] .mk-pill-text').textContent === 'Screens'); await own(); } },
+      'markets.pin': plain(() => document.querySelectorAll('.mk-pins [data-pin]').length, { after: (p) => run(p, 'markets.pin') }),
+      'markets.autoSave': plain(() => window.__chartwick.store.get().prefs['markets.autoSave'] ?? false, { after: (p) => run(p, 'markets.autoSave') }),
       'markets.undo': plain(() => window.__chartwick.store.get().prefs['markets.screen'], again),
       'markets.redo': plain(() => window.__chartwick.store.get().prefs['markets.screen'], again),
       'markets.export': { click: async (p, open2, item) => { const [file] = await Promise.all([p.waitForEvent('download'), clickItem(p, open2, item)]); t.ok(/^stocks-.*\.csv$/.test(file.suggestedFilename()), 'the file'); } },

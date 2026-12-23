@@ -3,6 +3,9 @@ import { defineMessages } from '../../core/i18n';
 export default defineMessages({
   en: {
     'mkt.back': 'Back to the chart',
+    'mkt.pages': 'All pages',
+    'mkt.page.open': 'Open {name}',
+    'mkt.page.other': 'Go to page',
     'mkt.search': 'Symbol or name',
     'mkt.all': 'The {n} largest US stocks',
     'mkt.found': '{n} of {all} US stocks',
@@ -163,6 +166,9 @@ export default defineMessages({
   },
   zh: {
     'mkt.back': '回到图表',
+    'mkt.pages': '全部页面',
+    'mkt.page.open': '打开{name}',
+    'mkt.page.other': '转到页面',
     'mkt.search': '代码或名称',
     'mkt.all': '市值最大的 {n} 只美股',
     'mkt.found': '{all} 只美股中的 {n} 只',

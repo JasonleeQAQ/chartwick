@@ -1,7 +1,8 @@
 import { charts } from '../../chart/host';
 import { commands } from '../../core/commands';
 import { t } from '../../core/i18n';
-import { catalog, titleOf } from '../../indicators/catalog';
+import { catalog } from '../../indicators/catalog';
+import { titleOf } from '../../indicators/catalog-groups';
 import { changedInputs, inputOption } from '../../indicators/inputs-tab';
 import { openIndicatorPicker } from '../../indicators/picker';
 import type { IndicatorInfo } from '../../net/types';
@@ -11,6 +12,7 @@ import { icon } from '../../ui/icons';
 import { commandItem, compactItems, openMenu, type MenuItem } from '../../ui/menu';
 import { openPopover } from '../../ui/popover';
 import { openSettingsDialog } from '../../ui/settings-dialog';
+import './find-messages';
 import { parseNumber } from './model';
 import { columnName, conditionWords, FIRSTS, NUMBER_OPS, PRICE_COLUMNS, readCondition, SCAN_TFS, shownColumns, type ScanColumn, type ScanCondition, type ScanOp } from './scan-model';
 import { scanner, scanSetup } from './scan-state';
@@ -152,7 +154,7 @@ function openScanColumns(anchor: HTMLElement): void {
 export const visibleColumns = (): string[] => shownColumns(scanner.columns, scanner.current ? scanner.rows : [], scanSetup.look());
 
 /** What is run over what, the conditions, and what can be done with the result. */
-export function createScanBar(): { el: HTMLElement; draw(): void } {
+export function createScanBar(beside = false): { el: HTMLElement; draw(): void } {
   const pill = (name: string, image: string | null, open: (el: HTMLElement) => void): { el: HTMLButtonElement; text: HTMLElement } => {
     const text = h('span', { class: 'mk-pill-text' });
     const el: HTMLButtonElement = h('button', { type: 'button', class: 'mk-pill', 'aria-haspopup': 'true', data: { pill: name }, on: { click: () => open(el) } }, image ? icon(image) : null, text, icon('chevron-down'));
@@ -168,6 +170,8 @@ export function createScanBar(): { el: HTMLElement; draw(): void } {
   const reset = h('button', { type: 'button', class: 'mk-pill', data: { command: 'scan.reset' }, on: { click: () => commands.run('scan.reset') } }, icon('x'), t('mkt.reset'));
   const cols: HTMLButtonElement = h('button', { type: 'button', class: 'mk-pill', 'aria-haspopup': 'true', data: { pill: 'columns' }, on: { click: () => openScanColumns(cols) } }, icon('cols'), t('mkt.columns'));
   const file = h('button', { type: 'button', class: 'icon-btn sm', tip: t('mkt.export').replace('…', ''), data: { command: 'scan.export' }, on: { click: () => commands.run('scan.export') } }, icon('download'));
+
+  const side = h('button', { type: 'button', class: 'icon-btn sm', tip: t('scan.beside'), data: { command: 'scan.beside' }, on: { click: () => commands.run('scan.beside') } }, icon('panes'));
 
   const draw = (): void => {
     const s = scanSetup.get();
@@ -198,7 +202,7 @@ export function createScanBar(): { el: HTMLElement; draw(): void } {
     cols.hidden = file.hidden = !(scanner.current && scanner.rows.length > 0);
   };
   return {
-    el: h('div', { class: 'mk-bar scan-bar', role: 'toolbar' }, indicator.el, inputs, over.el, h('div', { class: 'mk-markets', role: 'group' }, tfs), run, where, add, reset, h('span', { class: 'spacer' }), cols, file),
+    el: h('div', { class: 'mk-bar scan-bar', role: 'toolbar' }, indicator.el, inputs, over.el, h('div', { class: 'mk-markets', role: 'group' }, tfs), run, where, add, reset, h('span', { class: 'spacer' }), !beside && side, cols, file),
     draw,
   };
 }

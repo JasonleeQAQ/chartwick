@@ -153,6 +153,17 @@
   overflow: auto;
 }
 
+@media (min-width: 701px) {
+  .arrangement-grid {
+    grid-template-columns: 22px auto 22px auto;
+  }
+
+  /* Six beside each other */
+  .arrangement-row {
+    max-width: 214px;
+  }
+}
+
 .arrangement-count {
   color: var(--text-muted);
   text-align: right;

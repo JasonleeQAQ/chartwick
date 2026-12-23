@@ -78,7 +78,7 @@ export default defineMessages({
     'pf.order.ymd': 'Year, month, day',
     'pf.order.dmy': 'Day, month, year',
     'pf.order.mdy': 'Month, day, year',
-    'pf.import.bad': '{n} lines will not be imported:',
+    'pf.import.bad': 'Lines that will not be imported: {n}',
     'pf.import.line': 'Line {n}:',
     'pf.import.more': '… and {n} more',
     'pf.import.unlisted': 'No exchange lists these, they are taken along: {names}',

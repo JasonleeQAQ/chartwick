@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -159,21 +160,31 @@ func TestCorrectionsAreNoDividend(t *testing.T) {
 	}
 }
 
-// Files from before the dividends were put right are of no use for a stock.
+// Files from before the dividends were put right are of no use for a stock, and
+// days of Yahoo's from before the empty ones were seen for none of its markets.
 func TestOldFiles(t *testing.T) {
 	dir := t.TempDir()
-	for symbol, want := range map[string]bool{"US:COST": false, "TVC:SPX": true, "BITSTAMP:BTCUSD": true} {
-		key := cacheKey{symbol: symbol, interval: "1d"}
+	for _, x := range []struct {
+		symbol, interval string
+		first, second    bool // whether files of version 1 and 2 are read
+	}{
+		{"US:COST", "1d", false, false}, {"US:COST", "1h", false, true},
+		{"TVC:SPX", "1d", false, false}, {"TVC:SPX", "1w", false, false}, {"TVC:SPX", "1h", true, true},
+		{"BITSTAMP:BTCUSD", "1d", true, true},
+	} {
+		key := cacheKey{symbol: x.symbol, interval: x.interval}
 		path := dir + "/x.bin"
-		if err := writeDiskFile(path, &cacheEntry{key: key, bars: wave(5, daily, 9*daily)}); err != nil {
+		if err := writeDiskFile(path, &cacheEntry{key: key, bars: wave(5, provider.IntervalMs(x.interval), 63*daily)}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := readDiskFile(path, key); err != nil {
 			t.Fatal(err)
 		}
-		rewriteVersion(t, path, 1)
-		if _, err := readDiskFile(path, key); (err == nil) != want {
-			t.Errorf("%s: %v", symbol, err)
+		for v, want := range map[byte]bool{1: x.first, 2: x.second} {
+			rewriteVersion(t, path, v)
+			if _, err := readDiskFile(path, key); (err == nil) != want {
+				t.Errorf("%s %s, version %d: %v", x.symbol, x.interval, v, err)
+			}
 		}
 	}
 }
@@ -187,5 +198,19 @@ func rewriteVersion(t *testing.T, path string, v byte) {
 	data[4] = v
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestWithoutLeftOut(t *testing.T) {
+	b := wave(5, daily, 9*daily)
+	got := append(slices.Clone(b[1:4]), b[5])
+	if out := withoutLeftOut(b, got, "1m"); len(out) != 6 {
+		t.Error("a minute without a trade was taken away")
+	}
+	if out := withoutLeftOut(b, got, "1d"); len(out) != 5 || out[4] != b[5] {
+		t.Errorf("days: %+v", out)
+	}
+	if out := withoutLeftOut(b, b[1:4], "1d"); len(out) != 6 {
+		t.Error("days after the source's last were taken away")
 	}
 }

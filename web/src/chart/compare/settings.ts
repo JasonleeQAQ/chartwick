@@ -1,6 +1,7 @@
 import { shortSymbol } from '../../core/format';
 import { t } from '../../core/i18n';
-import { INTERVAL_GROUPS, intervalSeconds } from '../../core/time';
+import { intervalSeconds } from '../../core/time';
+import { INTERVAL_GROUPS } from '../../core/time-input';
 import { settingsDialog } from '../../ui/dialog';
 import type { OptionSpec, SelectChoice, Values } from '../../ui/options';
 import type { ChartController } from '../controller';

@@ -1,5 +1,7 @@
 import { getLang, t } from '../core/i18n';
 import type { IndicatorInfo } from '../net/types';
+import { COIN_FIGURES, COINS } from './coin-figures';
+import coinMessages from './coin-figure-messages';
 import messages from './figure-messages';
 import { FIGURES, type Figure } from './figures';
 import { FINANCIALS, optionNames, settingNames, variantId } from './option-names';
@@ -21,6 +23,32 @@ settingNames.set(FINANCIALS, (input) => {
   return f.group === 'price' ? t(`fin.${f.id}`) : `${t(`fin.${f.id}`)} · ${t(`fin.period.${input('Period') || 'FQ'}`)}`;
 });
 
+const coinNames = new Map<string, string>([
+  ...COIN_FIGURES.map(([id, option]): [string, string] => [option, `chain.${id}`]),
+  ...['Line', 'Columns'].map((l): [string, string] => [l, `chain.look.${l}`]),
+  ...['Figure', 'Mean of days', 'Show as'].map((i): [string, string] => [i, `chain.input.${i}`]),
+]);
+optionNames.set(COINS, (v) => (getLang() === 'zh' && coinNames.has(v) ? t(coinNames.get(v) ?? '') : v));
+settingNames.set(COINS, (input) => {
+  const name = t(coinNames.get(input('Figure')) ?? 'chain.fees');
+  const n = Number(input('Mean of days'));
+  return n > 1 ? t('chain.mean', { name, n }) : name;
+});
+
+const coinOffer = (info: IndicatorInfo, id: string, option: string): IndicatorInfo => {
+  const say = (lang: 'en' | 'zh', key: string): string => (coinMessages[lang] as Record<string, string>)[key] ?? key;
+  const [name, nameZh] = [say('en', `chain.${id}`), say('zh', `chain.${id}`)];
+  return {
+    ...info,
+    id: variantId(COINS, 'Figure', option),
+    name: `${name} (coin)`,
+    nameZh: `${nameZh}（币）`,
+    desc: say('en', 'chain.offer').replace('{name}', name.toLowerCase()),
+    descZh: say('zh', 'chain.offer').replace('{name}', nameZh),
+    alias: `${option} ${info.alias ?? ''} ${info.nameZh ?? ''}`,
+  };
+};
+
 const offer = (info: IndicatorInfo, f: Figure): IndicatorInfo => ({
   ...info,
   id: variantId(FINANCIALS, 'Item', f.option),
@@ -32,4 +60,4 @@ const offer = (info: IndicatorInfo, f: Figure): IndicatorInfo => ({
 });
 
 /** The list as it is offered: a script that draws one of many figures is there once for each. */
-export const offers = (all: readonly IndicatorInfo[]): IndicatorInfo[] => all.flatMap((i) => (i.id === FINANCIALS ? FIGURES.map((f) => offer(i, f)) : [i]));
+export const offers = (all: readonly IndicatorInfo[]): IndicatorInfo[] => all.flatMap((i) => (i.id === FINANCIALS ? FIGURES.map((f) => offer(i, f)) : i.id === COINS ? COIN_FIGURES.map(([id, option]) => coinOffer(i, id, option)) : [i]));

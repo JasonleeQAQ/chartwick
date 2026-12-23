@@ -25,11 +25,13 @@ import (
 	"chartwick/internal/docs"
 	"chartwick/internal/economy"
 	"chartwick/internal/events"
+	"chartwick/internal/fxrates"
 	"chartwick/internal/hub"
 	"chartwick/internal/indicators"
 	"chartwick/internal/logos"
 	"chartwick/internal/macro"
 	"chartwick/internal/markets"
+	"chartwick/internal/news"
 	"chartwick/internal/options"
 	"chartwick/internal/paper"
 	"chartwick/internal/portfolio"
@@ -54,6 +56,7 @@ type Options struct {
 	Logos      logos.Source                      // nil for the real one
 	NoLogos    bool                              // none are fetched
 	Calendar   calendar.Source                   // nil for the real one
+	News       news.Source                       // nil for the real one
 	Yields     func(yields.Market) yields.Source // by country, nil for the real ones
 	World      economy.Source                    // figures of all countries, nil for the real one
 	Options    options.Source                    // nil for the real one
@@ -62,20 +65,35 @@ type Options struct {
 	Coins      markets.CoinSource                // nil for the real one
 	Pools      markets.PoolSource                // nil for the real one
 	Abroad     markets.AbroadSource              // the stocks of other countries, nil for the real one
+	OldRates   OldRates                          // of currencies, before their pairs begin; nil for the real ones
 	Auth       auth.Config                       // DataDir is filled in
 	WebFS      fs.FS                             // the front end, nil for none
 	Now        func() time.Time                  // the market clock, nil for the real one
 	Derivs     indicators.DerivSource            // open interest, funding and the like, nil for none
 	SECContact string
+	// DefiLlama may be asked for figures of coins, see company.Web.AskLlama.
+	DefiLlama bool
+	// CoinMetrics may be asked for figures of coins.
+	CoinMetrics bool
+	// Papers may be asked for headlines: on the news page, in alerts and in the
+	// details of a symbol. Without it there are central banks and the filings
+	// of companies.
+	Papers bool
 	// MarketsPause is the time between two requests for the table, 0 for the
 	// polite one, below 0 for none.
 	MarketsPause time.Duration
-	Webhooks     *safehttp.Client // nil for the one that reaches the public internet
-	Push         *safehttp.Client // the same for push messages
+	// CollectMinutes fetches the bars of a minute of the watchlists once a day.
+	CollectMinutes bool
+	Webhooks       *safehttp.Client // nil for the one that reaches the public internet
+	Push           *safehttp.Client // the same for push messages
 }
+
+// OldRates are dollars for a unit of each currency in list, by days.
+type OldRates func(ctx context.Context, list []string) (map[string]fxrates.Series, error)
 
 // App is a wired server.
 type App struct {
+	stop    context.CancelFunc // of the regular work
 	Handler http.Handler
 	Auth    *auth.Manager
 
@@ -94,6 +112,7 @@ type App struct {
 	pools      *markets.PoolTable
 	abroad     *markets.Abroad
 	dates      *calendar.Service
+	stories    *news.Service
 	yields     *yields.Book
 	world      *economy.Store
 	firms      *company.Service
@@ -132,7 +151,11 @@ func New(o Options) (*App, error) {
 	cacheDir := filepath.Join(o.DataDir, "cache")
 	prov := provider.Spreads{Provider: o.Provider(cacheDir)}
 
-	barStore, err := bars.NewStore(prov, bars.Config{Dir: filepath.Join(cacheDir, "bars"), Now: o.Now})
+	minutes := "" // with the other bars, the oldest of which go
+	if o.CollectMinutes {
+		minutes = filepath.Join(o.DataDir, "minutes")
+	}
+	barStore, err := bars.NewStore(prov, bars.Config{Dir: filepath.Join(cacheDir, "bars"), Minutes: minutes, Now: o.Now})
 	if err != nil {
 		return nil, fmt.Errorf("init bars cache: %w", err)
 	}
@@ -164,17 +187,41 @@ func New(o Options) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("init events cache: %w", err)
 	}
+	noPapers := o.News == nil && !o.Papers
 	if o.Company == nil {
 		web := company.NewWeb()
 		if err := web.SetContact(o.SECContact); err != nil {
 			return nil, err
 		}
+		if o.DefiLlama {
+			web.AskLlama()
+		}
+		if !o.CoinMetrics {
+			web.CoinMetrics = ""
+		}
+		if noPapers {
+			web.NoPapers()
+		}
 		o.Company = web
+	}
+	if o.News == nil {
+		// Google News and the SEC are asked by one of the two, not by both.
+		w, ok := o.Company.(*company.Web)
+		if !ok {
+			w = company.NewWeb()
+			if noPapers {
+				w.NoPapers()
+			}
+		}
+		w2 := news.NewWeb(w)
+		w2.NoPapers = noPapers
+		o.News = w2
 	}
 	companies, err := company.New(o.Company, filepath.Join(cacheDir, "company"), o.Now)
 	if err != nil {
 		return nil, fmt.Errorf("init company cache: %w", err)
 	}
+	companies.NoPapers = noPapers
 	if web != nil {
 		web.Count = companies.Counted
 	}
@@ -281,9 +328,22 @@ func New(o Options) (*App, error) {
 		Derivs:     o.Derivs,
 		Events:     eventStore,
 		Company:    companies,
-		Economy:    economy.Figures{US: bureau, World: world},
+		Chains:     companies,
+		Economy:    economy.Figures{US: bureau, World: world, Stocks: table},
 		About:      func(symbol string) indicators.About { return indicators.About(table.About(symbol)) },
 		Late:       func(symbol, interval string) provider.Lateness { return provider.LatenessOf(prov, symbol, interval) },
+	})
+	go engine.Prepare()
+	stories := news.Open(news.Config{
+		Source: o.News, Symbol: companies.NewsNow, Watchlist: stateStore.WatchlistSymbols, Mine: stateStore.AllSymbols, Reports: dates.Companies, Normalize: mapper.Normalize, Now: o.Now,
+		About: func(ctx context.Context, symbol string) (company.Subject, bool) {
+			i, err := provider.Describe(ctx, prov, symbol, "", false)
+			return company.SubjectOf(i), err == nil
+		},
+		Flow: func(id string) ([]byte, bool) {
+			d, err := docStore.Get("newsflow", id)
+			return d.Data, err == nil
+		},
 	})
 	// Its clock is the real one: tokens and sessions are of this world.
 	pushMgr, err := push.Open(push.Config{DataDir: o.DataDir, SessionEnds: authMgr.SessionEnds, Client: o.Push})
@@ -293,7 +353,8 @@ func New(o Options) (*App, error) {
 	alertMgr, err := alerts.Open(alerts.Config{
 		DataDir: o.DataDir, SeedDir: o.SeedDir, SeedFS: seedFS,
 		Mapper: mapper, Bars: barStore, Indicators: engine, Now: o.Now,
-		Watchlist: stateStore.WatchlistSymbols, Webhooks: o.Webhooks, Push: pushAlerts(pushMgr),
+		Watchlist: stateStore.WatchlistSymbols, Webhooks: o.Webhooks, Push: pushAlerts(pushMgr), Events: stories.Happened, EventRoom: stories.Room,
+		Companies: &valuations{table: table, dates: dates, now: now},
 		Ticker: func(symbol string) string {
 			info, _ := prov.Info(context.Background(), symbol, false)
 			return info.Ticker
@@ -316,15 +377,21 @@ func New(o Options) (*App, error) {
 		log.Printf("paper trading is off: %v", err)
 	}
 	portfolios := openPortfolios(o, prov, mapper, barStore, docStore, eventStore)
+	barStore.Listed(stateStore.AllSymbols)
+	collecting, stop := context.WithCancel(context.Background())
+	if o.CollectMinutes {
+		go (&bars.Collector{Store: barStore, Symbols: stateStore.AllSymbols, Pause: 3 * time.Second, Now: now}).Run(collecting)
+	}
 	return &App{
+		stop: stop,
 		Handler: server.New(server.Dependencies{
 			Auth: authMgr, Prov: prov, Mapper: mapper, Bars: barStore, State: stateStore, Docs: docStore,
 			Hub: wsHub, Indicators: engine, Alerts: alertMgr, Paper: paperMgr, Portfolios: portfolios, Events: eventStore, Push: pushMgr,
-			Markets: table, Funds: funds, Coins: coins, Pairs: pairs, Pools: pools, Abroad: abroad, Company: companies, Logos: o.Logos, Calendar: dates, Yields: curves, World: world, Options: chains, Stats: figures, WebFS: o.WebFS,
+			Markets: table, Funds: funds, Coins: coins, Pairs: pairs, Pools: pools, Abroad: abroad, Company: companies, Logos: o.Logos, Calendar: dates, News: stories, Yields: curves, World: world, Options: chains, Stats: figures, WebFS: o.WebFS,
 			Backup: backup.New(backup.Config{DataDir: o.DataDir, State: stateStore, Docs: docStore, Scripts: scriptStore, Alerts: alertMgr}),
 		}),
 		Auth: authMgr, state: stateStore, bars: barStore, hub: wsHub, alerts: alertMgr, paper: paperMgr, portfolios: portfolios, table: table, funds: funds, coins: coins, pairs: pairs, pools: pools, abroad: abroad, push: pushMgr,
-		dates: dates, yields: curves, world: world, firms: companies, chains: chains, logos: marks,
+		dates: dates, stories: stories, yields: curves, world: world, firms: companies, chains: chains, logos: marks,
 	}, nil
 }
 
@@ -334,7 +401,7 @@ func pushAlerts(m *push.Manager) func(alerts.LogEntry) {
 		return nil
 	}
 	return func(e alerts.LogEntry) {
-		m.Tell(push.Alert{ID: e.ID, Name: e.Name, Symbol: e.Symbol, TF: e.TF, Message: e.Message, At: e.FiredAt})
+		m.Tell(push.Alert{ID: e.ID, Name: e.Name, Symbol: e.Symbol, TF: e.TF, Message: e.Message, At: e.FiredAt, Silent: e.Quiet})
 	}
 }
 
@@ -352,6 +419,7 @@ func HTTPServer(h http.Handler) *http.Server {
 
 // Close stops the feeds and writes everything to disk.
 func (a *App) Close() {
+	a.stop()
 	a.hub.Close()
 	if a.paper != nil {
 		a.paper.Close()
@@ -364,6 +432,7 @@ func (a *App) Close() {
 	if a.logos != nil {
 		a.logos.Close()
 	}
+	a.stories.Close()
 	a.dates.Close()
 	a.yields.Close()
 	a.world.Close()

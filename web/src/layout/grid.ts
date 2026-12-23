@@ -1,3 +1,4 @@
+import { menuTarget } from '../ui/contextmenu';
 import { h } from '../ui/dom';
 import { createSplitter } from '../ui/splitter';
 import { arrangement, inLine, layOut, moveDivider, type Sizes } from './arrangements';
@@ -49,19 +50,30 @@ export class Grid {
               this.el.classList.remove('resizing');
               this.onSizes(this.sizes);
             },
-            onReset: (shift) => {
-              const all = layOut(arrangement(this.id).tree, this.sizes).dividers;
-              const rest = { ...this.sizes };
-              for (const d of shift ? inLine(all, i) : [all[i]]) delete rest[d.path];
-              this.sizes = Object.keys(rest).length > 0 ? rest : undefined;
-              this.place();
-              this.onSizes(this.sizes);
-            },
+            onReset: (shift) => this.reset(i, shift),
           }),
         );
       });
+      this.el.querySelectorAll('.splitter').forEach((el, i) => menuTarget(el, () => ({ target: 'layout.divider', data: { i } })));
     }
     this.place();
+  }
+
+  /** Is a divider where the arrangement has it? */
+  moved = (i: number): boolean => {
+    const d = layOut(arrangement(this.id).tree, this.sizes).dividers[i];
+    return d !== undefined && this.sizes?.[d.path] !== undefined;
+  };
+
+  /** Back to where the arrangement has it; `shift`: with those that continue its line. */
+  reset(i: number, shift = false): void {
+    const all = layOut(arrangement(this.id).tree, this.sizes).dividers;
+    if (!all[i]) return;
+    const rest = { ...this.sizes };
+    for (const d of shift ? inLine(all, i) : [all[i]]) delete rest[d.path];
+    this.sizes = Object.keys(rest).length > 0 ? rest : undefined;
+    this.place();
+    this.onSizes(this.sizes);
   }
 
   private place(): void {

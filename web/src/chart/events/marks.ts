@@ -9,6 +9,7 @@ import type { PointerInfo } from '../pointer';
 import { FONT } from '../theme';
 import './events.css';
 import { t } from '../../core/i18n';
+import { bunchTarget, drawCount, openBunch, type BunchItem } from './bunch';
 import './messages';
 import { eventSources, type ChartEvent, type EventBatch } from './source';
 
@@ -100,6 +101,36 @@ export function joinMarks(marks: readonly Mark[], join: (kind: string) => ((even
   });
 }
 
+/** Marks of neighbouring bars that share a place at the bottom, or those of a single bar */
+export interface Bunch {
+  at: number;
+  parts: Mark[];
+  /** Too many or too close to be drawn one by one */
+  many: boolean;
+}
+
+/** Higher than this the marks of one bar would stand among the prices. */
+const HIGHEST = 4;
+
+/**
+ * Puts together what would cover each other at this width of a bar. It begins with the newest, whose place the
+ * bunch has, and looks at all marks and not only at those on the screen: so nothing changes while the chart is moved.
+ */
+export function bunchMarks(marks: readonly Mark[], spacing: number): Bunch[] {
+  const out: Bunch[] = [];
+  for (let i = marks.length - 1; i >= 0; i--) {
+    const m = marks[i];
+    const last = out.at(-1);
+    if (last && (last.at - m.at) * spacing < R * 2) {
+      last.parts.unshift(m);
+      last.many = true;
+    } else out.push({ at: m.at, parts: [m], many: m.events.length > HIGHEST });
+  }
+  return out.reverse();
+}
+
+const eventsOf = (b: Bunch): ChartEvent[] => b.parts.flatMap((m) => m.events);
+
 /** The day an event is on, for the exchange. That of a future begins at 18:00 the evening before. */
 export const startOf = (e: Pick<ChartEvent, 'kind' | 'date' | 'at'>, zone: Zone, tf: string): number =>
   dateStart(e.at === undefined ? e.date : formatDate(e.at, { zone }), zone) - (e.kind === 'roll' && isIntraday(tf) ? 6 * 3600 : 0);
@@ -181,22 +212,35 @@ export class EventMarksPlugin implements ChartPlugin {
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.font = `600 10px ${FONT}`;
-          for (const m of this.marks) {
-            const x = c.time.logicalToX(m.at);
+          const yOf = (k: number): number => mediaSize.height - R - 4 - k * (R * 2 + 2);
+          const bunches = this.bunches();
+          for (const b of line ? bunches : []) {
+            for (const m of b.parts) {
+              const k = m.events.findIndex((e) => e.kind === 'earnings');
+              const x = k < 0 ? null : c.time.logicalToX(m.at);
+              if (x === null || x < -R || x > mediaSize.width + R) continue;
+              ctx.globalAlpha = 0.5;
+              ctx.strokeStyle = m.events[k].color;
+              ctx.setLineDash([3, 3]);
+              ctx.beginPath();
+              ctx.moveTo(x, 0);
+              ctx.lineTo(x, yOf(b.many ? 0 : k) - R);
+              ctx.stroke();
+              ctx.setLineDash([]);
+              ctx.globalAlpha = 1;
+            }
+          }
+          for (const b of bunches) {
+            const x = c.time.logicalToX(b.at);
             if (x === null || x < -R || x > mediaSize.width + R) continue;
-            m.events.forEach((e, k) => {
-              const y = mediaSize.height - R - 4 - k * (R * 2 + 2);
-              if (line && e.kind === 'earnings') {
-                ctx.globalAlpha = 0.5;
-                ctx.strokeStyle = e.color;
-                ctx.setLineDash([3, 3]);
-                ctx.beginPath();
-                ctx.moveTo(x, 0);
-                ctx.lineTo(x, y - R);
-                ctx.stroke();
-                ctx.setLineDash([]);
-                ctx.globalAlpha = 1;
-              }
+            const events = eventsOf(b);
+            if (b.many) {
+              const one = events.every((e) => e.kind === events[0].kind);
+              drawCount(ctx, { x, y: yOf(0) }, events.length, { color: one ? events[0].color : c.palette().muted, bg: c.palette().bg, expected: events.every((e) => e.expected) }, R);
+              continue;
+            }
+            events.forEach((e, k) => {
+              const y = yOf(k);
               ctx.beginPath();
               ctx.arc(x, y, R, 0, Math.PI * 2);
               ctx.fillStyle = e.expected ? c.palette().bg : e.color;
@@ -222,12 +266,16 @@ export class EventMarksPlugin implements ChartPlugin {
       c.addHitTester({
         order: 5,
         test: (p) => {
-          const e = this.find(p);
+          const b = this.find(p);
+          if (b?.many) return bunchTarget(() => this.itemsOf(b), eventsOf(b).length);
+          const e = b && this.at(b, p);
           return e ? { target: 'chart.event', ids: [e.id], data: e, title: e.title, cursor: 'pointer' } : null;
         },
       }),
       c.events.on('click', (p) => {
-        const e = p.area === 'pane' ? this.find(p) : null;
+        const b = p.area === 'pane' ? this.find(p) : null;
+        if (b?.many) openBunch(this.itemsOf(b), p.clientX, p.clientY);
+        const e = b && !b.many && this.at(b, p);
         if (e) this.open(e.id, p.clientX, p.clientY);
       }),
       c.events.on('bars', (ch) => {
@@ -267,26 +315,58 @@ export class EventMarksPlugin implements ChartPlugin {
     return dateStart(e.date, c.info?.timezone ?? c.zone()) + (e.kind === 'earnings' ? DAY : 0) < c.replay.time;
   }
 
-  private find(p: PointerInfo): ChartEvent | null {
+  private kept: { marks: readonly Mark[]; spacing: number; list: Bunch[] } | null = null;
+  /** What is drawn at the present width of a bar */
+  bunches(): readonly Bunch[] {
+    const spacing = this.c?.lwc.timeScale().options().barSpacing ?? 1;
+    if (this.kept?.marks !== this.marks || this.kept.spacing !== spacing) this.kept = { marks: this.marks, spacing, list: bunchMarks(this.marks, spacing) };
+    return this.kept.list;
+  }
+
+  /** The events of a bunch for its list and its menu, newest first */
+  private itemsOf(b: Bunch): BunchItem[] {
+    const c = this.c as ChartController;
+    return eventsOf(b)
+      .reverse()
+      .map((e) => ({
+        sign: e.letter,
+        color: e.color,
+        expected: e.expected,
+        label: e.title,
+        hint: e.at === undefined ? e.date : c.formatTime(e.at),
+        menu: { target: 'chart.event', chart: c, pane: MAIN, ids: [e.id], data: e, title: e.title },
+        open: (x, y) => this.open(e.id, x, y),
+      }));
+  }
+
+  private find(p: PointerInfo): Bunch | null {
     const { c } = this;
     const height = c?.panes.rect(MAIN)?.height;
     if (!c || p.pane !== MAIN || !height || p.paneY < height - 80) return null;
     const reach = p.touch ? R + 6 : R + 1;
-    for (const m of this.marks) {
-      const x = c.time.logicalToX(m.at);
-      if (x === null || Math.abs(x - p.paneX) > reach) continue;
-      const k = m.events.findIndex((_, i) => Math.abs(height - R - 4 - i * (R * 2 + 2) - p.paneY) <= reach);
-      if (k >= 0) return m.events[k];
+    // A finger may reach two of them: the nearer one is meant.
+    let best: { b: Bunch; far: number } | null = null;
+    for (const b of this.bunches()) {
+      const x = c.time.logicalToX(b.at);
+      const far = x === null ? Infinity : Math.abs(x - p.paneX);
+      if (far <= reach && far < (best?.far ?? Infinity) && (b.many ? Math.abs(height - R - 4 - p.paneY) <= reach : this.at(b, p))) best = { b, far };
     }
-    return null;
+    return best?.b ?? null;
+  }
+
+  /** The one of a stack that lies at a height */
+  private at(b: Bunch, p: PointerInfo): ChartEvent | null {
+    const height = this.c?.panes.rect(MAIN)?.height ?? 0;
+    const reach = p.touch ? R + 6 : R + 1;
+    return eventsOf(b).find((_, i) => Math.abs(height - R - 4 - i * (R * 2 + 2) - p.paneY) <= reach) ?? null;
   }
 
   /** Height the marks take up at the bottom of the chart around an x, for what else stands there */
   stackAt(x: number, reach: number): number {
     let most = 0;
-    for (const m of this.marks) {
-      const at = this.c?.time.logicalToX(m.at) ?? null;
-      if (at !== null && Math.abs(at - x) < reach + R) most = Math.max(most, m.events.length);
+    for (const b of this.bunches()) {
+      const at = this.c?.time.logicalToX(b.at) ?? null;
+      if (at !== null && Math.abs(at - x) < reach + R) most = Math.max(most, b.many ? 1 : eventsOf(b).length);
     }
     return most * (R * 2 + 2);
   }

@@ -1,7 +1,7 @@
 import { t } from '../core/i18n';
 import { emptyLink } from '../core/start';
 import { h } from '../ui/dom';
-import './messages';
+import './card-messages';
 
 const button = (label: string, run: () => void, cls = ''): HTMLButtonElement => h('button', { type: 'button', class: `btn ${cls}`, on: { click: run } }, label);
 

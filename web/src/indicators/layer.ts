@@ -89,12 +89,12 @@ export class Layer implements ISeriesPrimitive<Time> {
     return this.result ? this.views : [];
   }
 
-  /** Tooltip of the topmost thing at a place of the pane, in CSS pixels; '' without one, null when nothing is there. */
-  tipAt(x: number, y: number): string | null {
+  /** The topmost thing at a place of the pane, in CSS pixels, with its tooltip ('' without one). */
+  areaAt(x: number, y: number): TipArea | null {
     const [px, py] = [x * this.ratio[0], y * this.ratio[1]];
     for (let i = this.tips.length - 1; i >= 0; i--) {
       const a = this.tips[i];
-      if (px >= a.left && px <= a.right && py >= a.top && py <= a.bottom) return a.text;
+      if (px >= a.left && px <= a.right && py >= a.top && py <= a.bottom) return a;
     }
     return null;
   }

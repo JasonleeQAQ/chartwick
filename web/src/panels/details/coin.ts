@@ -1,9 +1,16 @@
 import { formatVolume } from '../../core/format';
 import { t } from '../../core/i18n';
 import { h } from '../../ui/dom';
-import { line, percent, type Block } from './block';
+import type { Coin } from './api';
+import { line, percent, type Block, type Ctx } from './block';
 
 const DOLLARS = ['USD', 'USDT', 'USDC'];
+
+/** Small coins share a code with large ones: false when this one is worth something else. */
+export function isCoin(c: Ctx, x: Pick<Coin, 'price'> | null | undefined): boolean {
+  const last = c.quote()?.last;
+  return !(last && x?.price && DOLLARS.includes(c.info?.currency ?? '') && Math.abs(last / x.price - 1) > 0.25);
+}
 
 export const coinBlock: Block = {
   id: 'coin',
@@ -14,9 +21,7 @@ export const coinBlock: Block = {
     if (got === null) return 'failed';
     const x = got.data;
     if (!x) return null;
-    const last = c.quote()?.last;
-    // Small coins share a code with large ones; this one is worth something else.
-    if (last && x.price && DOLLARS.includes(c.info.currency ?? '') && Math.abs(last / x.price - 1) > 0.25) return null;
+    if (!isCoin(c, x)) return null;
     const money = (label: string, v: number | null): HTMLElement | null => (v === null ? null : line(c, { label: t(label), value: `${formatVolume(v)} USD` }));
     const count = (label: string, v: number | null): HTMLElement | null => (v === null ? null : line(c, { label: t(label), value: `${formatVolume(v)} ${x.code}` }));
     const extreme = (label: string, v: number | null, date = ''): HTMLElement | null => {

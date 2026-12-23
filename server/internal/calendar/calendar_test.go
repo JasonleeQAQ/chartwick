@@ -138,10 +138,11 @@ func TestAMonthIsReadOnceAndLateFiguresAlone(t *testing.T) {
 		t.Error("asked again without a reason")
 	}
 
-	// It came out: only from its time on is asked for, and the old is shown meanwhile.
+	// It came out: only from its time on is asked for. The old is shown with a
+	// word that more is coming, or the new if that was as quick.
 	src.list[1].Actual = "3.1"
 	c.add(32 * time.Minute)
-	if got := s.Economic(ctx, days("2026-12-16", "2026-12-17")); !got.More || got.Events[0].Actual != "" {
+	if got := s.Economic(ctx, days("2026-12-16", "2026-12-17")); !got.More && got.Events[0].Actual != "3.1" {
 		t.Errorf("not begun: %+v", got)
 	}
 	settle(s)

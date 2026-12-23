@@ -59,6 +59,11 @@ func (c *cache[T]) path(key string) string {
 
 // get waits for the source only while there is nothing to show.
 func (c *cache[T]) get(ctx context.Context, key string, ask func(context.Context) (T, error)) Reply[T] {
+	return c.want(ctx, key, false, ask)
+}
+
+// want waits for the source also while there is something old, if fresh.
+func (c *cache[T]) want(ctx context.Context, key string, fresh bool, ask func(context.Context) (T, error)) Reply[T] {
 	c.mu.Lock()
 	rec, ok := c.m[key]
 	if !ok {
@@ -77,7 +82,7 @@ func (c *cache[T]) get(ctx context.Context, key string, ask func(context.Context
 		go c.refresh(key, rec, done, ask)
 	}
 	c.mu.Unlock()
-	if ok && rec.Data != nil {
+	if ok && rec.Data != nil && !fresh {
 		return rec.Reply
 	}
 	select {
@@ -113,7 +118,7 @@ func (c *cache[T]) refresh(key string, old record[T], done chan struct{}, ask fu
 		}
 	}
 	if err != nil && !errors.Is(err, ErrNone) {
-		log.Printf("company %s of=%s err=%v", c.name, key, err)
+		log.Printf("company %s of=%s err=%.200v", c.name, key, err)
 	}
 	if err := c.write(key, rec); err != nil && !errors.Is(err, os.ErrNotExist) {
 		log.Printf("warn write company %s err=%v", c.name, err)

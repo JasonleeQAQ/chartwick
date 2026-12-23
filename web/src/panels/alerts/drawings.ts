@@ -3,7 +3,9 @@ import { MAIN } from '../../chart/panes';
 import { activeLevels, type Levels } from '../../drawing/levels';
 import type { GeoCtx } from '../../drawing/context';
 import type { Drawing } from '../../drawing/model';
+import type { Emitter } from '../../core/events';
 import { styleOf, tool } from '../../drawing/registry';
+import './editor-messages';
 import type { AlertDrawing } from '../../net/types';
 
 /** What an alert needs to know of a drawing. */
@@ -24,7 +26,13 @@ interface DrawingPlugin {
   /** Id of the document it is stored in, by which the server follows its edits */
   docOf(d: DrawingLike): string;
   context(pane?: string): GeoCtx | null;
+  /** Those that are seen in a pane */
+  drawings(pane: string): readonly DrawingLike[];
+  update(ids: readonly string[], label: string, fn: (d: Drawing) => Drawing | null): void;
+  readonly events: Emitter<{ changed: void }>;
 }
+
+export const drawingsOf = (c: ChartController | null): DrawingPlugin | undefined => c?.plugin<DrawingPlugin>('drawings');
 
 /** Same tools and shapes as `toolShapes` in server/internal/alerts/drawing.go. */
 const SHAPES: Record<string, { shape: NonNullable<AlertDrawing['shape']>; points: number; left?: boolean; right?: boolean }> = {
@@ -65,12 +73,14 @@ export function drawingSource(d: DrawingLike, docId?: string): AlertDrawing | nu
   };
 }
 
+/** Lines and channels go on beyond their first or second point, and the second may be the earlier one. A box has sides. */
+export const backwards = (d: AlertDrawing): boolean => d.points.length > 1 && d.points[1].t < d.points[0].t && (d.shape === 'line' || d.shape === 'channel');
+
 /** When a drawing that ends before `now` ends, Unix seconds; null for one that still has a price. As `over` in server/internal/alerts/drawing.go. */
 export function endOf(d: AlertDrawing | undefined, now: number): number | null {
   if (!d || d.points.length < 2 || d.shape === 'level' || d.shape === 'levels' || d.shape === 'time' || d.shape === 'plan') return null;
   const [a, b] = d.points;
-  // A ray goes on beyond its second point, which may be the earlier one.
-  if (d.tool === 'ray' && b.t < a.t ? d.extendLeft : d.extendRight) return null;
+  if (backwards(d) ? d.extendLeft : d.extendRight) return null;
   const end = Math.max(a.t, b.t);
   return end < now ? end : null;
 }
@@ -81,6 +91,24 @@ export function findDrawing(c: ChartController | null, id: string): AlertDrawing
   const d = m?.get?.(id);
   const s = m && d ? drawingSource(d, m.docOf(d)) : null;
   return s?.shape === 'time' && s.points[0].t <= Date.now() / 1000 ? null : s;
+}
+
+/** Is it on the chart, with an end of its own that can go on? */
+export function canExtend(c: ChartController | null, id: string | undefined): boolean {
+  const d = id ? (drawingsOf(c)?.get?.(id) as Drawing | undefined) : undefined;
+  return d !== undefined && !d.locked && 'extendR' in styleOf(d);
+}
+
+/** Extends a line on the chart to the right, as a step that can be undone; gives it as it is then. */
+export function extendRight(c: ChartController | null, was: AlertDrawing): AlertDrawing | null {
+  const m = drawingsOf(c);
+  if (!m || !was.id || !canExtend(c, was.id)) return null;
+  // Not as a change of its style by hand, which the next drawings would take over.
+  m.update([was.id], 'alert.f.extend', (d) => ({ ...d, style: { ...d.style, [backwards(was) ? 'extendL' : 'extendR']: true } }));
+  const d = m.get(was.id);
+  const now = d && drawingSource(d, m.docOf(d));
+  // Which edge or level it waits for is the alert's own.
+  return now ? { ...now, ...(was.edge ? { edge: was.edge } : {}), ...(was.level === undefined ? {} : { level: was.level }) } : null;
 }
 
 /** Prices of a drawing that can each have an alert of their own. */

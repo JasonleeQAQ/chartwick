@@ -44,11 +44,11 @@ function valuation(c: Ctx): { el: HTMLElement; tick: Drawn['tick'] } | null {
     add(nameOf('PRICE_BOOK'), cap / last('TOTAL_EQUITY'), { plots: plotsOf('TTM', 'PRICE_BOOK') });
     add(nameOf('PRICE_CASH_FLOW'), cap / last('FREE_CASH_FLOW'), { plots: plotsOf('TTM', 'PRICE_CASH_FLOW') });
     const ev = cap + last('NET_DEBT');
-    if (Number.isFinite(ev)) lines.push(line(c, { label: t('st.ev'), value: `${formatVolume(ev)} USD` }, t('st.value.tip', { date: s.ends.at(-1) ?? '' })));
-    if (last('EBITDA') > 0) add(t('st.evEbitda'), ev / last('EBITDA'), {}, 'st.evEbitda.tip');
+    if (Number.isFinite(ev)) lines.push(line(c, { label: t('st.ev'), value: `${formatVolume(ev)} USD`, column: 'ev' }, t('st.value.tip', { date: s.ends.at(-1) ?? '' })));
+    if (last('EBITDA') > 0) add(t('st.evEbitda'), ev / last('EBITDA'), { column: 'evEbitda' }, 'st.evEbitda.tip');
     // Only a ratio that rests on the earnings a share: their growth is that of the same figure.
     const grew = last('EARNINGS_PER_SHARE_DILUTED_ONE_YEAR_GROWTH');
-    if (m?.pe && !m.peFrom && grew > 0) lines.push(line(c, { label: t('st.peg'), value: (m.pe / grew).toFixed(2) }, t('st.peg.tip', { growth: percent(grew, 1) })));
+    if (m?.pe && !m.peFrom && grew > 0) lines.push(line(c, { label: t('st.peg'), value: (m.pe / grew).toFixed(2), column: 'peg' }, t('st.peg.tip', { growth: percent(grew, 1) })));
   }
   const all = [...v.els, ...lines];
   return all.length > 0 ? { el: h('div', { class: 'dt-lines dt-valuation' }, all), tick: v.tick } : null;

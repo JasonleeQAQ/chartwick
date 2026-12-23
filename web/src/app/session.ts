@@ -1,7 +1,8 @@
 import { t } from '../core/i18n';
 import { store } from '../core/store';
+import { texts } from '../core/texts';
 import { unsent } from '../core/unsent';
-import { getAuthStatus, postLogout, postLogoutAll, setUnauthorizedHandler } from '../net/api';
+import { getAuthStatus, postLogout, postLogoutAll, setUnauthorizedHandler } from '../net/api-first';
 import { socket } from '../net/market';
 import type { AuthStatus } from '../net/types';
 import { closeAllOverlays } from '../ui/overlay';
@@ -22,7 +23,7 @@ function leave(): void {
 /** Shows the sign-in screen or the workspace, whatever the server says. Also builds the workspace anew. */
 async function enter(): Promise<void> {
   try {
-    const s = await getAuthStatus();
+    const [s] = await Promise.all([getAuthStatus(), texts('first')]);
     const out = s.needsSetup || !s.authenticated;
     // Signed out from another device: nothing of the messages stays here either.
     if (out) toastLog.forget?.();

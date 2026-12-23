@@ -7,6 +7,7 @@ import { h, setText } from '../../ui/dom';
 import { symbolLogo } from '../../ui/symbol-logo';
 import type { Stats } from './api';
 import { book } from './book';
+import { futureLine } from './futures';
 import { signOf, type Block, type Ctx } from './block';
 import { industryOf } from './profile';
 
@@ -60,6 +61,7 @@ export const priceBlock: Block = {
       const x = extOf(c.quote());
       return { label: extName.textContent ?? '', value: extPrice.textContent ?? '', ...(x ? { price: x.price } : {}) };
     });
+    const future = futureLine(c);
     const change = c.item(chg, () => ({ label: t('det.change'), value: chg.textContent ?? '' }));
     const tick = (): void => {
       const v = value();
@@ -75,6 +77,7 @@ export const priceBlock: Block = {
         setText(extChange, formatPct(x.chg));
         extChange.className = signOf(x.chg);
       }
+      future.tick();
       const m = market(c);
       const phase = clockOf(info).phase(Date.now() / 1000);
       dot.hidden = m === null;
@@ -96,6 +99,7 @@ export const priceBlock: Block = {
         price,
         change,
         extra,
+        future.el,
         h('div', { class: 'dt-state' }, dot, state),
         late && h('div', { class: 'dt-note' }, h('span', { class: 'wl-late' }, t('watch.late')), late),
         info?.missing === 'today' && h('div', { class: 'dt-note' }, t('det.missing')),

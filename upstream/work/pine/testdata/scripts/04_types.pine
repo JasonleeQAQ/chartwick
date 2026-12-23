@@ -1,0 +1,77 @@
+//@version=6
+indicator("types and methods", overlay = true, max_lines_count = 200)
+// check
+enum Dir
+    up = "Up trend"
+    down = "Down trend"
+    flat
+type Point
+    int x
+    float y
+type Zone
+    Point a
+    Point b
+    Dir dir = Dir.flat
+    bool live = true
+    box bx = na
+    array<float> touches
+method height(Zone this) => math.abs(this.a.y - this.b.y)
+method touch(Zone this, float p) =>
+    this.touches.push(p)
+    this
+method describe(Zone this, string sep = " / ") =>
+    str.tostring(this.dir) + sep + str.tostring(this.height(), "#.##")
+method plus(int this, int n) => this + n
+method shout(string this) => str.upper(this) + "!"
+method top(array<float> this) => this.size() > 0 ? this.max() : na
+once barstate.isfirst
+    z = Zone.new(Point.new(1, 10.5), Point.new(2, 8), Dir.up, touches = array.new<float>())
+    eq(z.height(), 2.5, "method"), st(z.describe(), "Up trend / 2.5", "enum text and default"), st(z.describe("|"), "Up trend|2.5", "given")
+    z.touch(3).touch(5)
+    eq(z.touches.size(), 2, "chain"), eq(z.touches.top(), 5, "method on array field")
+    y = z
+    y.live := false
+    ok(not z.live, "a reference")
+    c = Zone.copy(z)
+    c.live := true
+    ok(not z.live, "copy apart")
+    c.a.x := 99
+    eq(z.a.x, 99, "copy is shallow")
+    st(str.tostring(Dir.flat), "flat", "enum without text")
+    eq((3).plus(4), 7, "method on int"), st("abc".shout(), "ABC!", "method on text")
+    Point q = na
+    ok(na(q), "na object")
+    pts = array.from(Point.new(1, 2.0), Point.new(3, 4.0))
+    sum = 0.0
+    for p in pts
+        p.y += 1
+        sum += p.y
+    eq(sum, 8, "fields set in a loop"), eq(pts.get(0).y, 3, "in place")
+    pts.get(1).x += 5
+    eq(pts.last().x, 8, "set by a call")
+    d = Dir.down
+    txt = switch d
+        Dir.up => "u"
+        Dir.down => "d"
+        => "?"
+    st(txt, "d", "switch on enum")
+var Zone[] zones = array.new<Zone>()
+ph = ta.pivothigh(3, 3)
+if not na(ph)
+    z = Zone.new(Point.new(bar_index - 3, ph), Point.new(bar_index, ph * 0.99), close > open ? Dir.up : Dir.down, touches = array.new<float>())
+    z.bx := box.new(z.a.x, z.a.y, z.b.x, z.b.y, bgcolor = color.new(color.blue, 80))
+    zones.push(z)
+for z in zones
+    if z.live
+        z.bx.set_right(bar_index)
+        if high > z.a.y and bar_index > z.b.x
+            z.live := false
+            z.touch(high)
+            z.bx.set_bgcolor(color.new(color.gray, 90))
+n = 0
+for z in zones
+    n += z.live ? 1 : 0
+plot(n, "live"), plot(zones.size(), "zones")
+last = zones.size() > 0 ? zones.last() : na
+before = last[1]
+plot(na(before) ? na : before.a.y, "a field of history")

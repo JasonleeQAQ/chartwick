@@ -384,6 +384,13 @@
   display: none !important;
 }
 
+/* What the owner took out of a bar; a phone's bar has only what is needed. */
+@media (min-width: 701px) {
+  .bar-off {
+    display: none !important;
+  }
+}
+
 /* Sign-in */
 .auth-wrap {
   display: flex;

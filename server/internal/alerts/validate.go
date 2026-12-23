@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"chartwick/internal/happening"
 	"chartwick/internal/provider"
 	"chartwick/internal/safehttp"
 )
@@ -72,6 +73,8 @@ func (m *Manager) build(in UpsertInput, existing *Alert) (Alert, error) {
 		a.ID, a.CreatedAt, a.ArmedAt, a.Enabled = existing.ID, existing.CreatedAt, existing.ArmedAt, existing.Enabled
 		a.LastTriggeredAt, a.TriggerCount, a.Stopped = existing.LastTriggeredAt, existing.TriggerCount, existing.Stopped
 		a.Notify = existing.clone().Notify
+		// Also within a second: which of two is the older one counts, see sortIn.
+		a.UpdatedAt = max(now, existing.UpdatedAt+1)
 	}
 	if in.Enabled != nil {
 		a.Enabled = *in.Enabled
@@ -128,6 +131,10 @@ func (m *Manager) build(in UpsertInput, existing *Alert) (Alert, error) {
 // whose sets and checks the symbol or list, the bar size and the session.
 func (m *Manager) whose(a *Alert, in UpsertInput) error {
 	symbol := "US:SPY" // stands in for a list's symbols below
+	if c := a.Conditions; len(c) == 1 && c[0].Left.Type == SrcEvent && c[0].Left.Event != nil && c[0].Left.Event.Kind == happening.Story && c[0].Left.Event.Flow != "" {
+		a.Watchlist = "" // the flow says of what
+		return nil
+	}
 	if a.Watchlist != "" {
 		if len(a.Watchlist) > 80 {
 			return bad("invalid watchlist")
@@ -164,6 +171,10 @@ func (m *Manager) whose(a *Alert, in UpsertInput) error {
 		if a.Watchlist != "" || provider.PaysDividends(symbol) {
 			a.Adj = in.Adj
 		}
+	case provider.AdjBack:
+		if a.Watchlist == "" && provider.Rolled(symbol) {
+			a.Adj = in.Adj
+		}
 	default:
 		return bad("invalid adj %q", in.Adj)
 	}
@@ -189,8 +200,8 @@ func (m *Manager) checkConditions(a, existing *Alert, later func(id string) bool
 			}
 			return err
 		}
-		if len(a.Conditions) > 1 && (c.Left.Type == SrcTime || c.plan() != nil) {
-			return bad("a time and the prices of a position cannot be joined with other conditions")
+		if len(a.Conditions) > 1 && (c.Left.Type == SrcTime || c.Left.Type == SrcEvent || c.Left.Type == SrcFigure || c.Left.Type == SrcReport || c.plan() != nil) {
+			return bad("a time, an event, a figure of a company and the prices of a position cannot be joined with other conditions")
 		}
 		onBars = onBars || isMoving(c.Op)
 		for _, o := range c.operands() {
@@ -199,6 +210,13 @@ func (m *Manager) checkConditions(a, existing *Alert, later func(id string) bool
 	}
 	if err := m.checkMoment(a, existing); err != nil {
 		return err
+	}
+	if a.event() != nil {
+		a.setEvent()
+		return nil
+	}
+	if a.company() != nil {
+		return m.setCompany(a)
 	}
 	if onBars && a.TF == "" {
 		return bad("tf is required: this alert is judged on bars")
@@ -245,6 +263,9 @@ func (m *Manager) checkCondition(a *Alert, c *Condition) error {
 			return err
 		}
 	}
+	if err := checkLevels(a, c); err != nil {
+		return err
+	}
 	switch l := c.Left.Type; l {
 	case SrcTime:
 		if r := c.Right; r == nil || r.Type != SrcTime && (r.Drawing == nil || r.Drawing.Shape != ShapeTime) {
@@ -255,6 +276,11 @@ func (m *Manager) checkCondition(a *Alert, c *Condition) error {
 		c.Left.At = 0
 		c.Op, c.Right2, c.Bars, c.TF = OpReaches, nil, 0, ""
 		return nil
+	case SrcEvent:
+		c.Op, c.Right, c.Right2, c.Bars, c.TF = OpHappens, nil, nil, 0, ""
+		return nil
+	case SrcFigure, SrcReport:
+		return checkCompany(c)
 	case SrcCondition, SrcAlert, SrcOrder:
 		c.Op, c.Right, c.Right2, c.Bars = OpFires, nil, nil, 0
 		return nil
@@ -263,11 +289,14 @@ func (m *Manager) checkCondition(a *Alert, c *Condition) error {
 		return bad("the left side must be a price or something of a script, not %q", l)
 	}
 	for _, o := range c.operands()[1:] {
-		if o.Type == SrcCondition || o.Type == SrcAlert || o.Type == SrcOrder {
+		if o.Type == SrcCondition || o.Type == SrcAlert || o.Type == SrcOrder || o.Type == SrcEvent || o.Type == SrcFigure || o.Type == SrcReport {
 			return bad("%q can only be the left side", o.Type)
 		}
 		if o.Type == SrcTime || o.Drawing != nil && o.Drawing.Shape == ShapeTime {
 			return bad("only the clock reaches a time")
+		}
+		if o.Type == SrcForecast {
+			return bad("only a report is compared with the forecast")
 		}
 	}
 	if c.plan() != nil {
@@ -357,11 +386,27 @@ func checkOperand(o *Operand) error {
 			}
 			clean.Plot, clean.PlotTitle = o.Plot, cut(oneLine(o.PlotTitle), 200)
 		}
+	case SrcEvent:
+		if err := checkEvent(o); err != nil {
+			return err
+		}
+		clean.Event = o.Event
+	case SrcFigure, SrcReport:
+		if err := checkFigure(o); err != nil {
+			return err
+		}
+		clean.Figure = o.Figure
+	case SrcForecast:
 	case SrcDrawing:
 		if err := checkDrawing(o.Drawing); err != nil {
 			return err
 		}
 		clean.Drawing = o.Drawing
+	case SrcLevel:
+		if err := checkLevel(o); err != nil {
+			return err
+		}
+		clean.Inputs = o.Inputs
 	default:
 		return bad("unknown source %q", o.Type)
 	}

@@ -44,7 +44,8 @@ const profilePoint = (page) =>
       for (let x = 20; x < rect.width - 10; x += 7) {
         const p = c.pointer.locate(root.left + rect.left + x, root.top + rect.top + y);
         const hit = view.hit(p);
-        if (hit && !hit.level) return { x: p.clientX, y: p.clientY };
+        // Sell and Buy stand over the chart and have a menu of their own.
+        if (hit && !hit.level && !document.elementFromPoint(p.clientX, p.clientY)?.closest('button, input, .legend')) return { x: p.clientX, y: p.clientY };
       }
     }
     return null;
@@ -87,7 +88,7 @@ async function clickAll(t, page, open, state, wanted, touch) {
   await open();
   const top = (await entries(page)).filter((e) => wanted.some((w) => e.text.startsWith(w)));
   t.ok(top.length === wanted.length, `menu has ${top.map((e) => e.text).join(' | ')}, wanted ${wanted.join(' | ')}`);
-  await page.keyboard.press('Escape');
+  for (let i = 0; i < 4 && (await page.$('[role="menu"]')); i++) await page.keyboard.press('Escape');
   await page.waitForTimeout(250);
   for (const e of top) {
     if (!e.sub) {
@@ -97,20 +98,27 @@ async function clickAll(t, page, open, state, wanted, touch) {
     await open();
     await press(e.text);
     const subs = await entries(page);
-    for (let i = 0; i < 3 && (await page.$('[role="menu"]')); i++) await page.keyboard.press('Escape');
+    for (let i = 0; i < 4 && (await page.$('[role="menu"]')); i++) await page.keyboard.press('Escape');
     await page.waitForTimeout(250);
     for (const s of subs) {
       // Choices change with every click: look at what is chosen now.
       await open();
       await press(e.text);
       const now = (await entries(page)).find((x) => x.text === s.text);
-      for (let i = 0; i < 3 && (await page.$('[role="menu"]')); i++) await page.keyboard.press('Escape');
+      for (let i = 0; i < 4 && (await page.$('[role="menu"]')); i++) await page.keyboard.press('Escape');
       await page.waitForTimeout(250);
       const toggle = ['Show'].includes(e.text);
       await one([e.text, s.text], now.checked && !toggle);
     }
   }
   return done;
+}
+
+/** The bars' menu is short: what belongs to a type of chart is a level down. */
+async function ofType(page, touch) {
+  const deeper = page.locator('[role="menu"]').last().locator('[role^="menuitem"]', { hasText: 'Options of this chart type' });
+  await (touch ? deeper.tap() : deeper.click());
+  await page.waitForTimeout(touch ? 350 : 200);
 }
 
 export default async function (t) {
@@ -184,6 +192,7 @@ export default async function (t) {
           return [r.left + 20, r.top + r.height / 2];
         });
         await menuAt(page, at[0], at[1], touch);
+        await ofType(page, touch);
       };
       const state = async () => JSON.stringify((await type(page)).o);
       const n = await clickAll(t, page, open, state, ['Volume', 'Show', 'Extend the point of control', 'Extend the value area', 'Bars'], touch);
@@ -266,10 +275,11 @@ export default async function (t) {
           return [row.left + 20, row.top + row.height / 2, c.type];
         });
         await menuAt(page, items[0], items[1], touch);
+        await ofType(page, touch);
         await t.shot(page, `type-menu-${id}-${size}`);
         const l = await labels(page);
         t.ok(l.some((x) => /settings…$/.test(x) && !x.startsWith('Settings')), `${id} has no settings in its menu: ${l.join(' | ')}`);
-        await page.keyboard.press('Escape');
+        for (let i = 0; i < 4 && (await page.$('[role="menu"]')); i++) await page.keyboard.press('Escape');
         await page.waitForTimeout(200);
       }
       await run(page, 'chart.type.range');
@@ -298,6 +308,7 @@ export default async function (t) {
         });
         t.ok(p, 'no profile to click');
         await menuAt(page, p.x, p.y, touch);
+        await ofType(page, touch);
       };
       const pick = async (text) => {
         const el = page.locator('[role="menu"] [role^="menuitem"]', { hasText: text }).first();

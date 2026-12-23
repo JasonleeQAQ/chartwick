@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"candle/market"
@@ -103,6 +104,9 @@ type series struct {
 	loc  *time.Location
 	days []day
 
+	used   atomic.Int64 // Provider.uses at the last use
+	byHand atomic.Bool
+
 	mu      sync.Mutex
 	minutes map[int][]provider.Bar // by day.n, whole days
 
@@ -123,6 +127,11 @@ func newSeries(s spec, until time.Time) *series {
 		return time.Date(d.Year(), d.Month(), d.Day(), h, m, 0, 0, loc).UnixMilli()
 	}
 	last := s.price
+	days := int(until.Sub(walkBegins)/(24*time.Hour)) + 1
+	if s.cal != calCrypto {
+		days = days*5/7 + 1
+	}
+	w.days = make([]day, 0, days)
 	for d := walkBegins; !d.After(until); d = d.AddDate(0, 0, 1) {
 		if s.cal != calCrypto && closedOn(d) {
 			continue

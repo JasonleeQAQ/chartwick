@@ -39,6 +39,7 @@ type StrategyProps struct {
 	MarginShort      *float64 `json:"marginShort,omitempty"`
 	CalcOnOrderFills *bool    `json:"calcOnOrderFills,omitempty"`
 	CalcOnEveryTick  *bool    `json:"calcOnEveryTick,omitempty"`
+	CalcOnHistory    *bool    `json:"calcOnEveryHistoryTick,omitempty"`
 	ProcessOnClose   *bool    `json:"processOnClose,omitempty"`
 	BarMagnifier     *bool    `json:"barMagnifier,omitempty"`
 	CloseRule        *string  `json:"closeRule,omitempty"`
@@ -87,6 +88,7 @@ func (p *StrategyProps) apply(c *pine.StrategyConfig) error {
 	}
 	flag(p.CalcOnOrderFills, &c.CalcOnOrderFills)
 	flag(p.CalcOnEveryTick, &c.CalcOnEveryTick)
+	flag(p.CalcOnHistory, &c.CalcOnEveryHistoryTick)
 	flag(p.ProcessOnClose, &c.ProcessOnClose)
 	flag(p.BarMagnifier, &c.BarMagnifier)
 	return errors.Join(

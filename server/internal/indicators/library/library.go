@@ -30,11 +30,12 @@ const (
 	NeedsVisible    = "visible_range"   // chart.left_visible_bar_time
 	NeedsEvents     = "events"          // request.dividends, request.splits, request.earnings
 	NeedsFinancials = "financials"      // request.financial
+	NeedsCoins      = "coins"           // request.financial of a coin: COIN_FEES, …
 	NeedsEconomy    = "economy"         // request.economic
 	NeedsTargets    = "targets"         // syminfo.target_price_…
 )
 
-var knownNeeds = []string{NeedsSymbol, NeedsLowerTF, NeedsDerivs, NeedsVisible, NeedsEvents, NeedsFinancials, NeedsEconomy, NeedsTargets}
+var knownNeeds = []string{NeedsSymbol, NeedsLowerTF, NeedsDerivs, NeedsVisible, NeedsEvents, NeedsFinancials, NeedsCoins, NeedsEconomy, NeedsTargets}
 
 // Entry is one indicator of the library.
 type Entry struct {
