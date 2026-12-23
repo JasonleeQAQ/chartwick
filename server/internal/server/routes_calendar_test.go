@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"chartwick/internal/calendar"
+	"chartwick/internal/economy"
 	"chartwick/internal/events"
 	"chartwick/internal/yields"
 )
@@ -22,15 +23,22 @@ func (oneCalendar) Economic(_ context.Context, from, _ time.Time) ([]calendar.Ev
 	}, nil
 }
 func (oneCalendar) ThisWeek(context.Context) ([]calendar.Event, error) { return nil, nil }
-func (oneCalendar) Dividends(context.Context, string) ([]calendar.Dividend, error) {
+func (oneCalendar) Dividends(context.Context, string, func([]calendar.Dividend)) ([]calendar.Dividend, error) {
 	return []calendar.Dividend{{Symbol: "US:XOM", Ex: "2026-12-24", Amount: 1}, {Symbol: "US:XOM", Ex: "2027-03-24", Amount: 1}}, nil
 }
 func (oneCalendar) Covers(string) bool { return true }
 func (oneCalendar) Events(context.Context, string) (events.Found, error) {
 	return events.Found{Events: []events.Event{{Kind: events.Split, Date: "2020-08-31", Ratio: "4:1"}}}, nil
 }
-func (oneCalendar) Year(_ context.Context, y int) ([]yields.Day, error) {
-	v := make([]*float64, len(yields.Terms))
+func (oneCalendar) Read(context.Context, economy.Indicator) (economy.Table, error) {
+	return economy.Table{First: 2024, Areas: map[string]economy.Series{"DE": {V: economy.Values{1, 2}}}}, nil
+}
+
+// curveOf is the source of a country's yields.
+type curveOf yields.Market
+
+func (m curveOf) Year(_ context.Context, y int, _ string) ([]yields.Day, error) {
+	v := make([]*float64, len(m.Terms))
 	for i := range v {
 		v[i] = new(4.0)
 	}
@@ -86,6 +94,18 @@ func TestCalendarRoutes(t *testing.T) {
 		"calendar/economic?from=1797811200&to=1":                  400,
 		"calendar/economic?from=1797811200&to=1897811200":         400,
 		"calendar/economic?from=1797811200&to=1797811300&level=9": 400,
+		"yields?country=XX":                                       400,
+		"yields?country=JP":                                       200,
+		"yields/spread?country=EA&a=10Y&b=2Y":                     200,
+		"yields/spread?country=JP&a=10Y&b=3M":                     400,
+		"yields/countries":                                        200,
+		"economy":                                                 200,
+		"economy/indicator":                                       400,
+		"economy/indicator?id=../gdp":                             400,
+		"economy/indicator?id=gdp":                                200,
+		"economy/country?code=DE":                                 200,
+		"economy/country?code=DEU":                                400,
+		"economy/country?code=":                                   400,
 		"calendar/economic/history?key=CPI1":                      200,
 		"calendar/economic/history?key=../x":                      400,
 		"calendar/dividends?from=2026-12-31&to=2026-12-01":        400,

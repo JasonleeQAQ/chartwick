@@ -43,12 +43,17 @@ else
     curH := math.max(curH, high)
     curL := math.min(curL, low)
 curC := close
-span = preH - preL
-dmX = preC > preO ? 2 * preH + preL + preC : preC < preO ? preH + 2 * preL + preC : preH + preL + 2 * preC
-p = switch kind
-    "Woodie" => (preH + preL + 2 * curO) / 4
-    "DM" => dmX / 4
-    => (preH + preL + preC) / 3
+// The levels hold for a period.
+var float span = na
+var float dmX = na
+var float p = na
+if newPeriod
+    span := preH - preL
+    dmX := preC > preO ? 2 * preH + preL + preC : preC < preO ? preH + 2 * preL + preC : preH + preL + 2 * preC
+    p := switch kind
+        "Woodie" => (preH + preL + 2 * curO) / 4
+        "DM" => dmX / 4
+        => (preH + preL + preC) / 3
 up(k) =>
     switch kind
         "Fibonacci" => k == 1 ? p + 0.382 * span : k == 2 ? p + 0.618 * span : k == 3 ? p + span : na
@@ -65,16 +70,27 @@ down(k) =>
         "DM" => k == 1 ? dmX / 2 - preH : na
         "Camarilla" => k == 1 ? preC - 1.1 * span / 12 : k == 2 ? preC - 1.1 * span / 6 : k == 3 ? preC - 1.1 * span / 4 : k == 4 ? preC - 1.1 * span / 2 : 2 * preC - preH / preL * preC
         => k == 1 ? 2 * p - preH : k == 2 ? p - span : (k - 1) * p + preL - (k - 1) * preH
-r1 = up(1)
-r2 = up(2)
-r3 = up(3)
-r4 = up(4)
-r5 = up(5)
-s1 = down(1)
-s2 = down(2)
-s3 = down(3)
-s4 = down(4)
-s5 = down(5)
+var float r1 = na
+var float r2 = na
+var float r3 = na
+var float r4 = na
+var float r5 = na
+var float s1 = na
+var float s2 = na
+var float s3 = na
+var float s4 = na
+var float s5 = na
+if newPeriod
+    r1 := up(1)
+    r2 := up(2)
+    r3 := up(3)
+    r4 := up(4)
+    r5 := up(5)
+    s1 := down(1)
+    s2 := down(2)
+    s3 := down(3)
+    s4 := down(4)
+    s5 := down(5)
 var array<line> lines = array.new_line()
 var array<label> texts = array.new_label()
 draw(float y, string name, color c) =>
@@ -89,7 +105,12 @@ draw(float y, string name, color c) =>
     if array.size(lines) > back * 11
         line.delete(array.shift(lines))
         label.delete(array.shift(texts))
+stretch(int x) => // the levels of the newest period reach to bar x
+    if array.size(lines) >= 11
+        for k = array.size(lines) - 11 to array.size(lines) - 1
+            line.set_x2(array.get(lines, k), x)
 if newPeriod and not na(preH)
+    stretch(bar_index - 1)
     draw(p, "P", #ff9800)
     draw(r1, "R1", #ef5350)
     draw(s1, "S1", #26a69a)
@@ -101,9 +122,8 @@ if newPeriod and not na(preH)
     draw(s4, "S4", #26a69a)
     draw(r5, "R5", #ef5350)
     draw(s5, "S5", #26a69a)
-else if array.size(lines) >= 11
-    for k = array.size(lines) - 11 to array.size(lines) - 1
-        line.set_x2(array.get(lines, k), bar_index)
+else if barstate.islast
+    stretch(bar_index)
 plot(p, "P", color = #ff9800, display = display.data_window)
 plot(r1, "R1", color = #ef5350, display = display.data_window)
 plot(s1, "S1", color = #26a69a, display = display.data_window)

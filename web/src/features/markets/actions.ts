@@ -12,13 +12,15 @@ import { toCsv, toTabs } from '../paper/csv';
 import { openColumns, openCondition } from './bar';
 import { askPage } from './data';
 import { hasChart } from './coins';
-import { cellText, numberText, rowCode, sectorName } from './format';
-import { colName, market, type MarketId } from './market';
+import { poolOf, poolPage } from './pools';
+import { cellText, groupName, numberText, rowCode } from './format';
+import { colName, market, mt, type MarketId } from './market';
+import { ofPeriod, type Period } from './fundamental';
 import { isNumber, presetScreen, unfiltered, withCondition, type ColumnId, type ColumnSet, type NumberId, type PresetId, type SortId } from './model';
 import type { View } from './page';
 import { picture } from './heatmap-picture';
-import { recent, screens } from './screens';
-import { floor, heat, screen, spanOf, type Heat } from './state';
+import { openedAs, recent, screens } from './screens';
+import { floor, groupBy, heat, screen, spanOf, venue, type Heat } from './state';
 import type { TabId } from './tabs';
 import { candleNames } from './technical-view';
 import type { GroupRow, StockRow } from './types';
@@ -39,13 +41,20 @@ interface Arg {
   tab?: TabId;
   /** The least size in the lists of movers */
   floor?: number;
+  venue?: string;
+  industry?: string;
   rows?: StockRow[];
+  period?: Period;
+  /** The period for all columns that have it, or one more column beside */
+  how?: 'all' | 'beside';
   group?: GroupRow;
 }
 const read = (raw: unknown): Arg => (raw ?? {}) as Arg;
+/** The saved screen that is named, else the one that is open */
+const meant = (raw: unknown): ReturnType<typeof screens.get> => (read(raw).id === undefined ? openedAs().own : screens.get(read(raw).id ?? ''));
 const close = (): void => void commands.run('markets.close');
 /** Rows in one file at most; the server has fewer */
-const MOST = 5000;
+const MOST = 20_000;
 
 async function exportCsv(): Promise<void> {
   const s = screen.get();
@@ -59,9 +68,9 @@ async function exportCsv(): Promise<void> {
     rows.push(...r.rows);
   }
   const head = [colName('symbol'), colName('name'), ...s.cols.map(colName)];
-  const cell = (c: ColumnId, r: StockRow): string | number | null => (c === 'candles' ? candleNames(r[c] ?? 0) : isNumber(c) ? (r[c] ?? null) : cellText(c, r));
+  const cell = (c: ColumnId, r: StockRow): string | number | null => (c === 'candles' ? candleNames(r[c] ?? 0) : c === 'exDays' ? (r.ex ?? null) : isNumber(c) ? (r[c] ?? null) : cellText(c, r));
   const day = new Date((asOf || Date.now() / 1000) * 1000).toISOString().slice(0, 16).replace('T', '-');
-  saveFile(`${{ stocks: 'stocks', funds: 'etfs', coins: 'crypto' }[market.id]}-${day}.csv`, new Blob([toCsv(head, rows.map((r) => [rowCode(r), r.name, ...s.cols.map((c) => cell(c, r))]))], { type: 'text/csv;charset=utf-8' }));
+  saveFile(`${{ stocks: 'stocks', funds: 'etfs', coins: 'crypto', pairs: 'crypto-pairs', pools: 'dex-pools' }[market.id]}-${day}.csv`, new Blob([toCsv(head, rows.map((r) => [rowCode(r), r.name, ...s.cols.map((c) => cell(c, r))]))], { type: 'text/csv;charset=utf-8' }));
 }
 
 const pictureBlob = (): Promise<Blob> => new Promise((ok, no) => (picture.canvas ? picture.canvas.toBlob((b) => (b ? ok(b) : no(new Error('no image'))), 'image/png') : no(new Error('no image'))));
@@ -88,7 +97,7 @@ export const pageCommands = (view: () => View | null): Command[] => {
       run: (raw) => {
         const { symbol, to } = read(raw);
         if (!symbol) return;
-        if (!hasChart(symbol)) return void toast({ title: t('mkt.noChart') });
+        if (!hasChart(symbol)) return void toast({ title: mt('mkt.noChart') });
         if (to === undefined) charts.host?.setSymbol(symbol);
         else commands.run('layout.openIn', { symbol, to });
         close();
@@ -126,6 +135,17 @@ export const pageCommands = (view: () => View | null): Command[] => {
         return row && writeText(toTabs([rowCode(row), row.name, ...screen.get().cols.map((c) => cellText(c, row))]));
       },
     },
+    {
+      ...hidden,
+      id: 'markets.poolPage',
+      title: 'mkt.pool.page',
+      icon: 'external',
+      run: (raw) => {
+        const url = poolPage(read(raw).symbol ?? '');
+        if (url) window.open(url, '_blank', 'noopener,noreferrer');
+      },
+    },
+    { ...hidden, id: 'markets.poolAddress', title: 'mkt.pool.address', icon: 'copy', run: (raw) => { const p = poolOf(read(raw).symbol ?? ''); return p && writeText(p.address); } },
     {
       ...hidden,
       id: 'markets.sector',
@@ -198,6 +218,22 @@ export const pageCommands = (view: () => View | null): Command[] => {
     },
     {
       ...hidden,
+      id: 'markets.columnPeriod',
+      title: 'mkt.period',
+      icon: 'clock',
+      checked: (raw) => read(raw).how === undefined && ofPeriod(read(raw).column ?? '', read(raw).period ?? 't') === read(raw).column,
+      run: (raw) => {
+        const { column = '', period = 't', how } = read(raw);
+        const { cols, sort } = screen.get();
+        const other = (c: string): ColumnId | undefined => ofPeriod(c, period);
+        const next = cols.flatMap((c) => (how === 'beside' ? (c === column ? [c, other(c) ?? c] : [c]) : how === 'all' || c === column ? [other(c) ?? c] : [c]));
+        // What the table is sorted by stays the column it was.
+        const sorted = how === 'beside' || (how === undefined && sort !== column) ? sort : (other(sort) ?? sort);
+        screen.set({ cols: [...new Set(next)], sort: sorted });
+      },
+    },
+    {
+      ...hidden,
       id: 'markets.columnSet',
       title: 'mkt.columns',
       checked: (raw) => deepEqual(screen.get().cols, market.now.sets[read(raw).set ?? 'overview']),
@@ -230,8 +266,9 @@ export const pageCommands = (view: () => View | null): Command[] => {
         const { preset, id } = read(raw);
         const want = preset ? presetScreen(preset, market.now) : screens.get(id ?? '')?.data.screen;
         if (!want) return;
-        screen.set({ ...market.now.empty, ...want });
-        recent.add(preset ? `preset:${preset}` : (id ?? ''));
+        const as = preset ? `preset:${preset}` : (id ?? '');
+        screen.open({ ...market.now.empty, ...want }, as);
+        recent.add(as);
         commands.run('markets.view', { tab: 'screener' });
       },
     },
@@ -242,7 +279,7 @@ export const pageCommands = (view: () => View | null): Command[] => {
       icon: 'save',
       run: async () => {
         const name = (await promptDialog({ title: t('mkt.screen.save').replace('…', ''), label: t('mkt.screen.name'), confirm: t('common.save') }))?.trim();
-        if (name) await screens.save(name.slice(0, 60), screen.get());
+        if (name) screen.named(await screens.save(name.slice(0, 60), screen.get()));
       },
     },
     {
@@ -250,8 +287,9 @@ export const pageCommands = (view: () => View | null): Command[] => {
       id: 'markets.renameScreen',
       title: 'mkt.screen.rename',
       icon: 'pencil',
+      when: (raw) => meant(raw) !== undefined,
       run: async (raw) => {
-        const d = screens.get(read(raw).id ?? '');
+        const d = meant(raw);
         if (!d) return;
         const name = (await promptDialog({ title: t('mkt.screen.rename'), label: t('mkt.screen.name'), value: d.data.name, confirm: t('common.save') }))?.trim();
         if (name) await screens.rename(d.id, name.slice(0, 60));
@@ -274,10 +312,10 @@ export const pageCommands = (view: () => View | null): Command[] => {
       id: 'markets.deleteScreen',
       title: 'mkt.screen.delete',
       icon: 'trash',
+      when: (raw) => meant(raw) !== undefined,
       run: async (raw) => {
-        const { id = '' } = read(raw);
-        const d = screens.get(id);
-        if (d && (await confirmDialog({ title: t('mkt.screen.delete'), message: t('mkt.screen.delete.ask', { name: d.data.name }), confirm: t('common.delete'), danger: true }))) await screens.remove(id);
+        const d = meant(raw);
+        if (d && (await confirmDialog({ title: t('mkt.screen.delete'), message: t('mkt.screen.delete.ask', { name: d.data.name }), confirm: t('common.delete'), danger: true }))) await screens.remove(d.id);
       },
     },
     {
@@ -286,9 +324,11 @@ export const pageCommands = (view: () => View | null): Command[] => {
       title: 'mkt.showAll',
       icon: 'filter',
       run: (raw) => {
-        const s = presetScreen(read(raw).preset ?? 'largest', market.now);
+        const preset = read(raw).preset ?? 'largest';
+        const s = presetScreen(preset, market.now);
         const least = floor.get();
-        screen.set(least > 0 ? withCondition(s, { col: 'cap', from: least }) : s);
+        const all = { ...s, venues: venue.get() ? [venue.get()] : [] };
+        screen.open(least > 0 ? withCondition(all, { col: 'cap', from: least }) : all, `preset:${preset}`);
         commands.run('markets.view', { tab: 'screener' });
       },
     },
@@ -299,7 +339,7 @@ export const pageCommands = (view: () => View | null): Command[] => {
       icon: 'copy',
       run: (raw) => {
         const { group: g } = read(raw);
-        return g && writeText([sectorName(g.id), g.count, numberText('cap', g.cap), numberText('pct', g.pct), `${g.up}/${g.down}`, numberText('turnover', g.turnover)].join('\t'));
+        return g && writeText([groupName(g), g.count, numberText('cap', g.cap), numberText('pct', g.pct), `${g.up}/${g.down}`, numberText('turnover', g.turnover)].join('\t'));
       },
     },
     {
@@ -314,6 +354,8 @@ export const pageCommands = (view: () => View | null): Command[] => {
       },
     },
     { ...hidden, id: 'markets.floor', title: 'mkt.floor', checked: (raw) => floor.get() === read(raw).floor, run: (raw) => floor.set(read(raw).floor ?? 0) },
+    { ...hidden, id: 'markets.venue', title: 'mkt.venue', checked: (raw) => venue.get() === read(raw).venue, run: (raw) => venue.set(read(raw).venue ?? '') },
+    { ...hidden, id: 'markets.groupBy', title: 'mkt.groupBy', checked: (raw) => groupBy.get() === (raw as { by?: string } | undefined)?.by, run: (raw) => groupBy.set((raw as { by?: string } | undefined)?.by ?? 'sector') },
     {
       ...hidden,
       id: 'markets.copyList',
@@ -332,7 +374,11 @@ export const pageCommands = (view: () => View | null): Command[] => {
         const index = market.now.indices && read(raw).tab !== 'movers' && set === '500' ? ['500'] : [];
         // The heatmap showed what the screener lists: its conditions stay.
         if (read(raw).tab !== 'movers' && set === 'screen') screen.set({ sectors: want.length > 0 ? want : screen.get().sectors });
-        else screen.set({ ...unfiltered(screen.get()), sectors: want, index });
+        else {
+          const { industry } = read(raw);
+          const venues = read(raw).tab === 'movers' && venue.get() ? [venue.get()] : [];
+          screen.set({ ...unfiltered(screen.get()), sectors: want, index, venues, industries: industry ? [industry] : [] });
+        }
         commands.run('markets.view', { tab: 'screener' });
       },
     },

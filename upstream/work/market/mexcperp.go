@@ -1,6 +1,7 @@
 package market
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -174,10 +175,29 @@ type mexcTicker struct {
 	Symbol string  `json:"symbol"`
 	Last   float64 `json:"lastPrice"`
 	Amount float64 `json:"amount24"` // in USDT
+	High   float64 `json:"high24Price"`
+	Low    float64 `json:"lower24Price"`
 	// The move since the day began in UTC+8, and over the last 24 hours,
 	// first among those by time zone.
 	Rate   float64   `json:"riseFallRate"`
-	ByZone []float64 `json:"riseFallRatesOfTimezone"`
+	ByZone firstZone `json:"riseFallRatesOfTimezone"`
+}
+
+// firstZone is a list of which only the first is kept.
+type firstZone []float64
+
+func (z *firstZone) UnmarshalJSON(b []byte) error {
+	*z = nil
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if t, err := dec.Token(); err != nil || t != json.Delim('[') || !dec.More() {
+		return err
+	}
+	var first float64
+	if err := dec.Decode(&first); err != nil {
+		return err
+	}
+	*z = firstZone{first}
+	return nil
 }
 
 func (x mexcTicker) ticker() Ticker {
@@ -185,12 +205,16 @@ func (x mexcTicker) ticker() Ticker {
 	if len(x.ByZone) > 0 {
 		r = x.ByZone[0]
 	}
-	return Ticker{Symbol: mexcPerpID(x.Symbol), Open: x.Last / (1 + r), Last: x.Last, QuoteVolume: x.Amount}
+	t := Ticker{Symbol: mexcPerpID(x.Symbol), Open: x.Last / (1 + r), Last: x.Last, QuoteVolume: x.Amount}
+	if x.High >= x.Last && x.Low <= x.Last && x.Low > 0 {
+		t.High, t.Low = x.High, x.Low
+	}
+	return t
 }
 
 // Tickers returns every USDT perpetual traded in the last day.
 func (m MexcPerp) Tickers(ctx context.Context) ([]Ticker, error) {
-	var all []mexcTicker
+	var all rowsOf[mexcTicker]
 	if err := m.call(ctx, "/ticker", &all); err != nil {
 		return nil, fmt.Errorf("mexc perp tickers: %w", err)
 	}

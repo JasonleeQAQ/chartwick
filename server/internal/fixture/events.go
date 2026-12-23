@@ -106,6 +106,10 @@ func (s EventSource) Events(_ context.Context, symbol string) (events.Found, err
 			}
 			if e.Kind == events.Earnings {
 				e.Forecast, e.Surprise, e.Source = nil, nil, "SEC"
+				if zone, err := time.LoadLocation("America/New_York"); err == nil {
+					day, _ := time.ParseInLocation(time.DateOnly, e.Date, zone)
+					e.FiledAt = day.Add(16*time.Hour + 5*time.Minute).Unix()
+				}
 				if strings.HasPrefix(e.Period, "Dec") {
 					year := *e.EPS * 4
 					e.EPS, e.YearEPS = nil, &year
@@ -119,4 +123,16 @@ func (s EventSource) Events(_ context.Context, symbol string) (events.Found, err
 	}
 	out = append(out, events.Event{Kind: events.Split, Date: splitDay(now), Ratio: "4:1"})
 	return events.Found{Events: out, Sources: []string{"Fixture"}}, nil
+}
+
+// Handed is what those events have; of US:NVDA the source knows nothing.
+func (s EventSource) Handed(ctx context.Context, symbol string, now time.Time) (events.Handed, error) {
+	found, err := s.Events(ctx, symbol)
+	if err != nil {
+		return events.Handed{}, events.ErrUnknown
+	}
+	r := events.Reply{Status: "ok", Events: found.Events}
+	paid, _ := r.Payments(now)
+	splits, _ := r.Divisions()
+	return events.Handed{Payments: paid, Raised: len(symbol) % 5 * 3, Splits: splits}, nil
 }

@@ -34,15 +34,21 @@ function valuation(c: Ctx): { el: HTMLElement; tick: Drawn['tick'] } | null {
   const cap = c.get('market')?.cap;
   const s = c.get('statements', 'TTM')?.data;
   const last = (id: string): number => s?.rows[id]?.at(-1) ?? NaN;
+  const m = c.get('market');
   const lines: HTMLElement[] = [];
-  const add = (label: string, value: number, item: Partial<Item> = {}): void => {
-    if (value > 0 && Number.isFinite(value)) lines.push(line(c, { label, value: value.toFixed(2), ...item }, t('st.value.tip', { date: s?.ends.at(-1) ?? '' })));
+  const add = (label: string, value: number, item: Partial<Item> = {}, tip = 'st.value.tip'): void => {
+    if (value > 0 && Number.isFinite(value)) lines.push(line(c, { label, value: value.toFixed(2), ...item }, t(tip, { date: s?.ends.at(-1) ?? '' })));
   };
   if (cap && s && s.currency === 'USD' && !isOld(s.ends.at(-1) ?? '')) {
     add(nameOf('PRICE_SALES'), cap / last('TOTAL_REVENUE'), { plots: plotsOf('TTM', 'PRICE_SALES') });
     add(nameOf('PRICE_BOOK'), cap / last('TOTAL_EQUITY'), { plots: plotsOf('TTM', 'PRICE_BOOK') });
     add(nameOf('PRICE_CASH_FLOW'), cap / last('FREE_CASH_FLOW'), { plots: plotsOf('TTM', 'PRICE_CASH_FLOW') });
-    add(t('st.evEbitda'), (cap + last('NET_DEBT')) / last('EBITDA'));
+    const ev = cap + last('NET_DEBT');
+    if (Number.isFinite(ev)) lines.push(line(c, { label: t('st.ev'), value: `${formatVolume(ev)} USD` }, t('st.value.tip', { date: s.ends.at(-1) ?? '' })));
+    if (last('EBITDA') > 0) add(t('st.evEbitda'), ev / last('EBITDA'), {}, 'st.evEbitda.tip');
+    // Only a ratio that rests on the earnings a share: their growth is that of the same figure.
+    const grew = last('EARNINGS_PER_SHARE_DILUTED_ONE_YEAR_GROWTH');
+    if (m?.pe && !m.peFrom && grew > 0) lines.push(line(c, { label: t('st.peg'), value: (m.pe / grew).toFixed(2) }, t('st.peg.tip', { growth: percent(grew, 1) })));
   }
   const all = [...v.els, ...lines];
   return all.length > 0 ? { el: h('div', { class: 'dt-lines dt-valuation' }, all), tick: v.tick } : null;
@@ -65,8 +71,11 @@ export function statementsPage(redraw: () => void): (c: Ctx, page: Page) => Draw
     if (got === undefined) return 'wait';
     if (got === null) return 'failed';
     const s = got.data;
-    if (!s || s.ends.length === 0) return null;
+    if (!s) return null;
     const mode = yearly ? 'years' : want;
+    const periods = !yearly && choice('reports', page === 'balance' ? ['quarters', 'years'] : ['quarters', 'years', 'months12'], mode);
+    // The way to a period that has figures stays.
+    if (s.ends.length === 0) return { body: [h('div', { class: 'dt-st-tools' }, periods), h('div', { class: 'dt-wait' }, t(`st.why.${s.why ?? 'few'}.${mode}`))], source: s.source };
     const period: FigurePeriod = PERIODS[mode];
     const head = mode === 'years' ? yearText : quarterText;
     const rows = rowsOf(page, s, set.open);
@@ -79,7 +88,7 @@ export function statementsPage(redraw: () => void): (c: Ctx, page: Page) => Draw
         h(
           'div',
           { class: 'dt-st-tools' },
-          !yearly && choice('reports', page === 'balance' ? ['quarters', 'years'] : ['quarters', 'years', 'months12'], mode),
+          periods,
           amounts &&
             h('button', { type: 'button', class: `dt-chip${set.growth ? ' on' : ''}`, 'aria-pressed': String(set.growth), tip: t('st.growth.tip'), data: { act: 'growth' }, on: { click: () => detailSettings.set({ growth: !set.growth }) } }, t('st.growth')),
         ),

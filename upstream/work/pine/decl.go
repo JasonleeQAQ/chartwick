@@ -917,14 +917,6 @@ func init() {
 		"barstate.isconfirmed": func(m *Machine) float64 {
 			return boolF(m.i < m.n-1 || m.env.LastClosed)
 		},
-		"barstate.isrealtime": func(m *Machine) float64 { return boolF(m.i == m.n-1 && !m.env.LastClosed) },
-		"barstate.ishistory":  func(m *Machine) float64 { return boolF(m.i < m.n-1 || m.env.LastClosed) },
-		"barstate.islastconfirmedhistory": func(m *Machine) float64 {
-			if m.env.LastClosed {
-				return boolF(m.i == m.n-1)
-			}
-			return boolF(m.i == m.n-2)
-		},
 		"timeframe.multiplier": func(m *Machine) float64 { return float64(tfMultiplier(m.env)) },
 		"timeframe.isintraday": func(m *Machine) float64 { return boolF(m.env.IntervalMs < 86_400_000) },
 		"timeframe.isdaily":    func(m *Machine) float64 { return boolF(m.env.IntervalMs == 86_400_000) },
@@ -938,6 +930,18 @@ func init() {
 	}
 	for k, f := range series {
 		builtinVars[k] = func(*compiler) cx { return numX(f) }
+	}
+	for k, f := range map[string]func(m *Machine) bool{
+		"barstate.isrealtime": func(m *Machine) bool { return m.isLive(m.i) },
+		"barstate.ishistory":  func(m *Machine) bool { return !m.isLive(m.i) },
+		"barstate.islastconfirmedhistory": func(m *Machine) bool {
+			return !m.isLive(m.i) && (m.i == m.n-1 || m.isLive(m.i+1))
+		},
+	} {
+		builtinVars[k] = func(c *compiler) cx {
+			c.s.AsksLive = true
+			return numX(func(m *Machine) float64 { return boolF(f(m)) })
+		}
 	}
 	for name, part := range timeParts {
 		builtinVars[name] = func(*compiler) cx {
@@ -1032,7 +1036,7 @@ ta.bb(series, length, mult) =>
 ta.bbw(series, length, mult) =>
     basis = ta.sma(series, length)
     dev = mult * ta.stdev(series, length)
-    ((basis + dev) - (basis - dev)) / basis
+    ((basis + dev) - (basis - dev)) / basis * 100
 ta.kc(series, length, mult, useTrueRange = true) =>
     basis = ta.ema(series, length)
     span = useTrueRange ? ta.tr(true) : high - low
@@ -1047,7 +1051,7 @@ ta.mfi(series, length) =>
     ch = ta.change(series)
     upper = math.sum(volume * (ch <= 0.0 ? 0.0 : series), length)
     lower = math.sum(volume * (ch >= 0.0 ? 0.0 : series), length)
-    100.0 - (100.0 / (1.0 + upper / lower))
+    lower == 0 and upper > 0 ? 100.0 : 100.0 - (100.0 / (1.0 + upper / lower))
 ta.wpr(length) =>
     hi = ta.highest(length)
     lo = ta.lowest(length)

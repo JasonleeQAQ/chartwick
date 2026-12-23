@@ -8,6 +8,7 @@ import { isArranged, ordering } from './display';
 import type { Item } from './model';
 import { placeAt, sectionAt } from './moves';
 import { picked } from './picked';
+import { isHotList, watchlists } from './service';
 import { viewSettings } from './settings';
 import type { WatchView } from './view';
 
@@ -167,7 +168,7 @@ export function dragging(v: WatchView): Unsub {
     const line = from.closest<HTMLElement>('.wl-row, .wl-sec-header');
     if (!line || from.closest('.wl-acts, .wl-swipe, .wl-flag')) return;
     const item = v.rows.items.find((it) => it.key === (line.dataset.symbol ?? `#${line.dataset.section}`));
-    if (!item) return;
+    if (!item || isHotList(watchlists.active()?.id)) return;
     const touch = ev.pointerType !== 'mouse';
     const p: Press = { id: ev.pointerId, touch, el: line, item, x: ev.clientX, y: ev.clientY, lifted: !touch, timer: 0 };
     if (touch) {

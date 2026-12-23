@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/pprof"
 	"syscall"
 	"time"
 
@@ -30,6 +31,7 @@ func main() {
 	now := flag.Int64("now", fixture.DefaultNow.Unix(), "where the market clock begins, Unix seconds")
 	tick := flag.Duration("tick", time.Second, "real time between ticks, each a second on the market clock; 0 stops it")
 	web := flag.String("web", "", "serve this built front end instead of the embedded one")
+	contact := flag.String("sec-contact", "fixture", "as that of chartwick: empty for a server without segments")
 	tied := flag.Bool("tied", false, "end when standard input closes, as it does when the program that started this one is gone")
 	flag.Parse()
 	log.SetFlags(log.LstdFlags)
@@ -60,13 +62,17 @@ func main() {
 		SeedDir:      *seedDir,
 		Provider:     func(string) provider.Provider { return prov },
 		Events:       fixture.EventSource{P: prov},
-		Company:      fixture.CompanySource{P: prov},
+		Company:      fixture.CompanySource{P: prov, NoReports: *contact == ""},
 		Logos:        &fixture.LogoSource{},
 		Economy:      fixture.MacroSource{P: prov},
 		Markets:      fixture.StockSource{P: prov},
 		Coins:        fixture.StockSource{P: prov},
+		Pools:        fixture.StockSource{P: prov},
+		Abroad:       fixture.StockSource{P: prov},
 		Calendar:     fixture.CalendarSource{P: prov},
-		Yields:       fixture.CalendarSource{P: prov},
+		Yields:       fixture.CalendarSource{P: prov}.Yields,
+		World:        fixture.WorldSource{P: prov},
+		Options:      fixture.OptionSource{P: prov},
 		MarketsPause: -1,
 		Auth:         auth.Config{SecureCookies: false},
 		WebFS:        webFS,
@@ -83,6 +89,14 @@ func main() {
 		log.Fatal(err)
 	}
 	srv := app.HTTPServer(control(a.Handler, prov, hooks, pushes))
+	// What every request waits for, when a browser test finds one that hangs
+	stacks := make(chan os.Signal, 1)
+	signal.Notify(stacks, syscall.SIGUSR1)
+	go func() {
+		for range stacks {
+			_ = pprof.Lookup("goroutine").WriteTo(os.Stderr, 2)
+		}
+	}()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if *tied {

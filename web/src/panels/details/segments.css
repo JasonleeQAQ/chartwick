@@ -1,0 +1,167 @@
+/* Seven colours that stay apart for all eyes in this order, checked against the surfaces of both themes; the table below names each. */
+:root {
+  --part-1: #338ced;
+  --part-2: #e76624;
+  --part-3: #00a888;
+  --part-4: #d28e05;
+  --part-5: #e24d8b;
+  --part-6: #0aac23;
+  --part-7: #9887ef;
+}
+
+:root[data-theme='light'] {
+  --part-1: #257de0;
+  --part-2: #f47230;
+  --part-3: #00b894;
+  --part-4: #f2a600;
+  --part-5: #ee7fac;
+  --part-6: #008a17;
+  --part-7: #6a4ce2;
+}
+
+.dt-segments .c0,
+.dt-parts .c0 {
+  --part: color-mix(in srgb, var(--text-muted) 80%, var(--raised));
+}
+
+.dt-segments .cx,
+.dt-parts .cx {
+  --part: color-mix(in srgb, var(--text-muted) 40%, var(--raised));
+}
+
+.dt-segments .ct {
+  --part: var(--text-muted);
+}
+
+.dt-segments .c1,
+.dt-parts .c1 {
+  --part: var(--part-1);
+}
+
+.dt-segments .c2,
+.dt-parts .c2 {
+  --part: var(--part-2);
+}
+
+.dt-segments .c3,
+.dt-parts .c3 {
+  --part: var(--part-3);
+}
+
+.dt-segments .c4,
+.dt-parts .c4 {
+  --part: var(--part-4);
+}
+
+.dt-segments .c5,
+.dt-parts .c5 {
+  --part: var(--part-5);
+}
+
+.dt-segments .c6,
+.dt-parts .c6 {
+  --part: var(--part-6);
+}
+
+.dt-segments .c7,
+.dt-parts .c7 {
+  --part: var(--part-7);
+}
+
+.dt-segments svg rect:not(.dt-hit) {
+  fill: var(--part);
+}
+
+.dt-segments .dt-legend i,
+.dt-key,
+.dt-part-bar i {
+  background: var(--part, transparent);
+}
+
+.dt-segments .dt-legend span {
+  cursor: default;
+}
+
+/* A piece has a menu of its own. */
+.dt-stacks .dt-col > .dt-piece {
+  pointer-events: auto;
+}
+
+.dt-stacks .dt-total {
+  stroke: var(--text-strong);
+  stroke-width: 1.5;
+}
+
+.dt-stacks .dt-fresh {
+  stroke: var(--text-muted);
+  stroke-dasharray: 3 3;
+}
+
+.dt-key {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 2px;
+}
+
+.dt-statement .brk {
+  border-left: 1px dashed var(--text-muted);
+}
+
+.dt-statement .dt-whole > * {
+  font-weight: 600;
+}
+
+/* In the panel */
+.dt-parts-head {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  color: var(--text-muted);
+}
+
+.dt-parts-head b {
+  color: var(--text-strong);
+}
+
+.dt-part {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 44px;
+  gap: 2px 6px;
+  padding: 3px 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.dt-part-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dt-part-change {
+  color: var(--text-muted);
+  text-align: right;
+}
+
+.dt-part-change.up {
+  color: var(--up);
+}
+
+.dt-part-change.down {
+  color: var(--down);
+}
+
+.dt-part-bar {
+  overflow: hidden;
+  grid-column: 1 / -1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--hover);
+}
+
+.dt-part-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+}

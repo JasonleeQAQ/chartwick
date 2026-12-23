@@ -124,7 +124,7 @@ func TestSetupLoginLogoutPersistenceAndSecureCookies(t *testing.T) {
 	// Known-device cookie verifies after restart; tampered cookie fails.
 	reqWithDevice := httptest.NewRequest(http.MethodPost, "https://app.example/api/login", nil)
 	reqWithDevice.AddCookie(dc)
-	if !m2.IsKnownDevice(reqWithDevice) {
+	if m2.KnownDevice(reqWithDevice) == "" {
 		t.Fatal("expected known-device cookie to verify after reload")
 	}
 	badCookie := *dc
@@ -134,15 +134,15 @@ func TestSetupLoginLogoutPersistenceAndSecureCookies(t *testing.T) {
 	}
 	reqTampered := httptest.NewRequest(http.MethodPost, "https://app.example/api/login", nil)
 	reqTampered.AddCookie(&badCookie)
-	if m2.IsKnownDevice(reqTampered) {
+	if m2.KnownDevice(reqTampered) != "" {
 		t.Fatal("tampered known-device cookie must fail")
 	}
 
 	// Login with wrong password fails, right password succeeds.
-	if _, err := m2.Login("127.0.0.1", "wrong-password-123", false); err != auth.ErrBadCredential {
+	if _, err := m2.Login("127.0.0.1", "wrong-password-123", "", ""); err != auth.ErrBadCredential {
 		t.Fatalf("wrong login err = %v, want ErrBadCredential", err)
 	}
-	tok2, err := m2.Login("127.0.0.1", "correct-horse-battery", false)
+	tok2, err := m2.Login("127.0.0.1", "correct-horse-battery", "", "")
 	if err != nil || !m2.ValidSession(tok2) {
 		t.Fatalf("valid login failed: %v", err)
 	}
@@ -189,7 +189,7 @@ func TestParallelLoginSemaphoreAndPreCounting(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			_, err := m.Login("10.0.0.1", "wrong-password-999", false)
+			_, err := m.Login("10.0.0.1", "wrong-password-999", "", "")
 			switch err {
 			case auth.ErrBadCredential:
 				badCred.Add(1)
@@ -239,39 +239,39 @@ func TestRateLimitNoGlobalLockoutKnownDeviceIPv6AndXFFWarn(t *testing.T) {
 
 	// 3 failed logins from IP1 -> exponential delays, 4th unknown-device is blocked.
 	for i := range 3 {
-		if _, err := m.Login("10.0.0.1", "wrong-pass-000", false); err != auth.ErrBadCredential {
+		if _, err := m.Login("10.0.0.1", "wrong-pass-000", "", ""); err != auth.ErrBadCredential {
 			t.Fatalf("attempt %d: err = %v, want ErrBadCredential", i+1, err)
 		}
 	}
 	if len(sleeps) != 3 || !(sleeps[0] < sleeps[1] && sleeps[1] < sleeps[2]) {
 		t.Fatalf("expected increasing backoff delays, got %v", sleeps)
 	}
-	if _, err := m.Login("10.0.0.1", "super-secret-pass-99", false); err != auth.ErrRateLimited {
+	if _, err := m.Login("10.0.0.1", "super-secret-pass-99", "", ""); err != auth.ErrRateLimited {
 		t.Fatalf("4th unknown-device attempt on IP1 should be rate-limited, got %v", err)
 	}
 
 	// Known device bypasses per-IP block even on IP1 (still verifies password).
-	if _, err := m.Login("10.0.0.1", "wrong-pass-000", true); err != auth.ErrBadCredential {
+	if _, err := m.Login("10.0.0.1", "wrong-pass-000", "", "a device"); err != auth.ErrBadCredential {
 		t.Fatalf("known device wrong password err = %v, want ErrBadCredential", err)
 	}
-	if tok, err := m.Login("10.0.0.1", "super-secret-pass-99", true); err != nil || tok == "" {
+	if tok, err := m.Login("10.0.0.1", "super-secret-pass-99", "", "a device"); err != nil || tok == "" {
 		t.Fatalf("known device should bypass IP block, got err=%v", err)
 	}
 
 	// IPv6 keyed on /64: 3 different hosts in same /64 exhaust the /64 quota.
 	for _, addr := range []string{"2001:db8:abcd:1::1", "2001:db8:abcd:1::2", "2001:db8:abcd:1::3"} {
-		if _, err := m.Login(addr, "wrong-pass-000", false); err != auth.ErrBadCredential {
+		if _, err := m.Login(addr, "wrong-pass-000", "", ""); err != auth.ErrBadCredential {
 			t.Fatalf("ipv6 %s err = %v, want ErrBadCredential", addr, err)
 		}
 	}
-	if _, err := m.Login("2001:db8:abcd:1::ffff", "super-secret-pass-99", false); err != auth.ErrRateLimited {
+	if _, err := m.Login("2001:db8:abcd:1::ffff", "super-secret-pass-99", "", ""); err != auth.ErrRateLimited {
 		t.Fatalf("expected 4th IPv6 host in same /64 to be blocked, got %v", err)
 	}
 
 	// Exceed global threshold (5) from additional IPs -> adds global delay, NEVER hard-blocks owner!
 	sleeps = nil
 	for _, ip := range []string{"10.0.0.2", "10.0.0.3", "10.0.0.4"} {
-		if _, err := m.Login(ip, "wrong-pass-000", false); err != auth.ErrBadCredential {
+		if _, err := m.Login(ip, "wrong-pass-000", "", ""); err != auth.ErrBadCredential {
 			t.Fatalf("ip %s err = %v", ip, err)
 		}
 	}
@@ -280,7 +280,7 @@ func TestRateLimitNoGlobalLockoutKnownDeviceIPv6AndXFFWarn(t *testing.T) {
 		t.Fatalf("expected global delay >= 1s after global threshold, got %v", sleeps)
 	}
 	// Brand new IP (unknown device) is NOT globally locked out — valid password still works!
-	if tok, err := m.Login("10.0.0.99", "super-secret-pass-99", false); err != nil || tok == "" {
+	if tok, err := m.Login("10.0.0.99", "super-secret-pass-99", "", ""); err != nil || tok == "" {
 		t.Fatalf("new IP should NOT be globally locked out, got err=%v", err)
 	}
 
@@ -398,7 +398,7 @@ func TestIdleExpiryLogoutAllChangePasswordSetupLimiterAndReset(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
-	tok2, err := m.Login("10.0.0.5", "First-Strong-Pass!9", false)
+	tok2, err := m.Login("10.0.0.5", "First-Strong-Pass!9", "", "")
 	if err != nil {
 		t.Fatalf("Login: %v", err)
 	}
@@ -417,20 +417,20 @@ func TestIdleExpiryLogoutAllChangePasswordSetupLimiterAndReset(t *testing.T) {
 	}
 
 	// ChangePassword: wrong current fails, weak new fails, valid change revokes old sessions.
-	if _, err := m.ChangePassword("wrong-current", "Second-Strong-Pass!9"); err != auth.ErrBadCredential {
+	if _, err := m.ChangePassword("one", "wrong-current", "Second-Strong-Pass!9", ""); err != auth.ErrBadCredential {
 		t.Fatalf("wrong current err = %v", err)
 	}
-	if _, err := m.ChangePassword("First-Strong-Pass!9", "password1234"); err != auth.ErrWeakPassword {
+	if _, err := m.ChangePassword("one", "First-Strong-Pass!9", "password1234", ""); err != auth.ErrWeakPassword {
 		t.Fatalf("weak new err = %v", err)
 	}
-	tok3, err := m.ChangePassword("First-Strong-Pass!9", "Second-Strong-Pass!9")
+	tok3, err := m.ChangePassword("one", "First-Strong-Pass!9", "Second-Strong-Pass!9", "")
 	if err != nil || !m.ValidSession(tok3) {
 		t.Fatalf("ChangePassword failed: %v", err)
 	}
 	if m.ValidSession(tok1) {
 		t.Fatal("old session tok1 should be revoked after ChangePassword")
 	}
-	if _, err := m.Login("10.0.0.5", "First-Strong-Pass!9", false); err != auth.ErrBadCredential {
+	if _, err := m.Login("10.0.0.5", "First-Strong-Pass!9", "", ""); err != auth.ErrBadCredential {
 		t.Fatal("old password must no longer work")
 	}
 
@@ -480,7 +480,7 @@ func TestIdleExpiryLogoutAllChangePasswordSetupLimiterAndReset(t *testing.T) {
 	}
 	reqOldDev := httptest.NewRequest(http.MethodPost, "https://example.com/api/login", nil)
 	reqOldDev.AddCookie(oldDeviceCookie)
-	if mAfter.IsKnownDevice(reqOldDev) {
+	if mAfter.KnownDevice(reqOldDev) != "" {
 		t.Fatal("old known-device cookie must be invalid after Reset")
 	}
 }

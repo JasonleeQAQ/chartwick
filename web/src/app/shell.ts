@@ -31,6 +31,8 @@ export class Shell {
     const rail = panelButtons('right', 'rail-buttons', false);
     const left = toolbar(leftToolbar, 'left-bar');
     const strip = toolbar(chartStrip, 'chart-strip');
+    // A bar with buttons, once something is in it: messages stand above it.
+    strip.el.dataset.lift = '';
     const more = h(
       'button',
       { type: 'button', class: 'panel-btn only-phone', 'aria-label': t('app.menu'), data: { command: 'app.menu' }, on: { click: () => menu('openAppMenu', more) } },

@@ -99,11 +99,11 @@ export default async function (t) {
       await page.waitForSelector('[data-item="indicator.scale"]');
       return [text, ...(await readLevel(page, 1)).map((x) => `${x.checked === 'true' ? '✓ ' : ''}${x.label}`)];
     };
-    t.equal(await open(), ['Pin to scale (now: Right scale)', '✓ Right scale', 'New left scale', 'No scale (full height)'], 'at first');
+    t.equal(await open(), ['Pin to scale (now: Right scale)', '✓ Right scale', 'New left scale', 'New right scale', 'No scale (full height)'], 'at first');
     await t.shot(page, 'scales');
     await page.click('[data-item="indicator.scale"]:has-text("New left scale")');
     await page.waitForFunction(() => window.__chartwick.chart().scales.hasSecond() && window.__chartwick.chart().lwc.priceScale('left').width() > 0);
-    t.equal(await open(), ['Pin to scale (now: Left scale)', 'Right scale', '✓ Left scale', 'No scale (full height)'], 'on the new scale');
+    t.equal(await open(), ['Pin to scale (now: Left scale)', 'Right scale', '✓ Left scale', 'New right scale', 'New left scale', 'No scale (full height)'], 'on the new scale');
     await page.click('[data-item="indicator.scale"]:has-text("Right scale")');
     await page.waitForFunction(() => !window.__chartwick.chart().scales.hasSecond());
   });

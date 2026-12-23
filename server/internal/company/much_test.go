@@ -45,3 +45,38 @@ func TestTooManyFilings(t *testing.T) {
 		}
 	}
 }
+
+// A page looks for the period a year before each: not among thousands.
+func TestPageOfTooManyQuarters(t *testing.T) {
+	v := 1.0
+	var list []fact
+	for i := range 12_000 {
+		list = append(list, fact{Start: dayNo(i), End: dayNo(i + 90), Filed: dayNo(i + 120), Value: &v})
+	}
+	s := facts{"us-gaap:Revenues": {"USD": list}, "us-gaap:NetIncomeLoss": {"USD": list}}.statements()
+	began := time.Now()
+	p, _ := s.page("FQ")
+	if took := time.Since(began); took > 3*time.Second {
+		t.Errorf("%v", took)
+	}
+	if len(p.Ends) != mostEnds || p.Ends[mostEnds-1] != dayNo(12_000-1+90) {
+		t.Errorf("%d periods", len(p.Ends))
+	}
+}
+
+func TestSameFigureOfManyNumbers(t *testing.T) {
+	many := func(from int) (out []fact) {
+		for i := range 60_000 {
+			v := float64(from + i)
+			out = append(out, fact{Start: "2025-01-01", End: "2025-12-31", Filed: "2026-02-01", Value: &v})
+		}
+		return out
+	}
+	began := time.Now()
+	if a := many(1); sameFigure(a, many(100_000)) || !sameFigure(a, many(60_000)) {
+		t.Error("told wrongly")
+	}
+	if took := time.Since(began); took > time.Second {
+		t.Errorf("%v", took)
+	}
+}

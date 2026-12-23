@@ -86,3 +86,43 @@ func (f StockSource) Funds(context.Context) ([]markets.Listed, error) {
 	}
 	return out, nil
 }
+
+// DeFi is every fourth coin.
+func (f StockSource) DeFi(ctx context.Context) ([]string, error) {
+	all, err := f.Coins(ctx, 1)
+	var out []string
+	for i := 1; i < len(all); i += 4 {
+		out = append(out, all[i].ID)
+	}
+	return out, err
+}
+
+// Listings know two coins in three; one in twenty came in the last weeks.
+func (f StockSource) Listings(ctx context.Context) ([]markets.Listing, error) {
+	var out []markets.Listing
+	for page := 1; page <= 4; page++ {
+		all, err := f.Coins(ctx, page)
+		if err != nil {
+			return nil, err
+		}
+		for i, c := range all {
+			days := 400 + 7*i
+			if i%20 == 13 {
+				days = 1 + i/4
+			}
+			if i%3 != 2 {
+				out = append(out, markets.Listing{Code: strings.ToUpper(c.Code), Name: c.Name, Price: c.Price, Since: f.P.Now().AddDate(0, 0, -days).Unix()})
+			}
+		}
+	}
+	return out, nil
+}
+
+// FourHours makes up what the real coins did.
+func (p *Provider) FourHours(_ context.Context, pairs []string) (map[string]float64, error) {
+	out := map[string]float64{}
+	for _, pair := range pairs {
+		out[pair] = math.Round(200*math.Sin(float64(p.Now().Unix()/600)+float64(seedOf(pair)%100))) / 100
+	}
+	return out, nil
+}

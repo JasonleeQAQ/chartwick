@@ -23,6 +23,7 @@ type runCacheKey struct {
 	limit      int
 	from       int64
 	replay     bool
+	alert      bool // for alerts, of a script that asks whether a bar is live
 }
 
 type runCacheEntry struct {

@@ -4,7 +4,8 @@ import { INTERVAL_GROUPS, intervalSeconds } from '../../core/time';
 import { settingsDialog } from '../../ui/dialog';
 import type { OptionSpec, SelectChoice, Values } from '../../ui/options';
 import type { ChartController } from '../controller';
-import type { CompareState } from '../state';
+import { pinChoices, pinValue, readPin } from '../axes/menu';
+import type { CompareScale, CompareState } from '../state';
 import { LOOKS } from './commands';
 import { COMPARE_DEFAULTS, comparesOf, type FullCompare } from './manager';
 
@@ -15,7 +16,7 @@ const intervals = (none: string): SelectChoice[] => [
   ...INTERVAL_GROUPS.flatMap((g) => g.items).map((tf) => ({ value: intervalSeconds(tf), label: tf })),
 ];
 
-const specs = (c: ChartController): OptionSpec[] => [
+const specs = (c: ChartController, now: FullCompare): OptionSpec[] => [
   { kind: 'bool', key: 'visible', label: 'cmp.visible' },
   { kind: 'select', key: 'type', label: 'cmp.type', choices: LOOKS.map((value) => ({ value, label: `cmp.look.${value}` })) },
   { kind: 'color', key: 'color', label: 'type.opt.color', when: lines },
@@ -30,6 +31,7 @@ const specs = (c: ChartController): OptionSpec[] => [
     choices: [
       { value: 'same', label: 'cmp.scale.same' },
       { value: 'second', label: `scale.second.${c.scales.secondSide()}` },
+      ...pinChoices(c, now.pane, now.axis),
       { value: 'none', label: 'cmp.scale.none' },
     ],
   },
@@ -41,16 +43,16 @@ export function openCompareSettings(c: ChartController, key: string): void {
   const m = comparesOf(c);
   const start = m?.get(key);
   if (!m || !start) return;
-  const toValues = (s: FullCompare): Values => ({ ...s, from: s.only.from ?? 0, to: s.only.to ?? 0 });
+  const toValues = (s: FullCompare): Values => ({ ...s, scale: pinValue(s.scale, s.axis), from: s.only.from ?? 0, to: s.only.to ?? 0 });
   const build = (v: Values): CompareState => {
     const { from, to, ...rest } = v as Values & { from: number; to: number };
-    return { ...(rest as unknown as FullCompare), only: { ...(from ? { from } : {}), ...(to ? { to } : {}) } };
+    return { ...(rest as unknown as FullCompare), ...readPin<CompareScale>(v.scale), only: { ...(from ? { from } : {}), ...(to ? { to } : {}) } };
   };
   const put = (s: CompareState): void => m.apply(m.list().map((x) => (x.key === key ? s : x)));
   const values = toValues(start);
   settingsDialog({
     title: shortSymbol(start.symbol),
-    tabs: [{ id: 'style', title: 'cmp.type', specs: specs(c) }],
+    tabs: [{ id: 'style', title: 'cmp.type', specs: specs(c, start) }],
     values,
     defaults: { ...values, ...COMPARE_DEFAULTS, pane: start.pane, from: 0, to: 0 },
     onChange: (v) => put(build(v)),

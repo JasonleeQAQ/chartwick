@@ -61,6 +61,8 @@ export interface ChartEvents {
   /** Something changed that `snapshot()` contains. */
   state: void;
   status: LoadStatus;
+  /** The bars that were asked for take a while, and have come (or failed) */
+  late: boolean;
 }
 
 export interface ChartDeps {
@@ -130,6 +132,7 @@ export class ChartController {
     canvas.className = 'chart-canvas';
     this.root.append(canvas);
 
+    this.root.style.setProperty('--canvas', this.full.canvas.color);
     this.lwc = createChart(canvas, {
       ...chartOptions(this.full, this.theme),
       width: Math.max(canvas.clientWidth, 50),
@@ -139,7 +142,7 @@ export class ChartController {
       },
     });
     this.lwc.applyOptions({ timeScale: { rightOffset: this.full.scales.rightOffset } });
-    this.panes = new PaneManager(this.lwc);
+    this.panes = new PaneManager(this.lwc, () => this.stale);
     this.time = new TimeMap(this.data, { scale: () => this.axisScale() }, () => intervalSeconds(this.state.tf));
     this.settings = {
       get: () => this.full,
@@ -324,7 +327,35 @@ export class ChartController {
 
   /** The bars on the chart are still those of the symbol before. */
   get stale(): boolean {
-    return this.loader.stale;
+    // Panes and scales ask before there is a loader.
+    return (this.loader as BarLoader | undefined)?.stale ?? false;
+  }
+
+  /** The bars on the chart are not yet those of its symbol and interval. */
+  get loading(): boolean {
+    return this.loader.busy;
+  }
+
+  /** The bars that were asked for take a while; until then there are none, or those of the interval before. */
+  get late(): boolean {
+    return this.loader.late;
+  }
+
+  /** The newest price on the chart, as long as it is one of its symbol. */
+  get lastClose(): number | undefined {
+    return this.stale ? undefined : this.data.last?.close;
+  }
+
+  /** Takes the bars away until others come. The scale keeps its width: nothing moves. */
+  blank(): void {
+    const width = (side: 'left' | 'right'): number => this.lwc.priceScale(side).width();
+    this.lwc.applyOptions({ leftPriceScale: { minimumWidth: width('left') }, rightPriceScale: { minimumWidth: width('right') } });
+    this.quietly(() => this.data.setAll([], { more: false }));
+    const off = this.events.on('late', (on) => {
+      if (on) return;
+      off();
+      this.scales.applyRoom();
+    });
   }
 
   reload = (keepSpacing = false): Promise<void> => this.loader.load({ keepSpacing });
@@ -541,6 +572,7 @@ export class ChartController {
     const patch = settingsPatch(next);
     this.state = { ...this.state, settings: patch };
     if (!patch) delete this.state.settings;
+    this.root.style.setProperty('--canvas', next.canvas.color);
     this.lwc.applyOptions(chartOptions(next, this.theme));
     if (prev.scales.rightOffset !== next.scales.rightOffset) this.applyRightOffset();
     if (prev.symbol.timezone !== next.symbol.timezone) this.applyZone();
@@ -629,7 +661,7 @@ export class ChartController {
   // --- Crosshair ----------------------------------------------------------------
 
   get crosshair(): CrosshairInfo | null {
-    return this.cross;
+    return this.stale ? null : this.cross;
   }
 
   /** While set, the vertical line stays at this source time and the pointer moves only the horizontal one. */
@@ -674,7 +706,7 @@ export class ChartController {
       const price = p.point ? this.panes.yToPrice(pane, p.point.y) : null;
       if (price !== null ? this.pinCrosshair(pane, price) : this.pinCrosshair(MAIN, this.lockedClose())) return;
     }
-    if (p.logical === undefined || !p.point) {
+    if (p.logical === undefined || !p.point || this.stale) {
       if (!this.cross) return;
       this.cross = null;
     } else {
@@ -697,7 +729,7 @@ export class ChartController {
   syncCrosshair(at: { time: number; price: number | null } | null): void {
     if (this.lockedTime !== null) return;
     const i = at ? Math.min(this.data.indexAt(at.time), this.data.length - 1) : -1;
-    if (at && this.placeCrosshair(i, MAIN, at.price ?? this.data.bars[i]?.close ?? null, false)) return;
+    if (at && !this.stale && this.placeCrosshair(i, MAIN, at.price ?? this.data.bars[i]?.close ?? null, false)) return;
     this.lwc.clearCrosshairPosition();
     if (!this.cross) return;
     this.cross = null;

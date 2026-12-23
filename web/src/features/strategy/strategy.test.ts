@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { InputSpec } from '../../net/types';
 import { breakdown, byTime, histogram, meanHold, streaks } from './analysis-data';
-import { reportCsv, toCsv, tradeLine, tradesCsv } from './csv';
+import { reportCsv, reportSheets, toCsv, tradeLine, tradesCsv } from './csv';
 import { compact, money, niceTicks, percent, plain } from './format';
 import { intervalText } from './notes';
 import { sortRuns } from './optimizer';
@@ -118,6 +118,17 @@ describe('files', () => {
     expect(lines).toHaveLength(4);
     for (const l of lines) expect(l.split(',')).toHaveLength(lines[0].split(',').length);
     expect(lines[1]).toContain('2024-01-01 00:00');
+  });
+  it('has the same in the sheets of one file, numbers as numbers and times as times', () => {
+    const sheets = reportSheets(detail([5, -3, 8], 1));
+    expect(sheets.map((s) => s.name)).toEqual(['overview', 'performance', 'analysis', 'ratios', 'trades', 'properties'].map((x) => `strategy.tab.${x}`));
+    const trades = sheets[4].rows;
+    expect(trades).toHaveLength(4);
+    for (const r of trades) expect(r).toHaveLength(trades[0].length);
+    expect(trades[1]).toContainEqual({ time: Date.UTC(2024, 0, 1) / 1000 });
+    expect(typeof trades[1][9]).toBe('number');
+    const figures = sheets.slice(1, 4).flatMap((s) => s.rows.map((r) => String(r[0] ?? ''))).filter((n) => n.startsWith('strategy.fig.'));
+    expect(figures.length).toBeGreaterThan(40);
   });
   it('writes each figure once', () => {
     const lines = reportCsv(detail([5, -3])).split('\r\n');

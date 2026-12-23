@@ -48,6 +48,9 @@ func (s *Server) handleIndicatorSource(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// runParts is many times what a script has of inputs.
+const runParts = 10_000
+
 func (s *Server) handleRunIndicator(w http.ResponseWriter, r *http.Request) {
 	if s.deps.Indicators == nil {
 		writeError(w, http.StatusServiceUnavailable, "indicator engine unavailable")
@@ -55,7 +58,7 @@ func (s *Server) handleRunIndicator(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	var req indicators.RunRequest
-	if !readJSON(w, r, indicators.MaxSourceBytes+64*1024, &req, "invalid indicator request JSON") {
+	if !readParts(w, r, indicators.MaxSourceBytes+64*1024, runParts, &req, "invalid indicator request JSON") {
 		return
 	}
 

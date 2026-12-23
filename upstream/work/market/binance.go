@@ -137,6 +137,7 @@ type Ticker struct {
 	Symbol      string
 	Open, Last  float64
 	QuoteVolume float64 // in the quote asset
+	High, Low   float64 // of the 24 hours, by Tickers of the exchanges; 0 where the source does not say
 	At          int64   // when Last was traded, Unix ms; 0 where the source does not say
 	// Volume is what a stock traded in its session, in shares; 0 where the source does not say.
 	Volume float64
@@ -165,13 +166,15 @@ func (b Binance) Tickers(ctx context.Context) ([]Ticker, error) {
 // The list keeps delisted markets too, frozen at their last day: those closed
 // before since, or without a trade, are dropped.
 func parseTickers(body []byte, since int64) ([]Ticker, error) {
-	var rows []struct {
+	var rows rowsOf[struct {
 		Symbol      string `json:"symbol"`
 		Open        string `json:"openPrice"`
 		Last        string `json:"lastPrice"`
 		QuoteVolume string `json:"quoteVolume"`
+		High        string `json:"highPrice"`
+		Low         string `json:"lowPrice"`
 		CloseTime   int64  `json:"closeTime"`
-	}
+	}]
 	if err := json.Unmarshal(body, &rows); err != nil {
 		return nil, err
 	}
@@ -182,10 +185,19 @@ func parseTickers(body []byte, since int64) ([]Ticker, error) {
 			return nil, err
 		}
 		if r.CloseTime >= since && t.QuoteVolume > 0 {
-			out = append(out, t)
+			out = append(out, t.between(r.High, r.Low))
 		}
 	}
 	return out, nil
+}
+
+// between is t with the highest and lowest price of the 24 hours, if they are
+// there and hold the last one.
+func (t Ticker) between(high, low string) Ticker {
+	if h, l := backupNum(high), backupNum(low); h >= t.Last && l <= t.Last && l > 0 {
+		t.High, t.Low = h, l
+	}
+	return t
 }
 
 func ticker(symbol, open, last, quoteVolume string) (Ticker, error) {

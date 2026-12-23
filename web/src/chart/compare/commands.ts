@@ -13,12 +13,13 @@ import { argOf, chartOf, charts, editSettings, type ChartArg } from '../host';
 import { MAIN } from '../panes';
 import type { CompareLook, CompareScale, CompareState } from '../state';
 import { MOST_COMPARES } from '../vet';
+import { axisChoices } from '../axes/menu';
 import { comparesOf, sparse, type AddCompare, type ComparePlugin, type FullCompare } from './manager';
 import './messages';
 
 type Dir = 'front' | 'back' | 'forward' | 'backward';
 type When = 'all' | 'above' | 'below' | 'only';
-type Arg = Partial<AddCompare & { type: CompareLook; to: string; scale: CompareScale; dir: Dir; mode: When }> & ChartArg;
+type Arg = Partial<AddCompare & { type: CompareLook; to: string; scale: CompareScale; axis: string; dir: Dir; mode: When }> & ChartArg;
 interface On {
   c: ChartController;
   m: ComparePlugin;
@@ -154,15 +155,15 @@ const list: Command[] = [
     category: 'chart',
     icon: 'scale',
     hidden: true,
-    when: (raw) => chartOf(raw)?.scales.hasSecond() ?? false,
+    when: (raw) => chartOf(raw)?.scales.several() ?? false,
     run: (raw) => {
       const p = plugin(raw);
       const { side } = argOf<{ side: 'left' | 'right' }>(raw);
       if (!p) return;
       const label = t(`scale.merge.${side ?? 'right'}`);
       p.c.undo.group(label, () => {
-        p.m.edit(label, (l) => l.map((s) => (s.scale === 'second' ? { ...s, scale: 'same' as const } : s)));
-        indicatorsOf(p.c)?.edit(label, (l) => l.map(({ scale, ...i }) => (scale && scale !== 'second' ? { ...i, scale } : i)));
+        p.m.edit(label, (l) => l.map((s) => (s.scale === 'second' || s.axis ? { ...s, scale: 'same' as const, axis: '' } : s)));
+        indicatorsOf(p.c)?.edit(label, (l) => l.map(({ scale, axis, ...i }) => (scale && scale !== 'second' && !axis ? { ...i, scale } : i)));
         if (side) editSettings(p.c, { scales: { side } }, label);
       });
     },
@@ -181,7 +182,9 @@ const list: Command[] = [
     const pane = m.target(key, arg.to ?? 'main');
     if (pane) m.patch([key], { pane }, t('cmp.move'));
   }, { need: ({ m, key, arg }) => m.target(key, arg.to ?? 'main') !== null }),
-  about('scale', 'cmp.scale', 'scale', ({ m, keys, arg }) => m.patch(keys, { scale: arg.scale ?? 'same' }, t('cmp.scale')), { on: ({ s, arg }) => s.scale === arg.scale }),
+  about('scale', 'cmp.scale', 'scale', ({ m, keys, arg }) => m.patch(keys, { scale: arg.scale ?? 'same', axis: arg.axis ?? '' }, t('cmp.scale')), {
+    on: ({ s, arg }) => s.scale === arg.scale && s.axis === (arg.axis ?? ''),
+  }),
   about('intervals', 'cmp.intervals', undefined, ({ c, m, keys, arg }) => m.patch(keys, { only: intervalsOf(arg.mode ?? 'all', c.tf) }, t('cmp.intervals')), {
     on: ({ c, s, arg }) => same(s.only, intervalsOf(arg.mode ?? 'all', c.tf)),
   }),
@@ -235,9 +238,12 @@ function sections(x: MenuContext): MenuSection[] {
         {
           label: 'cmp.scale',
           icon: 'scale',
-          submenu: (['same', 'second', 'none'] as const).map((scale) =>
-            cmd('compare.scale', { ...a, scale }, { label: scale === 'second' ? `scale.second.${c.scales.secondSide()}` : `cmp.scale.${scale}` }),
-          ),
+          submenu: [
+            cmd('compare.scale', { ...a, scale: 'same' }, { label: 'cmp.scale.same' }),
+            cmd('compare.scale', { ...a, scale: 'second' }, { label: `scale.second.${c.scales.secondSide()}` }),
+            ...axisChoices(c, s.pane, s.axis).map(({ label, ...to }) => cmd('compare.scale', { ...a, ...to }, { label })),
+            cmd('compare.scale', { ...a, scale: 'none' }, { label: 'cmp.scale.none' }),
+          ],
         },
       ],
     },

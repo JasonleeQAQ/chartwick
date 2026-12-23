@@ -33,7 +33,7 @@ export function createGrid<R>(o: {
   empty: string;
   onSort(column: string): void;
   onRow(row: R): void;
-  rowMenu?: { target: MenuTarget; title(row: R): string };
+  rowMenu?: { target: MenuTarget; title(row: R): string; data?(row: R): unknown };
   headMenu?: { target: MenuTarget; title: string };
 }): Grid<R> {
   let columns: ReadonlyArray<GridColumn<R>> = [];
@@ -105,7 +105,7 @@ export function createGrid<R>(o: {
         columns.map((c) => h('div', { class: `st-cell ${c.align ?? ''}`, role: 'gridcell', data: { column: c.id } }, c.cell(row))),
       );
       const { rowMenu } = o;
-      if (rowMenu) menuTarget(r, () => ({ target: rowMenu.target, ids: [key], title: rowMenu.title(row) }));
+      if (rowMenu) menuTarget(r, () => ({ target: rowMenu.target, ids: [key], title: rowMenu.title(row), data: rowMenu.data?.(row) }));
       out.push(r);
     }
     body.replaceChildren(...out);
@@ -131,7 +131,7 @@ export function createGrid<R>(o: {
   if (rowMenu) {
     menuTarget(el, (p) => {
       const row = p.origin === 'keyboard' ? rows.find((r) => o.key(r) === selected) : undefined;
-      return row ? { target: rowMenu.target, ids: [o.key(row)], title: rowMenu.title(row) } : null;
+      return row ? { target: rowMenu.target, ids: [o.key(row)], title: rowMenu.title(row), data: rowMenu.data?.(row) } : null;
     });
   }
   el.addEventListener('scroll', redraw, { passive: true });

@@ -24,8 +24,9 @@ type Source interface {
 	Economic(ctx context.Context, from, to time.Time) ([]Event, error)
 	// ThisWeek are those of this week from another source, which knows less.
 	ThisWeek(ctx context.Context) ([]Event, error)
-	// Dividends are all US ones with an ex-date from that day on.
-	Dividends(ctx context.Context, from string) ([]Dividend, error)
+	// Dividends are all US ones with an ex-date from that day on, the oldest
+	// first. part gets what is there so far whenever there is more.
+	Dividends(ctx context.Context, from string, part func([]Dividend)) ([]Dividend, error)
 }
 
 // Config says where things are from.
@@ -61,6 +62,8 @@ type Service struct {
 	months map[string]*month
 	week   *week
 	paid   *paid
+	part   []Dividend           // of the first reading, while it goes on
+	grown  chan struct{}        // closed when part has grown
 	retry  map[string]time.Time // when a source that failed may be asked again
 	filled fill
 }
@@ -77,6 +80,7 @@ func Open(c Config) (*Service, error) {
 	return &Service{
 		src: c.Source, dir: c.Dir, now: c.Now, reports: c.Reports, ctx: ctx, stop: stop,
 		busy: map[string]chan struct{}{}, months: map[string]*month{}, retry: map[string]time.Time{},
+		grown: make(chan struct{}),
 	}, nil
 }
 

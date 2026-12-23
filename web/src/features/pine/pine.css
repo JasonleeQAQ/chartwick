@@ -194,6 +194,12 @@
   color: inherit;
 }
 
+@media (pointer: coarse) {
+  .pine-problems {
+    min-height: 26px;
+  }
+}
+
 .pine-problems .icon,
 .pine-row .icon {
   width: 14px;
@@ -296,7 +302,7 @@
 
 .pine-row.warning .icon,
 .pine-row.log.warning {
-  color: var(--warn);
+  color: var(--warn-text);
 }
 
 .pine-row .msg {

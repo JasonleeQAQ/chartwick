@@ -112,6 +112,35 @@ export default async function (t) {
     await drawn(page);
     await t.shot(page, 'phone-columns');
     t.ok(await page.evaluate(() => { const e = document.querySelector('.wl-scroll'); return e.scrollWidth <= e.clientWidth; }), 'the list is wider than the screen');
+    for (const column of ['cap', 'rsi', 'sma50', 'perfM']) await run(page, 'watchlist.column', { column });
+    await drawn(page);
+    await t.shot(page, 'phone-figures');
+    t.ok(await page.evaluate(() => { const e = document.querySelector('.wl-scroll'); return e.scrollWidth <= e.clientWidth && [...document.querySelectorAll('.wl-row')].every((r) => r.querySelector('.wl-code').getBoundingClientRect().width > 15); }), 'more columns than fit');
+    await page.evaluate(() => window.__chartwick.store.update((s) => { delete s.prefs['watch.view']; }));
+    await drawn(page);
+  });
+
+  await t.step('groups by industry: a heading closes by a tap and has a menu by long press', async () => {
+    const before = await shown(page);
+    await run(page, 'watchlist.group', { group: 'industry' });
+    await page.waitForFunction(() => Array.from(document.querySelectorAll('.wl-sec-name')).some((x) => x.textContent === '半导体'));
+    await drawn(page);
+    await t.shot(page, 'phone-industries');
+    const semis = page.locator('.wl-sec-header:has(.wl-sec-name:text-is("半导体"))');
+    const rows = () => page.locator('.wl-row').count();
+    const all = await rows();
+    await semis.locator('.wl-sec-toggle').tap();
+    await drawn(page);
+    t.equal(await rows(), all - 1, 'rows with the group closed');
+    const b = await semis.boundingBox();
+    const press = () => longPress(page, { x: b.x + 90, y: b.y + b.height / 2 });
+    await press();
+    await t.shot(page, 'phone-industry-menu');
+    await page.locator('.menu-sheet [data-item="watchlist.section.select"]').tap();
+    await drawn(page);
+    t.equal(await page.locator('.wl-row.picked').evaluateAll((l) => l.map((x) => x.dataset.symbol)), ['US:NVDA'], 'its symbols, opened and chosen');
+    await run(page, 'watchlist.selectNone');
+    t.equal(await shown(page), before, 'the list itself');
     await page.evaluate(() => window.__chartwick.store.update((s) => { delete s.prefs['watch.view']; }));
     await drawn(page);
   });

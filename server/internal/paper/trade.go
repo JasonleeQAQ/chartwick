@@ -14,13 +14,13 @@ type Feed struct {
 }
 
 const (
-	maxFeed = 5000
+	MaxFeed = 5000            // bars at once
 	maxTime = 100_000_000_000 // seconds; a bar cannot be later
 )
 
 func (f *Feed) check() error {
-	if len(f.Bars) > maxFeed {
-		return invalid("at most %d bars", maxFeed)
+	if len(f.Bars) > MaxFeed {
+		return invalid("at most %d bars", MaxFeed)
 	}
 	if f.Size < 1 || f.Size > 366*86_400 {
 		return invalid("size is missing")

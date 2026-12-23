@@ -50,6 +50,9 @@ export function trouble(r: CalendarState, empty: boolean): string {
   return r.next ? t('cal.unavailable.empty', { time: ageOf(r.next) }) : t('cal.unavailable.empty.soon');
 }
 
+/** Nothing is known: what `trouble` says is all there is to say, not that the week is empty. */
+export const isSilent = (r: CalendarState, list: readonly unknown[]): boolean => r.state === 'unavailable' && list.length === 0;
+
 /** Asks again after a while, but only while the page is looked at. */
 export class Again {
   private timer = 0;

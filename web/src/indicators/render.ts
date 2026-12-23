@@ -120,7 +120,17 @@ export class IndicatorView {
   private scaleId(pane: string): string {
     const side = this.c.scales.side();
     const scale = this.inst.scale ?? declaredScale(pane, this.result, side);
-    return scale === 'none' ? `none-${this.key}-${pane}` : scale === 'second' ? this.c.scales.secondSide() : side;
+    // What it draws over the bars from a pane of its own is not on the axis it has there.
+    return this.c.scales.idOf(scale, pane === this.pane ? this.inst.axis : '', `${this.key}-${pane}`);
+  }
+
+  private get ownAxis(): boolean {
+    return this.inst.scale === 'none' && Boolean(this.inst.axis);
+  }
+
+  /** The series whose newest values an axis of its own shows. */
+  valued(): AnySeries[] {
+    return this.plots.filter((d) => d.pane === this.pane && !this.itemOf(d)?.noScale).map((d) => d.series);
   }
 
   private itemOf(d: DrawnPlot): PlotResult | CandleResult | undefined {
@@ -301,11 +311,12 @@ export class IndicatorView {
     const { scales } = this.c.settings.get();
     for (const d of this.plots) {
       const p = this.itemOf(d);
-      const ignore = d.pane === MAIN && scales.scalePriceOnly;
+      const id = this.scaleId(d.pane);
+      const ignore = d.pane === MAIN && scales.scalePriceOnly && id === scales.side;
       d.series.applyOptions({
         visible,
-        priceScaleId: this.scaleId(d.pane),
-        lastValueVisible: scales.indicatorValues && !p?.noScale,
+        priceScaleId: id,
+        lastValueVisible: scales.indicatorValues && !p?.noScale && !(this.ownAxis && d.pane === this.pane),
         title: scales.indicatorNames && !p?.noScale ? p?.title || this.result.short : '',
         priceLineVisible: p !== undefined && 'trackPrice' in p && Boolean(p.trackPrice),
         autoscaleInfoProvider: (base: () => AutoscaleInfo | null) => (ignore ? null : base()),

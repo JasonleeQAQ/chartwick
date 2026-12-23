@@ -144,6 +144,14 @@ func backupMarketOf(id string) (backupMarket, bool) {
 	case "TVC:SPX":
 		in, _ := InstrumentOf(id)
 		return backupMarket{id: id, code: ".INX", quote: ".INX", kind: backupNaverIndex, loc: newYork, tick: in.Tick}, true
+	case "TVC:DXY":
+		// Its days are Sina's own, as the pairs' are.
+		in, _ := InstrumentOf(id)
+		return backupMarket{id: id, code: "DINIW", quote: "DINIW", kind: backupFX, loc: london, tick: in.Tick}, true
+	}
+	if code, ok := batchIndices[id]; ok {
+		in, _ := InstrumentOf(id)
+		return backupMarket{id: id, code: code, quote: code, kind: backupNaverIndex, loc: in.Loc, tick: in.Tick}, true
 	}
 	return backupMarket{}, false
 }
@@ -198,6 +206,9 @@ func (b Backup) getAs(ctx context.Context, u, ref, agent string) ([]byte, error)
 	body, err := io.ReadAll(io.LimitReader(res.Body, backupMost+1))
 	if err != nil {
 		return nil, err
+	}
+	if !WithinParts(body, mostParts) {
+		return nil, fmt.Errorf("backup %s: an answer of more than %d parts", req.URL.Host, mostParts)
 	}
 	if len(body) > backupMost {
 		return nil, fmt.Errorf("backup %s: the answer is longer than %d bytes", res.Request.URL.Host, backupMost)
@@ -474,6 +485,7 @@ func (b Backup) sessions(ctx context.Context, markets []backupMarket) ([]session
 	bySina := map[string]backupMarket{}
 	byForeign := map[string]string{}
 	byDomestic := map[string]string{}
+	var batch []backupMarket
 	for _, m := range markets {
 		switch m.kind {
 		case backupUS, backupFuture, backupFX:
@@ -493,11 +505,24 @@ func (b Backup) sessions(ctx context.Context, markets []backupMarket) ([]session
 				byForeign[m.code] = m.id
 			}
 		case backupNaverIndex, backupCboe:
+			if batchIndices[m.id] != "" {
+				batch = append(batch, m)
+				continue
+			}
 			q, err := b.indexSession(ctx, m)
 			if err != nil {
 				failed = append(failed, err)
 				continue
 			}
+			out = append(out, b.remember(q))
+		}
+	}
+	if len(batch) > 0 {
+		got, err := b.batchSessions(ctx, batch)
+		if err != nil {
+			failed = append(failed, err)
+		}
+		for _, q := range got {
 			out = append(out, b.remember(q))
 		}
 	}
@@ -676,6 +701,9 @@ func (b Backup) Klines(ctx context.Context, symbol, interval string, end int64, 
 			bars, err = b.futureDays(ctx, m)
 		}
 	case backupFX:
+		if iv.Intraday() && m.id == "TVC:DXY" {
+			return nil, fmt.Errorf("backup %s: %w", m.id, &NoBarsError{Interval: iv.Key(), Finest: "1d"})
+		}
 		if iv.Intraday() {
 			base, bars, err = b.sinaFXMinutes(ctx, m, iv)
 		} else {
@@ -697,14 +725,14 @@ func (b Backup) Klines(ctx context.Context, symbol, interval string, end int64, 
 			// frozen at 2020-06), half an hour late, so from 5m on they get the
 			// newest session from Naver's minutes (?periodType=day). Those make
 			// 1m/3m and the other foreign indices by themselves.
-			if m.id == "TVC:SPX" && iv.Ms()%300_000 == 0 {
+			if IsUSIndex(m.id) && iv.Ms()%300_000 == 0 {
 				base, bars, err = b.sinaUSMinutes(ctx, m, iv)
 			}
 			if err != nil || len(bars) == 0 {
 				base = "1m"
 				bars, err = b.indexMinutes(ctx, m)
 			}
-		case m.id == "CBOE:VIX" || m.id == "TVC:SPX":
+		case m.id != "TVC:NI225":
 			base = "1d"
 			bars, err = b.indexDays(ctx, m)
 		default:
@@ -824,7 +852,7 @@ func (b Backup) sinaUSMinutes(ctx context.Context, m backupMarket, iv Interval) 
 }
 
 // USMinutes are the bars of interval (1m, 5m, 15m, 30m or 1h) of a US stock or
-// the S&P 500 at the times they open, an hour at 9:30, all there are, oldest
+// index at the times they open, an hour at 9:30, all there are, oldest
 // first: Klines puts them on a clock that begins at midnight.
 func (b Backup) USMinutes(ctx context.Context, symbol, interval string) ([]Bar, error) {
 	m, ok := backupMarketOf(symbol)
@@ -834,7 +862,7 @@ func (b Backup) USMinutes(ctx context.Context, symbol, interval string) ([]Bar, 
 	}
 	var bars []Bar
 	var err error
-	if m.id == "TVC:SPX" && iv.Ms() < 300_000 {
+	if IsUSIndex(m.id) && iv.Ms() < 300_000 {
 		bars, err = b.indexMinutes(ctx, m)
 	} else {
 		bars, err = b.usMinutes(ctx, m, int(iv.Ms()/60_000))
@@ -846,7 +874,7 @@ func (b Backup) USMinutes(ctx context.Context, symbol, interval string) ([]Bar, 
 }
 
 func (b Backup) usMinutes(ctx context.Context, m backupMarket, minutes int) ([]Bar, error) {
-	if m.id == "TVC:SPX" {
+	if IsUSIndex(m.id) {
 		return b.spxBars(ctx, m, minutes)
 	}
 	key := fmt.Sprintf("minutes %s %d", m.id, minutes)
@@ -1216,13 +1244,17 @@ func (b Backup) naverForeignMinutes(ctx context.Context, m backupMarket) ([]Bar,
 	return bars, nil
 }
 
-// indexMinutes are the minutes of an index's newest session, the S&P 500's from
+// indexMinutes are the minutes of an index's newest session, New York's from
 // Tencent when Naver does not answer, with its volumes counted as Naver's.
 func (b Backup) indexMinutes(ctx context.Context, m backupMarket) ([]Bar, error) {
 	source := "Naver"
-	bars, err := b.naverMinutes(ctx, m)
-	bars = slices.Clone(bars)
-	if (err != nil || len(bars) == 0) && m.id == "TVC:SPX" && ctx.Err() == nil {
+	var bars []Bar
+	var err error
+	if !otherVolume(m.id) {
+		bars, err = b.naverMinutes(ctx, m)
+		bars = slices.Clone(bars)
+	}
+	if (err != nil || len(bars) == 0) && IsUSIndex(m.id) && ctx.Err() == nil {
 		if bars, source, err = b.spxMinutes(ctx, m); err == nil {
 			for i := range bars {
 				bars[i].V = math.Floor(bars[i].V / 1000)

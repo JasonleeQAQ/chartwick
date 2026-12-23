@@ -68,6 +68,8 @@ type Class struct {
 	Industry string
 	Index    string // "500", "400" or "600": the S&P index it is in
 	CIK      int    // the SEC's number, 0 for unknown
+	Country  string // of the headquarters, ISO 3166, "" for unknown
+	NDX      bool   // in the Nasdaq-100
 	rank     int    // in sectors.txt, about by size
 }
 
@@ -76,6 +78,24 @@ type Class struct {
 //
 //go:embed sectors.txt
 var sectorList string
+
+// countries.txt and nasdaq100.txt are made by scripts/us-countries.py.
+//
+//go:embed countries.txt
+var countryList string
+
+//go:embed nasdaq100.txt
+var nasdaq100 string
+
+// listedIn has the words of each line of a list.
+func listedIn(list string) (out [][]string) {
+	for l := range strings.Lines(list) {
+		if f := strings.Fields(l); len(f) > 0 && f[0] != "#" {
+			out = append(out, f)
+		}
+	}
+	return out
+}
 
 var classes = sync.OnceValue(func() map[string]Class {
 	out := map[string]Class{}
@@ -86,6 +106,20 @@ var classes = sync.OnceValue(func() map[string]Class {
 		}
 		cik, _ := strconv.Atoi(f[4])
 		out[f[0]] = Class{Sector: f[1], Industry: f[2], Index: f[3], CIK: cik, rank: len(out) + 1}
+	}
+	with := func(code string, set func(c *Class)) {
+		if c, ok := out[code]; ok {
+			set(&c)
+			out[code] = c
+		}
+	}
+	for _, f := range listedIn(countryList) {
+		for _, code := range f[1:] {
+			with(code, func(c *Class) { c.Country = f[0] })
+		}
+	}
+	for _, f := range listedIn(nasdaq100) {
+		with(f[0], func(c *Class) { c.NDX = true })
 	}
 	return out
 })
@@ -103,13 +137,22 @@ func classOf(symbol string) Class {
 			other = "B"
 		}
 		if o, ok := classes()[stem+"-"+other]; ok {
-			c.Sector, c.Industry, c.CIK = o.Sector, o.Industry, o.CIK
+			c.Sector, c.Industry, c.CIK, c.Country = o.Sector, o.Industry, o.CIK, o.Country
 		}
 	}
 	if c.CIK == 0 {
 		c.CIK, _ = strconv.Atoi(events.CIK(code))
 	}
 	return c
+}
+
+// ClassOf is what the lists have of a symbol, nothing for one that is no US
+// stock.
+func ClassOf(symbol string) Class {
+	if !strings.HasPrefix(symbol, "US:") {
+		return Class{}
+	}
+	return classOf(symbol)
 }
 
 // CIK is the SEC's number of a symbol's company, 0 where it is not known.

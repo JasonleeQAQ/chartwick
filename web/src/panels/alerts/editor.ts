@@ -14,9 +14,9 @@ import './alerts.css';
 import { conditionRows } from './condition';
 import { check, field, numberField, plain, select, textField } from './controls';
 import { complete, draftOf, EXPIRY_CHOICES, inputOf, isAlone, MOST_CONDITIONS, ofScript, problemOf, scriptOf, settle, showsTf, standsAlone, type Draft } from './draft';
-import { twoSided } from './drawings';
+import { endOf, twoSided } from './drawings';
 import { FactsBook, isFacts } from './facts';
-import { alertSummary, isMoving, momentOf, planOf, targetName } from './format';
+import { alertSummary, isMoving, momentOf, planOf, targetName, timeText } from './format';
 import { messageField } from './message-field';
 import { notifyFields } from './notify-fields';
 import { alertPrefs } from './prefs';
@@ -59,7 +59,7 @@ function firstCondition(c: ChartController | null, d: AlertDraft, price: number)
 export function openAlertEditor(c: ChartController | null, from: AlertDraft = {}, edit?: AlertItem): void {
   const now = (): number => Math.floor(Date.now() / 1000);
   const symbol = edit?.symbol ?? from.symbol ?? c?.symbol ?? '';
-  const known = (s: string): number | undefined => (s === c?.symbol ? c?.data.last?.close : quotes.get(s)?.last);
+  const known = (s: string): number | undefined => (s === c?.symbol ? c?.lastClose ?? quotes.get(s)?.last : quotes.get(s)?.last);
   const round = (p: number, of = symbol): number => (of === c?.symbol && c ? c.roundToTick(p) : p);
   const next = alertPrefs.next();
   let d: Draft = edit
@@ -201,6 +201,12 @@ export function openAlertEditor(c: ChartController | null, from: AlertDraft = {}
     return field(t('alert.f.condition'), rows.flatMap((r, i) => (i > 0 ? [h('div', { class: 'alert-and' }, t('alert.f.and')), r] : [r])), add);
   };
 
+  /** A line that is over has no price any more: said before the alert is made, not after. */
+  const ended = (): HTMLElement | null => {
+    const at = d.conditions.map((x) => endOf(x.right?.drawing, now())).find((x) => x !== null);
+    return at === undefined ? null : field('', h('span', { class: 'alert-bad', data: { hint: 'ended' } }, t('alert.f.ended', { time: timeText(at ?? 0) })));
+  };
+
   const when = (): HTMLElement | null => {
     if (momentOf(d) !== null) return field(t('alert.f.trigger'), h('span', { class: 'muted' }, t('alert.f.timeOnce')));
     if (standsAlone(d.conditions[0].left)) return field(t('alert.f.trigger'), h('span', { class: 'muted' }, t('alert.f.scriptSays')));
@@ -277,6 +283,7 @@ export function openAlertEditor(c: ChartController | null, from: AlertDraft = {}
         target(),
         interval(),
         conditions(),
+        ended(),
         when(),
         sizes(),
         expires(),
@@ -346,7 +353,24 @@ export function openAlertEditor(c: ChartController | null, from: AlertDraft = {}
   });
   draw();
   const title = edit ? t('alert.edit.of', { symbol: targetName(edit) }) : t('alert.new').replace('…', '');
-  const dlg = openDialog({ title, className: 'alert-dialog', clear: true, body: form, onClose: () => book.close() });
+  // The chart is still at another symbol: the price of this one goes in when it is there, unless somebody has typed one.
+  const unpriced = !edit && from.price === undefined && known(symbol) === undefined ? d.conditions[0] : undefined;
+  const offPrice = unpriced && c?.events.on('bars', () => {
+    const at = known(symbol);
+    if (at === undefined) return;
+    offPrice?.();
+    if (d.symbol === symbol && d.conditions[0]?.right?.type === 'value' && d.conditions[0].right.value === 0) change({ conditions: [firstCondition(c, from, round(at)), ...d.conditions.slice(1)] });
+  });
+  const dlg = openDialog({
+    title,
+    className: 'alert-dialog',
+    clear: true,
+    body: form,
+    onClose: () => {
+      offPrice?.();
+      book.close();
+    },
+  });
   if (untouched) markLevel();
   void loadSessions().then(() => sessions.length > 1 && draw());
   void catalog.load().then(

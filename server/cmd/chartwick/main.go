@@ -26,18 +26,20 @@ import (
 	"chartwick/internal/state"
 )
 
-var version = "0.1.0"
+var version = "0.2.0"
 
 func main() {
 	showVersion := flag.Bool("version", false, "print version and exit")
 	healthcheck := flag.Bool("healthcheck", false, "probe local /api/health and exit 0 if healthy")
 	resetAuth := flag.Bool("reset-auth", false, "remove password, sessions, and known-device secrets, write a new setup code, and exit")
+	secondOff := flag.Bool("second-factor-off", false, "turn the two-step sign-in off (password and sessions stay), and exit")
 	devMode := flag.Bool("dev", envBool("CHARTWICK_DEV", false), "development mode (disables Secure cookie default for local HTTP)")
 	listen := flag.String("listen", envOr("CHARTWICK_LISTEN", "127.0.0.1:8787"), "address to listen on")
 	dataDir := flag.String("data", envOr("CHARTWICK_DATA", "./data"), "runtime data directory")
 	seedDir := flag.String("seed", envOr("CHARTWICK_SEED", "./seed"), "seed data directory for first-run watchlist and alerts")
 	secureCookies := flag.Bool("secure-cookies", true, "set Secure flag and __Host- prefix on cookies (default on unless -dev)")
 	fetchLogos := flag.Bool("logos", envBool("CHARTWICK_LOGOS", true), "fetch the logos of shares and funds (DuckDuckGo's icon service, Wikimedia Commons)")
+	secContact := flag.String("sec-contact", "", "an address the SEC may write to about this server's requests (or CHARTWICK_SEC_CONTACT); www.sec.gov alone is told. Without it there are no segments of companies")
 	trustedProxy := flag.String("trusted-proxy", envOr("CHARTWICK_TRUSTED_PROXY", ""), "comma-separated trusted proxy IPs or CIDRs for X-Forwarded-For")
 	trustXRealIP := flag.Bool("trust-x-real-ip", envBool("CHARTWICK_TRUST_X_REAL_IP", false), "honor X-Real-IP fallback from trusted proxies")
 	publicOrigin := flag.String("public-origin", envOr("CHARTWICK_PUBLIC_ORIGIN", ""), "comma-separated allowed origins (e.g. https://chart.example.com)")
@@ -67,6 +69,20 @@ func main() {
 		return
 	}
 
+	if *secondOff {
+		was, err := auth.SecondOff(*dataDir)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "second-factor-off failed: %v\n", err)
+			os.Exit(1)
+		}
+		if was {
+			fmt.Println("Two-step sign-in is off. The password is enough again once the server has started anew.")
+		} else {
+			fmt.Println("Two-step sign-in was off already.")
+		}
+		return
+	}
+
 	if *checkMigration != "" {
 		mapper, failed := app.LoadMapper(*seedDir), false
 		for _, check := range []func(io.Writer, string, *provider.Mapper) (bool, error){state.CheckMigration, alerts.CheckMigration} {
@@ -86,9 +102,13 @@ func main() {
 	// Determine effective -secure-cookies:
 	// explicit CLI flag > CHARTWICK_SECURE_COOKIES env > (!*devMode).
 	secureFlagSet := false
+	contact := os.Getenv("CHARTWICK_SEC_CONTACT") // no default of the flag, which -help would print
 	flag.Visit(func(f *flag.Flag) {
 		if f.Name == "secure-cookies" {
 			secureFlagSet = true
+		}
+		if f.Name == "sec-contact" {
+			contact = *secContact
 		}
 	})
 	effectiveSecure := *secureCookies
@@ -131,9 +151,10 @@ func main() {
 			TrustXRealIP:   *trustXRealIP,
 			PublicOrigins:  origins,
 		},
-		WebFS:   chartwick.WebFS(),
-		Derivs:  derivs.New(),
-		NoLogos: !*fetchLogos,
+		WebFS:      chartwick.WebFS(),
+		Derivs:     derivs.New(),
+		NoLogos:    !*fetchLogos,
+		SECContact: contact,
 	})
 	if err != nil {
 		log.Fatalf("fatal %v", err)

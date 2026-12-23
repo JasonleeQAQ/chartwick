@@ -166,7 +166,7 @@ func TestSpreadSearchAndInfo(t *testing.T) {
 		"US:AAPL/US:MSFT":    "US:AAPL/US:MSFT",
 		"(AAPL + MSFT)/NVDA": "(US:AAPL+US:MSFT)/US:NVDA",
 	} {
-		got, err := p.Search(ctx, q, 10)
+		got, err := p.Search(ctx, provider.SearchQuery{Text: q, Limit: 10})
 		if err != nil || len(got) == 0 || got[0].Symbol != want || got[0].Kind != provider.KindSpread {
 			t.Errorf("%q finds %v, %v", q, got, err)
 		}

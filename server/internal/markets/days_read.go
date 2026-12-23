@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"chartwick/internal/fsutil"
+	"chartwick/internal/provider"
 )
 
 const (
@@ -30,6 +31,9 @@ const (
 	noDaysAgain = 7 // a stock that changed its exchange is on the list a week later
 	mostUnknown = 5 // in a row: then the source has nothing for us at all
 	preMarket   = 5*time.Hour + 30*time.Minute
+	// fundDays is how many of the funds, the largest, have days: they are read
+	// after those of the stocks, and each is one request.
+	fundDays = 300
 )
 
 // daily keeps the daily bars of the table's stocks: the past is read once,
@@ -45,9 +49,15 @@ type daily struct {
 	running bool
 	unknown int // answers in a row that a stock is not known
 
-	disk    sync.Mutex // held while the state is written
-	work    sync.Mutex // held while figures are worked out
 	figures map[string]figured
+	index   []provider.Bar       // the days of the S&P 500, never changed in place
+	indexed int                  // how often they were read
+	indexAt time.Time            // when they were last asked for
+	asked   map[string]time.Time // lines, when they were last looked at
+	working chan struct{}        // closed when the worker ends that works figures out; nil without one
+	written int                  // files, for their versions
+
+	disk sync.Mutex // held while the state is written
 }
 
 // dayNote is what a file holds.
@@ -75,7 +85,7 @@ func (s *Store) openDays(src Source) {
 	if !ok {
 		return
 	}
-	d := &daily{src: from, dir: filepath.Join(s.dir, "days"), began: s.now(), notes: map[string]dayNote{}, figures: map[string]figured{}}
+	d := &daily{src: from, dir: filepath.Join(s.dir, map[bool]string{true: "days", false: "fund-days"}[s.twin == nil]), began: s.now(), notes: map[string]dayNote{}, figures: map[string]figured{}, asked: map[string]time.Time{}}
 	if err := os.MkdirAll(d.dir, 0o700); err != nil {
 		log.Printf("warn markets days err=%v", err)
 		return
@@ -95,12 +105,14 @@ func (s *Store) openDays(src Source) {
 	}
 	s.days = d
 	if s.now().UnixMilli()-d.state.Asked < daysForgotten.Milliseconds() {
+		s.workAhead()
 		s.keepDays()
 	}
 }
 
 func (d *daily) note(symbol string, kept *stockDays) {
-	d.notes[symbol] = dayNote{len(kept.bars), kept.upTo, kept.read, kept.gap, d.notes[symbol].version + 1}
+	d.written++
+	d.notes[symbol] = dayNote{len(kept.bars), kept.upTo, kept.read, kept.gap, d.written}
 }
 
 // forget has the days of a stock read anew.
@@ -207,10 +219,14 @@ func (s *Store) daysStep() (wait time.Duration, more bool) {
 	d.mu.Unlock()
 
 	over := lastOver(now)
+	s.readIndex(now, over)
 	if !s.addDay(now, over) {
 		return daysPause, true
 	}
 	next, ok := s.nextHistory(now, over)
+	if s.twin != nil && s.twin.readsDays(now, over) {
+		return daysIdle, true
+	}
 	switch use := d.src.Others(); {
 	case !ok:
 		s.dropDays(now)
@@ -228,6 +244,55 @@ func (s *Store) daysStep() (wait time.Duration, more bool) {
 	return s.readHistory(next, now, over), true
 }
 
+// readsDays is whether histories of the stocks are still to be read, or their
+// source is left alone: those of the funds are from the same one.
+func (s *Store) readsDays(now time.Time, over usDay) bool {
+	d := s.days
+	if d == nil {
+		return false
+	}
+	d.mu.Lock()
+	running, resting := d.running, now.UnixMilli() < d.state.Until
+	d.mu.Unlock()
+	return resting || running && s.toRead(now, over) > 0
+}
+
+const indexPause = 10 * time.Minute // between two looks for a day of the index that is not there yet
+
+// readIndex has the days of the index up to the last one that is over. They are
+// those of its chart; without them there is no beta.
+func (s *Store) readIndex(now time.Time, over usDay) {
+	d := s.days
+	d.mu.Lock()
+	n := len(d.index)
+	due := s.index != nil && now.Sub(d.indexAt) >= indexPause && (n == 0 || d.index[n-1].T < int64(over.day)*dayMs)
+	if due {
+		d.indexAt = now
+	}
+	d.mu.Unlock()
+	if !due {
+		return
+	}
+	ctx, cancel := context.WithTimeout(s.ctx, 30*time.Second)
+	defer cancel()
+	list, err := s.index(ctx)
+	if err != nil || len(list) == 0 {
+		if s.ctx.Err() == nil {
+			log.Printf("warn markets days of the index: %d, err=%v", len(list), err)
+		}
+		return
+	}
+	list = list[max(len(list)-DaysKept, 0):]
+	if n > 0 && list[len(list)-1].T <= d.index[n-1].T { // only this goroutine changes it
+		return
+	}
+	d.mu.Lock()
+	d.index = list
+	d.indexed++
+	d.mu.Unlock()
+	s.workAhead()
+}
+
 // daysWanted are the stocks of the table, the largest first; none before it is
 // filled for the first time.
 func (s *Store) daysWanted() []Listed {
@@ -237,6 +302,9 @@ func (s *Store) daysWanted() []Listed {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	symbols := s.wanted(s.kept.Ranked)
+	if s.twin != nil {
+		symbols = symbols[:min(len(symbols), fundDays)]
+	}
 	out := make([]Listed, 0, len(symbols))
 	for _, sym := range symbols {
 		if l, ok := s.listed[sym]; ok {
@@ -298,14 +366,19 @@ func (s *Store) dropDays(now time.Time) {
 		return
 	}
 	d, today := s.days, newYorkDay(now.UnixMilli())
+	var gone []string
 	d.mu.Lock()
-	defer d.mu.Unlock()
 	for sym, n := range d.notes {
 		if !in[sym] && today-max(n.read, n.upTo) > daysAgain {
-			if err := os.Remove(daysPath(d.dir, sym)); err != nil {
-				log.Printf("warn markets days %s err=%v", sym, err)
-			}
+			gone = append(gone, sym)
 			delete(d.notes, sym)
+			delete(d.figures, sym)
+		}
+	}
+	d.mu.Unlock()
+	for _, sym := range gone {
+		if err := os.Remove(daysPath(d.dir, sym)); err != nil {
+			log.Printf("warn markets days %s err=%v", sym, err)
 		}
 	}
 }
@@ -326,6 +399,9 @@ func (s *Store) toRead(now time.Time, over usDay) int {
 }
 
 func (s *Store) leaveSource(until time.Time, symbol, why string) {
+	if s.twin != nil && s.twin.days != nil {
+		s.twin.leaveSource(until, "", why)
+	}
 	d := s.days
 	d.mu.Lock()
 	d.state.Until, d.state.Why, d.state.Last = until.UnixMilli(), why, symbol
@@ -345,12 +421,24 @@ func (s *Store) readHistory(l Listed, now time.Time, over usDay) time.Duration {
 	kept := &stockDays{read: newYorkDay(now.UnixMilli())}
 	switch {
 	case errors.Is(err, ErrNoDays):
-		d.unknown++
+		if daysEnding[l.Venue] != "" || l.Venue == "" { // else nobody was asked
+			d.unknown++
+		}
 		if d.unknown >= mostUnknown {
 			d.unknown = 0
 			s.leaveSource(now.Add(daysRest), l.Symbol, "it knows no stock any more")
 			return daysIdle
 		}
+		var other error
+		if bars, other = d.src.Elsewhere(ctx, l); s.ctx.Err() != nil {
+			return 0
+		} else if other != nil {
+			log.Printf("markets days %s: %v; elsewhere: %v", l.Symbol, err, other)
+			if !errors.Is(other, ErrNoDays) {
+				kept.read -= noDaysAgain - 1 // no answer: again tomorrow
+			}
+		}
+		kept.keep(bars, over)
 	case errors.Is(err, context.DeadlineExceeded):
 		s.leaveSource(now.Add(daysRetry), l.Symbol, "no answer: "+err.Error())
 		return daysIdle
@@ -359,14 +447,20 @@ func (s *Store) readHistory(l Listed, now time.Time, over usDay) time.Duration {
 		return daysIdle
 	default:
 		d.unknown = 0
-		// The day that runs is not one yet.
-		bars = slices.DeleteFunc(bars, func(b DayBar) bool { return b.Day > over.day })
-		kept.bars = bars[max(len(bars)-DaysKept, 0):]
-		kept.upTo = kept.last().Day
+		kept.keep(bars, over)
 	}
 	if err := d.write(l.Symbol, kept); err != nil {
 		log.Printf("warn markets days %s err=%v", l.Symbol, err)
 		return daysIdle
+	}
+	d.mu.Lock()
+	note := d.notes[l.Symbol]
+	d.mu.Unlock()
+	if note.usable(now, over) {
+		s.mu.Lock()
+		q := s.kept.Quotes[l.Symbol]
+		s.mu.Unlock()
+		d.figure(job{symbol: l.Symbol, note: note, quote: q})
 	}
 	return daysPause
 }
@@ -434,6 +528,7 @@ func (s *Store) addDay(now time.Time, over usDay) bool {
 	}
 	if len(quotes) > 0 {
 		log.Printf("markets days day=%s added=%d gaps=%d", dateText(over.day), added, gaps)
+		s.workAhead()
 	}
 	return true
 }

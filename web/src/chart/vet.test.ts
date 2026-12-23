@@ -45,6 +45,16 @@ it('leaves out only the field that cannot be used, and puts it back when the cha
   expect(putBack(chart, left)).toEqual(raw);
 });
 
+it('keeps the further axis of a scale, and no other name of one', () => {
+  const chart = (axis: unknown) => ({ ...dflt, type: 'candles', indicators: [{ key: 'a', id: 'lib:rsi', visible: true, scale: 'none', axis }], compares: [{ key: 'c1', symbol: 'US:MSFT', scale: 'none', axis }] });
+  expect(vetChart(chart('right2'), dflt)).toEqual(chart('right2'));
+  for (const bad of ['right9', 'top2', 2]) {
+    const out = vetChart(chart(bad), dflt);
+    expect(out.indicators?.[0]).toEqual({ key: 'a', id: 'lib:rsi', visible: true, scale: 'none' });
+    expect(out.compares?.[0]).toEqual({ key: 'c1', symbol: 'US:MSFT', scale: 'none' });
+  }
+});
+
 it('forgets what the user has changed or removed since', () => {
   const { left = [], ...chart } = vetChart({ type: 'hologram', settings: { canvas: { marginTop: 'x' } }, indicators: [{ key: 'a', id: 'lib:rsi', layer: 9 }] }, dflt);
   const paths = (state: object): string[] => stillLeft(state, left).map((l) => l.path.join('.'));

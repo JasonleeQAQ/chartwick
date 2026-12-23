@@ -23,7 +23,7 @@ interface Row {
 
 /** All scripts to open: the user's own, and the included ones to read. */
 export function openScriptDialog(): void {
-  let mine: UserScript[] = [];
+  let mine: Promise<UserScript[]> = Promise.resolve([]);
   let tab = 'mine';
   let rows: Array<{ el: HTMLElement; row: Row }> = [];
   let at = 0;
@@ -41,16 +41,34 @@ export function openScriptDialog(): void {
   };
   const all = async (): Promise<Row[]> => {
     if (tab === 'mine') {
-      return mine
+      return (await mine)
         .slice()
         .sort((a, b) => b.updatedAt - a.updatedAt)
         .map((s) => ({ id: s.id, name: s.name, info: [s.kind ? t(`pine.kind.${s.kind}`) : '', s.version ? `v${s.version}` : '', formatLocal(s.updatedAt)].filter(Boolean).join(' · '), search: s.name, error: s.compileError?.error, own: true }));
     }
     return (await catalog.load()).filter((i) => i.kind !== 'user').map((i) => ({ id: i.id, name: titleOf(i), info: i.short, search: `${i.name} ${i.nameZh ?? ''} ${i.short} ${i.alias ?? ''}`, own: false }));
   };
+  const say = (text: string): void => list.replaceChildren(h('div', { class: 'empty' }, text));
+  /** Counts what was asked for: an answer to something older, or after the dialog was closed, is none. */
+  let turn = 0;
+  /** The list is on its way; and whether Enter was pressed meanwhile: the first one found is meant then. */
+  let waiting = false;
+  let entered = false;
   const draw = async (): Promise<void> => {
+    const now = ++turn;
     const words = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const found = (await all()).filter((r) => words.every((w) => r.search.toLowerCase().includes(w)));
+    waiting = true;
+    rows = [];
+    let found: Row[];
+    try {
+      found = (await all()).filter((r) => words.every((w) => r.search.toLowerCase().includes(w)));
+    } catch (err) {
+      if (now !== turn) return;
+      waiting = entered = false;
+      return say(t('common.failed', { error: (err as Error).message }));
+    }
+    if (now !== turn) return;
+    waiting = false;
     rows = found.map((row) => {
       const el = h(
         'div',
@@ -62,26 +80,31 @@ export function openScriptDialog(): void {
       menuTarget(el, () => ({ target: 'pine.script', ids: [row.id], data: { name: row.name, own: row.own }, title: row.name }));
       return { el, row };
     });
-    list.replaceChildren(...(rows.length > 0 ? rows.map((r) => r.el) : [h('div', { class: 'empty' }, t(tab === 'mine' && words.length === 0 ? 'pine.noScripts' : 'common.noMatches'))]));
+    if (rows.length > 0) list.replaceChildren(...rows.map((r) => r.el));
+    else say(t(tab === 'mine' && words.length === 0 ? 'pine.noScripts' : 'common.noMatches'));
     mark(0);
+    if (entered && rows[at]) open(rows[at].row);
+    entered = false;
   };
-  const load = async (): Promise<void> => {
-    try {
-      mine = await listScripts();
-      await draw();
-    } catch (err) {
-      list.replaceChildren(h('div', { class: 'empty' }, t('common.failed', { error: (err as Error).message })));
-    }
+  const load = (): void => {
+    mine = listScripts();
+    // Said where it is asked for.
+    mine.catch(() => undefined);
+    void draw();
   };
-  input.addEventListener('input', () => void draw());
+  input.addEventListener('input', () => {
+    entered = false;
+    void draw();
+  });
   input.addEventListener('keydown', (ev) => {
     if (ev.key === 'ArrowDown') mark(at + 1);
     else if (ev.key === 'ArrowUp') mark(at - 1);
     else if (ev.key === 'Enter' && rows[at]) open(rows[at].row);
+    else if (ev.key === 'Enter' && waiting && input.value.trim()) entered = true;
     else return;
     ev.preventDefault();
   });
-  const off = catalog.events.on('changed', () => void load());
+  const off = catalog.events.on('changed', load);
   const tabs = createTabs({
     items: [
       { id: 'mine', title: 'pine.open.mine' },
@@ -90,9 +113,11 @@ export function openScriptDialog(): void {
     active: tab,
     onSelect: (id) => {
       tab = id;
+      entered = false;
       void draw();
     },
   });
-  const dlg = openDialog({ title: t('pine.open'), className: 'ind-dialog pine-open', body: [h('div', { class: 'search-head' }, icon('search'), input), tabs.el, list], onClose: off });
-  void load();
+  const dlg = openDialog({ title: t('pine.open'), className: 'ind-dialog pine-open', body: [h('div', { class: 'search-head' }, icon('search'), input), tabs.el, list], onClose: () => (off(), void turn++) });
+  say(t('common.loading'));
+  load();
 }

@@ -195,6 +195,31 @@ func TestABrokenConnectionGoesOnElsewhere(t *testing.T) {
 	}
 }
 
+// One that waited for its turn to search finds what the one before it found,
+// and does not begin to search itself.
+func TestTheNextSeesWhatWasFound(t *testing.T) {
+	s := NewSteady(&http.Transport{}, time.Second)
+	first := []*try{{via: s.base}}
+	for range steadyAtOnce {
+		if better, may := s.search("a", first, false); better != nil || !may {
+			t.Fatalf("%v %v", better, may)
+		}
+	}
+	if better, may := s.search("a", first, false); better != nil || may {
+		t.Errorf("one too many: %v %v", better, may)
+	}
+	found := &http.Transport{}
+	s.keep("a", found)
+	s.searched("a")
+	if better, may := s.search("a", first, false); better != found || may || s.busy["a"] != steadyAtOnce-1 {
+		t.Errorf("%v %v, %d searching", better, may, s.busy["a"])
+	}
+	// When that one is stuck too, it may.
+	if better, may := s.search("a", append(first, &try{via: found}), false); better != nil || !may {
+		t.Errorf("%v %v", better, may)
+	}
+}
+
 func TestManyAtOnceDoNotMultiply(t *testing.T) {
 	var bad, good atomic.Int32
 	s, url := twoPlaces(t, stuck("", &bad), func(w http.ResponseWriter, _ *http.Request) {

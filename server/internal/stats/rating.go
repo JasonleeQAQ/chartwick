@@ -100,23 +100,10 @@ func Rate(bars []provider.Bar) Rating {
 	trend := at(ema(c, 50), 0)
 	up, down := last > trend, last < trend
 
-	moves := change(c, 1)
-	part := func(sign float64) []float64 {
-		return wilder(zip(moves, moves, func(m, _ float64) float64 {
-			if math.IsNaN(m) {
-				return nan
-			}
-			return max(sign*m, 0)
-		}), 14)
-	}
-	rsi := zip(part(1), part(-1), func(u, d float64) float64 {
-		if u+d == 0 {
-			return 100
-		}
-		return 100 * u / (u + d)
-	})
+	rsi := strength(c, 14)
 	x, before := at(rsi, 0), at(rsi, 1)
-	add("rsi", x, x < 30 && x > before, x > 70 && x < before)
+	// A day without a move leaves it as it was, but for the last bit.
+	add("rsi", x, x < 30 && x-before > 1e-9, x > 70 && before-x > 1e-9)
 
 	stochastic := func(x, h, l []float64) []float64 {
 		top, floor := highest(h, 14), lowest(l, 14)

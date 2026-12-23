@@ -60,7 +60,7 @@ func (h *scanRoutes) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req indicators.ScanRequest
-	if !readJSON(w, r, indicators.MaxSourceBytes+64*1024, &req, "invalid scan JSON") {
+	if !readParts(w, r, indicators.MaxSourceBytes+64*1024, runParts, &req, "invalid scan JSON") {
 		return
 	}
 	if req.List != "" {

@@ -1,3 +1,4 @@
+import { deribit } from '../../features/options/coins';
 import { charts } from '../../chart/host';
 import { Disposer } from '../../core/events';
 import { perFrame } from '../../core/scheduler';
@@ -13,6 +14,7 @@ import './details.css';
 import './company.css';
 import './messages';
 import './company-messages';
+import { segmentsOffer } from './offer';
 import { Room } from './room';
 import { detailSettings } from './settings';
 
@@ -84,6 +86,7 @@ export function createDetails(host: HTMLElement): PanelInstance {
         (id === 'rating' && differs('tf', 'votes')) ||
         (id === 'seasons' && differs('seasons', 'years')) ||
         (id === 'financials' && differs('reports')) ||
+        (id === 'segments' && differs('axis')) ||
         (id === 'dividends' && differs('dividends'))
       );
     });
@@ -112,12 +115,15 @@ export function createDetails(host: HTMLElement): PanelInstance {
       if (x.symbol === symbol) redraw((r) => r.kinds.has(x.kind));
     }),
     detailSettings.on(settle),
+    deribit.changed(settle),
+    segmentsOffer.changed(() => redraw((r) => r.block.id === 'segments')),
     () => size.disconnect(),
     () => window.clearInterval(clock),
     () => window.clearTimeout(wait),
     () => quoted(),
     () => scroll.remove(),
   );
+  void segmentsOffer.ask();
   follow();
   return { destroy: () => off.dispose() };
 }

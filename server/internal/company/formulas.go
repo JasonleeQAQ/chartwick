@@ -7,6 +7,7 @@ import "strings"
 type sheet struct {
 	of    func(name string) (Dated, bool)
 	year  func(name string) (Dated, bool) // of the twelve months to the period's end
+	ago   func(name string) (Dated, bool) // what of was a year before
 	filed string
 }
 
@@ -24,10 +25,22 @@ type formula func(*sheet) (float64, bool)
 // the company owns.
 func yearly(f formula) formula {
 	return func(s *sheet) (float64, bool) {
-		long := &sheet{of: s.year, year: s.year, filed: s.filed}
+		long := &sheet{of: s.year, year: s.year, ago: s.ago, filed: s.filed}
 		v, ok := f(long)
 		s.filed = long.filed
 		return v, ok
+	}
+}
+
+// mean is that of f on the last day of the twelve months and on the day before
+// their first: what earned them.
+func mean(f formula) formula {
+	return func(s *sheet) (float64, bool) {
+		now, ok := f(s)
+		before := &sheet{of: s.ago, year: s.year, ago: s.ago, filed: s.filed}
+		then, ok2 := f(before)
+		s.filed = before.filed
+		return (now + then) / 2, ok && ok2
 	}
 }
 
@@ -168,10 +181,12 @@ var formulas = map[string]formula{
 	"PURCHASE_OF_STOCK":                    paid("boughtBack"),
 	"EBITDA_MARGIN":                        both(ebitda, just("revenue"), percent),
 	"FREE_CASH_FLOW_MARGIN":                both(free, just("revenue"), percent),
-	"RETURN_ON_EQUITY":                     both(yearly(just("income")), above(just("equity")), percent),
-	"RETURN_ON_ASSETS":                     both(yearly(just("income")), just("assets"), percent),
+	"RETURN_ON_EQUITY":                     both(yearly(just("income")), above(mean(just("equity"))), percent),
+	"RETURN_ON_ASSETS":                     both(yearly(just("income")), above(mean(just("assets"))), percent),
 	"CURRENT_RATIO":                        both(just("currentAssets"), just("currentDebts"), ratio),
 	"QUICK_RATIO":                          both(quick, just("currentDebts"), ratio),
+	"RETURN_ON_INVESTED_CAPITAL":           both(yearly(just("income")), above(mean(both(debt, just("equity"), plus))), percent),
+	"DIVIDEND_PAYOUT_RATIO":                both(yearly(just("paidOut")), above(yearly(just("income"))), percent),
 	"DEBT_TO_EQUITY":                       both(debt, above(just("equity")), ratio),
 	"DEBT_TO_ASSET":                        both(debt, just("assets"), ratio),
 	"DEBT_TO_EBITDA":                       both(debt, above(yearly(ebitda)), ratio),
@@ -182,6 +197,9 @@ var formulas = map[string]formula{
 var growths = map[string]string{
 	"REVENUE_ONE_YEAR_GROWTH":                    "TOTAL_REVENUE",
 	"EARNINGS_PER_SHARE_DILUTED_ONE_YEAR_GROWTH": "EARNINGS_PER_SHARE_DILUTED",
+	"NET_INCOME_ONE_YEAR_GROWTH":                 "NET_INCOME",
+	"EBITDA_ONE_YEAR_GROWTH":                     "EBITDA",
+	"FREE_CASH_FLOW_ONE_YEAR_GROWTH":             "FREE_CASH_FLOW",
 }
 
 // AShare says whether the values of an id need the company's splits.

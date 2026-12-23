@@ -1,0 +1,23 @@
+name: An idea
+description: Something that is missing or could be better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do that does not work today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could it work?
+      description: Describe it in your own words. Please no pictures or texts of other charting products.
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Before you send it
+      options:
+        - label: It fits a program for one person that runs on their own machine, without a broker.
+          required: true
+        - label: It is not in [PINE-SUPPORT.md](https://github.com/mjykxz17/chartwick/blob/main/docs/PINE-SUPPORT.md), if it is about Pine Script.

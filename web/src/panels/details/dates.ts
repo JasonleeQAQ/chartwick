@@ -25,6 +25,33 @@ export function yearOfDividends(list: CorporateEvent[], now: string): number | n
   return year.every((e) => (e.amount ?? 0) > 0) ? year.reduce((sum, e) => sum + (e.amount as number), 0) : null;
 }
 
+export interface YearYield {
+  /** '' for the last twelve months */
+  year: string;
+  sum: number;
+  price: number;
+}
+
+/**
+ * What the dividends of each whole year were against its last price, and those of the last twelve months against the
+ * price of now. Years without any in between count as 0; the first one is left out when the list seems to begin in it.
+ */
+export function yearlyYields(list: CorporateEvent[], closes: Record<string, number>, now: string): YearYield[] {
+  const past = list.filter((e) => e.kind === 'dividend' && e.date <= now);
+  const of = (year: number): CorporateEvent[] => past.filter((e) => e.date.startsWith(`${year}-`));
+  const first = Number(past.map((e) => e.date).sort()[0]?.slice(0, 4) ?? Infinity);
+  const current = Number(now.slice(0, 4));
+  const out: YearYield[] = [];
+  for (let y = first; y < current; y++) {
+    const paid = of(y);
+    const whole = y !== first || y + 1 === current || paid.length >= of(y + 1).length;
+    if (whole && closes[y] > 0 && paid.every((e) => e.amount !== undefined)) out.push({ year: String(y), sum: paid.reduce((n, e) => n + (e.amount ?? 0), 0), price: closes[y] });
+  }
+  const sum = yearOfDividends(list, now);
+  if (sum !== null && closes[current] > 0) out.push({ year: '', sum, price: closes[current] });
+  return out;
+}
+
 const dollars = (v: number, currency = 'USD'): string => `${Number(v.toFixed(4))} ${currency}`;
 /** Two decimals, more where the source has them, without the noise of a division. */
 const perShare = (v: number): string => v.toFixed(Math.abs(v * 100 - Math.round(v * 100)) < 1e-6 ? 2 : 4);
@@ -115,31 +142,48 @@ export const dividendsBlock: Block = {
       const y = years.get(x.date.slice(0, 4)) ?? { sum: 0, whole: true };
       years.set(x.date.slice(0, 4), { sum: y.sum + (x.amount ?? 0), whole: y.whole && x.amount !== undefined });
     }
-    const bars =
-      mode === 'years'
+    const closes = mode === 'yield' ? c.get('closes') : null;
+    const cash = all.at(-1)?.currency;
+    interface Bar {
+      label: string;
+      value: number | null;
+      date: string;
+      faint: boolean;
+      text?: string;
+    }
+    const bars: Bar[] =
+      mode === 'yield'
+        ? yearlyYields(all, closes ?? {}, now)
+            .slice(c.large ? 0 : -12)
+            .map(({ year, sum, price }) => {
+              const value = (100 * sum) / price;
+              return { label: year || t('det.yield.12'), value, date: '', faint: year === '', text: t(year ? 'det.yield.of' : 'det.yield.now', { yield: `${value.toFixed(2)}%`, sum: dollars(sum, cash), price: c.price(price) }) };
+            })
+        : mode === 'years'
         ? Array.from(years, ([label, y]) => ({ label, value: y.whole ? y.sum : null, date: '', faint: label === now.slice(0, 4) })).slice(c.large ? 0 : -12)
         : all.slice(c.large ? -40 : -16).map((x) => ({ label: monthOf(x.date), value: x.amount ?? null, date: x.date, faint: x.date > now }));
     const read = h('div', { class: 'dt-read' });
-    const text = (b: (typeof bars)[number]): string => (b.value === null ? t('det.noAmount') : dollars(b.value, all.at(-1)?.currency));
+    const text = (b: Bar): string => b.text ?? (b.value === null ? t('det.noAmount') : dollars(b.value, cash));
     const pick = (n: number | null): void => {
       const b = bars[n ?? bars.length - 1];
-      setText(read, `${b.date || b.label}: ${text(b)}`);
+      setText(read, b ? `${b.date || b.label}: ${text(b)}` : '');
     };
     pick(null);
     const known = bars.some((b) => b.value !== null);
     const chart = known && columns(
       bars.map((b) => ({ label: b.label, values: [b.value], faint: b.faint })),
-      { width: Math.max(220, c.width - 24), height: c.large ? 220 : 110, classes: ['s1'], format: (v) => String(Number(v.toFixed(3))), name: t('det.dividends'), pick },
+      { width: Math.max(220, c.width - 24), height: c.large ? 220 : 110, classes: ['s1'], format: (v) => `${Number(v.toFixed(3))}${mode === 'yield' ? '%' : ''}`, name: t('det.dividends'), pick },
     );
     if (chart) chart.slots.forEach((el, n) => c.item(el, () => ({ label: bars[n].date || bars[n].label, value: text(bars[n]), ...(bars[n].date && bars[n].date <= now ? { date: bars[n].date } : {}) })));
     const next = all.find((x) => x.date > now);
     const sum = yearOfDividends(all, now);
     return {
       body: [
-        choice('dividends', ['payments', 'years'], mode),
+        choice('dividends', ['payments', 'years', 'yield'], mode),
         oldNote(all.at(-1)?.date),
         chart && chart.el,
         chart && read,
+        mode === 'yield' && h('div', { class: 'dt-note' }, bars.length > 0 ? t('det.yield.note') : t(closes === undefined ? 'det.yield.wait' : 'det.yield.none')),
         h(
           'div',
           { class: 'dt-lines' },

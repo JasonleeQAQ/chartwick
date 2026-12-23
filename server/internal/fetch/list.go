@@ -30,3 +30,29 @@ func List[T any](data []byte, most int) ([]T, error) {
 	}
 	return out, nil
 }
+
+// Object goes through a JSON object of at most so many names; read takes the
+// value of each from dec.
+func Object(data []byte, most int, read func(name string, dec *json.Decoder) error) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return Broken("not an object")
+	}
+	for n := 0; dec.More(); n++ {
+		if n == most {
+			return Broken(fmt.Sprintf("more than %d names", most))
+		}
+		t, err := dec.Token()
+		if err != nil {
+			return Broken("a damaged object")
+		}
+		name, _ := t.(string)
+		if err := read(name, dec); err != nil {
+			return err
+		}
+	}
+	if _, err := dec.Token(); err != nil {
+		return Broken("a damaged object")
+	}
+	return nil
+}

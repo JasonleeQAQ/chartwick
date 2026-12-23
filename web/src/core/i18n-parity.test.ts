@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { TABS } from '../features/markets/tabs';
 
 type Table = { en: Record<string, string>; zh: Record<string, string> };
 
@@ -41,5 +42,10 @@ describe('messages', () => {
       }
     }
     expect(missing).toEqual([]);
+  });
+
+  it('has a name for every tab of the markets page', () => {
+    const known = new Set(Object.values(tables).flatMap((m) => Object.keys(m.en)));
+    expect(TABS.filter((id) => !known.has(`mkt.tab.${id}`))).toEqual([]);
   });
 });

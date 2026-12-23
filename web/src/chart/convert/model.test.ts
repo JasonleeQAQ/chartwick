@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { currenciesOf, inCurrency, inUnit, ownCurrency, route, unitsOf } from './model';
+import { converted, currenciesOf, inCurrency, inUnit, ownCurrency, route, unitsOf } from './model';
 
 describe('currencies', () => {
   it('takes the pair there is, the right way round, or goes by the dollar', () => {
@@ -41,5 +41,26 @@ describe('units', () => {
 
   it('is only for goods', () => {
     expect([unitsOf('US:GLD'), unitsOf('CME:NQ'), unitsOf('CME:GC/2')]).toEqual([null, null, null]);
+  });
+});
+
+describe('what a symbol converts', () => {
+  const prices: Record<string, number> = { 'FX:USDJPY': 150, 'FX:EURUSD': 1.25, 'FX:USDHKD': 8, 'FX:USDCNY': 7 };
+  const now = (symbol: string): unknown => {
+    const x = converted(symbol);
+    return x && [x.market, x.text, x.pairs.length, x.rate((p) => prices[p])];
+  };
+
+  it('tells the market, what the prices are in, and the rate of now', () => {
+    expect(now('US:AAPL*FX:USDJPY')).toEqual(['US:AAPL', 'JPY', 1, 150]);
+    expect(now('US:AAPL/FX:EURUSD')).toEqual(['US:AAPL', 'EUR', 1, 0.8]);
+    expect(now('HKEX:700/FX:USDHKD*FX:USDCNY')).toEqual(['HKEX:700', 'CNY', 2, 0.875]);
+    expect(now('CME:GC/31.1034768')).toEqual(['CME:GC', 'g', 0, 1 / 31.1034768]);
+    expect(converted('CME:GC*FX:USDCNH*32.15074657')?.text).toBe('CNH/kg');
+  });
+
+  it('has no rate without the price of a pair, and nothing to say of other symbols', () => {
+    expect(converted('US:AAPL*FX:USDJPY')?.rate(() => undefined)).toBeNull();
+    expect(['US:AAPL', 'US:AAPL/US:MSFT', 'US:AAPL*2', 'US:AAPL*FX:USDJPY*2', '1/FX:EURUSD', 'US:AAPL+FX:USDJPY'].map(now)).toEqual([null, null, null, null, null, null]);
   });
 });

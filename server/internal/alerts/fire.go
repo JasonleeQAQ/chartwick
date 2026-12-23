@@ -34,7 +34,7 @@ func (m *Manager) fire(r *runner, h hit, now time.Time) firing {
 		a.Enabled, a.Stopped = false, StatusTriggered
 	}
 
-	f := facts{symbol: r.symbol, interval: a.TF, bar: h.bar, now: now, name: a.Name, plots: h.plots, at: h.at, order: h.order, parts: partNames(h.parts)}
+	f := facts{symbol: r.symbol, ticker: m.ticker(r.symbol), interval: a.TF, bar: h.bar, now: now, name: a.Name, plots: h.plots, at: h.at, order: h.order, parts: partNames(h.parts)}
 	if info, err := provider.StaticInfo(r.symbol); err == nil {
 		f.currency = info.Currency
 		if info.Kind == "crypto" {

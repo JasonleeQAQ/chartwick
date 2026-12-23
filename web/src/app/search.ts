@@ -9,7 +9,7 @@ import { t } from '../core/i18n';
 import { prefs, store } from '../core/store';
 import { catalog, titleOf } from '../indicators/catalog';
 import { getSymbolInfo, isAbort, searchSymbols } from '../net/api';
-import type { IndicatorInfo } from '../net/types';
+import type { IndicatorInfo, SearchResult } from '../net/types';
 import { edits } from '../panels/watchlist/edits';
 import { watchlists } from '../panels/watchlist/service';
 import { openDialog } from '../ui/dialog';
@@ -17,6 +17,7 @@ import { h, isTouch, setText, setTip } from '../ui/dom';
 import { icon } from '../ui/icons';
 import { symbolLogo } from '../ui/symbol-logo';
 import type { SearchArg } from './commands';
+import { placePicker } from './search-places';
 import './later-messages';
 import './messages';
 
@@ -24,6 +25,8 @@ interface Hit {
   el: HTMLElement;
   run(): void;
 }
+
+type Found = Pick<SearchResult, 'symbol' | 'code'> & Partial<SearchResult>;
 
 const WAIT_MS = 140;
 const KINDS = ['stock', 'index', 'future', 'fx', 'crypto'] as const;
@@ -140,7 +143,7 @@ export function openSearch(o: SearchArg & { chart?: ChartController }): void {
       }),
     );
 
-  const symbolRow = (r: { symbol: string; code: string; name?: string; kind?: string }): HTMLElement => {
+  const symbolRow = (r: Found): HTMLElement => {
     const watch = h(
       'button',
       {
@@ -175,7 +178,7 @@ export function openSearch(o: SearchArg & { chart?: ChartController }): void {
       logo.el,
       h('span', { class: 'search-code' }, r.code),
       h('span', { class: 'search-name' }, r.name || ''),
-      h('span', { class: 'search-id muted' }, r.symbol),
+      h('span', { class: 'search-id muted', data: { tip: r.symbol } }, r.exchange || r.symbol),
       h('span', { class: 'search-kind muted' }, r.kind ? t(`kind.${r.kind}`) : ''),
       mode === 'compare' ? compareButtons(r.symbol) : watch,
     );
@@ -236,7 +239,7 @@ export function openSearch(o: SearchArg & { chart?: ChartController }): void {
   };
 
   const head = (key: string): HTMLElement => h('div', { class: 'menu-header' }, t(key));
-  const draw = (q: string, symbols: Array<{ symbol: string; code: string; name?: string; kind?: string }>, symbolHead: string): void => {
+  const draw = (q: string, symbols: Found[], symbolHead: string): void => {
     hits = [];
     ticks = [];
     const cmds = palette ? commandRows(q) : [];
@@ -251,15 +254,26 @@ export function openSearch(o: SearchArg & { chart?: ChartController }): void {
   };
   // Pressed once more a kind is let go: then all are found again.
   let kind = '';
+  const setKind = (k: string): void => {
+    kind = k;
+    for (const el of kinds.querySelectorAll<HTMLElement>('[data-kind]')) el.setAttribute('aria-pressed', String(el.dataset.kind === kind));
+  };
+  const place = placePicker(() => {
+    // An exchange of coins has no stocks: the kind chosen before would leave nothing.
+    if (kind && place.kind() && place.kind() !== kind) setKind('');
+    search(0);
+    input.focus({ preventScroll: true });
+  });
   const kinds = h(
     'div',
     { class: 'search-kinds', role: 'group', hidden: palette },
+    place.el,
     KINDS.map((k) => {
       const b: HTMLButtonElement = h('button', { type: 'button', class: 'chip', 'aria-pressed': 'false', data: { kind: k } }, t(`kind.${k}`));
       b.addEventListener('click', () => {
-        kind = kind === k ? '' : k;
-        for (const el of kinds.children) el.setAttribute('aria-pressed', String((el as HTMLElement).dataset.kind === kind));
-        search();
+        setKind(kind === k ? '' : k);
+        if (kind && place.kind() && place.kind() !== kind) place.clear();
+        search(0);
         input.focus();
       });
       return b;
@@ -280,15 +294,23 @@ export function openSearch(o: SearchArg & { chart?: ChartController }): void {
     asked = '';
     status.hidden = true;
     if (o.ids) return draw(q, [], 'search.symbols');
-    if (!q) return draw('', recent(), 'search.recent');
+    const at = palette ? {} : place.now();
+    const only = at.exchange ?? at.source;
+    if (!q) {
+      // Of the recent ones it is not known where they are traded.
+      draw('', only ? [] : recent(), 'search.recent');
+      if (only) setText(status, t('search.places.type', { name: only }));
+      status.hidden = !only;
+      return;
+    }
     if (palette) draw(q, [], 'search.symbols');
     asked = q;
     timer = window.setTimeout(async () => {
       const own = (abort = new AbortController());
       try {
-        const found = (await searchSymbols(q, own.signal)).filter((r) => !kind || r.kind === kind);
+        const found = await searchSymbols(q, own.signal, { kind, ...at });
         draw(q, found, 'search.symbols');
-        setText(status, t(mode === 'compare' || mode === 'add' ? 'cmp.none' : 'search.none'));
+        setText(status, only ? t('search.places.none', { name: only }) : t(mode === 'compare' || mode === 'add' ? 'cmp.none' : 'search.none'));
         status.hidden = hits.length > 0;
         asked = '';
         if (entered && !palette) hits[0]?.run();

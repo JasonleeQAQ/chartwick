@@ -14,8 +14,9 @@ Contents: [Common rules](#common-rules) · [Session](#session) · [Bars](#bars) 
   `{"error":"authentication required"}` without it. Unknown `/api/…` paths are 401 without a session too.
 - `POST`, `PUT`, `DELETE` and the WebSocket upgrade need an `Origin` (or `Referer`) of this site: **403** `{"error":"origin not allowed"}`.
   With `-public-origin` set, other `Host` headers get 403 `host not allowed`.
-- Errors are `{"error":"<English text>"}`. **400** the request is wrong, **404** no such thing, **409** a conflict, **413** too large,
-  **502** `{"error":"upstream error"}` the data source failed (details only in the log), **503** the feature is not available.
+- Errors are `{"error":"<English text>"}`. **400** the request is wrong, **404** no such thing, **409** a conflict, **413** too large
+  or, in JSON, more than 200,000 objects, lists and commas (10,000 for a script's inputs), **429** two large requests or two backups are worked on
+  already and none was done within 10 s, **502** `{"error":"upstream error"}` the data source failed (details only in the log), **503** the feature is not available.
 - JSON replies are compressed with brotli or gzip when the browser accepts it.
 - A request body may be 2,000,000 bytes at most (the front proxy has the same limit); most routes allow less, as noted.
 - `X-Client-Id: <any text, 64 characters at most>` on a `PUT`/`DELETE` of state or documents comes back as `clientId` in the pushed
@@ -28,16 +29,46 @@ Contents: [Common rules](#common-rules) · [Session](#session) · [Bars](#bars) 
 | `GET /api/health` | | `{"ok":true}` |
 | `GET /api/auth/status` | | `{"needsSetup":false,"authenticated":true}` |
 | `POST /api/setup` | `{"code","password"}` | `{"ok":true}` and the cookie. 403 wrong code, 400 weak password, 409 already set up, 429 |
-| `POST /api/login` | `{"password"}` | `{"ok":true}` and the cookie. 401 wrong password, 409 not set up, 429 too many attempts |
+| `POST /api/login` | `{"password","code"}` | `{"ok":true}` and the cookie. 401 wrong password, 409 not set up, 429 too many attempts; `code` only with the [two-step sign-in](#two-step-sign-in) |
 | `POST /api/logout` | | `{"ok":true}`; closes this session's WebSockets |
 | `POST /api/logout-all` | | `{"ok":true}`; ends every session |
+| `POST /api/logout-others` | | `{"ended":2}`; ends every session but this one, closes their WebSockets and takes their push away |
 | `GET /api/sessions` | | `{"sessions":[{"id","createdAt","lastUsedAt","expiresAt","agent","address","current":true,"online":true}]}` |
 | `DELETE /api/sessions/{id}` | | `{"ok":true}`; ends this session and closes its WebSockets. 404 |
-| `POST /api/password` | `{"currentPassword","newPassword"}` | `{"ok":true}` and a new cookie; every other session ends. 401, 400, 429 |
+| `POST /api/password` | `{"currentPassword","newPassword","code"}` | `{"ok":true}` and a new cookie; every other session ends. 401, 400, 429; `code` only with the [two-step sign-in](#two-step-sign-in) |
 
 The list has the session that asks first, then the others by their last use. An `id` is random and only names a session: the token and its hash never
-leave the server. `agent` is the browser's `User-Agent` (300 characters at most) and `address` the IP address, both of the last use and noted at most
+leave the server. After five wrong passwords within 15 minutes, at `/api/password` and under `/api/2fa` together, a session gets 429 there until some are
+that old; other sessions and the login are not touched by it. `agent` is the browser's `User-Agent` (300 characters at most) and `address` the IP address, both of the last use and noted at most
 every 5 minutes, as is `lastUsedAt`; `online` is whether a page is open. A device that is signed out stays a known one (it still needs the password).
+
+After five wrong passwords within 15 minutes from one address `POST /api/login` answers 429 there. That does not hold for a browser with the cookie of a known
+device, which every sign-in sets anew: its cookie has a count of its own, 10 wrong ones within 15 minutes and 30 within a day, also after a restart
+(`<data>/device-tries.json`). Nobody without that cookie can use those up. A device that has none left waits, or signs in as a new one with its cookies for the site deleted.
+
+### Two-step sign-in
+
+Off until it is turned on; then a new sign-in needs a code of an authenticator app (RFC 6238: HMAC-SHA-1, 6 digits, 30 s) after the password.
+Sessions that exist stay as they are.
+
+| Request | Body | Reply |
+|---|---|---|
+| `GET /api/2fa` | | `{"enabled":true,"since":1766000000,"recovery":10}`; `recovery` is how many recovery codes are left |
+| `POST /api/2fa/start` | `{"password"}` | `{"secret":"<base32>","uri":"otpauth://totp/…"}`. Nothing changes yet; the secret is kept in memory for 10 minutes, for this session |
+| `POST /api/2fa/confirm` | `{"code"}` | `{"recovery":["abcd-efgh-ijkl-mnop", …]}`: it is on. The ten codes are told only here |
+| `POST /api/2fa/recovery` | `{"password","code"}` | `{"recovery":[…]}`: ten new ones, the old ones are worth nothing |
+| `POST /api/2fa/off` | `{"password","code"}` | `{"ok":true}` |
+
+- Without a session 401. 403 wrong password or code, 409 on or off already or the setup is over, 429 too many attempts.
+- `POST /api/login` and `/api/password` with the right password but without a right code answer 401 `{"error","need":"code"}`, 429 with `need` after too
+  many codes. A wrong password is answered as before, so nobody learns without it whether there is a second step.
+- `code` is one of the app (the one before and after count too, each only once) or a recovery code, which counts once.
+- After 10 wrong codes within an hour, 20 within a day or 60 within 30 days no more codes of the app are taken until some of them are that old, also
+  after a restart; the log says so, as somebody has the right password then. Known devices are counted apart from new ones. Recovery codes are always
+  taken.
+- `<data>/second-factor.json` (0600) has the secret and the SHA-256 of the recovery codes. When it cannot be read nobody can sign in (503).
+- The way out at the server: `./chartwick.sh 2fa-off` (`chartwick -data <data> -second-factor-off`, then a restart), or that file removed and a restart. The
+  password, the setup code and the sessions stay as they are. `reset-auth` turns it off too. See `deploy/README.zh-CN.md`.
 
 Bodies up to 16 KB. The setup code is in `<data>/setup-code`. A password has at least 12 characters. A session lasts 30 days.
 
@@ -85,8 +116,12 @@ Bodies up to 16 KB. The setup code is in `<data>/setup-code`. A password has at 
 
 ## Symbols
 
-`GET /api/search?q=nvid&limit=30` → `{"query":"nvid","results":[{"symbol":"US:NVDA","code":"NVDA","name":"NVIDIA Corporation","kind":"stock"}]}`
-(limit 50 at most; `kind` as below).
+`GET /api/search?q=nvid&limit=30` → `{"query":"nvid","results":[{"symbol":"US:NVDA","code":"NVDA","name":"NVIDIA Corporation","kind":"stock","exchange":"Nasdaq"}]}`
+(limit 50 at most; `kind` as below; no `exchange` for an expression). `kind=`, `exchange=` and `source=` limit it to those, before the limit cuts the list; expressions
+are not found then. The pairs of a crypto exchange other than Binance and Bitstamp are found only with `exchange=` or `source=` of it: the first such search asks it for them.
+
+`GET /api/search/places` → `{"exchanges":[{"name":"NYSE","kind":"stock"}],"sources":[{"name":"Yahoo Finance","kind":""}]}`: what `exchange` and `source` may be.
+`kind` is `""` where their symbols are of several; a source that is an exchange itself is among the exchanges only.
 
 `GET /api/symbol?symbol=US:AAPL`
 
@@ -110,7 +145,7 @@ Bodies up to 16 KB. The setup code is in `<data>/setup-code`. A password has at 
 - `ticker`: the symbol with the exchange it is listed on, as lists for other programs write it; it is read back as the same symbol.
   `unlisted: true`: no exchange known here has it (left out otherwise).
 - `GET /api/symbol?symbols=a,b,c` (200 at most) → `{"symbols":[…]}` in the order asked for. It never asks a source, so `tick` may be
-  `null`. A bad one is `{"symbol":"…","error":"…"}` in its place.
+  `null`. US stocks also have `sector` and `industry` where they are known, as in the lists of the markets. A bad one is `{"symbol":"…","error":"…"}` in its place.
 - `GET /api/symbol?symbol=TVC:SPX&tf=5m`: `source` and `delay` are those of the bars of that interval as they come just now. While a source
   is down and another stands in, they change: ask again now and then. `"missing":"today"` is there while the running session has no bar.
 
@@ -149,6 +184,8 @@ Wherever a symbol goes (bars, `sub_chart`, `sub_quotes`, alerts, watchlists, doc
 - `{"kind":"roll","date":"2026-12-14","from":"NQZ2026","to":"NQH2027","gap":272.5}`: from that day the continuous contract is of the next month; `gap` is the new
   one's close minus the old one's on the day before. The bars are not adjusted for it. A roll whose day is not certain is left out.
 - `date` of a dividend is its ex-date. `expected` marks a date the source only estimates. `surprise` is in percent.
+- `filedAt` of earnings (Unix seconds) is when the release was filed with the SEC. Before 9:30 in New York the results were out before the open; after 16:00 they mostly came after the close,
+  but the company may have told them earlier that day. It is there only where the SEC was asked, which is when Nasdaq does not answer, and never for a date to come.
 - `source` on an event (`"SEC"`, `"Sina"`) says that the first choice did not answer: earnings then have no forecast, for the last quarter
   of a year `yearEps` in place of `eps`, dividends the other days only where a second source has them, and no `amount` where the sources do not agree. `lacks` lists what
   the sources in use have nothing of: `estimates` (with the dates to come), `earnings`, `dividends`, `splits`.
@@ -226,12 +263,29 @@ from outside: never put them into a page as HTML.
 - One column for each period, the newest last; `filed` is the day of its first filing. A row has a number or `null` for each, and is left out when it
   would have none. The ids are those of `request.financial` (docs/ENGINE-GAPS.md); percentages are 48.8, money that went out is negative.
 - Here the figures are the newest ones filed, a script gets them as first filed. Figures a share are in the shares of today, as above.
-- `quarterly` is `false` for a company that files years only; `FQ` and `TTM` are empty then. `period` left out means `FQ`. Kept for a day.
+- Where `ends` is empty `why` says what is missing: `yearly` (the company files years only), `few` (not enough has been filed, as after a listing), `gap` (a quarter
+  between is missing, so no four in a row make a year). `quarterly` is `false` for a company that files years only; `FQ` and `TTM` are empty then.
+- A company that files under a new number since it was made anew has the figures of the old number before that day (`server/internal/events/predecessors.txt`). `period` left out means `FQ`. Kept for a day.
 
 `GET /api/company/filings?symbol=US:AAPL` → `data` is at most 300 of `{"form","filed","of","title","items":["2.02"],"url"}`, the newest first
 
 - From the SEC's list, without the reports of insiders and funds. `items` are the numbers of an 8-K, `of` the day the report is about. `url` is always
   under `https://www.sec.gov/Archives/`; open it without a referrer. Kept for 3 hours.
+
+`GET /api/company/segments?symbol=US:AAPL[&all=1]` → `{"currency","left","refused","unread","single","filings":[{"form","of","filed","url"}],"views":[…],"source":"SEC"}`: revenue and profit by part
+
+- Read out of the reports themselves (their XBRL files): the newest 10-K and the newest 10-Q, with `all` five and nine. They are read one file after another, and only
+  as long as somebody asks: while `left` is above 0 ask again every second or two, and the answer grows. Reports that were read are kept on disk.
+- A view is `{"axis":"segment|product|region","measure":"revenue|operating|pretax","period":"FQ|FY","ends":[…],"total":[…],"rows":[{"id","name","kind","values":[…]}],"rest":[…],"breaks":[…],"from":[…],"derived":[…]}`,
+  the newest period last. `total` is the whole company in the same report. `rest` is the whole less all rows, there only where they do not add up. `kind` `other`
+  marks eliminations and what belongs to no part. Names are the company's own words, plain text.
+- `breaks` are `{"at","gone","new"}`: between period `at` and the one before it the company was divided anew. A row before it is not joined to one after it, also where the name
+  is the same: the earlier one has the id with `#2`. `from` is the place in `filings` a period is from, `-1` where no report divides it (its column is empty).
+  `derived` marks fourth quarters worked out as the year less its first nine months.
+- `single`: the company says it is one segment. `refused`: the SEC does not give its files to this server now, `views` are what was read before. `unread`: so
+  many reports have no figures that can be read. `status` is `none` for a fund, a coin and a company without 10-K and 10-Q.
+- `status` is `off`, for every symbol, on a server without `CHARTWICK_SEC_CONTACT`: it asks for no reports, and the page shows nothing of segments. Without a
+  symbol the answer is only `{"status":"ok"}` or `{"status":"off"}`.
 
 `GET /api/company/coin?symbol=BITSTAMP:BTCUSD` → `{"name","code","rank","price","cap","diluted","volume","supply","maxSupply","high","highDate","low","lowDate","updated","source":"CoinGecko"}`
 
@@ -256,7 +310,7 @@ asks for it, a price being up to 5 minutes old during the regular hours. Sources
 `GET /api/markets/facts?symbol=US:AAPL` → what is known of one US stock or fund, in the table or not; **404** when nothing is
 
 ```json
-{"symbol":"US:AAPL","name":"Apple Inc.","sector":"tech","industry":"Technology Hardware, Storage & Peripherals","index":"500",
+{"symbol":"US:AAPL","name":"Apple Inc.","sector":"tech","industry":"Technology Hardware, Storage & Peripherals","index":"500","ndx":true,"country":"US",
  "cap":4970878175262,"pe":38.03,"eps":8.98,"epsEnd":"2026-09-26","avgVolume":53228997,"yearHigh":360.83,"yearLow":242.35,"at":1797965260,"earningsAt":1797940000}
 ```
 
@@ -277,7 +331,7 @@ asks for it, a price being up to 5 minutes old during the regular hours. Sources
 
 ```json
 {"state":"ok","total":212,"count":1504,"asOf":1797965260,"earningsAt":1797940000,"sources":["Sina","SEC"],
- "rows":[{"symbol":"US:AAPL","name":"Apple Inc.","venue":"NASDAQ","sector":"tech","industry":"Technology Hardware, Storage & Peripherals","index":"500",
+ "rows":[{"symbol":"US:AAPL","name":"Apple Inc.","venue":"NASDAQ","sector":"tech","industry":"Technology Hardware, Storage & Peripherals","index":"500","ndx":true,"country":"US",
   "price":342.06,"pct":0.01,"chg":0.05,"gap":0.88,"open":345.03,"high":345.62,"low":340.72,"range":1.43,"volume":15922122,"avgVolume":53228997,
   "relVolume":0.3,"turnover":5451407104,"cap":4970878175262,"pe":38.03,"eps":8.98,"epsEnd":"2026-09-26","yearHigh":360.83,"yearLow":242.35,"fromHigh":-5.2,"fromLow":41.14,"at":1797965220}]}
 ```
@@ -288,25 +342,84 @@ asks for it, a price being up to 5 minutes old during the regular hours. Sources
   the second source of share numbers, without which the rest goes on.
 - A number that is not known is left out. `pct`, `gap`, `range`, `fromHigh`, `fromLow` are percent, `relVolume` is the volume so far in average whole days.
 - `sort` is a column of the reply (`symbol`, `name`, `sector`, `industry` or a number); a row without it comes last, either way. `limit` is 2,000 at most.
-- Conditions, all of which must be met: `q` (beginning of the symbol, part of the name), `sector=tech,health` (`other` for unknown), `index=500,400`,
-  `list=<id of a watchlist>`, and up to 40 of `f=<column>:<from>:<to>`, either end left out for none. `classes=one` leaves one class of shares of each company.
-- `cols=rsi,perfM` adds the technical columns that are named, 40 at most, as `"tech":{"rsi":61.2,"perfM":4.8}` in each row; they can be used in `sort`
+- Conditions, all of which must be met: `q` (beginning of the symbol, part of the name), `sector=tech,health` (`other` for unknown), `index=500,400,ndx` (S&P 500, 400, 600 and the Nasdaq-100), `country=US,CA` (of the headquarters, ISO 3166;
+  `other` for unknown; stocks and their lists only; `sort=country` too),
+  `list=<id of a watchlist>`, and up to 40 of `f=<column>:<from>:<to>`, either end left out for none, or `f=<column>:<op>:<right>` (below). `classes=one` leaves one class of shares of each company.
+- `cols=rsi,perfM` adds the technical columns that are named (160 columns of both kinds at most), as `"tech":{"rsi":61.2,"perfM":4.8}` in each row; they can be used in `sort`
   and `f` without being asked for. They are `rating ratingAvg ratingOsc rsi stoch cci adx momentum ao macd macdSignal macdHist candles`,
   `sma20 sma50 sma200 ema20 ema50 ema200 smaCross bollPos bollWidth keltPos atr atrPct`,
-  `perfW perfM perf3M perf6M perfYtd perfY volatW volatM volatY newHigh newLow`; docs/INDICATORS.md says what each one is.
+  `perfW perfM perf3M perf6M perfYtd perfY volatW volatM volatY newHigh newLow beta`; docs/INDICATORS.md says what each one is.
+- `f=<column>:<op>:<right>`, for every table and for the lists: `gt lt ge le` with a number; `eq` with one is equal at the decimals written (`rsi:eq:50` is 49.5 to
+  under 50.5, `rsi:eq:50.0` 49.95 to under 50.05); `out:30,70` is below the one or above the other. For stocks only the right side may be another column of the same
+  unit, `f=price:gt:ema.50` (`eq` is then equal at two decimals): prices `price open high low yearHigh yearLow extPrice sma.N ema.N`; 0 to 100 `rsi rsi.N stoch`;
+  `macd macdSignal`; shares `volume avgVolume extVolume`; percent `pct extPct gap range perfW perfM perf3M perf6M perfYtd perfY`.
+- `f=ema.20:up:ema.50`, `f=rsi:down:30:3`: the left side crossed above (`up`) or below (`down`) a number or a column on one of the last 1 to 10 daily bars (1 if left
+  out), the one that runs among them with its price so far: above it now, at or below it on the bar before. For `price sma.N ema.N rsi rsi.N macd macdSignal`, of stocks.
+- `sma.N ema.N` (2 to 200) and `rsi.N` (2 to 100) are lines over N daily bars, in `cols`, `sort` and `f`, at most 8 different ones in a question; the value is in `tech`
+  under the same name. `sma.50` is the average itself, in dollars; `sma50` is how far the price is from it, in percent. Anything else is refused with 400.
 - `candles` has a bit for each pattern of `stats.Patterns` that ends on the last day. As a condition it takes the codes of the patterns: 1 to 99 are bullish,
   -99 to -1 bearish, 100 and more neither; `f=candles:1:99` is any bullish one. Sorted, it is the bullish less the bearish ones.
 - With technical columns in `cols`, `sort` or `f` the reply has `"technical":{"stocks":1493,"day":"2026-12-22","live":true,"left":12,"until":1797999999}`: how many
   stocks have values, of which day, whether that day still runs, how many histories are still to be read and until about when; `next` instead of
   `until` while the source of the days is left alone after a refusal.
+  Values are of the newest prices, or for a moment of those of the round before (15 minutes at most). Just after a start they may still be worked out: an answer
+  waits 5 s at most, and the stocks without values are in `left` then, too.
+- `cols=roe.t,cash.q,ps` adds columns of what the companies report, as `"fund":{"roe.t":118,"cash.q":7.0e10,"ps":10.4}`; they work in `sort` and `f` too. Stocks only.
+  Those of a statement end in their period: `.q` the last quarter, `.y` the last fiscal year, `.t` the last twelve months.
+  `q y t`: `grossM operM ebitdaM netM fcfM revenueG incomeG epsG ebitdaG fcfG revenue gross oper ebitda income research epsD cashOper capex fcf paidOut buyback`;
+  `y t`: `roe roa roic debtEbitda cover payout`; `q y`: `cash assets owed debt netDebt equity book current quick debtEquity`.
+  Without a period: `ps pb pfcf ev evEbitda peg divShare divYield divYears exDays`. They are the last column of `/api/company/statements`.
+- With them a row has `ends` (`{"t":"2026-09-26"}`, the end of each period), `ex` (the next ex-date) and, where figures are missing, `fundWhy`: `reading` (not read yet),
+  `none` (files nothing that can be read), `old` (the last period ended more than 15 months ago), `currency` (amounts are not in dollars and are left out; ratios are there).
+  The reply has `"fundamentals":{"stocks":1290,"left":12,"until":1797999999}`, `next` instead of `until` while a source rests after a refusal.
 - `unknown` is how many stocks were left out only because a value that a condition is about is not known.
+- `symbols=US:AAPL,US:MSFT`, 100 at most, takes only these.
+- `venue=NASDAQ,NYSE` takes only what is listed there (`NASDAQ NYSE AMEX`, of funds also `ARCA CBOE`), `industry=Copper&industry=Gold` only these industries;
+  each has a parameter of its own, for their names have commas.
+- `cols` also takes `volumeW volumeM turnoverW turnoverM`: what was traded in the last 5 and 21 sessions, the one that runs among them.
+- `extPrice extChg extPct extVolume` in `cols`, `sort` or `f`, of stocks and funds: the last trade before the open or after the close. Each row that has one then has
+  `"ext":{"price":341.58,"chg":0.04,"pct":0.01,"volume":48310,"at":1798030440}`, against the last regular close (`price`), `volume` that of these hours alone; the reply has
+  `"extended":{"session":"pre","asOf":1798030500}`. `session` is `pre` from 4:00 in New York to the open, `post` from the close until the next 4:00, weekends included, and `""` during the
+  regular hours, when no row has `ext`; `reading` is there while those of this session are read for the first time. They are read every 10 minutes at most, and only while somebody asks for
+  such a column. A stock that did not trade in these hours has none, nor has one whose price is apart from its close as by a split.
 - **400** for an unknown column, condition or list.
 
-`GET /api/markets/funds?sort=cap` → the 1,500 largest exchange-traded funds, asked for and answered as the stocks are. `sector` is the kind of fund, told by
+`GET /api/markets/stocks?market=hk` → the stocks of another country, asked for and answered as those of the US are: `hk` (Hong Kong, 742 companies), `cn` (Shanghai and
+Shenzhen, 540) or `jp` (Tokyo, 1,965); `us` or nothing is the US. `/api/markets/lists?market=hk` has their tops, breadth and sectors, for the lists and the heatmap.
+
+```json
+{"state":"ok","total":742,"count":742,"asOf":1798012800,"sources":["Tencent"],"market":"hk","currency":"HKD",
+ "hours":{"tz":"Asia/Hong_Kong","sessions":[["09:30","12:00"],["13:00","16:00"]]},
+ "rows":[{"symbol":"HKEX:00700","name":"TENCENT","nameZh":"腾讯控股","venue":"HKEX",
+  "price":360.6,"pct":4.64,"chg":16,"gap":2.03,"open":351.6,"high":368,"low":350.2,"range":5.17,"volume":39753549,"relVolume":2.31,"turnover":14334497268,
+  "cap":3278052580000,"pe":11.92,"yearHigh":633.7,"yearLow":333,"fromHigh":-43.1,"fromLow":8.29,"at":1798013294,
+  "pct5":5.32,"pct10":3.74,"pct20":6.88,"pct60":-18.01,"pctYtd":-39.26,"yield":1.47}]}
+```
+
+- Amounts are in `currency`, also `cap` and `turnover`, and the sums of the groups; no table mixes two currencies. `symbol` is that of the chart (`HKEX:00700`, `SSE:600519`, `SZSE:300750`, `TSE:7203`).
+- `name` is English for Hong Kong (the exchange's short name) and Tokyo, and Chinese for `cn`; `nameZh` is there for `hk` and `cn`. `q` looks in both, and finds `700` for `00700`.
+- `pct5 pct10 pct20 pct60` are over sessions, not weeks and months; they are left out for a stock that has not been listed for so long.
+  `pctYtd` is since the last close of the year before, or since the price of issue for a stock listed this year; `pctY` over a year, of `cn` only; dividends and splits are taken out.
+  `yield` is the dividends of a year in percent. `pe` is by the last four quarters, `"peWhy":"loss"` stands for one below 0. `relVolume` is here the volume a minute against that of the five days
+  before, not an average of whole days.
+- Tokyo has only prices, `volume`, `cap` and the ends of the year: no `turnover`, `pe`, `yield`, `relVolume` or changes over sessions, so its `active` and `unusual` tops are empty.
+- The lists are the companies that Wikidata has with their code and website, so large ones can be missing, and there are no sectors, industries or indices (**400** for `index=`). The page has no
+  table of them. There is no `avgVolume`, no technical column, none of the companies'
+  reports, no price outside the hours and no condition that crosses: **400** for those, for `country`, for `cols`, and for these columns in the tables of the US, funds and coins.
+- Read every 5 minutes while the market trades and somebody looks, and once half an hour after its close.
+
+The technical columns of the funds are there for the 300 largest (`technical.stocks` says how many so far): their days are read one by one, 20 seconds apart, only while those of
+the stocks have all been read, about 1 hour 40 minutes in all the first time.
+
+`GET /api/markets/line?symbol=US:AAPL` → `{"closes":[271.4,272.1],"from":"2026-09-23","to":"2026-12-23"}`, the closes of up to 63 days out of what the
+server has kept for the technical columns; no source is asked. **404** for what has no such days.
+
+`GET /api/markets/funds?sort=cap` → the 1,500 largest exchange-traded funds, asked for and answered as the stocks are; the columns of what companies report are refused (400), here and for the coins. `sector` is the kind of fund, told by
 its name alone: `equity bonds commodities coins options leveraged` (`options` are income from options and buffers). `cap` is the price times the fund's
 shares. There is no `pe`, `industry` or `index`; `capFrom` is `unsure` where the size was left out because it cannot be right. Both tables are read from the same hosts, one after the other, and a refusal stops both.
 
-`GET /api/markets/coins?sort=rank&dir=asc` → the 1,000 largest coins (CoinGecko), read again after 10 minutes
+`GET /api/markets/coins?sort=rank&dir=asc` → the 1,000 largest coins (CoinGecko), read again after 10 minutes. `pct4h` is there for those of the 300 largest that Binance trades for
+dollars, from its own prices of the last four hours, read in the same round; `diluted` is the market value with all coins that will ever be
 
 ```json
 {"symbol":"BTCUSDT","code":"BTC","name":"Bitcoin","sector":"coin","price":45425,"pct":1.57,"high":45853,"low":44651,"range":2.69,"turnover":23327736538,
@@ -318,6 +431,34 @@ shares. There is no `pe`, `industry` or `index`; `capFrom` is `unsure` where the
   is no chart. `code` is what the coin is called.
 - `sector` is `stable` for what is priced as a dollar, else `coin`. `pct` is of 24 hours, `turnover` in dollars. The coins' own columns can be sorted and
   filtered by as the others.
+- `age` is for how many days the coin has had a price at CoinPaprika, whose list is read once a day and matched by code, price and name; left out where no
+  coin fits. `index` is `defi` for the 250 largest coins of CoinGecko's category of that name, read once a day too.
+
+`GET /api/markets/pairs?sort=turnover&venue=Binance,Bybit&sector=perp&industry=USDT` → every pair of coins and every perpetual of the exchanges whose charts
+are here (Binance, Bybit, MEXC, Bitget, Hyperliquid, Bitstamp), read again after a minute while somebody asks; about 11,000 rows
+
+```json
+{"symbol":"BYBIT:BTCUSDT.P","code":"BTCUSDT","quote":"USDT","name":"Bybit","venue":"Bybit","sector":"perp","industry":"USDT","price":47092.4,"pct":5.27,
+ "high":49583.5,"low":44600.1,"range":11.17,"turnover":7106795315,"at":1798005300}
+```
+
+- `price`, `high` and `low` are in the `quote` currency, which is told by the end of the code and left out where it is none that is known. `turnover` is in
+  dollars: a coin that stands for a dollar counts as one, the others by the exchanges' own pairs with a dollar coin.
+- Left out because the exchange does not say: `high`, `low` and `range` at Hyperliquid, `pct` of MEXC's perpetuals (it has the change since midnight in
+  UTC+8), `turnover` of Bitget's tokens of US stocks (it gives that of the stock).
+- `without` in the reply names the exchanges whose pairs, or some of them, are missing, and `next` when one is asked again. What an exchange said more than ten minutes ago is not shown.
+
+`GET /api/markets/pools?sort=turnover` → pools of decentralised exchanges (GeckoTerminal): the 40 traded most on each of eight networks and the 40 sought most
+on all, read again after ten minutes. A round takes about four minutes; the first is answered as it comes, with the state `reading`
+
+```json
+{"symbol":"POOL:eth:0x88e6a0c2ddd26feeb64f039a2c41296fcb3f5640","code":"WETH/USDC 0.05%","name":"Uniswap V3","sector":"eth","price":1518.56,"pct":3.67,
+ "pct1h":-0.46,"pct6h":-1.74,"turnover":34713592,"cap":3299983651,"diluted":3307812487,"age":1819,"liquidity":56810608,"trades":7201,"buys":3412,"sells":3789,"buyers":1316,"sellers":1606}
+```
+
+- There is no chart of a pool. `sector` is the network: `eth solana bsc base arbitrum polygon_pos sui-network ton`, or `other`. `price`, `cap` and `diluted`
+  are of the first coin, in dollars; `liquidity` is what both coins in the pool are worth; `age` is the days since it was opened.
+- Both tables take the conditions of the stocks; neither is a `market` of the lists below.
 
 `GET /api/markets/lists?market=stocks&n=10` → the ends of a table, `market` being `stocks`, `funds` or `coins`; conditions as above narrow what is counted
 
@@ -328,10 +469,13 @@ shares. There is no `pe`, `industry` or `index`; `capFrom` is `unsure` where the
  "groups":[{"id":"tech","count":212,"cap":28000000000000,"turnover":310000000000,"pct":0.8,"up":150,"down":61,"pe":33.1,"best":"MU","worst":"INTC"}]}
 ```
 
-- `tops` of stocks and funds: `gainers losers active unusual gapUp gapDown volatile nearHigh nearLow`; of coins: `gainers losers active weekUp weekDown volatile`.
-  `n` is 100 at most.
+- `tops` of stocks and funds: `gainers losers active unusual gapUp gapDown volatile nearHigh nearLow oversold overbought` (the last two of stocks only, by the RSI);
+  of coins: `gainers losers active weekUp weekDown volatile newest` (90 days at most).
+  `n` is 100 at most. With `cols=extPct` those of stocks and funds have `extGainers extLosers extActive` (by volume) too, and the reply has `extended`.
 - `breadth.high` and `low` are within half a percent of the end of their 52 weeks. `groups[].pct` is the change of the market values together, `pe` that of the
-  companies that have one, together. Of two classes of shares of one company one is counted.
+  companies that have one, together, `divYield` the dividends of a year in percent of the market values; it is there once the payments of half of the group (by value) are read,
+  which asking for a column of company reports starts. Of two classes of shares of one company one is counted.
+- With `by=industry` the `groups` of stocks are their industries, each with its `sector`.
 
 ### Pine screener
 
@@ -398,6 +542,8 @@ the figures of a series over the last twelve months. `missing` is how many month
  "amount":0.91,"currency":"USD","yearly":4,"company":"Microsoft Corporation","price":512.3,"cap":3800000000000}]}
 ```
 
+- The first reading takes about 12 s. Until it is through the reply has what has come so far, the days in order, with `"more":true`: ask
+  again after a few seconds. It comes as soon as there is something of the day `from` or later.
 - `yearly` is how many of its kind there are in a year, left out for unknown; `special` marks one outside the usual. A date the source has wrong is left out.
 - `company`, `price` and `cap` are of the table of stocks, for those that are in it.
 
@@ -412,17 +558,72 @@ the figures of a series over the last twelve months. `missing` is how many month
 - They are read one after the other, `left` is how many nothing is known of yet; each is read again after 3 days.
 - `next.guessed`: nobody has announced that date, it is a year after the report of the same quarter. Reports and splits are events as in `GET /api/events`.
 
-`GET /api/yields?date=2026-11-23&date=2025-12-23` → the curve of US Treasury yields today and on up to five other days
+`GET /api/yields/countries` → `{"countries":[{"code":"JP","terms":["1Y","2Y"],"first":1990,"source":"Ministry of Finance Japan","link":"https://…"}]}`, whose yields
+there are: `US EA DE GB JP CA`; `EA` is the euro area, its states with the best rating. `first` is the first year that is shown.
+
+`GET /api/yields?country=US&date=2026-11-23&date=2025-12-23` → the curve of a country's government bonds today and on up to five other days; without `country`
+that of the US Treasury
 
 ```json
-{"state":"ok","asOf":1797990000,"latest":"2026-12-22","terms":["1M","1.5M","2M","3M","4M","6M","1Y","2Y","3Y","5Y","7Y","10Y","20Y","30Y"],
+{"state":"ok","asOf":1797990000,"country":"US","latest":"2026-12-22","terms":["1M","1.5M","2M","3M","4M","6M","1Y","2Y","3Y","5Y","7Y","10Y","20Y","30Y"],
  "curves":[{"asked":"2026-12-23","date":"2026-12-22","values":[4.34,4.41,4.45,4.45,4.55,4.65,4.74,4.85,4.85,4.86,4.92,5.02,5.44,5.41]}]}
 ```
 
 - `date` is the last working day that is not after `asked`; a value is `null` where no such bill or bond was issued. A day that is not known is left out.
 
-`GET /api/yields/spread?a=10Y&b=2Y` → `{"state":…,"of":["10Y","2Y"],"dates":["1990-01-02"],"a":[7.94],"b":[7.87],"missing":30}`, both yields on every day since
-1990 that has both. `missing` is how many years are still to be read, one for each time it is asked for.
+`GET /api/yields/spread?country=US&a=10Y&b=2Y` → `{"state":…,"country":"US","of":["10Y","2Y"],"dates":["1990-01-02"],"a":[7.94],"b":[7.87],"missing":30}`, both yields on
+every day since the country's `first` year that has both. `missing` is how many years are still to be read, one or several for each time it is asked for. 400 for a
+term the country does not have.
+
+## Economies of the world
+
+Figures of all countries (`server/internal/economy`): by the year from the World Bank, by the month or quarter from the OECD, Eurostat and the BIS. An indicator is read
+when somebody looks, those by the year again after a week, the others after a day, and kept on the disk. Countries are ISO 3166 codes with two letters, `XK` is Kosovo;
+groups of them are `1W` (the world), `EU`, `EA` (the euro area), `G7`, `G20` and `OECD`.
+
+`GET /api/economy` → `{"indicators":[{"id":"gdp","topic":"output","step":"year","unit":"usd","source":"World Bank","code":"NY.GDP.MKTP.CD","state":"ok","asOf":0,"link":"https://…"}],"groups":["1W","EU"]}`
+
+- `step` is `year`, `quarter` or `month`; `unit` is `usd`, `intl` (dollars of the same purchasing power), `percent`, `gdp` (percent of it), `people`, `years`, `children` or `index`.
+- `asOf` is when it was read, 0 for never; this route asks nobody. `state` is `unavailable` with `next` while a source rests. `also` names a second one.
+
+`GET /api/economy/indicator?id=gdp` → the same fields, and all values of all countries
+
+```json
+{"id":"gdp","step":"year","unit":"usd","state":"ok","asOf":1797990000,"updated":"2026-12-16","first":"1960","last":"2025",
+ "areas":{"DE":{"at":10,"v":[215838448147,null,299801581237]},"FR":{"at":0,"v":[62225478001],"from":"Eurostat"}}}
+```
+
+- `v[0]` is the period `at` periods after `first`: `1970` here; quarters are `2026-Q3`, months `2026-11`. `null` is a period for which nothing was published. Seven digits are kept.
+- `from` is there where the figures of a country are from the second source. `updated` is the day the source changed something, where it says so.
+- The first reading takes a few seconds, sometimes a minute: after 15 s the reply comes with `"more":true` and without `areas`; ask again.
+
+`GET /api/economy/country?code=DE` → a row for each indicator, also for those that have nothing
+
+```json
+{"code":"DE","left":3,"rows":[{"id":"gdp","date":"2025","value":5013000000000,"prevDate":"2024","prev":4685593000000,"rank":3,"of":189,"line":[3967000000000,5013000000000],
+ "from":"World Bank","state":"ok","asOf":1797990000}]}
+```
+
+- `rank` is among the `of` countries with a value for the same period, the highest first; groups have none. `line` has the last 21 years or quarters or 37 months.
+- What is not known yet is read one after the other: ask again while there is `left`.
+
+`GET /api/options?coin=BTC` → all options on `BTC` or `ETH` at Deribit, the nearest expiry first
+
+```json
+{"state":"ok","coin":"BTC","index":47274.89,"asOf":1798001481,"expiries":[{"code":"26MAR27","at":1806048000,"forward":47630.51,
+ "rows":[{"strike":48000,"call":{"bid":0.119,"ask":0.12,"last":0.1179,"mark":0.1196,"iv":61.26,"open":2291,"volume":593.7},"put":{…}}]}]}
+```
+
+- Prices are in the coin; times `forward` they are dollars. `iv` is that of `mark`, in percent a year. `open` and `volume` (24 hours) are in coins. A
+  side nobody quotes is `null`; a strike may lack its call or its put.
+- `state` is `off`, without a chain, until the preference `options.deribit` is `true`: nothing is asked of Deribit before, and nothing after it is taken
+  back. Then once a minute at most and only when somebody looks. `state` is `unavailable` with `next` when the source did not answer; the chain is the
+  last one then, or empty. Nothing is kept on the disk.
+
+`GET /api/options/greeks?name=BTC-26MAR27-48000-C` → `{"name":…,"asOf":…,"delta":0.55161,"gamma":0.00002684,"vega":95.18,"theta":-31.3,"rho":52.5,"forward":47630.51,"iv":61.26}`
+
+- The exchange's own, in dollars for one coin: for a dollar, a point of volatility, a day, a point of interest. 404 for an option that is not in the
+  chain that was read last, 409 while the source is off, 502 when the source did not answer.
 
 ## State
 
@@ -466,6 +667,7 @@ Small JSON documents the front end owns, `data/docs/<kind>/<id>.json`. The serve
 | `layout` | 512 KB | 200 |
 | `drawings` | 1,983,616 bytes | 2,000 |
 | `drawing_template`, `indicator_template`, `chart_template` | 64 KB | 500 each |
+| `portfolio` | 1,983,616 bytes | 100 |
 | `note` | 64 KB | 2,000 |
 | `screener` | 64 KB | 200 |
 | `misc` | 256 KB | 200 |
@@ -652,7 +854,7 @@ and `detail`. Jobs end by themselves after 10 minutes, or when nobody has asked 
 | Request | Reply |
 |---|---|
 | `GET /api/scripts` | `{"scripts":[script]}` |
-| `POST /api/scripts` `{"name","source"}` | 201 and the script |
+| `POST /api/scripts` `{"name","source"}` | 201 and the script; 400 when all sources together would have more than 16 MB |
 | `GET /api/scripts/{id}` | the script, or 404 |
 | `PUT /api/scripts/{id}` `{"name","source"}` | the script |
 | `DELETE /api/scripts/{id}` | `{"ok":true}` |
@@ -686,7 +888,7 @@ that name). One that does not compile is saved all the same. Its `id` works in `
 | `POST /api/alerts/{id}/restart` | the alert, switched on as if just made: counts from 0 |
 | `POST /api/alerts/bulk` | `{"action","ids":[…]}` or `{"action","filter":{"symbol","watchlist","status","type","q"}}` (`{}` for all) → `{"done":3,"missing":["al-…"]}`. `action`: `pause`, `resume`, `restart`, `delete`, `push` and `no_push` (the mark in `notify`) |
 | `POST /api/alerts/webhook-test` | `{"url","message"?}` → the `webhook` of a log entry; sent like a firing, with example values and within the same rate limit |
-| `GET /api/alerts/log?limit=100&offset=0` | `{"entries":[event],"total":n}`, newest first, 2,000 are kept. Also `alertId`, `symbol`, `tf`, `type`, `q`, `from`, `to` (Unix seconds), `webhook` (`ok`, `failed`, `pending`). An entry with `problem` (`{"code","message"}`) is no firing: the alert's script fails; written once, then at most once an hour |
+| `GET /api/alerts/log?limit=100&offset=0` | `{"entries":[event],"total":n}`, newest first, 2,000 are kept. Also `alertId`, `symbol`, `tf`, `type`, `q`, `from`, `to` (Unix seconds), `webhook` (`ok`, `failed`, `pending`). `q` has at most 10 words of 200 characters together, here and wherever alerts are looked for; 400 otherwise. An entry with `problem` (`{"code","message"}`) is no firing: the alert's script fails; written once, then at most once an hour |
 | `GET /api/alerts/log.csv` | the same, all of it, as a file |
 | `DELETE /api/alerts/log` | `{"ok":true,"deleted":n}`; takes the same parameters, without any it empties the log |
 | `DELETE /api/alerts/log/{id}` | one entry |
@@ -754,8 +956,8 @@ A reply adds `id`, `status`, `type`, `error?`, `symbolErrors?`, `createdAt`, `up
 - **`expiresAt`** 0 is never. `resume` and `restart` give an expired alert as long again as it had.
 - **Message**, up to 4,000 characters, plain text: `{{ticker}} {{exchange}} {{interval}} {{open}} {{high}} {{low}} {{close}} {{volume}} {{time}}`
   (the bar's open, UTC) `{{timenow}} {{plot_0}}`…`{{plot_19}} {{plot("RSI")}} {{syminfo.currency}} {{syminfo.basecurrency}} {{alert.name}}`, and for
-  orders `{{strategy.order.action}} .contracts .price .id .comment`, `{{strategy.position_size}}`, `{{strategy.market_position}}`, `…_size`,
-  `{{strategy.prev_market_position}}`, `…_size`. Unknown ones stay as they are. Without a message the script's own is sent, or one like
+  orders `{{strategy.order.action}} .contracts .price .id .comment .alert_message`, `{{strategy.position_size}}`, `{{strategy.market_position}}`, `…_size`,
+  `{{strategy.prev_market_position}}`, `…_size`. `{{exchange}}` and `{{ticker}}` are as in `ticker` of `/api/symbol`: `NASDAQ` and `AAPL`, `CME_MINI` and `NQ1!`. Unknown ones stay as they are. Without a message the script's own is sent, or one like
   `AAPL crossing 300`.
 - **Webhook**: a `POST` of the message, as `application/json` if it is JSON, else `text/plain`. Only to public addresses, `http` or `https`
   on ports 80 and 443; no redirects; 3 s; a 5xx is tried once more; 30 a minute to one host, 60 in all.
@@ -852,13 +1054,50 @@ How orders fill:
 - An order fills whole, if equity covers the margin of all positions after it, otherwise it is refused. Closing needs no margin. When equity
   falls below **half** the used margin, the position whose price moved is closed at that price.
 
+## Portfolios
+
+A portfolio is a document of the kind `portfolio` (above), written by the page through `/api/docs`. These routes store nothing; they work out what
+it says. The rules and the formulas are in [PORTFOLIO.md](PORTFOLIO.md).
+
+```jsonc
+{"name":"Main","currency":"USD","benchmark":"TVC:SPX",
+ "cash":"auto",          // on, off, or auto: counted once a deposit or a withdrawal is entered
+ "riskFree":0,           // percent a year, for the Sharpe ratio
+ "skip":["split:US:AAPL:2020-08-31"], // offers that are not wanted
+ "txs":[{"id":"t…","seq":5,"date":"2025-03-14","type":"buy","symbol":"US:AAPL","qty":"10","price":"172.35","fee":"1","note":"…"}]}
+```
+
+| Type | Needs | May have |
+|---|---|---|
+| `buy` `sell` `short` `cover` | `symbol qty price` | `fee`, `currency` (where nobody knows that of the symbol), `rate` |
+| `deposit` `withdrawal` | `amount` | `currency rate` |
+| `dividend` | `symbol amount` (of all shares, before tax) | `fee` (the tax), `currency rate` |
+| `fee` | `amount` | `symbol currency rate` |
+| `split` | `symbol ratio` (`"4:1"`: four new for one old) | |
+
+Numbers are texts of at most 15 digits and 10 decimals, without a sign. A `rate` is what one unit of the currency was in that of the portfolio;
+without one that of the day's pair counts. 10,000 transactions and 200 symbols at most.
+
+| Route | |
+|---|---|
+| `GET /api/portfolios/{id}/report` | everything the page shows: `Report` in `server/internal/portfolio/report.go`. 404 for none, 400 for a document that is no portfolio |
+| `POST /api/portfolios/check` | `{"data":portfolio}` → `{"problems":[…],"more":0}`: what is wrong with the transactions by themselves, 300 at most, and how many more there are. Stores nothing and asks no source |
+
+- The report waits up to 8 s for prices. What has not come is in `pending`, and the next question finds it; `failed` did not come at all.
+- `problems`: `{"tx","code","counted":"all|part|none","held"?,"close"?}` with the codes `unreadable symbol date number future too_many too_many_symbols
+  too_much nothing_held no_rate price_far`.
+- `gaps`: days something was held that had no price, with the price that stood in: `{"symbol","from","to","why":"before|gap|after|none","used":"close|trade","price","of"}`.
+- `offers`: splits and dividends that are known and not entered: `{"key","kind","symbol","date","held","short","ratio"?,"amount"?,"each"?,"currency"?,"paid"?}`.
+  They count for nothing until the owner takes them over.
+- `spans[].return`, `yearly`, `money`, … are fractions; null where there is no such figure.
+
 ## Backup
 
 What the user has made, as one JSON file, and such a file put back (`server/internal/backup`).
 
 | Request | |
 |---|---|
-| `GET /api/backup?parts=layouts,notes&webhooks=1` | the file. `parts`: `settings watchlists layouts alerts scripts templates notes`, all when left out |
+| `GET /api/backup?parts=layouts,notes&webhooks=1` | the file. `parts`: `settings watchlists layouts alerts scripts templates notes portfolios`, all when left out |
 | `GET /api/backup?layout={id}` | a file with this layout, its drawings, the pictures in them and the own scripts on its charts |
 | `POST /api/backup/files` | **201** `{"id","piece":1048576,"max"}`: begins to send a file. One at a time; it goes after its import, or after an hour |
 | `PUT /api/backup/files/{id}?at=0` | the piece of the file (raw bytes, `piece` at most) that begins at this byte → `{"size"}`. The last one may be sent twice; 409 when one is missing |
@@ -894,7 +1133,7 @@ What the user has made, as one JSON file, and such a file put back (`server/inte
 |---|---|
 | `{"type":"sub_chart","chart":"c1","symbol":"US:AAPL","tf":"5m","session":"eth","adj"?}` | what chart `c1` shows, instead of what it showed. Its indicators stay and are sent anew for the new series |
 | `{"type":"unsub_chart","chart":"c1"}` | the chart is gone, and its indicators with it |
-| `{"type":"sub_indicators","chart":"c1","indicators":[…]}` | **all** indicators of the chart, instead of the ones before; `[]` for none. May come before `sub_chart` |
+| `{"type":"sub_indicators","chart":"c1","indicators":[…]}` | **all** indicators of the chart, instead of the ones before; `[]` for none. At most 10,000 objects, lists and commas, and 60,000 and 4 MB for all charts of a connection: an `error` says so, and the ones before stay. May come before `sub_chart` |
 | `{"type":"sub_quotes","symbols":["US:AAPL"]}` | all symbols the tab wants quotes of, 200 at most; `[]` for none |
 | `{"type":"sub_depth","symbol":"BTCUSDT","step":2}` | the order book of one symbol, in rows of `step`, instead of the one before; `"symbol":""` for none |
 | `{"type":"ping"}` | answered by `{"type":"pong"}` |

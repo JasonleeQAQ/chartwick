@@ -5,6 +5,32 @@
   --yld-4: #00897b;
 }
 
+.yld [hidden] {
+  display: none;
+}
+
+.yld-bar {
+  padding-bottom: 0;
+}
+
+.yld-bar .field {
+  width: auto;
+  height: 28px;
+}
+
+.yld-notes {
+  margin-top: 12px;
+}
+
+.yld-notes p {
+  margin: 0 0 4px;
+  line-height: 1.5;
+}
+
+.yld-notes a {
+  color: var(--accent-text);
+}
+
 .yld-scroll {
   flex: 1 1 auto;
   overflow: auto;
@@ -162,6 +188,10 @@
 }
 
 @media (max-width: 640px) {
+  .yld .mk-markets {
+    order: 0;
+  }
+
   .yld-scroll {
     padding: 8px 8px 16px;
   }

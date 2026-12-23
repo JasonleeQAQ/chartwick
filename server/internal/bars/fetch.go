@@ -2,6 +2,7 @@ package bars
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sort"
 	"time"
@@ -238,7 +239,8 @@ func (s *Store) extend(ctx context.Context, e *cacheEntry, need int) error {
 func (s *Store) windowTo(ctx context.Context, key cacheKey, q Query) (Result, error) {
 	key.window = true
 	w := s.loadEntry(key)
-	if w == nil || len(w.bars) == 0 || q.To > w.to || q.To < w.bars[0].T-1 {
+	// A window that is full cannot grow: another begins where it ends.
+	if w == nil || len(w.bars) == 0 || q.To > w.to || q.To < w.bars[0].T-1 || q.To < w.bars[0].T && len(w.bars) >= maxEntryBars {
 		ask := max(q.Limit, DefaultLimit)
 		got, err := s.prov.Klines(ctx, key.symbol, key.interval, q.To, ask)
 		if err != nil {
@@ -276,14 +278,19 @@ func (s *Store) windowFrom(ctx context.Context, key cacheKey, q Query, now, size
 		limitT = min(q.To, now)
 	}
 	density := provider.Density(key.symbol, key.interval)
-	for range 12 {
+	for range 16 {
 		need := q.Limit - (len(w.bars) - w.count(q.From-1))
 		if need <= 0 || w.to >= limitT {
 			break
 		}
 		step := max(int64(float64(need)*float64(size)/density), 4*size)
 		to := min(w.to+step, limitT)
-		if err := s.fill(ctx, w, to, density, size); err != nil {
+		err := s.fill(ctx, w, to, density, size)
+		if errors.Is(err, errCrowded) && density < 1 { // a market that began meanwhile: look less far
+			density = min(4*density, 1)
+			continue
+		}
+		if err != nil {
 			if len(w.bars) > w.count(q.From-1) {
 				break
 			}
@@ -304,11 +311,19 @@ func (s *Store) windowFrom(ctx context.Context, key cacheKey, q Query, now, size
 	return r, nil
 }
 
-// fill adds every bar after w.to up to to.
+// errCrowded is more bars than there can be, or than are kept.
+var errCrowded = errors.New("the source gave more bars than fit in that time")
+
+// fill adds every bar after w.to up to to, or none: a source whose bars lie too
+// close together would keep it reading for ever.
 func (s *Store) fill(ctx context.Context, w *cacheEntry, to int64, density float64, size int64) error {
 	ask := min(max(int(float64(to-w.to)/float64(size)*density*1.1)+10, 50), 5000)
 	var add []provider.Bar
-	for end := to; end > w.to; {
+	pages := 2*int((to-w.to)/size)/ask + 4 // the last bar of a day may be a short one
+	for end := to; end > w.to; pages-- {
+		if pages == 0 || len(add) > maxEntryBars {
+			return errCrowded
+		}
 		got, err := s.prov.Klines(ctx, w.key.symbol, w.key.interval, end, ask)
 		if err != nil {
 			return err

@@ -94,6 +94,12 @@ export async function openPage(t, { viewport = DESKTOP, touch = false, theme, la
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
   let changed = false;
+  const open = (page.inFlight = new Map());
+  page.on('request', (r) => open.set(r, Date.now()));
+  for (const end of ['requestfinished', 'requestfailed']) page.on(end, (r) => open.delete(r));
+  page.on('response', async (r) => {
+    if (r.status() === 400 && r.request().method() !== 'GET') console.log(`    refused: ${r.request().method()} ${new URL(r.url()).pathname} ${await r.text().catch(() => '')}`);
+  });
   page.on('requestfailed', (r) => {
     const why = r.failure()?.errorText;
     if (why === 'net::ERR_NETWORK_CHANGED') changed = true;
@@ -125,7 +131,8 @@ export async function openPage(t, { viewport = DESKTOP, touch = false, theme, la
     console.log('    the network changed while the page was loading: once more');
   }
   if (theme === 'light') {
-    await page.evaluate(() => window.__chartwick.commands.run('app.theme'));
+    // The command turns it over; an earlier page may have left it light.
+    if (!(await page.$(':root[data-theme="light"]'))) await page.evaluate(() => window.__chartwick.commands.run('app.theme'));
     await page.waitForSelector(':root[data-theme="light"]');
   }
   t.pages.push(context);
@@ -158,6 +165,7 @@ export async function ready(page) {
 
 export class Test {
   problems = [];
+  stacks = 0;
   pages = [];
   /** Console errors a spec provokes on purpose */
   expected = [];
@@ -174,9 +182,9 @@ export class Test {
 
   open = (opts) => openPage(this, opts);
 
-  async shot(page, name) {
+  async shot(page, name, clip) {
     const file = join(this.out, `${String(++this.shots).padStart(2, '0')}-${name}.png`);
-    await page.screenshot({ path: file });
+    await page.screenshot({ path: file, clip });
     return file;
   }
 
@@ -204,6 +212,14 @@ export class Test {
       this.problems.push(`step "${name}": ${err.message ?? err}`);
       console.log(`  ✗ ${name}: ${err.message ?? err}`);
       for (const c of this.pages) for (const p of c.pages()) {
+        const late = [...(p.inFlight ?? [])].filter(([, at]) => Date.now() - at > 2000).map(([r, at]) => `${new URL(r.url()).pathname} ${Date.now() - at} ms`);
+        if (late.length > 0) {
+          console.log(`    not answered yet: ${late.slice(0, 12).join(', ')}`);
+          const from = this.server.log().length;
+          process.kill(this.server.pid, 'SIGUSR1');
+          await new Promise((r) => setTimeout(r, 500));
+          writeFileSync(`${this.out}/server-stacks-${++this.stacks}.txt`, `${late.join('\n')}\n${this.server.log().slice(from)}`);
+        }
         await this.shot(p, 'failed').catch(() => undefined);
         for (let i = 0; i < 4; i++) await p.keyboard.press('Escape').catch(() => undefined);
       }

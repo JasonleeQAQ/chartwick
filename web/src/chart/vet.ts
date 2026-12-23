@@ -27,6 +27,7 @@ const tf: Test = (v) => typeof v === 'string' && parseInterval(v) !== null;
 const pane: Test = (v) => typeof v === 'string' && /^(main$|(ind|cmp):.)/.test(v);
 const lineStyle = oneOf('solid', 'dashed', 'dotted');
 const seconds = num(0, 1e10);
+const axis: Test = (v) => typeof v === 'string' && /^((left|right)[2-4])?$/.test(v);
 
 const scale = { auto: bool, mode: oneOf('normal', 'percent', 'indexed', 'log'), invert: bool, ratio: num(1e-12, 1e12) };
 
@@ -36,6 +37,7 @@ const INDICATOR: Shape = {
   visible: bool,
   pane,
   scale: oneOf('pane', 'second', 'none'),
+  axis,
   layer: oneOf(-1, 1),
   intervals: { from: tf, to: tf },
   spans: { '*': (v) => v === false || (isObj(v) && num(0, 1e4)(v.from) && num(0, 1e4)(v.to)) },
@@ -61,6 +63,7 @@ const COMPARE: Shape = {
   visible: bool,
   pane,
   scale: oneOf('same', 'second', 'none'),
+  axis,
   only: { from: seconds, to: seconds },
 };
 

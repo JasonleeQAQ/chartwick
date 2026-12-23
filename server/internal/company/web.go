@@ -12,6 +12,8 @@ import (
 	"time"
 	"unicode"
 
+	"chartwick/internal/fetch"
+	"chartwick/internal/large"
 	"chartwick/internal/provider"
 )
 
@@ -24,6 +26,9 @@ const (
 	maxCoins   = 512 << 10 // 250 have some 200 KB
 	maxFilings = 8 << 20   // a year of a bank's are 5 MB
 	maxFacts   = 40 << 20  // read as a stream; a large bank's are 8 MB
+	maxReport  = 40 << 20  // the figures of one report, as a stream too; a large bank's are 15 MB
+	maxContact = 100
+	maxLabels  = 20 << 20
 )
 
 // Web asks public pages: the SEC for reports, Eastmoney and Wikipedia for
@@ -31,7 +36,9 @@ const (
 type Web struct {
 	HTTP *http.Client
 	// Base addresses, for tests
-	SEC, Eastmoney, Wikipedia, WikipediaZh, CoinGecko, Google, Yahoo string
+	SEC, Archives, Eastmoney, Wikipedia, WikipediaZh, CoinGecko, Google, Yahoo string
+
+	contact string // personal: for the SEC's archives, and for no log
 
 	mu    sync.Mutex
 	hosts map[string]*host
@@ -45,29 +52,58 @@ type host struct {
 	until time.Time // left alone until then, after it refused
 	pause time.Duration
 	rest  time.Duration
+	// strict is a host that is asked for many files: whatever is no answer is a
+	// refusal, and each one after another makes the rest twice as long.
+	strict  bool
+	refused int
+}
+
+const longestRest = 24 * time.Hour
+
+// refuse leaves the host alone for a while.
+func (h *host) refuse() {
+	rest := h.rest
+	if h.strict {
+		rest = min(rest<<min(h.refused, 5), longestRest)
+	}
+	h.refused++
+	h.until = time.Now().Add(rest)
 }
 
 var (
 	errNotFound = errors.New("not found")
-	errResting  = errors.New("refused lately")
+	errResting  = fmt.Errorf("%w lately", ErrRefused)
 )
 
 // NewWeb is the real source.
 func NewWeb() *Web {
 	return &Web{
-		HTTP: &http.Client{Transport: provider.NewSteady(http.DefaultTransport.(*http.Transport).Clone(), stuck), Timeout: timeout, CheckRedirect: sameSite},
-		SEC:  "https://data.sec.gov", Eastmoney: "https://datacenter.eastmoney.com",
+		HTTP: &http.Client{Transport: provider.NewSteady(http.DefaultTransport.(*http.Transport).Clone(), stuck), Timeout: timeout, CheckRedirect: fetch.SameHost},
+		SEC:  "https://data.sec.gov", Archives: archives, Eastmoney: "https://datacenter.eastmoney.com",
 		Wikipedia: "https://en.wikipedia.org", WikipediaZh: "https://zh.wikipedia.org", CoinGecko: "https://api.coingecko.com",
 		Google: "https://news.google.com", Yahoo: "https://feeds.finance.yahoo.com",
 	}
 }
 
-// sameSite follows a redirect within a host only: the hosts are fixed.
-func sameSite(req *http.Request, via []*http.Request) error {
-	if len(via) >= 4 || req.URL.Host != via[0].URL.Host || req.URL.Scheme != via[0].URL.Scheme {
-		return errors.New("redirect to another host")
+// SetContact names whom the SEC may write to about this program's requests for
+// files of reports, which it asks for. Without one they are not asked for. The
+// error does not repeat what was given: it is personal.
+func (w *Web) SetContact(contact string) error {
+	contact = strings.Trim(contact, " ")
+	if len(contact) > maxContact || strings.ContainsFunc(contact, func(r rune) bool { return r < ' ' || r > '~' }) {
+		return fmt.Errorf("the contact for the SEC must be printable ASCII in one line, %d characters at most", maxContact)
 	}
+	w.contact = contact
 	return nil
+}
+
+// agent is what the program calls itself at a host. The contact is for the
+// one that asks for it and for no other.
+func (w *Web) agent(base string) string {
+	if base == w.Archives && w.contact != "" {
+		return userAgent + " " + w.contact
+	}
+	return userAgent
 }
 
 func (w *Web) host(address string) *host {
@@ -86,6 +122,8 @@ func (w *Web) host(address string) *host {
 			h.pause, h.rest = 12*time.Second, 10*time.Minute
 		case w.Google: // refuses now and then, and not for long
 			h.pause, h.rest = 2*time.Second, 10*time.Minute
+		case w.Archives:
+			h.pause, h.strict = 1500*time.Millisecond, true
 		}
 		if strings.HasPrefix(address, "http://127.0.0.1") { // a test's
 			h.pause = 0
@@ -119,10 +157,12 @@ func (w *Web) get(ctx context.Context, base, path string, most int64, read func(
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", userAgent)
+	req.Header.Set("User-Agent", w.agent(base))
 	resp, err := w.HTTP.Do(req)
 	if err != nil {
-		if ctx.Err() == nil {
+		if ctx.Err() == nil && h.strict {
+			h.refuse()
+		} else if ctx.Err() == nil {
 			h.until = time.Now().Add(h.rest / 4)
 		}
 		return fmt.Errorf("%s: %w", name, errors.Unwrap(err)) // without the address, which has the symbol
@@ -131,11 +171,19 @@ func (w *Web) get(ctx context.Context, base, path string, most int64, read func(
 	switch s := resp.StatusCode; {
 	case s == http.StatusNotFound:
 		return fmt.Errorf("%s: %w", name, errNotFound)
-	case s == http.StatusForbidden || s == http.StatusTooManyRequests:
-		h.until = time.Now().Add(h.rest)
-		fallthrough
+	case s == http.StatusForbidden || s == http.StatusTooManyRequests || s != http.StatusOK && h.strict:
+		h.refuse()
+		return fmt.Errorf("%s: status %d, %w", name, s, ErrRefused)
 	case s != http.StatusOK:
 		return fmt.Errorf("%s: status %d", name, s)
+	}
+	h.refused = 0
+	if most > maxReply {
+		done, err := large.Turn(ctx)
+		if err != nil {
+			return err
+		}
+		defer done()
 	}
 	body := &limited{r: resp.Body, left: most}
 	if err := read(body); err != nil {

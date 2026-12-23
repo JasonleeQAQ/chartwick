@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // StockBatch is how many stocks one request of StockQuotes may ask for: 200
@@ -21,6 +22,10 @@ type StockQuote struct {
 	Cap                          float64 // of the whole company, all its classes
 	PE                           float64 // by the source's own earnings, which are at times of another currency or year
 	At                           int64   // the last regular trade, Unix ms
+	// The last trade after that one, outside the regular hours, and what was
+	// traded in those hours. The night keeps the evening's.
+	ExtPrice, ExtVolume float64 `json:",omitempty"`
+	ExtAt               int64   `json:",omitempty"` // Unix ms
 }
 
 // ErrNoStocks is StockQuotes' error for an answer without a single quote: a
@@ -79,6 +84,12 @@ func (b Backup) stockQuote(id string, f []string) (StockQuote, bool) {
 	}
 	if at, ok := sinaUSTime(f[25], b.time()); ok {
 		q.At = at.UnixMilli()
+	}
+	if at, ok := sinaUSTime(f[24], b.time()); ok && at.UnixMilli() >= q.At && !at.After(b.time().Add(2*time.Minute)) && backupNum(f[21]) > 0 {
+		q.ExtPrice, q.ExtAt = backupNum(f[21]), at.UnixMilli()
+		if len(f) > 27 {
+			q.ExtVolume = backupNum(f[27])
+		}
 	}
 	return q, true
 }

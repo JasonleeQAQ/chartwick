@@ -1,8 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Emitter } from '../core/events';
 import type { BarsResponse, WSBarMsg } from '../net/types';
 import type { ChartController } from './controller';
-import { BarLoader, viewStart, type MarketApi } from './loader';
+import { BarLoader, LATE_MS, viewStart, type MarketApi } from './loader';
 
 describe('where a view begins', () => {
   it('inside the history: as asked', () => {
@@ -29,7 +29,7 @@ describe('while the bars of another symbol are on their way', () => {
     const c = {
       id: 'c', symbol: 'US:B', tf: '1D', session: undefined, adj: undefined, replay: null, info: null, data,
       events: new Emitter<Record<string, unknown>>(),
-      adopt: (symbol: string) => (c.symbol = symbol), quietly: (f: () => void) => f(), showLatest: vi.fn(), setInfo: vi.fn(),
+      adopt: (symbol: string) => (c.symbol = symbol), quietly: (f: () => void) => f(), showLatest: vi.fn(), setInfo: vi.fn(), blank: vi.fn(),
     };
     const api = {
       onBar: (f: typeof live) => ((live = f), () => undefined),
@@ -57,6 +57,58 @@ describe('while the bars of another symbol are on their way', () => {
     expect(data.applyLive).toHaveBeenCalledOnce();
     c.symbol = 'US:C';
     expect(loader.stale).toBe(true);
+  });
+
+  describe('that take a while', () => {
+    afterEach(() => vi.useRealTimers());
+    const slow = () => {
+      vi.useFakeTimers();
+      const s = setup();
+      const late: unknown[] = [];
+      s.c.events.on('late', (on) => late.push(on));
+      return { ...s, late };
+    };
+
+    it('takes the old ones away, and nothing when they come at once', async () => {
+      const { c, loader, reply, late } = slow();
+      let done = loader.load({});
+      await vi.advanceTimersByTimeAsync(LATE_MS - 1);
+      reply('US:B');
+      await done;
+      await vi.advanceTimersByTimeAsync(LATE_MS * 2);
+      expect([c.blank.mock.calls.length, late]).toEqual([0, []]);
+      c.symbol = 'US:C';
+      done = loader.load({});
+      await vi.advanceTimersByTimeAsync(LATE_MS);
+      expect([c.blank.mock.calls.length, late, loader.late]).toEqual([1, [true], true]);
+      reply('US:C');
+      await done;
+      expect([late, loader.late, loader.busy]).toEqual([[true, false], false, false]);
+    });
+
+    it('leaves those of another interval of the symbol', async () => {
+      const { c, loader, reply, late } = slow();
+      let done = loader.load({});
+      reply('US:B');
+      await done;
+      done = loader.load({});
+      await vi.advanceTimersByTimeAsync(LATE_MS);
+      expect([c.blank.mock.calls.length, late, loader.stale]).toEqual([0, [true], false]);
+      reply('US:B');
+      await done;
+      expect(late).toEqual([true, false]);
+    });
+
+    it('does not wait anew with every symbol somebody passes', async () => {
+      const { c, loader, late } = slow();
+      for (const symbol of ['US:C', 'US:D', 'US:E', 'US:F']) {
+        c.symbol = symbol;
+        void loader.load({});
+        await vi.advanceTimersByTimeAsync(LATE_MS / 3);
+      }
+      expect([c.blank.mock.calls.length > 0, late[0]]).toEqual([true, true]);
+      loader.destroy();
+    });
   });
 
   it('the name the server gives it is no other symbol', async () => {

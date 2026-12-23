@@ -23,7 +23,7 @@ func TestParseTickersDropsDeadMarkets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0] != (Ticker{Symbol: "BTCUSDT", Open: 80000, Last: 80800, QuoteVolume: 808000.5}) {
+	if len(got) != 1 || got[0] != (Ticker{Symbol: "BTCUSDT", Open: 80000, Last: 80800, QuoteVolume: 808000.5, High: 81000, Low: 79000}) {
 		t.Fatalf("got %+v", got)
 	}
 	if c := got[0].Change(); c < 0.00999 || c > 0.01001 {

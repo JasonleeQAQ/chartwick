@@ -119,3 +119,39 @@ export function inUnit(symbol: string, unit: string): string | null {
   const m = p && measureOf(p.base);
   return m && unit in m.sizes ? join({ ...p, factor: m.sizes[unit] / m.sizes[m.own] }) : null;
 }
+
+/** Of a price shown in another currency or by another unit. */
+export interface Converted {
+  /** Whose prices they are */
+  market: string;
+  /** Pairs the way there goes by, as symbols */
+  pairs: string[];
+  /** `JPY`, `CNH/g`, or `g` where only the unit is another */
+  text: string;
+  /** What a price of the market is multiplied by, with the prices the pairs have now; null while one is not known */
+  rate(price: (pair: string) => number | undefined): number | null;
+}
+
+/** What a symbol converts, and to what; null for one that is as traded, or an expression of another kind. */
+export function converted(symbol: string): Converted | null {
+  const p = /[*/]/.test(symbol) ? split(symbol) : null;
+  const units = p && unitsOf(symbol);
+  const unit = units && units.now !== units.own ? units.now : '';
+  if (!p || (p.rates.length === 0 && !unit) || (!unit && !near(p.factor, 1))) return null;
+  const last = p.rates.at(-1);
+  const currency = !last ? '' : last.op === '*' ? last.pair.slice(3) : last.pair.slice(0, 3);
+  return {
+    market: p.base,
+    pairs: p.rates.map((r) => `FX:${r.pair}`),
+    text: [currency, unit && shortUnit(unit)].filter(Boolean).join('/'),
+    rate: (price) =>
+      p.rates.reduce<number | null>((sum, r) => {
+        const at = price(`FX:${r.pair}`);
+        return sum === null || !at ? null : r.op === '*' ? sum * at : sum / at;
+      }, p.factor),
+  };
+}
+
+const UNIT: Record<string, string> = { ozt: 'oz', t: 't', l: 'L', m3: 'm³' };
+/** A unit as it is written behind a price */
+export const shortUnit = (unit: string): string => UNIT[unit] ?? unit;

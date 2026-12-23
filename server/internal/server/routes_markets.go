@@ -26,7 +26,18 @@ func (s *Server) handleStocks(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 		return
 	}
+	if name := r.URL.Query().Get("market"); name != "" && name != "us" {
+		if !markets.IsAbroad(name) {
+			writeError(w, http.StatusBadRequest, "unknown market")
+			return
+		}
+		s.answerRows(w, r, name)
+		return
+	}
 	q, err := s.stockQuery(r.URL.Query())
+	if err == nil && q.AbroadOnly() {
+		err = errors.New("unknown column")
+	}
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -35,10 +46,13 @@ func (s *Server) handleStocks(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, s.deps.Markets.Stocks(r.Context(), q))
 }
 
-const mostConditions = 40
+const (
+	mostConditions = 40
+	mostColumns    = 160 // some more than there are
+)
 
 // stockQuery reads what is asked for. A condition is "column:from:to", an end
-// that is left out is open.
+// that is left out is open, or "column:op:right", see markets.Compare.
 func (s *Server) stockQuery(v url.Values) (markets.Query, error) {
 	q := markets.Query{Text: v.Get("q"), Sort: v.Get("sort"), Up: v.Get("dir") == "asc", OneClass: v.Get("classes") == "one", Limit: 100}
 	if len(q.Text) > 100 || len(v["f"]) > mostConditions {
@@ -53,11 +67,16 @@ func (s *Server) stockQuery(v url.Values) (markets.Query, error) {
 		}
 		return strings.Split(v.Get(key), ",")
 	}
-	q.Sectors, q.Index, q.Cols = list("sector"), list("index"), list("cols")
-	if len(q.Cols) > mostConditions || slices.ContainsFunc(q.Cols, func(id string) bool { return !markets.IsTechnical(id) }) {
+	q.Sectors, q.Index, q.Cols, q.Venues = list("sector"), list("index"), list("cols"), list("venue")
+	q.Countries = list("country")
+	q.Industries = v["industry"] // their names have commas
+	q.ByIndustry = v.Get("by") == "industry"
+	if len(q.Cols) > mostColumns || slices.ContainsFunc(q.Cols, func(id string) bool {
+		return !markets.IsTechnical(id) && !markets.IsFundamental(id) && !markets.IsExtended(id)
+	}) {
 		return q, errors.New("unknown column")
 	}
-	if len(q.Sectors) > mostConditions || len(q.Index) > mostConditions {
+	if len(q.Sectors) > mostConditions || len(q.Index) > mostConditions || len(q.Venues) > mostConditions || len(q.Countries) > mostConditions || len(q.Industries) > mostConditions {
 		return q, errors.New("too long")
 	}
 	for key, into := range map[string]*int{"offset": &q.Offset, "limit": &q.Limit} {
@@ -77,8 +96,21 @@ func (s *Server) stockQuery(v url.Values) (markets.Query, error) {
 		}
 		q.Only = append([]string{}, only...)
 	}
+	if symbols := list("symbols"); len(symbols) > 100 {
+		return q, errors.New("too long")
+	} else if symbols != nil {
+		q.Only = symbols
+	}
 	for _, text := range v["f"] {
 		part := strings.Split(text, ":")
+		if len(part) > 1 && part[1] != "" && strings.Trim(part[1], "abcdefghijklmnopqrstuvwxyz") == "" {
+			c, err := markets.ParseCompare(part)
+			if err != nil {
+				return q, err
+			}
+			q.Compare = append(q.Compare, c)
+			continue
+		}
 		if len(part) != 3 || !markets.IsNumber(part[0]) {
 			return q, errors.New("bad condition")
 		}
@@ -94,6 +126,9 @@ func (s *Server) stockQuery(v url.Values) (markets.Query, error) {
 			*into = n
 		}
 		q.Where = append(q.Where, w)
+	}
+	if q.Lengths() > markets.LinesMost {
+		return q, errors.New("too many lengths")
 	}
 	return q, nil
 }

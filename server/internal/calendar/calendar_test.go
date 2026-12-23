@@ -19,6 +19,8 @@ type scripted struct {
 	list      []Event
 	week      []Event
 	dividends []Dividend
+	pages     chan []Dividend // of the dividends, until it is closed
+	breaks    bool            // after the pages
 	fails     bool
 	asked     []string
 }
@@ -46,7 +48,18 @@ func (s *scripted) ThisWeek(context.Context) ([]Event, error) {
 	return s.week, nil
 }
 
-func (s *scripted) Dividends(_ context.Context, from string) ([]Dividend, error) {
+func (s *scripted) Dividends(ctx context.Context, from string, part func([]Dividend)) ([]Dividend, error) {
+	if s.pages != nil {
+		var all []Dividend
+		for p := range s.pages {
+			all = append(all, p...)
+			part(all)
+		}
+		if s.breaks {
+			return nil, errors.New("page 3: no answer")
+		}
+		return all, ctx.Err()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.asked = append(s.asked, "dividends "+from)
@@ -236,7 +249,7 @@ func TestDividendsAreKept(t *testing.T) {
 	dir := t.TempDir()
 	s := open(t, src, c, dir)
 	ctx := context.Background()
-	if got := s.Dividends(ctx); len(got.List) != 1 || got.AsOf != c.now().Unix() {
+	if got := s.Dividends(ctx, "2026-12-14"); len(got.List) != 1 || got.AsOf != c.now().Unix() {
 		t.Fatalf("%+v", got)
 	}
 	if asked := src.took(); !slices.Equal(asked, []string{"dividends 2026-12-09"}) {
@@ -244,18 +257,45 @@ func TestDividendsAreKept(t *testing.T) {
 	}
 	src.dividends = []Dividend{{Symbol: "US:PEP", Ex: "2026-12-30"}}
 	c.add(12 * 24 * time.Hour)
-	s.Dividends(ctx)
+	s.Dividends(ctx, "2026-12-14")
 	settle(s)
-	if got := s.Dividends(ctx); len(got.List) != 2 || got.List[0].Symbol != "US:KO" {
+	if got := s.Dividends(ctx, "2026-12-14"); len(got.List) != 2 || got.List[0].Symbol != "US:KO" {
 		t.Errorf("an older one is gone: %+v", got)
 	}
 	src.fails = true
 	c.add(13 * time.Hour)
 	s = open(t, src, c, dir)
-	s.Dividends(ctx)
+	s.Dividends(ctx, "2026-12-14")
 	settle(s)
-	if got := s.Dividends(ctx); len(got.List) != 2 || got.State.State != "unavailable" {
+	if got := s.Dividends(ctx, "2026-12-14"); len(got.List) != 2 || got.State.State != "unavailable" {
 		t.Errorf("%+v", got)
+	}
+}
+
+func TestDividendsComeByAndBy(t *testing.T) {
+	c := &clock{t: time.Unix(at("2026-12-16", "12:00"), 0)}
+	src := &scripted{pages: make(chan []Dividend)}
+	s := open(t, src, c, t.TempDir())
+	ctx := context.Background()
+	replies := make(chan DividendsReply)
+	go func() { replies <- s.Dividends(ctx, "2026-12-14") }()
+	src.pages <- []Dividend{{Symbol: "US:KO", Ex: "2026-12-10"}}
+	select {
+	case got := <-replies:
+		t.Fatalf("answered before there was one of the day: %+v", got)
+	case <-time.After(20 * time.Millisecond):
+	}
+	src.pages <- []Dividend{{Symbol: "US:PEP", Ex: "2026-12-15"}}
+	if got := <-replies; len(got.List) != 2 || !got.More || got.AsOf == 0 {
+		t.Errorf("so far %+v", got)
+	}
+	if got := s.Dividends(ctx, "2026-12-10"); len(got.List) != 2 || !got.More {
+		t.Errorf("a day that is there already waits: %+v", got)
+	}
+	close(src.pages)
+	settle(s)
+	if got := s.Dividends(ctx, "2026-12-14"); len(got.List) != 2 || got.More {
+		t.Errorf("in the end %+v", got)
 	}
 }
 
@@ -360,5 +400,24 @@ func TestGuess(t *testing.T) {
 		if got := guess(x.past); got != x.want {
 			t.Errorf("%v: %s, want %s", x.past, got, x.want)
 		}
+	}
+}
+
+// What came before the source broke off is not all there is.
+func TestDividendsThatBreakOff(t *testing.T) {
+	c := &clock{t: time.Unix(at("2026-12-16", "12:00"), 0)}
+	src := &scripted{pages: make(chan []Dividend), breaks: true}
+	s := open(t, src, c, t.TempDir())
+	ctx := context.Background()
+	replies := make(chan DividendsReply)
+	go func() { replies <- s.Dividends(ctx, "2026-12-14") }()
+	src.pages <- []Dividend{{Symbol: "US:PEP", Ex: "2026-12-15"}}
+	if got := <-replies; len(got.List) != 1 || !got.More {
+		t.Errorf("so far %+v", got)
+	}
+	close(src.pages)
+	settle(s)
+	if got := s.Dividends(ctx, "2026-12-14"); len(got.List) != 0 || got.AsOf != 0 || got.State.State != "unavailable" {
+		t.Errorf("after it broke off %+v", got)
 	}
 }

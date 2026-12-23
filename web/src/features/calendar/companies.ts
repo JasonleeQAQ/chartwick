@@ -18,6 +18,18 @@ import { dateText, dayText, monthText } from './week';
 const number = (v: number | undefined): string => (v === undefined ? '—' : perShare(v));
 const surprise = (e: CorporateEvent): string => (e.surprise === undefined ? '—' : `${e.surprise > 0 ? '+' : ''}${e.surprise.toFixed(2)}%`);
 
+const newYork = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit' });
+
+/** When the results were filed, as the time in New York and what that says about the hours of the market. */
+export const filedText = (at: number): { time: string; when: 'before' | 'during' | 'after' } => {
+  const time = newYork.format(at * 1000);
+  return { time, when: time < '09:30' ? 'before' : time < '16:00' ? 'during' : 'after' };
+};
+const filedTag = (at: number): HTMLElement => {
+  const { time, when } = filedText(at);
+  return h('em', { class: 'cal-guess filed', tip: t(`cal.filed.${when}`, { time }) }, time);
+};
+
 export type Coming = NonNullable<CompanyRow['next']> & { symbol: string };
 export type Past = CorporateEvent & { symbol: string };
 
@@ -118,6 +130,7 @@ export function createCompanies(f: Frame, of: 'reports' | 'splits'): Sheet {
             [['period', e.period ?? '—'], ['eps', number(e.eps)], ['epsForecast', number(e.forecast)], ['surprise', surprise(e), e.surprise ? (e.surprise > 0 ? 'up' : 'down') : ''], ['cap', capOf(e.symbol)]],
             { text: [e.date, e.period, `${t('cal.col.eps')} ${number(e.eps)}`, e.forecast !== undefined && `${t('cal.col.epsForecast')} ${number(e.forecast)}`].filter(Boolean).join(' · ') },
             dateText(e.date),
+            e.filedAt ? filedTag(e.filedAt) : undefined,
           ),
         ),
       ]),

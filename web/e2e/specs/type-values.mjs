@@ -263,6 +263,7 @@ export default async function (t) {
 
   await t.step('the menu of types: groups, favourites in the top bar', async () => {
     await page.click('[data-open="types"]');
+    await page.waitForSelector('.menu-pop [data-item^="chart.type."]');
     const groups = await page.evaluate(() => {
       const out = [[]];
       for (const el of document.querySelectorAll('.menu-pop .menu-sep, .menu-pop [data-item^="chart.type."]')) {

@@ -71,7 +71,7 @@ type Config struct {
 	// Late is how late the source has a series that its bars come from now. It
 	// is asked with every run and must not wait for anyone; nil for the delay
 	// the symbol's usual source has.
-	Late func(symbol, interval string) time.Duration
+	Late func(symbol, interval string) provider.Lateness
 }
 
 // DerivSource has data of exchanges that scripts ask for as symbols, as

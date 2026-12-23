@@ -110,13 +110,14 @@ func (s *Steady) RoundTrip(req *http.Request) (*http.Response, error) {
 		if len(tries) == steadyTries || ctx.Err() != nil {
 			return false
 		}
-		if via := s.of(host); !slices.ContainsFunc(tries, func(t *try) bool { return t.via == via }) {
-			start(via) // it has proved better for another request meanwhile
-			return true
-		}
 		// A source that is only slow is not asked threefold for everything at
 		// once: the others wait for what these find.
-		if !searching && !s.search(host) {
+		better, may := s.search(host, tries, searching)
+		if better != nil {
+			start(better) // it has proved better for another request meanwhile
+			return true
+		}
+		if !may {
 			return false
 		}
 		searching = true
@@ -219,14 +220,28 @@ func (s *Steady) of(host string) *http.Transport {
 	return s.base
 }
 
-func (s *Steady) search(host string) bool {
+// search is what to ask over after tries: the transport in use for a host if
+// none of them had it, or else whether the caller may look for a better one.
+// Who does not look already counts from then on. It is one step: whoever finds
+// one keeps it before the next may search, and that one then sees it.
+func (s *Steady) search(host string, tries []*try, already bool) (better *http.Transport, may bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	now := s.base
+	if t := s.own[host]; t != nil {
+		now = t
+	}
+	if !slices.ContainsFunc(tries, func(t *try) bool { return t.via == now }) {
+		return now, false
+	}
+	if already {
+		return nil, true
+	}
 	if s.busy[host] == steadyAtOnce {
-		return false
+		return nil, false
 	}
 	s.busy[host]++
-	return true
+	return nil, true
 }
 
 func (s *Steady) searched(host string) {

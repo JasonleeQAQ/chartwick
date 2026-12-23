@@ -15,6 +15,7 @@ import './details.css';
 import './large.css';
 import './messages';
 import './statement-messages';
+import { segmentsOffer } from './offer';
 import { Room } from './room';
 import { detailSettings, type BlockId } from './settings';
 
@@ -82,6 +83,7 @@ export function openLarge(symbol: string, first: BlockId): void {
       if (x.symbol === symbol && room.kinds.has(x.kind)) draw();
     }),
     detailSettings.on(() => draw()),
+    segmentsOffer.changed(() => draw()),
     quotes.subscribe([symbol], () => tick()),
     () => size.disconnect(),
     () => draw.cancel(),

@@ -5,6 +5,7 @@ import { h } from '../../ui/dom';
 import { icon } from '../../ui/icons';
 import './display-messages';
 import './icons';
+import { isHotList, watchlists } from './service';
 import type { WatchView } from './view';
 
 /** A finger that has gone this far to the left opens the row. */
@@ -45,7 +46,7 @@ export function swiping(v: WatchView): Unsub {
         h('span', null, t(label)),
       );
     const flagged = row.dataset.flag !== undefined;
-    const acts = h('span', { class: 'wl-swipe' }, act('watchlist.flag', flagged ? 'watch.unflag' : 'watch.flag', flagged ? 'flag-off' : 'flag', 'wl-swipe-flag'), act('watchlist.remove', 'watch.swipe.remove', 'trash', 'wl-swipe-remove'));
+    const acts = h('span', { class: 'wl-swipe' }, act('watchlist.flag', flagged ? 'watch.unflag' : 'watch.flag', flagged ? 'flag-off' : 'flag', 'wl-swipe-flag'), isHotList(watchlists.active()?.id) ? null : act('watchlist.remove', 'watch.swipe.remove', 'trash', 'wl-swipe-remove'));
     row.classList.add('swiped');
     row.append(acts);
     open = { row, acts };

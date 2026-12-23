@@ -9,7 +9,7 @@ import { zoneName } from '../../chart/zones';
 import { getEconomic, TOPICS, type EconomicEvent, type EconomicReply } from './api';
 import { createDetail } from './detail';
 import { aboutText, againstForecast, countryName, figureName, valueText } from './figures';
-import { ageOf, Again, counted, dayHead, groupBy, none, nowSec, pause, pill, redraw, resetPill, trouble, weekNav, type Frame, type Sheet, type Table } from './parts';
+import { ageOf, Again, counted, dayHead, groupBy, isSilent, none, nowSec, pause, pill, redraw, resetPill, trouble, weekNav, type Frame, type Sheet, type Table } from './parts';
 import { isFiltered, LARGEST, MAJOR, OTHERS, view, ZONES, zoneNow, type CalendarView } from './state';
 import { addDays, dateAt, dayText, startOf } from './week';
 
@@ -48,7 +48,7 @@ const openLevels = (anchor: HTMLElement): void => void openMenu(anchor, compactI
 const zoneLabel = (zone: string): string => (zone === 'chart' ? t('cal.zone.chart') : zoneName(zone));
 const openZones = (anchor: HTMLElement): void => void openMenu(anchor, ZONES.map((zone) => ({ label: zoneLabel(zone), checked: view.get().zone === zone, run: () => view.set({ zone }) })), { sheet: true, title: t('cal.zone') });
 
-const levelBars = (n: number): HTMLElement => h('span', { class: `cal-level l${n}`, role: 'img', 'aria-label': t(`cal.level.is.${n}`), tip: t(`cal.level.is.${n}`) }, h('i'), h('i'), h('i'));
+export const levelBars = (n: number): HTMLElement => h('span', { class: `cal-level l${n}`, role: 'img', 'aria-label': t(`cal.level.is.${n}`), tip: t(`cal.level.is.${n}`) }, h('i'), h('i'), h('i'));
 
 /** Figures about the economy, a week at a time. */
 export function createEconomic(f: Frame): Sheet {
@@ -139,6 +139,7 @@ export function createEconomic(f: Frame): Sheet {
     if (!last) return redraw(el, [failed === '' && none(t('cal.loading'))]);
     const list = shown();
     f.say([last.source === 'ForexFactory' && t('cal.backup'), trouble(last, last.events.length === 0)].filter(Boolean).join(' '));
+    if (isSilent(last, last.events)) return f.status.plain(''), redraw(el, []);
     f.status.plain(counted('cal.from', list.length, { source: last.source === 'ForexFactory' ? 'ForexFactory' : getLang() === 'zh' ? '华尔街见闻' : 'Wallstreetcn', time: ageOf(last.asOf) }) + (last.more ? ` · ${t('cal.reading')}` : ''));
     if (list.length === 0) return redraw(el, [none(t(last.events.length > 0 ? 'cal.none' : last.more ? 'cal.loading' : 'cal.none.week'), last.events.length > 0 && isFiltered(v))]);
     const now = nowSec();

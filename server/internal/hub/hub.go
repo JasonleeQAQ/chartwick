@@ -35,6 +35,11 @@ const (
 	maxClientCharts             = 48                  // 16 charts and the symbols compared in them
 	maxClientChartIDs           = 2 * maxClientCharts // a new grid may be set up before the old one goes
 	maxChartIndicators          = 25
+	// Of the indicators of all charts of a connection, as they came: a chart
+	// full of them has some 10 KB and 1,000 parts (package jsonparts).
+	maxClientText  = 4 << 20
+	maxClientParts = 60_000
+	maxMsgParts    = 10_000
 )
 
 // Config configures the Hub.

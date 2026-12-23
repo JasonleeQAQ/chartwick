@@ -1,0 +1,130 @@
+[
+ {
+  "id": "btc-bitcoin",
+  "name": "Bitcoin",
+  "symbol": "BTC",
+  "rank": 1,
+  "total_supply": 20000000,
+  "max_supply": 24000000,
+  "beta_value": 0.96,
+  "first_data_at": "2010-07-17T00:00:00Z",
+  "last_updated": "2026-12-23T04:37:05Z",
+  "quotes": {
+   "USD": {
+    "price": 52000.0,
+    "volume_24h": 17000000000.0,
+    "volume_24h_change_24h": 61.0,
+    "market_cap": 740000000000,
+    "market_cap_change_24h": 5.9,
+    "percent_change_15m": 0.46,
+    "percent_change_30m": 0.53,
+    "percent_change_1h": 0.63,
+    "percent_change_6h": -2.6,
+    "percent_change_12h": 5.0,
+    "percent_change_24h": 5.2,
+    "percent_change_7d": 6.7,
+    "percent_change_30d": -21.0,
+    "percent_change_1y": -57.0,
+    "ath_price": 120000.0,
+    "ath_date": "2025-10-06T19:00:40Z",
+    "percent_from_price_ath": -46.0
+   }
+  }
+ },
+ {
+  "id": "ousd-open-usd",
+  "name": "Open USD",
+  "symbol": "OUSD",
+  "rank": 53,
+  "total_supply": 1600000000,
+  "max_supply": 0,
+  "beta_value": -0.00019,
+  "first_data_at": "2026-09-30T00:00:00Z",
+  "last_updated": "2026-12-23T04:37:05Z",
+  "quotes": {
+   "USD": {
+    "price": 0.91,
+    "volume_24h": 1200000.0,
+    "volume_24h_change_24h": -53.0,
+    "market_cap": 1200000000,
+    "market_cap_change_24h": 0.18,
+    "percent_change_15m": 0.011,
+    "percent_change_30m": 0.0088,
+    "percent_change_1h": 0,
+    "percent_change_6h": 0.011,
+    "percent_change_12h": 0,
+    "percent_change_24h": 0.022,
+    "percent_change_7d": -0.0087,
+    "percent_change_30d": -0.011,
+    "percent_change_1y": 0,
+    "ath_price": 0.75,
+    "ath_date": "2026-12-05T10:38:15Z",
+    "percent_from_price_ath": -0.88
+   }
+  }
+ },
+ {
+  "id": "cirbtc-circle-wrapped-btc",
+  "name": "Circle Wrapped BTC",
+  "symbol": "CIRBTC",
+  "rank": 154,
+  "total_supply": 3300,
+  "max_supply": 0,
+  "beta_value": 1.4,
+  "first_data_at": "2026-11-19T00:00:00Z",
+  "last_updated": "2026-12-23T04:37:05Z",
+  "quotes": {
+   "USD": {
+    "price": 37000.0,
+    "volume_24h": 37000000.0,
+    "volume_24h_change_24h": 23.0,
+    "market_cap": 170000000,
+    "market_cap_change_24h": 4.7,
+    "percent_change_15m": 0.49,
+    "percent_change_30m": 0.44,
+    "percent_change_1h": 0.66,
+    "percent_change_6h": -3.3,
+    "percent_change_12h": 3.6,
+    "percent_change_24h": 4.7,
+    "percent_change_7d": 5.0,
+    "percent_change_30d": -19.0,
+    "percent_change_1y": 0,
+    "ath_price": 71000.0,
+    "ath_date": "2026-11-23T14:28:00Z",
+    "percent_from_price_ath": -29.0
+   }
+  }
+ },
+ {
+  "id": "predict-predictfun",
+  "name": "Predict.fun",
+  "symbol": "PREDICT",
+  "rank": 201,
+  "total_supply": 780000000,
+  "max_supply": 750000000,
+  "beta_value": 0.42,
+  "first_data_at": "2026-12-11T00:00:00Z",
+  "last_updated": "2026-12-23T04:37:05Z",
+  "quotes": {
+   "USD": {
+    "price": 0.8,
+    "volume_24h": 17000000.0,
+    "volume_24h_change_24h": 93.0,
+    "market_cap": 88000000,
+    "market_cap_change_24h": 1.3,
+    "percent_change_15m": 0.3,
+    "percent_change_30m": 0.36,
+    "percent_change_1h": 0.034,
+    "percent_change_6h": -0.3,
+    "percent_change_12h": 2.2,
+    "percent_change_24h": 1.4,
+    "percent_change_7d": -0.4,
+    "percent_change_30d": 0,
+    "percent_change_1y": 0,
+    "ath_price": 0.91,
+    "ath_date": "2026-12-11T12:39:00Z",
+    "percent_from_price_ath": -18.0
+   }
+  }
+ }
+]

@@ -1,20 +1,18 @@
-import { commands, type Command } from '../../core/commands';
-import { contextMenus, type ContextEntry } from '../../core/contextmenu';
+import { commands } from '../../core/commands';
 import { t } from '../../core/i18n';
-import { isAbort, request } from '../../net/api';
-import { writeText } from '../../ui/clipboard';
+import { request } from '../../net/api';
 import { menuTarget } from '../../ui/contextmenu';
 import { h, setText } from '../../ui/dom';
-import { saveFile } from '../../ui/download';
 import { icon } from '../../ui/icons';
-import { toast } from '../../ui/toast';
-import { Again } from '../calendar/parts';
 import { dateText, isDate, monthText } from '../calendar/week';
+import { nameOf } from '../economy/look';
 import type { View } from '../markets/page';
 import type { Status } from '../markets/status';
-import { toCsv, toTabs } from '../paper/csv';
 import { createPlot, legendOf } from '../strategy/plot';
-import { below, less, monthsBefore, PAIRS, RANGES, signed, type CurvesReply, type SpreadReply } from './model';
+import { hasYields, MARKETS, yieldsOf, type MarketCode } from './countries';
+import { Feed } from './feed';
+import { BETWEEN, registerYieldsMenus, type Arg, type Sheet, type Which } from './menus';
+import { below, less, monthsBefore, onTerms, PAIRS, RANGES, signed, termsOf, together, type Market, type Rows } from './model';
 import './page-messages';
 import './yields.css';
 
@@ -23,23 +21,28 @@ const full = (date: string): string => dateText(date, 0);
 const percent = (v: number | null | undefined): string => (v === null || v === undefined ? '—' : `${v.toFixed(2)}%`);
 const DAY = 86_400_000;
 
-type Which = 'curve' | 'spread';
-interface Arg {
-  which?: Which;
-  pair?: number;
-  years?: number;
+interface Curve {
+  code: MarketCode;
+  name: string;
+  /** Beside the name in the table, '' when the name is the date */
+  date: string;
+  day: string;
+  kind: 'latest' | 'month' | 'year' | 'own';
+  /** On the terms of the picture */
+  values: Array<number | null>;
+  color: string;
+  dash?: readonly number[];
 }
-const read = (raw: unknown): Arg => (raw ?? {}) as Arg;
 
-/** What the US state pays for loans of each length, and how far long and short ones are apart. */
+/** What a state pays for loans of each length, and how far long and short ones are apart; two states beside each other. */
 export function createYields(status: Status): View {
-  let curves: CurvesReply | null = null;
-  let spread: SpreadReply | null = null;
+  let facts = new Map<MarketCode, Market>();
   let pair = 0;
   let years: number = 0;
   let own = '';
-  const failed: Partial<Record<Which, string>> = {};
-  const asking: Partial<Record<Which, AbortController>> = {};
+  const drawn = { curve: () => drawCurve(), spread: () => drawSpread() };
+  let first = new Feed(yieldsOf.get().country, drawn);
+  let second: Feed | null = null;
 
   const notice = h('div', { class: 'mk-notice', role: 'alert', hidden: true });
   const tiles = h('div', { class: 'yld-tiles' });
@@ -48,156 +51,221 @@ export function createYields(status: Status): View {
   const spreadPlot = createPlot({ label: t('yld.spread.title') });
   const table = h('div', { class: 'yld-table' });
   const now = h('span', { class: 'yld-now' });
-  const reading = h('span', { class: 'yld-muted' });
+  const reading = h('span', { class: 'yld-muted', data: { is: 'reading' } });
+  const notes = h('div', { class: 'yld-notes' });
   const field = h('input', { type: 'date', class: 'field', min: '1990-01-02', 'aria-label': t('yld.pick'), data: { act: 'date' }, on: { change: () => setOwn(field.value) } });
   const clear = h('button', { type: 'button', class: 'icon-btn sm', tip: t('yld.pick.clear'), data: { act: 'clear' }, on: { click: () => setOwn('') } }, icon('x'));
-  const chip = (text: string, command: string, arg: Arg, data: Record<string, string>): HTMLButtonElement => h('button', { type: 'button', class: 'mk-pill', data, on: { click: () => commands.run(command, arg) } }, text);
-  const pairs = PAIRS.map(([a, b], i) => chip(`${a} − ${b}`, 'yields.pair', { pair: i }, { pair: String(i) }));
-  const spans = RANGES.map((n) => chip(t(`yld.range.${n}`), 'yields.range', { years: n }, { years: String(n) }));
+  const chip = (command: string, arg: Arg, data: Record<string, string>): HTMLButtonElement => h('button', { type: 'button', class: 'mk-pill', data, on: { click: () => commands.run(command, arg) } });
+  const pairs = [...PAIRS, BETWEEN].map((_, i) => chip('yields.pair', { pair: i }, { pair: String(i) }));
+  const spans = RANGES.map((n) => chip('yields.range', { years: n }, { years: String(n) }));
+  const countries = h('div', { class: 'mk-markets', role: 'group', 'aria-label': t('yld.country') }, MARKETS.map((c) => h('button', { type: 'button', class: 'mk-market', data: { country: c }, on: { click: () => commands.run('yields.of', c) } }, nameOf(c))));
+  const other = h('select', { class: 'field', 'aria-label': t('yld.with'), data: { act: 'with' }, on: { change: () => commands.run('yields.with', other.value) } });
 
-  /** Each curve with its name, the latest first */
-  const named = (): Array<{ name: string; date: string; values: Array<number | null>; color: string }> => {
-    const list = curves?.curves ?? [];
-    const names = ['yld.today', 'yld.month', 'yld.year'];
-    const wanted = ['', monthsBefore(curves?.latest ?? '1990-02-01', 1), monthsBefore(curves?.latest ?? '1991-01-01', 12), own];
-    return wanted.flatMap((asked, i) => {
-      if (i === 3 && !own) return [];
-      const c = i === 0 ? list[0] : list.find((x) => x.asked === asked);
-      return c ? [{ name: i === 3 ? full(c.date) : t(names[i]), date: c.date, values: c.values, color: COLOUR[i] }] : [];
+  const both = (): Feed[] => (second ? [first, second] : [first]);
+  const terms = (): string[] => (second ? termsOf(first.curves?.terms ?? [], second.curves?.terms ?? []) : (first.curves?.terms ?? []));
+  const possible = (): number[] => {
+    const has = (x: string): boolean => both().every((f) => !f.curves || f.curves.terms.includes(x));
+    return [...PAIRS.flatMap(([a, b], i) => (has(a) && has(b) ? [i] : [])), ...(second ? [BETWEEN] : [])];
+  };
+  /** The two terms that are read; between two countries only the long one counts. */
+  const asked = (): readonly [string, string] => PAIRS[pair] ?? PAIRS[0];
+  const pairName = (i: number): string => (i === BETWEEN ? t('yld.between.short', { a: first.code, b: second?.code ?? '' }) : PAIRS[i].join(' − '));
+  const since = (): number => Math.min(...both().map((f) => facts.get(f.code)?.first ?? 1990));
+  const rangeName = (n: number): string => t(`yld.range.${n}`, { year: since() });
+
+  /** Each curve with its name, the latest first; of two countries the latest and one earlier day, in the same colour with strokes */
+  const named = (): Curve[] => {
+    const all = terms();
+    return both().flatMap((f, k) => {
+      const r = f.curves;
+      if (!r) return [];
+      const d = f.days();
+      const wanted: ReadonlyArray<readonly [Curve['kind'], string]> = second ? [['latest', ''], own ? ['own', own] : ['year', d.year]] : [['latest', ''], ['month', d.month], ['year', d.year], ['own', own]];
+      return wanted.flatMap(([kind, day], i): Curve[] => {
+        const c = kind === 'latest' ? r.curves[0] : day ? r.curves.find((x) => x.asked === day) : undefined;
+        if (!c) return [];
+        const when = kind === 'latest' ? t('yld.today') : kind === 'own' ? full(c.date) : t(`yld.${kind}`);
+        const name = second ? (kind === 'latest' ? nameOf(f.code) : `${nameOf(f.code)}, ${kind === 'own' ? full(c.date) : t('yld.year.short')}`) : when;
+        return [{ code: f.code, name, date: kind === 'own' ? '' : full(c.date), day: c.date, kind, values: second ? onTerms(all, r.terms, c.values) : c.values, color: COLOUR[second ? k : i], ...(second && i ? { dash: [6, 4] } : {}) }];
+      });
     });
   };
-  const visible = (): { dates: string[]; values: number[]; a: number[]; b: number[] } => {
-    const s = spread;
-    if (!s) return { dates: [], values: [], a: [], b: [] };
+  const visible = (): Rows & { x: Array<number | null>; y: Array<number | null> } => {
+    const [p, q] = [first.spread, second?.spread ?? null];
+    const s = together(p ?? { dates: [], a: [], b: [] }, q);
     const from = years === 0 ? '' : monthsBefore(s.dates.at(-1) ?? '1990-01-02', years * 12);
     const i = Math.max(0, s.dates.findIndex((d) => d >= from));
-    const [a, b] = [s.a.slice(i), s.b.slice(i)];
-    return { dates: s.dates.slice(i), a, b, values: a.map((v, k) => less(v, b[k]) ?? 0) };
+    const cut = <T>(l: T[]): T[] => l.slice(i);
+    const [a, b, c, d] = [cut(s.a), cut(s.b), cut(s.c), cut(s.d)];
+    const between = pair === BETWEEN;
+    return { dates: cut(s.dates), a, b, c, d, x: a.map((v, k) => (between ? less(v, c[k]) : less(v, b[k]))), y: between ? [] : c.map((v, k) => less(v, d[k])) };
   };
-  const values = (which: Which): { name: string; head: string[]; rows: string[][] } => {
+  const sheet = (which: Which): Sheet => {
+    const codes = first.code === 'US' && !second ? '' : `-${both().map((f) => f.code).join('-')}`;
+    const text = (v: number | null): string => (v === null ? '' : String(v));
     if (which === 'spread') {
       const v = visible();
-      const [a, b] = PAIRS[pair];
-      return { name: `spread-${a}-${b}`, head: [t('yld.date'), a, b, t('yld.spread', { a, b })], rows: v.dates.map((d, i) => [d, String(v.a[i]), String(v.b[i]), String(v.values[i])]) };
+      const [a, b] = asked();
+      if (pair === BETWEEN && second) return { name: `yields-10Y${codes}`, head: [t('yld.date'), ...both().map((f) => `${nameOf(f.code)} 10Y`), t('yld.less', { a: first.code, b: second.code })], rows: v.dates.map((d, i) => [d, text(v.a[i]), text(v.c[i]), text(v.x[i])]) };
+      const of = (f: Feed): string[] => [a, b, t('yld.spread', { a, b })].map((x) => (second ? `${f.code} ${x}` : x));
+      return { name: `spread-${a}-${b}${codes}`, head: [t('yld.date'), ...both().flatMap(of)], rows: v.dates.map((d, i) => [d, ...[v.a, v.b, v.x, ...(second ? [v.c, v.d, v.y] : [])].map((l) => text(l[i]))]) };
     }
     const list = named();
-    return { name: `yields-${curves?.latest ?? ''}`, head: [t('yld.date'), ...(curves?.terms ?? [])], rows: list.map((c) => [c.date, ...c.values.map((v) => (v === null ? '' : String(v)))]) };
+    return { name: `yields-${first.curves?.latest ?? ''}${codes}`, head: [...(second ? [t('yld.country')] : []), t('yld.date'), ...terms()], rows: list.map((c) => [...(second ? [c.code] : []), c.day, ...c.values.map(text)]) };
   };
 
   const say = (): void => {
-    const silent = curves?.state === 'unavailable';
-    const text = failed.curve ?? failed.spread ?? (silent ? (curves?.latest ? t('yld.unavailable', { date: full(curves.latest) }) : t('yld.unavailable.empty')) : '');
+    const said = both().flatMap((f) => {
+      const error = f.failed.curve ?? f.failed.spread;
+      if (error) return [t('yld.failed', { error })];
+      if (f.curves?.state !== 'unavailable') return [];
+      const source = t(`yld.from.${f.code}`);
+      return [f.curves.latest ? t('yld.unavailable', { source, date: full(f.curves.latest) }) : t('yld.unavailable.empty', { source })];
+    });
+    const text = [...new Set(said)].join(' ');
     notice.hidden = text === '';
     setText(notice, text);
-    status.plain(curves?.latest ? t('yld.source', { date: full(curves.latest) }) : curves || failed.curve ? '' : t('yld.loading'));
+    const parts = both().map((f) => (f.curves?.latest ? t('yld.source', { source: t(`yld.from.${f.code}`), date: full(f.curves.latest) }) : f.curves?.more ? t('yld.reading', { name: nameOf(f.code) }) : f.curves || f.failed.curve ? '' : t('yld.loading')));
+    status.plain(parts.filter(Boolean).join(' · '));
   };
 
   const drawCurve = (): void => {
     say();
     const list = named();
-    const terms = curves?.terms ?? [];
+    const all = terms();
     clear.hidden = own === '';
-    legend.replaceChildren(legendOf(list.map((c) => ({ label: c.name === full(c.date) ? c.name : `${c.name} · ${full(c.date)}`, color: c.color }))));
+    legend.replaceChildren(legendOf(list.filter((c) => !c.dash).map((c) => ({ label: c.date ? `${c.name} · ${c.date}` : c.name, color: c.color }))), ...(second && list.some((c) => c.dash) ? [h('span', { class: 'yld-muted' }, `- - - ${own ? full(own) : t('yld.year')}`)] : []));
     curvePlot.set({
-      n: list.length > 0 ? terms.length : 0,
+      n: list.length > 0 ? all.length : 0,
       categories: true,
       // The latest lies on top.
-      panes: [{ share: 1, format: (v) => `${v.toFixed(2)}%`, series: [...list].reverse().map((c) => ({ label: c.name, color: c.color, kind: 'line', dots: true, ...points(c.values) })) }],
-      label: (i) => terms[i],
-      tip: (i) => ({ title: terms[i], rows: list.map((c) => ({ label: c.name, value: percent(c.values[i]), color: c.color })) }),
+      panes: [{ share: 1, format: (v) => `${v.toFixed(2)}%`, series: [...list].reverse().map((c) => ({ label: c.name, color: c.color, kind: 'line', dots: !c.dash, dash: c.dash, ...points(c.values) })) }],
+      label: (i) => all[i],
+      tip: (i) => ({ title: all[i], rows: list.filter((c) => !second || c.values[i] !== null).map((c) => ({ label: c.name, value: percent(c.values[i]), color: c.color })) }),
     });
-    const [today, month, year] = [list[0], list.find((c) => c.color === COLOUR[1]), list.find((c) => c.color === COLOUR[2])];
+    const [today, beside] = [list[0], list.find((c) => c.code !== first.code && c.kind === 'latest')];
+    const [month, year] = (['month', 'year'] as const).map((k) => list.find((c) => c.kind === k && c.code === first.code));
     const row = (name: string, date: string, cells: string[], cls = '', color = ''): HTMLElement => h('tr', { class: cls }, h('th', { scope: 'row' }, color ? h('i', { class: 'st-dot', style: { background: `var(${color})` } }) : null, h('span', null, name), date ? h('small', null, date) : null), cells.map((x) => h('td', null, x)));
-    const change = (name: string, of: typeof today | undefined): HTMLElement | null => (of ? row(name, '', terms.map((_, i) => signed(less(today.values[i], of.values[i]))), 'yld-diff') : null);
+    const change = (name: string, of: Curve | undefined): HTMLElement | null => (of && today ? row(name, '', all.map((_, i) => signed(less(today.values[i], of.values[i]))), 'yld-diff') : null);
+    const last = second ? [change(t('yld.less', { a: nameOf(first.code), b: nameOf(second.code) }), beside)] : [change(t('yld.change.month'), month), change(t('yld.change.year'), year)];
     table.replaceChildren(
       ...(today
         ? [
             h(
               'table',
               null,
-              h('thead', null, h('tr', null, h('th', { scope: 'col' }, t('yld.term')), terms.map((x) => h('th', { scope: 'col' }, x)))),
-              h('tbody', null, list.map((c) => row(c.name, c.name === full(c.date) ? '' : full(c.date), c.values.map((v) => (v === null ? '—' : v.toFixed(2))), '', c.color)), change(t('yld.change.month'), month), change(t('yld.change.year'), year)),
+              h('thead', null, h('tr', null, h('th', { scope: 'col' }, t('yld.term')), all.map((x) => h('th', { scope: 'col' }, x)))),
+              h('tbody', null, list.map((c) => row(c.name, c.date, c.values.map((v) => (v === null ? '—' : v.toFixed(2))), '', c.color)), last),
             ),
           ]
         : []),
     );
+    const monthAgo = first.curves?.curves.find((x) => x.asked === first.days().month);
     tiles.replaceChildren(
-      ...(today
-        ? ['3M', '2Y', '10Y', '30Y'].map((x) => {
-            const i = terms.indexOf(x);
-            const by = less(today.values[i], month?.values[i]);
-            return h('div', { class: 'yld-tile', data: { term: x } }, h('span', null, x), h('b', null, percent(today.values[i])), h('small', null, by === null ? '' : `${t('yld.change.month')} ${signed(by)}`));
-          })
+      ...(today && first.curves
+        ? ['3M', '1Y', '2Y', '5Y', '10Y', '30Y']
+            .filter((x) => first.curves?.terms.includes(x) && (first.code !== 'US' || (x !== '1Y' && x !== '5Y')))
+            .slice(-4)
+            .map((x) => {
+              const i = all.indexOf(x);
+              const v = today.values[i];
+              const by = less(v, monthAgo?.values[first.curves?.terms.indexOf(x) ?? -1]);
+              const small = second ? (beside && beside.values[i] !== null ? `${nameOf(second.code)} ${percent(beside.values[i])} (${signed(less(v, beside.values[i]))})` : '') : by === null ? '' : `${t('yld.change.month')} ${signed(by)}`;
+              return h('div', { class: 'yld-tile', data: { term: x } }, h('span', null, second ? `${nameOf(first.code)} ${x}` : x), h('b', null, percent(v)), h('small', null, small));
+            })
         : []),
     );
   };
 
   const drawSpread = (): void => {
     say();
-    pairs.forEach((b, i) => press(b, i === pair));
-    spans.forEach((b, i) => press(b, RANGES[i] === years));
+    const can = possible();
+    pairs.forEach((b, i) => {
+      b.hidden = !can.includes(i);
+      setText(b, i === BETWEEN && !second ? '' : pairName(i));
+      press(b, i === pair);
+    });
+    spans.forEach((b, i) => {
+      setText(b, rangeName(RANGES[i]));
+      press(b, RANGES[i] === years);
+    });
     const v = visible();
-    const [a, b] = PAIRS[pair];
-    const name = t('yld.spread', { a, b });
-    const last = v.values.at(-1);
-    setText(now, last === undefined ? '' : `${name}: ${t('yld.points', { n: signed(last) })}`);
-    setText(reading, spread?.missing ? t('yld.missing', { n: spread.missing }) : !spread && !failed.spread ? t('yld.loading') : '');
+    const [a, b] = asked();
+    const between = pair === BETWEEN && second !== null;
+    const name = between ? t('yld.between', { term: '10Y', a: nameOf(first.code), b: nameOf(second?.code ?? '') }) : t('yld.spread', { a, b });
+    const newest = (l: Array<number | null>): string => t('yld.points', { n: signed(l.filter((x) => x !== null).at(-1) ?? null) });
+    const some = v.x.some((x) => x !== null);
+    setText(now, !some ? '' : between || !second ? `${name}: ${newest(v.x)}` : `${name}: ${nameOf(first.code)} ${newest(v.x)}, ${nameOf(second.code)} ${newest(v.y)}`);
+    const missing = both().reduce((n, f) => n + (f.spread?.missing ?? 0), 0);
+    setText(reading, missing ? t('yld.missing', { n: missing }) : both().some((f) => !f.spread && !f.failed.spread) ? t('yld.loading') : '');
     const long = v.dates.length > 0 && Date.parse(v.dates.at(-1) as string) - Date.parse(v.dates[0]) > 4000 * DAY;
+    const two = second !== null && !between;
     spreadPlot.set({
       n: v.dates.length,
-      bands: below(v.values).map((x) => ({ from: Math.max(0, x.from - 0.5), to: Math.min(v.dates.length - 1, x.to + 0.5), color: '--down-soft' })),
-      panes: [{ share: 1, level: 0, format: (x) => x.toFixed(2), series: [{ label: name, color: COLOUR[0], kind: 'line', y: v.values }] }],
+      // Of two lines it could not be told whose shade it is.
+      bands: second ? [] : below(v.x).map((x) => ({ from: Math.max(0, x.from - 0.5), to: Math.min(v.dates.length - 1, x.to + 0.5), color: '--down-soft' })),
+      panes: [{ share: 1, level: 0, format: (x) => x.toFixed(2), series: [{ label: two ? nameOf(first.code) : name, color: COLOUR[0], kind: 'line', ...points(v.x) }, ...(two ? [{ label: nameOf(second?.code ?? ''), color: COLOUR[1], kind: 'line' as const, ...points(v.y) }] : [])] }],
       label: (i) => (long ? v.dates[i].slice(0, 4) : monthText(v.dates[i])),
-      tip: (i) => ({ title: full(v.dates[i]), rows: [{ label: name, value: signed(v.values[i]), color: COLOUR[0] }, { label: a, value: percent(v.a[i]) }, { label: b, value: percent(v.b[i]) }] }),
+      tip: (i) => ({
+        title: full(v.dates[i]),
+        rows: between
+          ? [{ label: name, value: signed(v.x[i]), color: COLOUR[0] }, { label: `${nameOf(first.code)} 10Y`, value: percent(v.a[i]) }, { label: `${nameOf(second?.code ?? '')} 10Y`, value: percent(v.c[i]) }]
+          : two
+            ? [{ label: nameOf(first.code), value: signed(v.x[i]), color: COLOUR[0] }, { label: nameOf(second?.code ?? ''), value: signed(v.y[i]), color: COLOUR[1] }]
+            : [{ label: name, value: signed(v.x[i]), color: COLOUR[0] }, { label: a, value: percent(v.a[i]) }, { label: b, value: percent(v.b[i]) }],
+      }),
     });
+    key.hidden = second !== null;
   };
 
-  const ask = <T>(which: Which, path: string, got: (r: T) => void): void => {
-    asking[which]?.abort();
-    const one = (asking[which] = new AbortController());
-    request<T>(path, { signal: one.signal }).then(
-      (r) => {
-        if (one.signal.aborted) return;
-        delete failed[which];
-        got(r);
-      },
-      (err: Error) => {
-        if (one.signal.aborted || isAbort(err)) return;
-        failed[which] = t('yld.failed', { error: err.message });
-        (which === 'curve' ? drawCurve : drawSpread)();
-        again[which].in(60_000);
-      },
-    );
-  };
-  const rest = (r: { state: string; next?: number }): number => (r.state === 'unavailable' ? Math.max(15_000, (r.next ?? 0) * 1000 - Date.now() + 1_000) : 1_800_000);
-  const loadCurves = (): void => {
-    const base = curves?.latest ?? new Date().toISOString().slice(0, 10);
-    const dates = [monthsBefore(base, 1), monthsBefore(base, 12), own].filter(Boolean);
-    ask<CurvesReply>('curve', `/api/yields?${dates.map((d) => `date=${d}`).join('&')}`, (r) => {
-      const known = curves?.latest;
-      curves = r;
-      // "A month ago" counts from the last day there is, which the first answer tells.
-      if (r.latest && r.latest !== known && r.latest !== base) return loadCurves();
-      drawCurve();
-      again.curve.in(rest(r));
-    });
-  };
-  const loadSpread = (): void => {
-    const [a, b] = PAIRS[pair];
-    ask<SpreadReply>('spread', `/api/yields/spread?a=${a}&b=${b}`, (r) => {
-      spread = r;
-      drawSpread();
-      again.spread.in(r.missing && r.state === 'ok' ? 700 : rest(r));
-    });
-  };
-  const again = { curve: new Again(loadCurves), spread: new Again(loadSpread) };
   function setOwn(date: string): void {
     own = isDate(date) && date >= '1990-01-02' ? date : '';
     if (field.value !== own) field.value = own;
     drawCurve();
-    loadCurves();
+    both().forEach((f) => f.setDay(own));
   }
+  const setPair = (i: number): void => {
+    pair = possible().includes(i) ? i : 0;
+    both().forEach((f) => f.setPair(asked()));
+    drawSpread();
+  };
+  const drawChoice = (): void => {
+    const v = yieldsOf.get();
+    for (const b of countries.children as HTMLCollectionOf<HTMLElement>) {
+      b.classList.toggle('active', b.dataset.country === v.country);
+      b.setAttribute('aria-pressed', String(b.dataset.country === v.country));
+    }
+    other.replaceChildren(h('option', { value: '' }, t(v.with ? 'yld.with.none' : 'yld.with.add')), ...MARKETS.filter((c) => c !== v.country).map((c) => h('option', { value: c }, nameOf(c))));
+    other.value = v.with;
+    const links = both().map((f) => {
+      const text = t(`yld.note.${f.code}`);
+      const link = facts.get(f.code)?.link;
+      return h('p', { class: 'yld-muted' }, `${text} `, link ? h('a', { href: link, target: '_blank', rel: 'noopener noreferrer' }, t(`yld.from.${f.code}`)) : '');
+    });
+    notes.replaceChildren(...links, h('p', { class: 'yld-muted' }, [second && t('yld.note.kinds'), t('yld.note.percent')].filter(Boolean).join(' ')));
+  };
+  /** Other countries were chosen, here or on another device. */
+  const choose = (): void => {
+    const v = yieldsOf.get();
+    if (first.code === v.country && (second?.code ?? '') === v.with) return;
+    const had = both();
+    // A country that stays keeps what was read of it.
+    const feed = (code: MarketCode): Feed => {
+      const f = had.find((x) => x.code === code);
+      if (f) return f;
+      const fresh = new Feed(code, drawn);
+      fresh.setDay(own);
+      return fresh;
+    };
+    first = feed(v.country);
+    second = hasYields(v.with) ? feed(v.with) : null;
+    had.filter((f) => !both().includes(f)).forEach((f) => f.destroy());
+    drawChoice();
+    drawCurve();
+    setPair(pair);
+  };
 
+  const key = h('p', { class: 'yld-muted yld-key' }, h('i'), t('yld.inverted'));
   const curveBox = h(
     'section',
     { class: 'yld-box', data: { chart: 'curve' }, 'aria-label': t('yld.curve') },
@@ -210,71 +278,56 @@ export function createYields(status: Status): View {
     { class: 'yld-box', data: { chart: 'spread' }, 'aria-label': t('yld.spread.title') },
     h('div', { class: 'yld-head' }, h('h2', null, t('yld.spread.title')), now, reading, h('span', { class: 'spacer' }), h('div', { class: 'yld-chips' }, pairs), h('div', { class: 'yld-chips' }, spans)),
     spreadPlot.el,
-    h('p', { class: 'yld-muted yld-key' }, h('i'), t('yld.inverted')),
+    key,
   );
   menuTarget(curveBox, () => ({ target: 'yields.chart', data: { which: 'curve' }, title: t('yld.curve') }));
   menuTarget(spreadBox, () => ({ target: 'yields.chart', data: { which: 'spread' }, title: t('yld.spread.title') }));
 
-  const hidden = { category: 'view', hidden: true } as const;
-  const has = (raw: unknown): boolean => values(read(raw).which ?? 'curve').rows.length > 0;
-  const list: Command[] = [
-    { ...hidden, id: 'yields.pair', title: 'yld.pair', checked: (raw) => read(raw).pair === pair, run: (raw) => {
-      pair = read(raw).pair ?? 0;
-      spread = null;
-      drawSpread();
-      loadSpread();
-    } },
-    { ...hidden, id: 'yields.range', title: 'yld.range', checked: (raw) => read(raw).years === years, run: (raw) => {
-      years = read(raw).years ?? 0;
-      drawSpread();
-    } },
-    { ...hidden, id: 'yields.clear', title: 'yld.pick.clear', icon: 'x', when: () => own !== '', run: () => setOwn('') },
-    { ...hidden, id: 'yields.copy', title: 'yld.copy', icon: 'copy', when: has, run: async (raw) => {
-      const v = values(read(raw).which ?? 'curve');
-      await writeText([v.head, ...v.rows].map(toTabs).join('\n'));
-      toast({ title: t('yld.copied'), timeout: 2000 });
-    } },
-    { ...hidden, id: 'yields.export', title: 'yld.export', icon: 'download', when: has, run: (raw) => {
-      const v = values(read(raw).which ?? 'curve');
-      saveFile(`${v.name}.csv`, new Blob([toCsv(v.head, v.rows)], { type: 'text/csv;charset=utf-8' }));
-    } },
-    { ...hidden, id: 'yields.picture', title: 'yld.picture', icon: 'camera', when: has, run: async (raw) => {
-      const which = read(raw).which ?? 'curve';
-      const blob = await new Promise<Blob | null>((ok) => (which === 'curve' ? curvePlot : spreadPlot).image().toBlob(ok, 'image/png'));
-      if (blob) saveFile(`${values(which).name}.png`, blob);
-    } },
-  ];
-  const cmd = (command: string, arg: Arg, look: object = {}): ContextEntry => ({ command, arg, ...look });
   const off = [
-    commands.register(list),
-    contextMenus.register('yields.chart', (x) => {
-      const { which } = x.data as { which: Which };
-      return [
-        { id: 'look', order: 20, items: which === 'curve' ? [cmd('yields.clear', {})] : [
-          { label: 'yld.pair', icon: 'indicators', submenu: PAIRS.map(([a, b], i) => cmd('yields.pair', { pair: i }, { label: `${a} − ${b}` })) },
-          { label: 'yld.range', icon: 'calendar', submenu: RANGES.map((n) => cmd('yields.range', { years: n }, { label: `yld.range.${n}` })) },
-        ] },
-        { id: 'edit', order: 50, items: [cmd('yields.copy', { which })] },
-        { id: 'file', order: 80, items: [cmd('yields.export', { which }), cmd('yields.picture', { which }), { command: 'markets.refresh' }] },
-      ];
+    registerYieldsMenus({
+      pair: () => pair,
+      setPair,
+      pairs: possible,
+      pairName,
+      years: () => years,
+      setYears: (n) => {
+        years = n;
+        drawSpread();
+      },
+      rangeName,
+      day: () => own,
+      setDay: setOwn,
+      sheet,
+      image: (which) => (which === 'curve' ? curvePlot : spreadPlot).image(),
     }),
+    yieldsOf.on(choose),
   ];
 
+  const start = yieldsOf.get();
+  if (hasYields(start.with)) second = new Feed(start.with, drawn);
+  drawChoice();
   drawCurve();
   drawSpread();
-  loadCurves();
-  loadSpread();
-  return {
-    el: h('div', { class: 'mk-view yld' }, notice, h('div', { class: 'yld-scroll', tabIndex: -1 }, tiles, curveBox, spreadBox, h('p', { class: 'yld-muted' }, t('yld.note')))),
-    refresh: () => {
-      loadCurves();
-      loadSpread();
+  const load = (): void => both().forEach((f) => {
+    f.loadCurves();
+    f.loadSpread();
+  });
+  load();
+  // From which year on, and where it is written: the page works without knowing it.
+  request<{ countries: Market[] }>('/api/yields/countries').then(
+    (r) => {
+      facts = new Map(r.countries.map((m) => [m.code, m]));
+      drawChoice();
+      drawSpread();
     },
+    () => undefined,
+  );
+  return {
+    el: h('div', { class: 'mk-view yld' }, h('div', { class: 'mk-bar yld-bar' }, countries, other), notice, h('div', { class: 'yld-scroll', tabIndex: -1 }, tiles, curveBox, spreadBox, notes)),
+    refresh: load,
     destroy: () => {
       off.forEach((f) => f());
-      Object.values(asking).forEach((x) => x?.abort());
-      again.curve.destroy();
-      again.spread.destroy();
+      both().forEach((f) => f.destroy());
       curvePlot.destroy();
       spreadPlot.destroy();
     },
@@ -286,7 +339,7 @@ const press = (b: HTMLElement, on: boolean): void => {
   b.setAttribute('aria-pressed', String(on));
 };
 
-/** Only the terms there were: a line goes on over one that was not issued. */
+/** Only the values there are: a line goes on over a term that was not issued and over a holiday. */
 function points(values: ReadonlyArray<number | null>): { x: number[]; y: number[] } {
   const x: number[] = [];
   const y: number[] = [];

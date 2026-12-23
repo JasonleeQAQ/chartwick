@@ -171,6 +171,18 @@ export default async function (t) {
     await page.locator(`${block('dividends')} .dt-col`).nth(1).hover();
     t.ok((await page.locator(`${block('dividends')} .dt-read`).textContent()).endsWith('1 USD'), 'four quarters of 0.25');
     await whole(page, 'dividends', 'dividends-years');
+    await page.click(`${block('dividends')} [data-mode="yield"]`);
+    await page.waitForSelector(`${block('dividends')} .dt-col`);
+    const read = async (n) => {
+      await page.locator(`${block('dividends')} .dt-col`).nth(n).hover();
+      return page.locator(`${block('dividends')} .dt-read`).textContent();
+    };
+    const bars = await page.evaluate(async () => (await fetch('/api/bars?symbol=US:AAPL&tf=12M&limit=60&adj=splits')).json());
+    const close = Object.fromEntries(bars.t.map((x, i) => [new Date(x * 1000).getUTCFullYear(), bars.c[i]]));
+    const [year, percent, sum] = /^(\d{4}): ([\d.]+)% \(([\d.]+) USD/.exec(await read(0))?.slice(1) ?? [];
+    t.ok(Math.abs((100 * sum) / close[year] - percent) < 0.006, `${await read(0)} at ${close[year]}`);
+    t.ok(/^12 mo: [\d.]+% \([\d.]+ USD in the last 12 months/.test(await read(-1)), await read(-1));
+    await whole(page, 'dividends', 'dividends-yield');
     await page.click(`${block('dividends')} [data-mode="payments"]`);
     await drawn(page);
   });
@@ -221,6 +233,9 @@ export default async function (t) {
     await clickEvery(t, page, 'a quarter', on(`${block('financials')} .dt-hit`), checks, seen, ids);
     await clickEvery(t, page, 'an earnings report', on(`${block('earnings')} .dt-hit`), checks, seen, ids);
     await clickEvery(t, page, 'a dividend', on(`${block('dividends')} .dt-hit`), checks, seen, ids);
+    await page.click(`${block('dividends')} [data-mode="yield"]`);
+    await clickEvery(t, page, 'the yield of a year', on(`${block('dividends')} .dt-hit`), { ...checks, 'details.copy': copies((x) => /^[\d.]+% \([\d.]+ USD/.test(x)) }, seen, ['details.copy', 'details.copyBlock']);
+    await page.click(`${block('dividends')} [data-mode="payments"]`);
     await clickEvery(t, page, 'the market value', on(`${block('facts')} .dt-line`), checks, seen, ids);
     t.equal(seen.failures, [], 'failures');
     t.equal(seen.disabled, [], 'greyed out');
@@ -239,20 +254,21 @@ export default async function (t) {
     t.equal(await page.locator(`${big('financials')} .dt-columns`).first().locator('.dt-col').count(), f.quarters.length, 'all quarters');
     await t.shot(page, 'large-financials');
     const titles = [];
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 13; i++) {
       await page.keyboard.press('ArrowRight');
       await drawn(page);
       await page.waitForTimeout(60);
       const title = await page.locator('.dt-dialog .dialog-title').textContent();
       titles.push(title);
-      t.ok((await page.locator('.dt-dialog .dt-body').textContent()).length > 20, `${title} is empty`);
+      // One that is still being read says so; it is there a moment later.
+      await page.waitForFunction(() => document.querySelector('.dt-dialog .dt-body').textContent.length > 20, undefined, { timeout: 15_000 }).catch(() => t.ok(false, `${title} is empty`));
       await page.locator('.dt-dialog').screenshot({ path: `${t.out}/large-${await page.locator('.dt-dialog .dt-block').getAttribute('data-block')}.png` });
     }
-    // A stock is no coin: that one is passed by, and after eleven it begins anew.
-    t.ok(new Set(titles).size === 11 && titles[10] === 'AAPL · Financials' && !titles.some((x) => x.includes('Coin')), titles.join(', '));
+    // A stock is no coin: that one is passed by, and after twelve it begins anew.
+    t.ok(new Set(titles).size === 12 && titles[11] === 'AAPL · Financials' && !titles.some((x) => x.includes('Coin')), titles.join(', '));
     await page.click('.dt-dialog [data-step="-1"]');
     await drawn(page);
-    t.equal(await page.locator('.dt-dialog .dialog-title').textContent(), titles[10], 'back');
+    t.equal(await page.locator('.dt-dialog .dialog-title').textContent(), titles[11], 'back');
     await page.keyboard.press('Escape');
     await page.waitForSelector('.dt-dialog', { state: 'detached' });
     await page.locator(`${block('news')} .dt-title`).dblclick();
@@ -331,6 +347,12 @@ export default async function (t) {
     await drawn(p);
     t.equal(await p.evaluate(() => { const e = document.querySelector('.dt-large'); return e.scrollWidth - e.clientWidth; }), 0, 'the large view scrolls sideways');
     await t.shot(p, 'phone-large');
+    await p.tap('.dt-dialog [data-mode="yield"]');
+    await p.waitForSelector('.dt-dialog .dt-read');
+    await p.waitForFunction(() => /%/.test(document.querySelector('.dt-dialog .dt-read')?.textContent ?? ''));
+    await t.shot(p, 'phone-yield');
+    await p.tap('.dt-dialog [data-mode="payments"]');
+    await p.waitForSelector('.dt-dialog .dt-sheet td');
     const cell = p.locator('.dt-dialog .dt-sheet td').last();
     await cell.scrollIntoViewIfNeeded();
     await drawn(p);

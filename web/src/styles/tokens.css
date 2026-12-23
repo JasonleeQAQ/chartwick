@@ -21,6 +21,7 @@
   --up: #089981;
   --down: #f23645;
   --warn: #f59e0b;
+  --warn-text: #f59e0b;
   --up-soft: rgba(8, 153, 129, 0.18);
   --down-soft: rgba(242, 54, 69, 0.16);
   --accent-soft: rgba(41, 98, 255, 0.18);
@@ -45,6 +46,7 @@
   --text-strong: #000000;
   --text-muted: #6a6d78;
   --accent-text: #2962ff;
+  --warn-text: #b45309;
   --legend-bg: rgba(255, 255, 255, 0.78);
   --scrim: rgba(19, 23, 34, 0.35);
   --tip-bg: #2a2e39;

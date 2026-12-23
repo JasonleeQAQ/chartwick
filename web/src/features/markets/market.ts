@@ -1,10 +1,13 @@
 import { t } from '../../core/i18n';
 import { COIN_NUMBERS, type CoinNumberId } from './coins';
+import { POOL_NUMBERS, type PoolNumberId } from './pools';
 import { EMPTY, PRESETS, STOCKS, type ColumnId, type Market, type NumberId, type Preset, type PresetId } from './model';
+import { isFundamental } from './fundamental';
+import { fundamentalName } from './fundamental-view';
 import type { MarketId } from './tabs';
 
 export type { MarketId };
-export const MARKET_IDS: readonly MarketId[] = ['stocks', 'funds', 'coins'];
+export const MARKET_IDS: readonly MarketId[] = ['stocks', 'funds', 'coins', 'pairs', 'pools'];
 
 const some = (ids: ReadonlyArray<keyof typeof PRESETS>): Partial<Record<PresetId, Preset>> => Object.fromEntries(ids.map((id) => [id, PRESETS[id]]));
 
@@ -16,7 +19,9 @@ const FUNDS: Market = {
   sets: { overview: FUND_OVERVIEW, day: STOCKS.sets.day, volume: STOCKS.sets.volume, year: STOCKS.sets.year },
   presets: some(['largest', 'gainers', 'losers', 'active', 'unusual', 'gapUp', 'gapDown', 'volatile', 'nearHigh', 'nearLow']),
   kinds: ['equity', 'bonds', 'commodities', 'coins', 'options', 'leveraged'],
+  venues: ['ARCA', 'NASDAQ', 'CBOE', 'NYSE'],
   indices: false,
+  quotes: [],
   empty: { ...EMPTY, cols: [...FUND_OVERVIEW] },
 };
 
@@ -27,7 +32,7 @@ const COINS: Market = {
   columns: [...COIN_COLUMNS, 'sector'],
   sets: {
     overview: COIN_OVERVIEW,
-    performance: ['price', 'pct1h', 'pct', 'pct7d', 'pct30d', 'pct1y', 'fromTop'],
+    performance: ['price', 'pct1h', 'pct', 'pct7d', 'pct30d', 'pct1y', 'fromTop', 'age'],
     supply: ['price', 'cap', 'diluted', 'supply', 'maxSupply', 'turnover'],
     day: ['price', 'pct', 'high', 'low', 'range', 'turnover'],
   },
@@ -36,14 +41,56 @@ const COINS: Market = {
     active: { ...PRESETS.active, cols: 'overview' },
     weekUp: { where: [{ col: 'pct7d', from: 0 }], sort: 'pct7d', up: false, cols: 'performance' },
     weekDown: { where: [{ col: 'pct7d', to: 0 }], sort: 'pct7d', up: true, cols: 'performance' },
+    newest: { where: [{ col: 'age', to: 90 }], sort: 'age', up: true, cols: 'performance' },
     nearTop: { where: [{ col: 'fromTop', from: -10 }], sort: 'fromTop', up: false, cols: 'performance' },
   },
   kinds: ['coin', 'stable'],
+  venues: [],
   indices: false,
+  quotes: [],
   empty: { ...EMPTY, cols: [...COIN_OVERVIEW] },
 };
 
-export const MARKETS: Record<MarketId, Market> = { stocks: STOCKS, funds: FUNDS, coins: COINS };
+const PAIR_NUMBERS: readonly NumberId[] = ['price', 'pct', 'high', 'low', 'range', 'turnover'];
+const PAIR_OVERVIEW: readonly ColumnId[] = ['price', 'pct', 'range', 'turnover', 'sector', 'industry'];
+/** The ends of these lists are of pairs hardly anybody trades. */
+const traded = (id: 'gainers' | 'losers' | 'volatile'): Preset => ({ ...PRESETS[id], where: [...PRESETS[id].where, { col: 'turnover', from: 1e6 }], cols: 'overview' });
+const PAIRS: Market = {
+  numbers: PAIR_NUMBERS,
+  columns: [...PAIR_NUMBERS, 'sector', 'industry'],
+  sets: { overview: PAIR_OVERVIEW, day: ['price', 'pct', 'high', 'low', 'range', 'turnover'] },
+  presets: { active: { ...PRESETS.active, cols: 'overview' }, gainers: traded('gainers'), losers: traded('losers'), volatile: traded('volatile') },
+  kinds: ['spot', 'perp'],
+  venues: ['Binance', 'Bybit', 'MEXC', 'Bitget', 'Hyperliquid', 'Bitstamp'],
+  indices: false,
+  quotes: ['USDT', 'USDC', 'USD', 'FDUSD', 'USD1', 'USDE', 'TUSD', 'BUSD', 'U', 'RLUSD', 'USDS', 'USDG', 'USDF', 'BTC', 'ETH', 'BNB', 'SOL', 'XRP', 'EUR', 'EURC', 'EURI', 'EURCV', 'GBP', 'TRY', 'BRL', 'JPY', 'AUD', 'MXN', 'PLN', 'RON', 'CZK', 'ARS', 'ZAR', 'UAH', 'IDR', 'COP', 'THB', 'AED', 'KZT', 'VND'],
+  empty: { ...EMPTY, sort: 'turnover', cols: [...PAIR_OVERVIEW] },
+};
+
+const POOL_COLUMNS: readonly NumberId[] = ['price', 'pct1h', 'pct6h', 'pct', 'turnover', ...(Object.keys(POOL_NUMBERS) as PoolNumberId[]).filter((id) => id !== 'pct6h'), 'cap', 'diluted', 'age'];
+const POOL_OVERVIEW: readonly ColumnId[] = ['price', 'pct', 'turnover', 'liquidity', 'trades', 'diluted', 'age', 'sector'];
+/** Pools with next to nothing in them have any volume and any change. */
+const liquid = (p: Preset): Preset => ({ ...p, where: [...p.where, { col: 'liquidity', from: 5e4 }] });
+const POOLS: Market = {
+  numbers: POOL_COLUMNS,
+  columns: [...POOL_COLUMNS, 'sector'],
+  sets: { overview: POOL_OVERVIEW, performance: ['price', 'pct1h', 'pct6h', 'pct', 'liquidity', 'age'], volume: ['turnover', 'liquidity', 'trades', 'buys', 'sells', 'buyers', 'sellers'] },
+  presets: {
+    largest: { where: [], sort: 'liquidity', up: false, cols: 'overview' },
+    active: liquid({ ...PRESETS.active, cols: 'overview' }),
+    busiest: liquid({ where: [], sort: 'trades', up: false, cols: 'volume' }),
+    gainers: liquid({ ...PRESETS.gainers, cols: 'performance' }),
+    losers: liquid({ ...PRESETS.losers, cols: 'performance' }),
+    newest: liquid({ where: [{ col: 'age', to: 30 }], sort: 'age', up: true, cols: 'overview' }),
+  },
+  kinds: ['eth', 'solana', 'bsc', 'base', 'arbitrum', 'polygon_pos', 'sui-network', 'ton', 'other'],
+  venues: [],
+  indices: false,
+  quotes: [],
+  empty: { ...EMPTY, sort: 'turnover', cols: [...POOL_OVERVIEW] },
+};
+
+export const MARKETS: Record<MarketId, Market> = { stocks: STOCKS, funds: FUNDS, coins: COINS, pairs: PAIRS, pools: POOLS };
 
 const KEY = 'chartwick.markets.market';
 const stored = (): MarketId => {
@@ -80,4 +127,4 @@ export function mt(key: string, vars?: Record<string, string | number>): string 
   const text = t(own, vars);
   return text === own ? t(key, vars) : text;
 }
-export const colName = (id: string): string => mt(`mkt.col.${id}`);
+export const colName = (id: string): string => (isFundamental(id) ? fundamentalName(id) : mt(`mkt.col.${id}`));

@@ -20,6 +20,21 @@ func (s *Server) routesCompany() {
 	s.handle("GET /api/company/statements", s.about(func(r *http.Request, i provider.Info) any {
 		return s.deps.Company.Page(r.Context(), i.Symbol, r.URL.Query().Get("period"))
 	}))
+	segments := s.about(func(r *http.Request, i provider.Info) any {
+		return s.deps.Company.Segments(r.Context(), i.Symbol, r.URL.Query().Get("all") == "1")
+	})
+	s.handle("GET /api/company/segments", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Has("symbol") {
+			segments(w, r)
+			return
+		}
+		status := "off"
+		if s.deps.Company != nil && s.deps.Company.HasSegments() {
+			status = "ok"
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, r, http.StatusOK, map[string]string{"status": status})
+	})
 	s.handle("GET /api/company/filings", s.about(func(r *http.Request, i provider.Info) any {
 		return s.deps.Company.Filings(r.Context(), i.Symbol)
 	}))

@@ -1,11 +1,9 @@
 package yields
 
 import (
-	"bytes"
 	"context"
-	"encoding/csv"
-	"errors"
 	"fmt"
+	"io"
 	"math"
 	"strconv"
 	"strings"
@@ -22,9 +20,12 @@ func NewWeb() *Web {
 	return &Web{host: fetch.New("https://home.treasury.gov", 3*time.Second, time.Hour)}
 }
 
-const mostYear = 256 << 10 // a year has 20 KB
+const (
+	mostYear = 256 << 10 // a year has 20 KB
+	mostRows = 400
+)
 
-func (w *Web) Year(ctx context.Context, y int) ([]Day, error) {
+func (w *Web) Year(ctx context.Context, y int, _ string) ([]Day, error) {
 	body, err := w.host.Get(ctx, fmt.Sprintf("/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/%d/all?type=daily_treasury_yield_curve&field_tdr_date_value=%d&page&_format=csv", y, y), mostYear)
 	if err != nil {
 		return nil, err
@@ -57,27 +58,33 @@ func columnOf(name string) int {
 // parseYear reads the table. Its columns are not those of all years: the terms
 // were not all issued at all times.
 func parseYear(body []byte) ([]Day, error) {
-	r := csv.NewReader(bytes.NewReader(body))
-	r.FieldsPerRecord = -1
-	rows, err := r.ReadAll()
-	if err != nil || len(rows) == 0 || len(rows) > 400 || strings.TrimPrefix(rows[0][0], "\ufeff") != "Date" {
-		return nil, errors.New("not the table that is known")
+	rows := fetch.RowsOf(body)
+	head, err := rows.Next()
+	if err != nil || head[0] != "Date" {
+		return nil, fetch.Broken("not the table that is known")
 	}
-	at := make([]int, len(rows[0]))
+	at := make([]int, len(head))
 	known := 0
-	for i, name := range rows[0] {
+	for i, name := range head {
 		if at[i] = columnOf(name); at[i] >= 0 {
 			known++
 		}
 	}
 	if known < 5 {
-		return nil, errors.New("not the columns that are known")
+		return nil, fetch.Broken("not the columns that are known")
 	}
-	out := make([]Day, 0, len(rows)-1)
-	for _, row := range rows[1:] {
-		t, err := time.Parse("01/02/2006", row[0])
+	out := []Day{}
+	for {
+		row, err := rows.Next()
+		if err == io.EOF {
+			return out, nil
+		}
 		if err != nil {
-			return nil, errors.New("not a day in a row")
+			return nil, err
+		}
+		t, err := time.Parse("01/02/2006", row[0])
+		if err != nil || len(out) == mostRows {
+			return nil, fetch.Broken("not a day in a row, or too many")
 		}
 		d := Day{Date: t.Format(time.DateOnly), Values: make([]*float64, len(Terms))}
 		for i, text := range row {
@@ -91,5 +98,4 @@ func parseYear(body []byte) ([]Day, error) {
 		}
 		out = append(out, d)
 	}
-	return out, nil
 }

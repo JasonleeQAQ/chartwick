@@ -60,7 +60,7 @@ export function createTesterPanel(host: HTMLElement): PanelInstance {
       draw();
     },
   });
-  const head = h('div', { class: 'st-head' }, name, range, tabs.el, h('span', { class: 'spacer' }), act('strategy.refresh', 'refresh', 'strategy.refresh'), act('strategy.export', 'download', 'strategy.export'), act('panel.tall', 'maximize', 'panel.tall'));
+  const head = h('div', { class: 'st-head' }, name, range, tabs.el, h('span', { class: 'spacer' }), act('strategy.refresh', 'refresh', 'strategy.refresh'), act('strategy.exportWorkbook', 'download', 'strategy.exportWorkbook'), act('panel.tall', 'maximize', 'panel.tall'));
   const progress = h('progress', { max: 1 });
   const status = h('span', { role: 'status' });
   const cancel = button(t('common.cancel'), () => tester.cancel());

@@ -14,6 +14,8 @@ FRAMES = "https://data.sec.gov/api/xbrl/frames/"
 LISTED = "https://www.nasdaqtrader.com/dynamic/SymDir/nasdaqtraded.txt"
 SPARQL = """SELECT ?cik ?t WHERE { ?c wdt:P5531 ?cik ; p:P414 ?s . ?s ps:P414 ?x ; pq:P249 ?t .
  VALUES ?x { wd:Q13677 wd:Q82059 wd:Q846626 } FILTER NOT EXISTS { ?s pq:P582 ?e } }"""
+# Found wrong: the server says "names other symbols" of them.
+CORRECTED = {"REG": 910606}  # not the partnership of the same name
 LEGAL = set("INC CORP CORPORATION CO COMPANY LTD LIMITED PLC LP LLC THE NV SA AG TRUST INCORPORATED DE NEW MD NEVADA AND".split())
 SHARE = re.compile(r"\s*(-|,)?\s*\b(Class [A-Z]\b.*|(New )?Common (Stock|Shares|Units).*|Ordinary Shares?.*|American Depositary.*|Capital Stock.*|"
                    r"Subordinate Voting.*|Depositary Shares.*|Shares of Beneficial.*|Voting .*|\$.*|Registered .*|par value.*|Common$)", re.I)
@@ -56,6 +58,7 @@ def main():
     for code, ciks in known.items():
         if len(ciks) == 1 and code in listed:
             out.setdefault(code, next(iter(ciks)))
+    out.update(CORRECTED)
     print(f"# made by scripts/sec-ciks.py on {datetime.date.today()}")
     for code in sorted(out):
         print(code, out[code])

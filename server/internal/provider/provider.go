@@ -28,6 +28,8 @@ type SearchResult struct {
 	Code   string `json:"code"`   // what it reads as: "AAPL"
 	Name   string `json:"name"`
 	Kind   string `json:"kind"` // stock, future, index, fx, crypto
+	// Exchange is where it is traded, "" for an expression.
+	Exchange string `json:"exchange,omitempty"`
 }
 
 // Provider is everything the server needs from market data sources.
@@ -42,7 +44,7 @@ type Provider interface {
 	// or the source fails.
 	Watch(ctx context.Context, symbols []string, fn func(Ticker)) error
 	// Search finds symbols by code or name.
-	Search(ctx context.Context, query string, limit int) ([]SearchResult, error)
+	Search(ctx context.Context, q SearchQuery) ([]SearchResult, error)
 	// Group is the upstream source a symbol's quotes come from; symbols of
 	// one group are watched together in one upstream loop.
 	Group(symbol string) string
@@ -72,7 +74,7 @@ func NewUpstream(cacheDir string) *Upstream {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.Proxy = http.ProxyFromEnvironment
 	tr.MaxIdleConnsPerHost = 8
-	c := &http.Client{Transport: limitedReplies{Noted{NewSteady(tr, 2*time.Second)}}, Timeout: 30 * time.Second}
+	c := &http.Client{Transport: Limited{Next: Noted{NewSteady(tr, 2*time.Second)}}, Timeout: 30 * time.Second, CheckRedirect: market.OwnRedirect}
 	return NewUpstreamWithClient(cacheDir, c)
 }
 
@@ -293,7 +295,7 @@ func quoteOfDays(sym string, bars []Bar, now time.Time) (Ticker, bool) {
 	return t, true
 }
 
-func usHours(sym string) bool { return market.IsUSStock(sym) || sym == "TVC:SPX" }
+func usHours(sym string) bool { return market.IsUSStock(sym) || market.IsUSIndex(sym) }
 
 // Outdated is whether a price traded at (Unix ms) says nothing of now: the
 // market has traded since for longer than its source is late. The close of
@@ -339,8 +341,8 @@ func parseYahooFulldaySpark(body []byte, byTicker map[string]string) ([]Ticker, 
 	return market.ParseSpark(body, byTicker, true)
 }
 
-func (p *Upstream) Search(ctx context.Context, q string, limit int) ([]SearchResult, error) {
-	return p.search.find(ctx, q, limit)
+func (p *Upstream) Search(ctx context.Context, q SearchQuery) ([]SearchResult, error) {
+	return p.search.find(ctx, q)
 }
 
 // Group splits symbols by source as OpenBar's byFeed does.

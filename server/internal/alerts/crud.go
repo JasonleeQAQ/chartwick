@@ -36,7 +36,7 @@ func (m *Manager) status(a *Alert) (status string, problem *Problem, symbols map
 		}
 		p := st.problem
 		if p == nil && !st.fed && time.Since(st.since) > patience {
-			p = &Problem{Code: ErrNoData, Message: "no prices have come for this symbol"}
+			p = &Problem{Code: ErrNoData, Message: "no prices have come for this symbol", Zh: "这个品种还没有价格"}
 		}
 		if p == nil {
 			continue
@@ -80,10 +80,10 @@ type Filter struct {
 	Text      string `json:"q,omitempty"` // in the name, the message or the symbol
 }
 
+// match is without the text.
 func (f Filter) match(a *Alert) bool {
 	return (f.Symbol == "" || strings.EqualFold(f.Symbol, a.Symbol)) && (f.Watchlist == "" || f.Watchlist == a.Watchlist) &&
-		(f.Status == "" || f.Status == a.Status) && (f.Type == "" || f.Type == a.Type) &&
-		containsText(f.Text, a.Name, a.Message, a.Symbol)
+		(f.Status == "" || f.Status == a.Status) && (f.Type == "" || f.Type == a.Type)
 }
 
 // List returns all alerts, the oldest first.
@@ -92,14 +92,15 @@ func (m *Manager) List() []Alert { return m.Find(Filter{}) }
 // Find returns the alerts f picks.
 func (m *Manager) Find(f Filter) []Alert {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	out := make([]Alert, 0, len(m.alerts))
 	for _, a := range m.alerts {
 		if v := m.view(a); f.match(&v) {
 			out = append(out, v)
 		}
 	}
-	return out
+	m.mu.Unlock()
+	w := wordsOf(f.Text)
+	return slices.DeleteFunc(out, func(a Alert) bool { return !w.in(a.Name, a.Message, a.Symbol) })
 }
 
 // Get returns one alert.

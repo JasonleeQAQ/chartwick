@@ -28,6 +28,11 @@ type Figures struct {
 	Week, Month, Quarter, Half, YTD, Year float64 // the change, percent
 	WeekSwing, MonthSwing, YearSwing      float64 // volatility, percent
 
+	Beta float64 // of a year, against the index; it takes YearBeta
+
+	// Shares and their worth traded in the last 5 and 21 bars.
+	WeekVolume, MonthVolume, WeekTurnover, MonthTurnover float64
+
 	// NewHigh is of how many days, with the last one, its high is the highest:
 	// 20 and more is a new high of 20 days.
 	NewHigh, NewLow float64
@@ -42,7 +47,7 @@ type Figures struct {
 // UTC of their dates. over is whether the last one's session has ended.
 func FiguresOf(bars []provider.Bar, over bool) Figures {
 	n := len(bars)
-	f := Figures{Candles: Candles(bars)}
+	f := Figures{Candles: Candles(bars), Beta: nan}
 	for i, p := range Patterns {
 		if f.Candles>>i&1 == 1 && p.Code < neutral {
 			f.Lean += float64(vote(p.Code > 0, p.Code < 0))
@@ -120,12 +125,30 @@ func FiguresOf(bars []provider.Bar, over bool) Figures {
 			*into = 100 * *v
 		}
 	}
+	f.WeekVolume, f.WeekTurnover = traded(bars, 5)
+	f.MonthVolume, f.MonthTurnover = traded(bars, 21)
 	f.NewHigh, f.NewLow = nan, nan
 	if n > 0 {
 		f.NewHigh = reach(n, func(i int) bool { return h[i] < h[n-1] })
 		f.NewLow = reach(n, func(i int) bool { return l[i] > l[n-1] })
 	}
 	return f
+}
+
+// traded sums up the last n bars; it is not known when there are fewer, or one
+// has no volume told.
+func traded(bars []provider.Bar, n int) (shares, worth float64) {
+	if len(bars) < n {
+		return nan, nan
+	}
+	for _, b := range bars[len(bars)-n:] {
+		if !(b.V > 0) {
+			return nan, nan
+		}
+		shares += b.V
+		worth += b.V * b.C
+	}
+	return shares, worth
 }
 
 // position is where v is between the bands around middle, 0 to 100 percent.

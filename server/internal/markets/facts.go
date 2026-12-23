@@ -17,6 +17,8 @@ type Facts struct {
 	Sector   string  `json:"sector,omitempty"`   // an id: "tech"; its words are the front end's
 	Industry string  `json:"industry,omitempty"` // in English
 	Index    string  `json:"index,omitempty"`    // "500", "400" or "600" of the S&P indices
+	NDX      bool    `json:"ndx,omitempty"`      // in the Nasdaq-100
+	Country  string  `json:"country,omitempty"`  // of the headquarters, ISO 3166
 	Cap      float64 `json:"cap,omitempty"`      // dollars
 	CapFrom  string  `json:"capFrom,omitempty"`  // "" borne out, "quote", "filing" or, left out, "unsure"
 	// PE is the price to EPS, the diluted earnings a share of the last four
@@ -52,7 +54,7 @@ func (s *Store) Facts(ctx context.Context, symbol string) (Facts, bool) {
 	if !ok && c.Sector == "" {
 		return Facts{}, false
 	}
-	f := Facts{Symbol: symbol, Name: s.listed[symbol].Name, Sector: c.Sector, Industry: c.Industry, Index: c.Index}
+	f := Facts{Symbol: symbol, Name: s.listed[symbol].Name, Sector: c.Sector, Industry: c.Industry, Index: c.Index, NDX: c.NDX, Country: c.Country}
 	if ok {
 		f.Cap, f.CapFrom = s.worth(q)
 		f.AvgVolume, f.YearHigh, f.YearLow, f.At = q.AvgVolume, q.YearHigh, q.YearLow, q.Got/1000
@@ -75,9 +77,15 @@ func (s *Store) pe(q Quote, c Class, worth float64) Ratio {
 		return Ratio{Why: whyReading} // there is nothing yet to hold the quote against
 	}
 	earned, us := s.kept.Earned[c.CIK]
+	var read PerShare
+	if s.papers != nil {
+		s.papers.mu.Lock()
+		read = s.papers.sheets[q.Symbol].perShare()
+		s.papers.mu.Unlock()
+	}
 	return priceEarnings(Known{
 		Price: q.Price, Worth: worth, Quoted: q.PE, Earned: earned, US: us || c.Index != "",
-		Share: s.kept.Shown[q.Symbol], Told: s.kept.Told[q.Symbol],
+		Share: s.kept.Shown[q.Symbol], Read: read, Told: s.kept.Told[q.Symbol],
 	})
 }
 

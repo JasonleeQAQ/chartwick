@@ -120,12 +120,14 @@ func (m Mexc) Tickers(ctx context.Context) ([]Ticker, error) {
 }
 
 func parseMexcTickers(body []byte) ([]Ticker, error) {
-	var rows []struct {
+	var rows rowsOf[struct {
 		Symbol      string `json:"symbol"`
 		Open        string `json:"openPrice"`
 		Last        string `json:"lastPrice"`
 		QuoteVolume string `json:"quoteVolume"`
-	}
+		High        string `json:"highPrice"`
+		Low         string `json:"lowPrice"`
+	}]
 	if err := json.Unmarshal(body, &rows); err != nil {
 		return nil, err
 	}
@@ -133,7 +135,7 @@ func parseMexcTickers(body []byte) ([]Ticker, error) {
 	for _, r := range rows {
 		t, err := ticker(mexcPrefix+r.Symbol, r.Open, r.Last, r.QuoteVolume)
 		if err == nil && t.QuoteVolume > 0 { // a market without a trade has no volume, null
-			out = append(out, t)
+			out = append(out, t.between(r.High, r.Low))
 		}
 	}
 	return out, nil

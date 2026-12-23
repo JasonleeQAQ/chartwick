@@ -27,6 +27,7 @@ export const COMPARE_DEFAULTS = {
   visible: true,
   pane: MAIN,
   scale: 'same',
+  axis: '',
   only: {},
 } as const satisfies Partial<CompareState>;
 
@@ -87,7 +88,9 @@ export class ComparePlugin implements ChartPlugin {
         anchor: (pane) => this.entries.find((e) => e.state.pane === pane && e.state.scale === 'same')?.view.series ?? this.entries.find((e) => e.state.pane === pane)?.view.series ?? null,
       }),
       c.scales.claimSecond('compare', () =>
-        this.entries.filter((e) => e.state.scale === 'second' && e.state.visible).map((e) => ({ pane: e.state.pane, series: e.view.series })),
+        this.entries
+          .filter((e) => (e.state.scale === 'second' || (e.state.scale === 'none' && e.state.axis)) && e.state.visible)
+          .map((e) => ({ pane: e.state.pane, series: e.view.series, axis: e.state.scale === 'none' ? e.state.axis : '', name: shortSymbol(e.state.symbol) })),
       ),
       this.api.onBar((m) => this.entries.forEach((e) => e.feed.onBar(m))),
       this.api.onResumed(() => this.span((from, to) => this.entries.forEach((e) => void e.feed.extend(Math.max(from, e.feed.bars.last?.time ?? 0), to)))),
@@ -370,10 +373,15 @@ export class ComparePlugin implements ChartPlugin {
     const tint = type === 'candles' || type === 'bars' ? (b.close >= b.open ? up : down) : color;
     const out: LegendValue[] = [{ text: e.view.format(v), color: tint }];
     const first = this.firstVisible(e);
-    if (first && c.scales.get(e.state.scale === 'second' ? c.scales.second(e.state.pane) : e.state.pane).mode === 'percent') {
+    if (first && c.scales.get(this.scaleOf(e.state)).mode === 'percent') {
       out.push({ text: formatPct(v / first - 1), color: tint });
     }
     return out;
+  }
+
+  private scaleOf({ scale, axis, pane }: FullCompare): string {
+    const { scales } = this.c;
+    return scale === 'second' ? scales.second(pane) : scale === 'none' && axis ? scales.further(pane, axis) : pane;
   }
 
   private firstVisible(e: Entry): number | null {

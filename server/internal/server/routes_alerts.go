@@ -54,6 +54,15 @@ func writeAlertError(w http.ResponseWriter, err error) {
 	}
 }
 
+// searchable is whether text can be looked for; it answers 400 itself.
+func searchable(w http.ResponseWriter, text string) bool {
+	err := alerts.CheckSearch(text)
+	if err != nil {
+		writeAlertError(w, err)
+	}
+	return err == nil
+}
+
 func alertFilter(q url.Values) alerts.Filter {
 	return alerts.Filter{
 		Symbol: q.Get("symbol"), Watchlist: q.Get("watchlist"), Status: q.Get("status"), Type: q.Get("type"), Text: q.Get("q"),
@@ -61,6 +70,9 @@ func alertFilter(q url.Values) alerts.Filter {
 }
 
 func (s *Server) handleListAlerts(w http.ResponseWriter, r *http.Request) {
+	if !searchable(w, r.URL.Query().Get("q")) {
+		return
+	}
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"alerts": s.deps.Alerts.Find(alertFilter(r.URL.Query())), "max": alerts.MaxAlerts,
 	})
@@ -145,6 +157,9 @@ func (s *Server) handleBulkAlerts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Filter != nil {
+		if !searchable(w, in.Filter.Text) {
+			return
+		}
 		for _, a := range s.deps.Alerts.Find(*in.Filter) {
 			in.IDs = append(in.IDs, a.ID)
 		}

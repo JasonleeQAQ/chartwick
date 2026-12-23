@@ -30,10 +30,12 @@ import (
 	"chartwick/internal/calendar"
 	"chartwick/internal/company"
 	"chartwick/internal/docs"
+	"chartwick/internal/economy"
 	"chartwick/internal/events"
 	"chartwick/internal/hub"
 	"chartwick/internal/indicators"
 	"chartwick/internal/markets"
+	"chartwick/internal/options"
 	"chartwick/internal/provider"
 	"chartwick/internal/push"
 	"chartwick/internal/server"
@@ -125,14 +127,14 @@ func (m *mockProvider) Watch(ctx context.Context, _ []string, fn func(provider.T
 	}
 }
 
-func (m *mockProvider) Search(_ context.Context, q string, _ int) ([]provider.SearchResult, error) {
+func (m *mockProvider) Search(_ context.Context, q provider.SearchQuery) ([]provider.SearchResult, error) {
 	m.mu.Lock()
 	sErr := m.searchErr
 	m.mu.Unlock()
 	if sErr != nil {
 		return nil, sErr
 	}
-	if strings.Contains(strings.ToUpper(q), "SPY") {
+	if strings.Contains(strings.ToUpper(q.Text), "SPY") {
 		return []provider.SearchResult{{Symbol: "US:SPY", Code: "SPY", Name: "SPDR S&P 500 ETF", Kind: "stock"}}, nil
 	}
 	return []provider.SearchResult{}, nil
@@ -248,7 +250,14 @@ func newTestEnvOpts(t *testing.T, trustedProxies []string, alertSeedDir string) 
 	}
 	t.Cleanup(funds.Close)
 	coins := markets.OpenCoins(markets.CoinConfig{Source: threeStocks{}, Dir: t.TempDir(), Pause: -1})
+	pools := markets.OpenPools(markets.PoolConfig{Source: threeStocks{}, Dir: t.TempDir(), Pause: -1})
+	abroad, err := markets.OpenAbroad(markets.AbroadConfig{Source: threeStocks{}, Dir: t.TempDir(), Pause: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(abroad.Close)
 	t.Cleanup(coins.Close)
+	t.Cleanup(pools.Close)
 	reports, err := events.NewStore(oneCalendar{}, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -258,18 +267,29 @@ func newTestEnvOpts(t *testing.T, trustedProxies []string, alertSeedDir string) 
 		t.Fatal(err)
 	}
 	t.Cleanup(dates.Close)
-	treasury, err := yields.Open(oneCalendar{}, t.TempDir(), nil)
+	curves, err := yields.OpenAll(func(m yields.Market) yields.Source { return curveOf(m) }, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(treasury.Close)
+	world, err := economy.Open(oneCalendar{}, t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(world.Close)
+	chains := options.Open(oneChain{}, func() bool { return true }, nil)
+	t.Cleanup(chains.Close)
+	t.Cleanup(curves.Close)
 	srv := server.New(server.Dependencies{
 		Push:       pushMgr,
 		Calendar:   dates,
-		Yields:     treasury,
+		Yields:     curves,
+		World:      world,
+		Options:    chains,
 		Markets:    table,
 		Funds:      funds,
 		Coins:      coins,
+		Pools:      pools,
+		Abroad:     abroad,
 		Auth:       authMgr,
 		Prov:       prov,
 		Mapper:     mapper,
@@ -282,6 +302,7 @@ func newTestEnvOpts(t *testing.T, trustedProxies []string, alertSeedDir string) 
 		Stats:      &stats.Service{Bars: barStore, Prov: prov},
 		Company:    companyService,
 		Logos:      pictures{},
+		Portfolios: onePrice(docStore, mapper),
 		Backup:     backup.New(backup.Config{DataDir: dir, State: stStore, Docs: docStore, Scripts: scriptStore, Alerts: alertMgr}),
 		WebFS:      webFS,
 	})
@@ -1286,6 +1307,28 @@ func TestWebSocketClosedOnLogoutExpiryLogoutAllAndPasswordChange(t *testing.T) {
 		t.Fatalf("logout status=%d", rOut.StatusCode)
 	}
 	expectWSClosed("logout", ws1)
+
+	// Logout-others closes the WS of the other session and leaves its own.
+	rA := postJSON("/api/login", map[string]string{"password": "Strong-Init-Pass!9"}, nil)
+	cA := findSessionCookie(rA)
+	rA.Body.Close()
+	rB := postJSON("/api/login", map[string]string{"password": "Strong-Init-Pass!9"}, nil)
+	cB := findSessionCookie(rB)
+	rB.Body.Close()
+	wsA, wsB := dialWS(cA), dialWS(cB)
+	rOthers := postJSON("/api/logout-others", map[string]any{}, cA)
+	rOthers.Body.Close()
+	if rOthers.StatusCode != http.StatusOK {
+		t.Fatalf("logout-others status=%d", rOthers.StatusCode)
+	}
+	expectWSClosed("logout-others", wsB)
+	reqA, _ := http.NewRequest(http.MethodGet, ts.URL, nil)
+	reqA.AddCookie(cA)
+	if hash := authMgr.SessionHashFromRequest(reqA); !wsHub.OnlineSessions()[hash] || !authMgr.ValidSessionHash(hash) {
+		t.Fatal("logout-others closed its own")
+	}
+	postJSON("/api/logout", map[string]any{}, cA).Body.Close()
+	expectWSClosed("logout after logout-others", wsA)
 
 	// 2. Login twice -> session 2 & 3; logout-all closes both WSs.
 	rL2 := postJSON("/api/login", map[string]string{"password": "Strong-Init-Pass!9"}, nil)

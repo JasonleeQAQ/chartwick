@@ -38,6 +38,8 @@ export type MenuTarget =
   /** Several rows chosen together */
   | 'watchlist.rows'
   | 'watchlist.section'
+  /** A heading of the groups by type, industry … */
+  | 'watchlist.group'
   | 'watchlist.header'
   /** The lists alone, for the symbol of the chart */
   | 'watchlist.pick'
@@ -63,6 +65,10 @@ export type MenuTarget =
   | 'notice'
   /** A signed-in device */
   | 'session'
+  /** The key or the recovery codes of the two-step sign-in */
+  | 'twostep'
+  /** A picture of the chart in a note */
+  | 'note.picture'
   /** A device that gets alerts without an open page */
   | 'push.device'
   | 'panel.tab'
@@ -78,8 +84,12 @@ export type MenuTarget =
   | 'markets.heat'
   | 'markets.stocks'
   | 'markets.refresh'
+  | 'markets.screen'
   | 'markets.list'
   | 'markets.group'
+  /** An index, a future or a currency of the overview, and the head of its table */
+  | 'world.row'
+  | 'world.header'
   /** A row, a column and a part of the pictures of the watchlist's table */
   | 'watchTable.row'
   | 'watchTable.header'
@@ -88,8 +98,31 @@ export type MenuTarget =
   | 'calendar.event'
   | 'calendar.company'
   | 'calendar.list'
-  /** The pictures of the Treasury yields */
-  | 'yields.chart';
+  /** A country, a figure of a country, a step of the colours, the map or the table, and the picture over time */
+  | 'economy.country'
+  | 'economy.figure'
+  | 'economy.step'
+  | 'economy.map'
+  | 'economy.lines'
+  /** The pictures of the yields */
+  | 'yields.chart'
+  /** An option of the chain, a picture about options, and a leg of the plan on paper */
+  | 'options.quote'
+  | 'options.chart'
+  | 'options.leg'
+  /** The picture of the companies' figures; a company, a figure or a line of it */
+  | 'graphs.chart'
+  | 'graphs.item'
+  /** A portfolio, a holding and a transaction of it, and its trade on a chart */
+  | 'portfolio.item'
+  | 'portfolio.holding'
+  | 'portfolio.tx'
+  | 'portfolio.mark'
+  /** The pictures and the tables of returns, and a part of the breakdown */
+  | 'portfolio.chart'
+  | 'portfolio.share'
+  /** A split or a dividend that can be taken over */
+  | 'portfolio.offer';
 
 export interface MenuContext {
   target: MenuTarget;

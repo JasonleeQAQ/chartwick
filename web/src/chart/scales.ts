@@ -12,19 +12,48 @@ const MODES: Record<ScaleMode, PriceScaleMode> = {
   indexed: PriceScaleMode.IndexedTo100,
 };
 
-type Side = 'left' | 'right';
+export type Side = 'left' | 'right';
 const SECOND = '@2';
+const FURTHER = /@(2|(?:left|right)\d)$/;
+/** Further axes at one edge, `right2` to `right4` */
+const MOST = 4;
+
+/** A series that is not on its pane's main scale: on the second one, or on a further one with an axis of ours. */
+export interface ScaleUser {
+  pane: string;
+  series: AnySeries | null;
+  axis?: string;
+  /** Those whose newest value the axis shows, where `series` is not the only one */
+  all?: readonly AnySeries[];
+  /** What stands on it */
+  name?: string;
+}
+
+export interface Further {
+  scale: string;
+  pane: string;
+  axis: string;
+  side: Side;
+  series: AnySeries[];
+  /** Indicators and symbols on it */
+  names: string[];
+}
 
 /**
  * Price scales of every pane: automatic or manual, mode, inversion and a locked price-to-bar
  * ratio. A scale is named by its pane ('main'), the second one, on the other side, by
- * `second('main')`; wherever a pane is asked for here, either name will do.
+ * `second('main')`, further ones by `further('main', 'right2')`; wherever a pane is asked for here,
+ * any of the names will do. The library draws an axis for the first two; the further ones are
+ * hidden scales to it, whose axes chart/axes draws.
  */
 export class ScaleControl {
   private states = new Map<string, ScaleState>();
   private spacing = 0;
   private place = '';
-  private readonly users = new Map<string, () => Iterable<{ pane: string; series: AnySeries | null }>>();
+  private readonly users = new Map<string, () => Iterable<ScaleUser>>();
+  /** Width the axes at an edge must have at least: further ones stand in it */
+  private readonly least = { left: 0, right: 0 };
+  readonly widthOfFurther = { left: 0, right: 0 };
 
   constructor(
     private readonly c: ChartController,
@@ -32,7 +61,7 @@ export class ScaleControl {
   ) {
     if (state.scale) this.states.set(MAIN, state.scale);
     for (const p of state.panes ?? []) if (p.scale) this.states.set(p.id, p.scale);
-    for (const [pane, s] of Object.entries(state.secondScales ?? {})) this.states.set(this.second(pane), s);
+    this.takeSeconds(state.secondScales);
     this.apply();
     c.panes.events.on('changed', () => this.apply());
     c.events.on('range', () => {
@@ -57,7 +86,10 @@ export class ScaleControl {
 
   second = (pane: string): string => pane + SECOND;
   isSecond = (scale: string): boolean => scale.endsWith(SECOND);
-  paneOf = (scale: string): string => (this.isSecond(scale) ? scale.slice(0, -SECOND.length) : scale);
+  paneOf = (scale: string): string => scale.replace(FURTHER, '');
+  further = (pane: string, axis: string): string => `${pane}@${axis}`;
+  /** `right2` for a further scale, else empty */
+  axisOf = (scale: string): string => (this.isSecond(scale) ? '' : (FURTHER.exec(scale)?.[1] ?? ''));
 
   side = (): Side => this.c.settings.get().scales.side;
   secondSide = (): Side => (this.side() === 'right' ? 'left' : 'right');
@@ -65,7 +97,7 @@ export class ScaleControl {
   at = (pane: string, side: Side | undefined): string => (side === this.secondSide() && this.hasSecond(pane) ? this.second(pane) : pane);
 
   /** A feature says which of its series are on second scales. Call `apply` when that changes. */
-  claimSecond(owner: string, list: () => Iterable<{ pane: string; series: AnySeries | null }>): Unsub {
+  claimSecond(owner: string, list: () => Iterable<ScaleUser>): Unsub {
     this.users.set(owner, list);
     return () => this.users.delete(owner);
   }
@@ -73,9 +105,52 @@ export class ScaleControl {
   private seconds(): Map<string, AnySeries | null> {
     const out = new Map<string, AnySeries | null>();
     for (const list of this.users.values()) {
-      for (const { pane, series } of list()) out.set(pane, out.get(pane) ?? series);
+      for (const { pane, series, axis } of list()) if (!axis) out.set(pane, out.get(pane) ?? series);
     }
     return out;
+  }
+
+  /** The further scales something is on now, from the edge of the plot outwards. */
+  furthers(): Further[] {
+    const out = new Map<string, Further>();
+    for (const list of this.users.values()) {
+      for (const { pane, axis, series, all, name = '' } of list()) {
+        if (!axis || !series || !this.c.panes.has(pane)) continue;
+        const scale = this.further(pane, axis);
+        const known = out.get(scale) ?? { scale, pane, axis, side: axis.startsWith('left') ? 'left' : 'right', series: [], names: [] };
+        known.names.push(name);
+        known.series.push(...(all ?? [series]));
+        out.set(scale, known);
+      }
+    }
+    return [...out.values()].sort((a, b) => a.axis.localeCompare(b.axis));
+  }
+
+  /** An axis nothing is on yet at one edge of a pane; null when there is no room for more. */
+  newAxis(pane: string, side: Side): string | null {
+    const used = this.furthers().filter((f) => f.pane === pane).map((f) => f.axis);
+    for (let n = 2; n <= MOST; n++) if (!used.includes(side + n)) return side + n;
+    return null;
+  }
+
+  /** The library's name of the scale for one series; `own` tells hidden ones apart. */
+  idOf(scale: 'pane' | 'same' | 'second' | 'none', axis: string | undefined, own: string): string {
+    if (scale === 'second') return this.secondSide();
+    return scale !== 'none' ? this.side() : axis ? `axis-${axis}` : `none-${own}`;
+  }
+
+  /** Keeps room for further axes at an edge. */
+  setRoom(side: Side, own: number, further: number): void {
+    const width = further && own + further;
+    if (this.least[side] === width && this.widthOfFurther[side] === further) return;
+    this.least[side] = width;
+    this.widthOfFurther[side] = further;
+    this.applyRoom();
+    this.settle();
+  }
+
+  applyRoom(): void {
+    this.c.lwc.applyOptions({ leftPriceScale: { minimumWidth: this.least.left }, rightPriceScale: { minimumWidth: this.least.right } });
   }
 
   /** Is anything on a second scale, in this pane or in any? */
@@ -84,10 +159,18 @@ export class ScaleControl {
     return pane === undefined ? all.size > 0 : all.has(pane);
   }
 
-  /** Price at a height of a pane, read off either scale. */
+  /** Is there more than the main scale anywhere? */
+  several = (): boolean => this.hasSecond() || this.furthers().length > 0;
+
+  /** A series on a scale that is not a pane's main one. */
+  seriesOf = (scale: string): AnySeries | null => (this.isSecond(scale) ? this.seconds().get(this.paneOf(scale)) : this.furthers().find((f) => f.scale === scale)?.series[0]) ?? null;
+
+  /** Price at a height of a pane, read off any scale. */
   priceAt(scale: string, y: number): number | null {
-    if (!this.isSecond(scale)) return this.c.panes.yToPrice(scale, y);
-    return this.seconds().get(this.paneOf(scale))?.coordinateToPrice(y) ?? null;
+    const pane = this.paneOf(scale);
+    if (pane === scale) return this.c.panes.yToPrice(scale, y);
+    if (this.c.stale) return null;
+    return this.seriesOf(scale)?.coordinateToPrice(y) ?? null;
   }
 
   // --- State ------------------------------------------------------------------
@@ -99,9 +182,10 @@ export class ScaleControl {
   /** Null while the pane is not there. */
   api(scale = MAIN): IPriceScaleApi | null {
     const pane = this.paneOf(scale);
-    if (!this.c.panes.has(pane)) return null;
+    const axis = this.axisOf(scale);
+    if (!this.c.panes.has(pane) || (axis && !this.furthers().some((f) => f.scale === scale))) return null;
     try {
-      return this.c.lwc.priceScale(this.isSecond(scale) ? this.secondSide() : this.side(), this.c.panes.index(pane));
+      return this.c.lwc.priceScale(axis ? this.idOf('none', axis, '') : this.isSecond(scale) ? this.secondSide() : this.side(), this.c.panes.index(pane));
     } catch {
       return null;
     }
@@ -122,9 +206,13 @@ export class ScaleControl {
 
   /** From a stored chart. */
   restoreSeconds(stored: ChartCellState['secondScales']): void {
-    for (const name of Array.from(this.states.keys())) if (this.isSecond(name)) this.states.delete(name);
-    for (const [pane, s] of Object.entries(stored ?? {})) this.states.set(this.second(pane), s);
+    for (const name of Array.from(this.states.keys())) if (this.paneOf(name) !== name) this.states.delete(name);
+    this.takeSeconds(stored);
     this.apply();
+  }
+
+  private takeSeconds(stored: ChartCellState['secondScales']): void {
+    for (const [name, s] of Object.entries(stored ?? {})) this.states.set(this.axisOf(name) ? name : this.second(name), s);
   }
 
   reset(scale: string): void {
@@ -135,7 +223,7 @@ export class ScaleControl {
   /** All scales there are, first ones first. */
   names(): string[] {
     const panes = this.c.panes.ids();
-    return [...panes, ...Array.from(this.seconds().keys(), this.second).filter((s) => panes.includes(this.paneOf(s)))];
+    return [...panes, ...Array.from(this.seconds().keys(), this.second).filter((s) => panes.includes(this.paneOf(s))), ...this.furthers().map((f) => f.scale)];
   }
 
   // --- Price to bar ratio -------------------------------------------------------
@@ -178,7 +266,8 @@ export class ScaleControl {
 
   apply(): void {
     const second = this.hasSecond();
-    const visible = (side: Side): boolean => second || side === this.side();
+    const further = this.furthers();
+    const visible = (side: Side): boolean => second || side === this.side() || further.some((f) => f.side === side);
     this.c.lwc.applyOptions({
       rightPriceScale: { visible: visible('right') },
       leftPriceScale: { visible: visible('left') },
@@ -230,6 +319,10 @@ export class ScaleControl {
       const s = own(this.second(id));
       return s ? [[id, s] as const] : [];
     });
+    for (const { scale } of this.furthers()) {
+      const s = own(scale);
+      if (s) seconds.push([scale, s]);
+    }
     return { scale: own(MAIN), panes, secondScales: seconds.length > 0 ? Object.fromEntries(seconds) : undefined };
   }
 }

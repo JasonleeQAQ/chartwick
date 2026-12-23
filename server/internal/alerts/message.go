@@ -1,6 +1,7 @@
 package alerts
 
 import (
+	"cmp"
 	"encoding/json"
 	"math"
 	"regexp"
@@ -25,6 +26,7 @@ var plotNameRe = regexp.MustCompile(`^plot\(\s*(?:"([^"]*)"|'([^']*)')\s*\)$`)
 // facts are what placeholders stand for.
 type facts struct {
 	symbol   string
+	ticker   string // the symbol as other programs have it, "NASDAQ:AAPL"; "" is not known
 	currency string
 	base     string
 	interval string // as OpenBar has it; "" for an alert on prices alone
@@ -42,14 +44,11 @@ func (f *facts) value(key string) (v string, text, ok bool) {
 	num := func(v float64) (string, bool, bool) { return formatNumber(v), false, true }
 	switch key {
 	case "ticker":
-		_, code, ok := strings.Cut(f.symbol, ":")
-		if !ok {
-			code = f.symbol
-		}
+		_, code := f.names()
 		return code, false, true
 	case "exchange":
-		prefix, _, _ := strings.Cut(f.symbol, ":")
-		return prefix, false, true
+		exchange, _ := f.names()
+		return exchange, false, true
 	case "open":
 		return num(f.bar.O)
 	case "high":
@@ -96,6 +95,23 @@ func (f *facts) value(key string) (v string, text, ok bool) {
 	return "", false, false
 }
 
+// names are the exchange and the code on it, as other programs have them:
+// NASDAQ and AAPL. A sum of symbols is on no exchange.
+func (f *facts) names() (exchange, code string) {
+	ticker := f.ticker
+	if ticker == "" {
+		ticker = provider.TickerOf(f.symbol, "")
+	}
+	if provider.IsExpr(f.symbol) {
+		return "", ticker
+	}
+	exchange, code, ok := strings.Cut(ticker, ":")
+	if !ok {
+		return "", ticker
+	}
+	return exchange, code
+}
+
 func (f *facts) plotAt(is func(indicators.PlotResult) bool) float64 {
 	i := slices.IndexFunc(f.plots, is)
 	if i < 0 || f.at < 0 || f.at >= len(f.plots[i].Values) {
@@ -125,7 +141,7 @@ func orderValue(key string, o *indicators.OrderFill) (string, bool, bool) {
 	case "strategy.order.id":
 		return o.ID, true, true
 	case "strategy.order.comment":
-		return o.Comment, true, true
+		return cmp.Or(o.Comment, o.ID), true, true
 	case "strategy.order.alert_message":
 		return o.AlertMessage, true, true
 	case "strategy.position_size":

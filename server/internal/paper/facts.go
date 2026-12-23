@@ -23,14 +23,19 @@ var points = map[string]float64{
 	"GFEX:si": 5, "GFEX:ps": 3, "GFEX:lc": 1, "GFEX:pt": 1000, "GFEX:pd": 1000,
 }
 
+// PointOf is what one point of price of a symbol is worth, 1 for all but futures.
+func PointOf(symbol string) float64 {
+	if p := points[strings.TrimSuffix(symbol, "2!")]; p > 0 {
+		return p
+	}
+	return 1
+}
+
 // factsOf is what info tells the engine; Rate is still to be found.
 func factsOf(info provider.Info) Facts {
-	f := Facts{Class: info.Kind, Currency: currency(info.Currency), Tick: 0.01, Point: 1}
+	f := Facts{Class: info.Kind, Currency: currency(info.Currency), Tick: 0.01, Point: PointOf(info.Symbol)}
 	if info.Tick != nil && good(*info.Tick) {
 		f.Tick = *info.Tick
-	}
-	if p := points[strings.TrimSuffix(info.Symbol, "2!")]; p > 0 {
-		f.Point = p
 	}
 	if f.Currency == "" {
 		f.Currency = "USD"

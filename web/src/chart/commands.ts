@@ -357,9 +357,9 @@ const viewCommands: Command[] = [
   onChart('chart.screenshot.open', 'cmd.shot.open', async (c) => (await import('./screenshot')).openScreenshot(c), { icon: 'external' }),
   onChart('chart.screenshot.link', 'cmd.shot.link', async (c) => (await import('./screenshot')).linkScreenshot(c), { icon: 'link', keys: ['Alt+S'] }),
   onChart('chart.print', 'cmd.print', async (c) => (await import('./screenshot')).printChart(c), { icon: 'printer', keys: ['Mod+P'] }),
-  onChart('price.copy', 'cmd.copyPrice', (c, { price }) => copyText(c.formatPrice(price ?? c.data.last?.close ?? NaN).replace(/,/g, '')), {
+  onChart('price.copy', 'cmd.copyPrice', (c, { price }) => copyText(c.formatPrice(price ?? c.lastClose ?? NaN).replace(/,/g, '')), {
     icon: 'copy',
-    need: (c, { price }) => Number.isFinite(price ?? c.data.last?.close),
+    need: (c, { price }) => Number.isFinite(price ?? c.lastClose),
   }),
   onChart('symbol.copy', 'cmd.copySymbol', (c, { symbol }) => copyText(symbol ?? c.symbol), { icon: 'copy' }),
   onChart(

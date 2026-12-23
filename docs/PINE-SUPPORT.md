@@ -28,7 +28,7 @@ from the definition, not from the engine. "Partly" says what differs. The tester
 | `str.*` | yes | Regular expressions are Go's (no look-around, no back references). na in a concatenation is empty text |
 | `array.*` `matrix.*` `map.*` | yes | `percentrank` divides by n − 1. An eigenvalue that is not real is na |
 | `color.*` | yes | |
-| `ta.*` | yes | `rci` gives ties their mean rank. Anchored `vwap` with bands included |
+| `ta.*` | yes | `rci` gives ties their mean rank. `percentrank(x, n)` compares with the n values before the bar, itself not among them, so its first value is on bar n. `bbw` is in percent, `kcw` a ratio. `hma` rounds both its lengths down, as Hull's formula does. `mfi` is 100 where every value of the window rose. Anchored `vwap` with bands included |
 | `time`, `time_close`, `timestamp`, `year` … `weekofyear`, `time_tradingday` | yes | Time zones by IANA name or `UTC±h`. `time_close` is the end of the session where the hours are known: 16:00 for a day of a US stock. No exchange holidays and no short days |
 | `timeframe.*` `session.*` `barstate.*` | yes | `session.*` needs `SymbolInfo.Hours`. Tick timeframes do not exist here |
 | `syminfo.*` | partly | Known: ticker, type, currencies, description, time zone, tick, session. Of US stocks also the company's name, sector and industry (GICS words, others than the reference uses) and `shares_outstanding_total`, out of the table of stocks: the filed number, or one of three digits. Employees, holders, floating shares, recommendations and targets are na: no free source |
@@ -51,7 +51,7 @@ from the definition, not from the engine. "Partly" says what differs. The tester
 | `ticker.*` | yes | Heikin-Ashi, Renko, line break, Kagi and point & figure are built from the bars at hand, so bricks can differ from a chart with a longer history |
 | `request.dividends` `splits` `earnings` `currency_rate` | yes | Events are those of `/api/events` (US stocks), dividends and splits from their day on, earnings from the day after; `dividends.net` is na, `earnings.standardized` is the actual figure. Rates are the daily closes of the pair, known from the end of the day on |
 | `request.financial` | yes, US stocks | Figures of the SEC's company facts as first filed, from the day after the filing on; `FQ`, `FY` and `TTM`. Ids and limits are in `docs/ENGINE-GAPS.md`; others are na |
-| `request.economic` | ten figures of the US | `CPI`, `CCPI`, `IRYY`, `IRMM`, `CIR`, `PPI`, `UR`, `LPR`, `UP`, `NFP` for `"US"`, by month for 20 years, from the Bureau of Labor Statistics. A value counts from the day on which such a figure is out in every usual month (jobs the 11th, consumer prices the 16th, producer prices the 20th of the next month), or from when the server first saw it, if that was earlier; it is the figure as revised since. Other countries and figures are na |
+| `request.economic` | ten figures of the US, nine of all countries | `CPI`, `CCPI`, `IRYY`, `IRMM`, `CIR`, `PPI`, `UR`, `LPR`, `UP`, `NFP` for `"US"`, by month for 20 years, from the Bureau of Labor Statistics. A value counts from the day on which such a figure is out in every usual month (jobs the 11th, consumer prices the 16th, producer prices the 20th of the next month), or from when the server first saw it, if that was earlier; it is the figure as revised since. For all countries, by ISO code with two letters: `GDP`, `GDPYY`, `IRYY`, `UR`, `INTR`, `POP`, `IPYY`, `RSYY`, `CAG` from the tables of the page "Economies of the world" (`EU` is the euro area here), counted from July after the year, two months after the quarter, one month after the month, or from when they were read. Other figures are na |
 | `request.seed` | partly | Only when the host knows the symbol |
 | `request.quandl` `request.footprint` | no | na with a warning. The types `footprint` and `volume_row` and their methods exist, so that a script with them runs |
 
@@ -80,9 +80,53 @@ indicators of the library and the orders of its strategies.
 | Currency rates, `currency=` | the end of their day | at closing |
 | Positioning reports (COT) | their release on Friday afternoon, not the Tuesday they are of; on Monday where a holiday from Tuesday to Friday holds them up | `TestReleased` |
 | Orders of a strategy | placed at the close, filled at the next opening; at the close itself only with `process_orders_on_close` | eight strategies against a second broker in Python (`docs/STRATEGY.md`, “The check”); in replay against a market with another future (`TestReplayKeepsStrategiesFromTheFuture`); all strategies of the library at closing |
-| Alerts at the close of a bar | when the bar is over and its last prices are in: a few seconds after its end, and as much later as the source its bars come from now is late. American futures from Yahoo are ten minutes late, from Sina they are not. When the source changes before the bar is complete the later of the two counts | `TestABarOfALateSourceIsNotOverByTheClock`, `TestTheCloseFromTwoSources`, `TestLateIsTheSourceInUse` |
+| Alerts at the close of a bar | when the bar has its last prices: see “How long a close takes”. When the source changes before the bar is complete the later of the two counts | `TestACloseIsJudgedOnItsLastPrices`, `TestABarOfALateSourceIsNotOverByTheClock`, `TestTheCloseFromTwoSources`, `TestLateIsTheSourceInUse` |
 | Prices adjusted for dividends | not at the time: older prices are lower by the dividends paid since. Gains then count the dividends, and rules on ratios of prices see no difference; rules on a price in dollars, or on price against earnings, do. The tester says so and how to switch it off. Splits are always adjusted for | the note “adjusted” of the tester |
 | `syminfo.*` (shares, sector, industry), `timenow` | not at all: they are of today on every bar | — |
+
+### How long a close takes
+
+An alert “once per bar close”, `alert.freq_once_per_bar_close`, `barstate.isconfirmed` and the orders of a strategy wait until the newest bar has its
+last prices. That is when the next bar has begun, or after the wait of the third column when none has: at the end of a session, or where nothing is
+traded. Some sources change a bar although the next one has begun: then alerts wait as long as the last column says in any case. On bars of a day and
+longer the wait is a minute at the least.
+
+| Source of the bars | Last change after the end of the bar, measured | Wait without a next bar | Wait with one |
+|---|---|---|---|
+| Binance, Bybit, Bitget, MEXC, Hyperliquid | none: they say when a bar is over | 5 s | none |
+| Bitstamp | 5 s | 10 s | 6 s |
+| Eastmoney: Hong Kong, Shanghai, Shenzhen | 22 s; in Hong Kong four closes in ten changed after the next bar had begun, by 0.12 % at the most | 30 s | 25 s |
+| Naver: Korea | 34 s | 45 s | 35 s |
+| Yahoo, after its delay (American futures 10 minutes, Tokyo and Korea 20, currencies none) | prices 18 s, volumes 78 s | 90 s | none; the volume may still grow for five seconds |
+| Sina: American futures | 117 s; its bars come in bursts, some with the next one and up to six minutes late | 150 s | none |
+
+Measured on bars of a minute on 23 December 2026, 11 to 58 closes of each symbol (`TestLiveLateness`, `-tags network`). American stocks were not
+traded at the time: for them the waits are those of the same source.
+
+### What an alert on a script says, and when
+
+| In the script | The alert fires |
+|---|---|
+| `alert(m)`, `alert.freq_once_per_bar` in an indicator | when the call is first reached in a bar, while the bar goes on. By its close the reason may be gone |
+| `alert.freq_once_per_bar_close`, or a call under `barstate.isconfirmed` | at the close, on the last prices |
+| `alert.freq_all` | when the call is first reached, and again as prices change, every 12 seconds at most |
+| any `alert()` in a strategy | at the close, for that is when a strategy is calculated; with `calc_on_every_tick = true` as in an indicator |
+| `alertcondition()` | as the alert's own trigger says: once, once per bar, once per bar close, once per minute |
+| an order of a strategy | when it is filled: at the first price of the next bar, at the close with `process_orders_on_close`, and a stop or limit order when the price is there |
+
+- An alert that is set up while a bar goes on is of that bar: what holds then fires at once. Bars that were over before are not told of.
+- Each call in the script counts by itself, in a loop each time round.
+- `barstate.isrealtime` is true for an alert on the bar that goes on and, at its close, still on that bar: `barstate.isrealtime and
+  barstate.isconfirmed` fires. On the chart all complete bars are history.
+- A message written in the alert takes the place of the script's. The text of `alert()` is sent as it is: placeholders in it are not filled in.
+- `{{ticker}}` and `{{exchange}}` are the names other programs take: `AAPL` and `NASDAQ`, `NQ1!` and `CME_MINI`, `700` and `HKEX`, `BTCUSDT` and
+  `BINANCE`. A sum of symbols has no exchange. `{{strategy.order.comment}}` is the order's id where the script gives no comment.
+- Different here: a script is run when the source has new prices, every second or two, not on every trade; what holds for an instant between two looks
+  is missed. With `calc_on_every_tick` an order placed within a bar fills at the next bar's first price, not at the next trade.
+
+Checked by `TestWhenAScriptIsHeard`, `TestAnAlertBeginsWithinABar`, `TestTickerAndExchange`, `TestAnOrdersComment` (`server/internal/alerts`),
+`TestAStrategyIsHeardAtTheClose` and `TestBarsSeenLive` (`upstream/work/pine`). How it should be is what is generally known of the language; the
+official pages were not read for it.
 
 Not known here: exchange holidays and short days. A week that ends on a Thursday counts as complete from its Friday's close
 on when it is the newest, and with the Thursday later; on a day that ends at 13:00 what other markets did until 16:00 is
@@ -136,3 +180,21 @@ The formatter changes spaces and tabs only. The converter renames what is certai
 
 There is no reference engine to compare with. Where the public documentation leaves something open (ties of high and low, rejected entries, ranks of
 ties) the choice above is ours.
+
+## What changed for scripts, by version
+
+### 0.5.0 (compared with 0.4.0 as it ran on 23 December 2026)
+
+The scripts of the library give the values they gave before. A script of one's own changes where it uses one of these:
+
+| Name | Before | Now | Who notices it |
+|---|---|---|---|
+| `ta.bbw` | a ratio, 0.04 | in percent, 4 | everyone who uses it: a threshold has to be 100 times as large |
+| `ta.hma` | the root of the length to the nearest whole number | rounded down | who uses a length of 3, 7, 8, 13 to 15, 21 to 24, 31 to 35, 43 to 48 and so on (the root's fraction is 0.5 or more): the line follows a little sooner and starts a bar earlier. Not 9, 16, 20, 50, 55, 100 or 200 |
+| `ta.percentrank` | compared with length − 1 values before the bar | with as many as the length says | everyone who uses it: slightly other values, the first one a bar later |
+| `ta.mfi` | na where nothing in the window fell | 100 | who uses it with short lengths, or in long rises |
+| `alert()` in a strategy | also while a bar went on | at the close, unless `calc_on_every_tick = true` | who has an alert on such a strategy: it comes later, and not for what is gone by the close |
+| `barstate.isrealtime` in an alert | false at a bar's close | true at the close of a bar that was followed as it traded | who asks for it together with `barstate.isconfirmed`: that never fired |
+| `alert.freq_once_per_bar_close`, `barstate.isconfirmed` in an alert | 5 seconds after the bar's end and the source's delay | when the source has the last prices: see “How long a close takes” | who has alerts at the close: some come up to two and a half minutes after the end, on the right prices |
+| `{{exchange}}`, `{{ticker}}` | OpenBar's own: `US` and `AAPL`, `CME` and `NQ`, `HKEX` and `00700` | `NASDAQ` and `AAPL`, `CME_MINI` and `NQ1!`, `HKEX` and `700` | who has a program that reads the messages |
+| `{{strategy.order.comment}}` | empty without a comment | the order's id then | the same |

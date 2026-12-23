@@ -266,9 +266,28 @@ export default async function (t) {
     await page.keyboard.press('Escape');
     await page.evaluate(() => window.__chartwick.commands.run('details.enlarge', { symbol: 'US:NVDA', block: 'financials', sheet: 'income' }));
     await until(page, (b) => document.querySelector(b)?.textContent.includes('does not answer'), BIG);
-    t.equal(await page.locator('.dt-dialog [data-of="sheet"] button').count(), 6, 'the way to the other pages');
+    t.equal(await page.locator('.dt-dialog [data-of="sheet"] button').count(), 7, 'the way to the other pages');
     await page.keyboard.press('Escape');
     await page.close();
+  });
+
+  await t.step('a company that has just been listed: a period without figures says why', async () => {
+    const p = await start();
+    await show(p, 'US:HOOD');
+    const says = (text) => until(p, ([b, x]) => document.querySelector(b)?.textContent.includes(x), [BIG, text]);
+    const press = (mode) => p.locator(`${BIG} [data-of="reports"] [data-mode="${mode}"]`).click();
+    await p.evaluate(() => window.__chartwick.commands.run('details.enlarge', { symbol: 'US:HOOD', block: 'financials', sheet: 'income' }));
+    await press('quarters'); // the steps before left another period
+    await p.waitForSelector(`${BIG} .dt-statement td`);
+    t.equal(await p.locator(`${BIG} thead th`).count(), 4, 'its three quarters');
+    await press('months12');
+    await says('Four quarters are needed for twelve months');
+    await t.shot(p, 'young-months12');
+    await press('years');
+    await says('has not filed a whole year yet');
+    await press('quarters');
+    await p.waitForSelector(`${BIG} .dt-statement td`);
+    await p.close();
   });
 
   await t.step('Chinese and light', async () => {

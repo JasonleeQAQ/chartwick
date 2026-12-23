@@ -50,6 +50,24 @@ describe('long press', () => {
     expect(click).toHaveBeenCalledOnce();
   });
 
+  it('marks no text: neither what the browser marked before it opened, nor what it would after', () => {
+    const start = (): boolean => box.dispatchEvent(new Event('selectstart', { bubbles: true, cancelable: true }));
+    const marked = { isCollapsed: true, removeAllRanges: vi.fn() };
+    vi.spyOn(document, 'getSelection').mockReturnValue(marked as unknown as Selection);
+    pointer('pointerdown', 10, 10);
+    expect(start()).toBe(true);
+    marked.isCollapsed = false;
+    vi.advanceTimersByTime(520);
+    expect(marked.removeAllRanges).toHaveBeenCalledOnce();
+    expect(start()).toBe(false);
+    pointer('pointerup', 10, 10);
+    // What somebody marked before stays.
+    pointer('pointerdown', 10, 10);
+    vi.advanceTimersByTime(520);
+    expect(opened).toHaveLength(2);
+    expect(marked.removeAllRanges).toHaveBeenCalledOnce();
+  });
+
   it('is given up by a moving finger, a second one, an early release and in a field', () => {
     pointer('pointerdown', 10, 10);
     pointer('pointermove', 20, 10);

@@ -1,13 +1,60 @@
 import { chartChecks } from '../checks.mjs';
-import { PHONE, TABLET } from '../lib.mjs';
+import { PHONE } from '../lib.mjs';
 import { clickEvery, closeMenus, longPress, menuOpen, rightClick, spot, touch } from '../menus.mjs';
 import { prepare } from './contextmenu.mjs';
+import { still } from './drawing.mjs';
 
 export const serverArgs = ['-tick', '0'];
 
 const run = (page, id, arg) => page.evaluate(([i, a]) => window.__chartwick.commands.run(i, a), [id, arg]);
 const focusedItem = (page) => page.evaluate(() => { const e = document.activeElement; return e?.classList.contains('menu-item') ? (e.dataset.item ?? 'back') : null; });
 const boxes = (page) => page.evaluate(() => Array.from(document.querySelectorAll('.menu-pop'), (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }));
+
+/** Every entry of the chart's menus by a long press; the tablet has a spec of its own, since each takes minutes. */
+export async function fingers(t, name, viewport) {
+  const p = await t.open({ viewport, touch: true });
+  await prepare(p);
+  await run(p, 'chart.pageLeft');
+  await still(p);
+  const press = (target, id) => async () => longPress(p, await spot(p, target, id, true));
+
+  await t.step(`${name}: what is no long press`, async () => {
+    const at = await spot(p, 'chart.empty', undefined, true);
+    await touch(p, at, 650, (send) => send('touchMove', [{ x: at.x + 14, y: at.y, id: 1 }]));
+    t.ok(!(await menuOpen(p)), 'a moving finger opens the menu');
+    await touch(p, at, 650, (send) => send('touchStart', [{ ...at, id: 1 }, { x: at.x + 60, y: at.y + 60, id: 2 }]));
+    t.ok(!(await menuOpen(p)), 'two fingers open the menu');
+    await touch(p, at, 120);
+    t.ok(!(await menuOpen(p)), 'a tap opens the menu');
+  });
+  await t.step(`${name}: no click after a long press`, async () => {
+    const before = await p.evaluate(() => window.__chartwick.chart().symbol);
+    // On a phone it starts closed.
+    await p.evaluate(() => window.__chartwick.panels.open('watchlist'));
+    await p.waitForSelector('.wl-row');
+    const row = await p.locator('.wl-row').nth(2).boundingBox();
+    await longPress(p, { x: row.x + 40, y: row.y + row.height / 2 });
+    await t.shot(p, `${name}-watch-row`);
+    t.equal(await p.evaluate(() => window.__chartwick.chart().symbol), before, 'the row was opened as well');
+    await closeMenus(p);
+    // It lies over the chart on both.
+    await p.evaluate(() => window.__chartwick.panels.close('right'));
+  });
+  const seen = { clicked: [], disabled: [], failures: [] };
+  for (const target of ['chart.empty', 'chart.series', 'chart.priceAxis', 'chart.timeAxis', 'indicator', 'chart.pane']) {
+    const id = target === 'indicator' ? 'ind-1' : target === 'chart.pane' ? await p.evaluate(() => window.__chartwick.chart().panes.ids()[1]) : undefined;
+    // On both widths the panel that an entry opened lies over the chart.
+    await p.evaluate(() => window.__chartwick.panels.close('right'));
+    await press(target, id)();
+    await t.shot(p, `${name}-${target}`);
+    await closeMenus(p);
+    await t.step(`${name}: ${target}`, () => clickEvery(t, p, `${name} ${target}`, press(target, id), chartChecks, seen));
+  }
+  t.save(`${name}.txt`, [...seen.clicked, '', 'Greyed out:', ...seen.disabled].join('\n'));
+  console.log(`  ${name}: ${seen.clicked.length} entries tapped`);
+  t.problems.push(...seen.failures);
+  await p.context().close();
+}
 
 /** Menus without a mouse, at the edges of the screen, and the browser's own menu. */
 export default async function (t) {
@@ -159,48 +206,5 @@ export default async function (t) {
 
   // Both would show the same layout and follow each other's changes.
   await page.context().close();
-  for (const [name, viewport] of [['phone', PHONE], ['tablet', TABLET]]) {
-    const p = await t.open({ viewport, touch: true });
-    await prepare(p);
-    await run(p, 'chart.pageLeft');
-    await p.waitForTimeout(300);
-    const press = (target, id) => async () => longPress(p, await spot(p, target, id, true));
-
-    await t.step(`${name}: what is no long press`, async () => {
-      const at = await spot(p, 'chart.empty', undefined, true);
-      await touch(p, at, 650, (send) => send('touchMove', [{ x: at.x + 14, y: at.y, id: 1 }]));
-      t.ok(!(await menuOpen(p)), 'a moving finger opens the menu');
-      await touch(p, at, 650, (send) => send('touchStart', [{ ...at, id: 1 }, { x: at.x + 60, y: at.y + 60, id: 2 }]));
-      t.ok(!(await menuOpen(p)), 'two fingers open the menu');
-      await touch(p, at, 120);
-      t.ok(!(await menuOpen(p)), 'a tap opens the menu');
-    });
-    await t.step(`${name}: no click after a long press`, async () => {
-      const before = await p.evaluate(() => window.__chartwick.chart().symbol);
-      // The phone before left it closed.
-      await p.evaluate(() => window.__chartwick.panels.open('watchlist'));
-      await p.waitForSelector('.wl-row');
-      const row = await p.locator('.wl-row').nth(2).boundingBox();
-      await longPress(p, { x: row.x + 40, y: row.y + row.height / 2 });
-      await t.shot(p, `${name}-watch-row`);
-      t.equal(await p.evaluate(() => window.__chartwick.chart().symbol), before, 'the row was opened as well');
-      await closeMenus(p);
-      // It lies over the chart on both.
-      await p.evaluate(() => window.__chartwick.panels.close('right'));
-    });
-    const seen = { clicked: [], disabled: [], failures: [] };
-    for (const target of ['chart.empty', 'chart.series', 'chart.priceAxis', 'chart.timeAxis', 'indicator', 'chart.pane']) {
-      const id = target === 'indicator' ? 'ind-1' : target === 'chart.pane' ? await p.evaluate(() => window.__chartwick.chart().panes.ids()[1]) : undefined;
-      // On both widths the panel that an entry opened lies over the chart.
-      await p.evaluate(() => window.__chartwick.panels.close('right'));
-      await press(target, id)();
-      await t.shot(p, `${name}-${target}`);
-      await closeMenus(p);
-      await t.step(`${name}: ${target}`, () => clickEvery(t, p, `${name} ${target}`, press(target, id), chartChecks, seen));
-    }
-    t.save(`${name}.txt`, [...seen.clicked, '', 'Greyed out:', ...seen.disabled].join('\n'));
-    console.log(`  ${name}: ${seen.clicked.length} entries tapped`);
-    t.problems.push(...seen.failures);
-    await p.context().close();
-  }
+  await fingers(t, 'phone', PHONE);
 }

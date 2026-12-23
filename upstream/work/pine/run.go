@@ -56,6 +56,7 @@ type Script struct {
 	HasTimeframe  bool
 	TimeframeGaps bool
 	VisibleRange  bool // it reads the visible range: chart.left_visible_bar_time
+	AsksLive      bool // it asks whether a bar is seen as it trades: barstate.isrealtime, barstate.ishistory
 
 	late              func() *Script
 	globalTail        bool
@@ -275,6 +276,7 @@ type Env struct {
 	Loc           *time.Location
 	DayOf         func(t int64) int64 // which trading day the bar opening at t is in
 	LastClosed    bool                // whether the newest bar is complete
+	LiveFrom      int64               // bars opening from then on were followed as they traded, complete or not; 0, only the newest while it goes on
 	Info          *SymbolInfo         // what is known of the symbol
 	InputText     map[int]string      // the text of the inputs without options, by place
 	InputSeries   map[int][]float64   // values by bar that take the place of the price in the source inputs, by place
@@ -535,6 +537,12 @@ func (m *Machine) samePrefix(bars []market.Bar, env Env) bool {
 		return false
 	}
 	return m.prefix.matches(bars[:m.n-1]) && (!m.usedDay || m.sameCalendar(env))
+}
+
+// RanBefore tells whether the bars before the newest are the ones m ran on:
+// a source may correct them while the newest stays as it is.
+func (m *Machine) RanBefore(bars []market.Bar) bool {
+	return m != nil && m.n == len(bars) && m.n > 0 && m.prefix.matches(bars[:m.n-1])
 }
 
 // Closures with the same code can capture different calendars. Verify the

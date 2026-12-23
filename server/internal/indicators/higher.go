@@ -6,7 +6,6 @@ import (
 	"math"
 	"slices"
 	"sort"
-	"strings"
 	"time"
 
 	"candle/pine"
@@ -72,7 +71,7 @@ func (e *Engine) runHigher(ctx context.Context, chart provider.Series, tf string
 	limit := e.limitOf(req)
 	entry := e.getOrCreateEntry(runCacheKey{
 		scriptHash: "long", inputsHash: sourceKey(req), symbol: chart.Symbol, interval: chart.Interval,
-		theme: strings.ToLower(req.Theme), limit: limit, from: req.From, replay: req.To > 0,
+		theme: themeOf(req), limit: limit, from: req.From, replay: req.To > 0,
 	})
 	entry.mu.Lock()
 	defer entry.mu.Unlock()

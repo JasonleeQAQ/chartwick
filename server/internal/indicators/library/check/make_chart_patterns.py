@@ -77,7 +77,7 @@ SHAPE = """type Shape
     int lowerFrom
     float size // from the breakout to the target
     float stop // beyond it the shape has failed
-    int state = 0 // 0 waits for the breakout, 1 broke out, 2 reached the target, 3 failed
+    int state = 0 // 0 waits for the breakout, 1 broke out, 2 reached the target, 3 failed, 4 ended before it broke out
     int dir = 0
     int at = 0 // the bar of the breakout
     float target = na
@@ -86,6 +86,7 @@ SHAPE = """type Shape
     line goal
     label tag
 var array<Shape> shapes = array.new<Shape>()
+var array<Shape> live = array.new<Shape>() // those of them in state 0 or 1
 lastX(int n) => array.copy(array.slice(swX, array.size(swX) - n, array.size(swX)))
 lastY(int n) => array.copy(array.slice(swY, array.size(swY) - n, array.size(swY)))
 // The finders look at tops with s = 1 and at bottoms, turned over, with s = -1. The break is on the other side.
@@ -261,6 +262,8 @@ if turned
             if o.state == 0 and not na(moved) and array.last(o.xs) == moved
                 array.push(gone, o.kind)
                 erase(o)
+                o.state := 4
+            if o.state == 4 or o.state > 1 and not o.drawn and array.last(o.xs) < array.first(swX)
                 array.remove(shapes, i)
 @FIND
     if not na(next)
@@ -274,17 +277,19 @@ if turned
                 if same >= 3 and o.state == 0 // the new one goes on from it
                     array.push(gone, o.kind)
                     erase(o)
+                    o.state := 4
                     array.remove(shapes, i)
                 else if same >= 3 // most of it has had its breakout
                     used := true
         if not used
             array.push(shapes, next)
+            array.push(live, next)
             found := array.includes(gone, next.kind) ? 0 : next.kind
             if early
                 draw(next)
-if array.size(shapes) > 0
-    for i = array.size(shapes) - 1 to 0
-        s = array.get(shapes, i)
+if array.size(live) > 0
+    for i = array.size(live) - 1 to 0
+        s = array.get(live, i)
         if s.state == 0
             last = array.last(s.xs)
             up = s.upper + s.upperStep * (bar_index - last)
@@ -311,7 +316,8 @@ if array.size(shapes) > 0
                 alert(nameOf(s.kind) + (s.dir > 0 ? ": breakout upwards, target " : ": breakout downwards, target ") + (na(s.target) ? "none" : str.tostring(s.target, format.mintick)), alert.freq_once_per_bar_close)
             else if s.way < 0 and close > s.stop or s.way > 0 and close < s.stop or bar_index - last > last - array.first(s.xs) or up <= low_
                 erase(s)
-                array.remove(shapes, i)
+                s.state := 4
+                array.remove(live, i)
                 continue
             if s.drawn
                 if not na(s.upper)
@@ -329,8 +335,8 @@ if array.size(shapes) > 0
                 line.set_x2(s.goal, bar_index)
                 if s.state > 1
                     caption(s)
-        if s.state > 1 and not s.drawn and array.last(s.xs) < array.first(swX)
-            array.remove(shapes, i)"""
+        if s.state > 1
+            array.remove(live, i)"""
 
 # kind: English | Chinese | the other names
 KINDS = {
@@ -391,7 +397,7 @@ def script(en, short, kinds, parts, legs, extra, find):
         for d in ((-1,) if k in (1, 3, 5, 8, 10, 15, 18) else (1,) if k in (2, 4, 6, 7, 9, 16, 17) else (-1, 1)):
             ways[d] = True
     what = en if len(kinds) == 1 else "Chart pattern"
-    body += ['float target = na // of the newest breakout that is still open', 'for s in shapes', '    target := s.state == 1 ? s.target : target']
+    body += ['float target = na // of the newest breakout that is still open', 'for s in live', '    target := s.state == 1 ? s.target : target']
     events = [("found", "Pattern found", "found", "found")]
     events += [("brokeUp", "Breakout up", "breakout upwards", "breaking up")] if ways[1] else []
     events += [("brokeDown", "Breakout down", "breakout downwards", "breaking down")] if ways[-1] else []

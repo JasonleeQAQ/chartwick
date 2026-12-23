@@ -30,7 +30,7 @@ func TestLive(t *testing.T) {
 	t.Logf("topics %v, %d without a country", topics, noCountry)
 	week, err := w.ThisWeek(ctx)
 	t.Logf("second source: %d figures, err %v", len(week), err)
-	dividends, err := w.Dividends(ctx, now.AddDate(0, 0, -askedBack).Format(time.DateOnly))
+	dividends, err := w.Dividends(ctx, now.AddDate(0, 0, -askedBack).Format(time.DateOnly), func([]Dividend) {})
 	unread := 0
 	for _, d := range dividends {
 		if d.Amount == 0 {

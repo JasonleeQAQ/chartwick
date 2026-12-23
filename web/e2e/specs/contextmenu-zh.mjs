@@ -1,5 +1,5 @@
 import { openPine, run, saveAs, serverHelpers } from '../checks-panels.mjs';
-import { PHONE, ready } from '../lib.mjs';
+import { PASSWORD, PHONE, ready } from '../lib.mjs';
 import { closeMenus, longPress, readMenu, rightClick, spot } from '../menus.mjs';
 import { prepare } from './contextmenu.mjs';
 import { MACD, openTab, report } from './strategy.mjs';
@@ -50,6 +50,10 @@ export default async function (t) {
     await look(page, 'watchlist.row', on('.wl-row'));
     await look(page, 'watchlist.section', on('.wl-sec-header'));
     await look(page, 'watchlist.header', on('.wl-cols'));
+    await run(page, 'watchlist.group', { group: 'industry' });
+    await page.waitForFunction(() => Array.from(document.querySelectorAll('.wl-sec-name')).some((x) => x.textContent === '半导体'));
+    await look(page, 'watchlist.group', on('.wl-sec-header'));
+    await run(page, 'watchlist.group', { group: 'section' });
     await look(page, 'panel.tab', on('.rail .panel-btn'));
     await look(page, 'layout.tab', on('.layout-btn'));
     await page.evaluate(() => window.__chartwick.panels.open('objects'));
@@ -103,6 +107,16 @@ export default async function (t) {
     await page.evaluate(() => window.__chartwick.commands.run('alert.create', { chart: window.__chartwick.chart(), indicator: { key: window.__chartwick.chart().plugin('indicators').list().at(-1).key } }));
     t.ok(/[\u4e00-\u9fff]/.test(await page.locator('.dialog [data-hint="sizes"]').innerText()), 'the word about sizes is not in Chinese');
     await t.shot(page, 'strategy-alert');
+    await page.keyboard.press('Escape');
+  });
+  await t.step('the key of the two-step sign-in', async () => {
+    await run(page, 'account.twostep');
+    await page.waitForSelector('.twostep-dialog input');
+    await page.keyboard.type(PASSWORD);
+    await page.keyboard.press('Enter');
+    // It is not on before a code of the app was given, so nobody else needs one.
+    await page.waitForSelector('.twostep-qr svg');
+    await look(page, 'twostep', on('.twostep-qr'));
     await page.keyboard.press('Escape');
   });
   await page.context().close();

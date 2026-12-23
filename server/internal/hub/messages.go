@@ -26,6 +26,9 @@ type IndicatorSub struct {
 	Strategy *indicators.StrategyProps `json:"strategy,omitempty"`
 }
 
+// weight is how much a message holds in memory once it is decoded.
+type weight struct{ text, parts int }
+
 // ClientMsg is a JSON message sent from browser to server over /ws.
 type ClientMsg struct {
 	Type       string         `json:"type"` // sub_chart, unsub_chart, sub_quotes, sub_indicators, sub_depth, ping
@@ -37,6 +40,8 @@ type ClientMsg struct {
 	Symbols    []string       `json:"symbols,omitempty"`
 	Step       float64        `json:"step,omitempty"`
 	Indicators []IndicatorSub `json:"indicators,omitempty"`
+
+	size weight // of the message itself
 }
 
 // BarMsg is a live bar of a series: one message for all of a client's charts

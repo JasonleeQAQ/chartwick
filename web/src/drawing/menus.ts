@@ -1,5 +1,6 @@
 import { indicatorsOf } from '../indicators/manager';
 import { MAIN } from '../chart/panes';
+import { onMainScale } from '../chart/target';
 import { contextMenus, type ContextEntry, type MenuContext, type MenuSection } from '../core/contextmenu';
 import type { Unsub } from '../core/events';
 import { t } from '../core/i18n';
@@ -183,7 +184,7 @@ function placeItems(x: MenuContext): ContextEntry[] {
   if (!c || c.data.length === 0) return [];
   const a = { chart: c, pane: x.pane ?? MAIN };
   const out: ContextEntry[] = [];
-  if (x.price !== undefined && x.target !== 'chart.timeAxis') out.push(cmd('place', { ...a, tool: 'hline', price: x.price }, { label: 'dr.place.level', vars: { price: written(x, x.price) }, icon: 'draw-hline' }));
+  if (x.price !== undefined && x.target !== 'chart.timeAxis' && onMainScale(x)) out.push(cmd('place', { ...a, tool: 'hline', price: x.price }, { label: 'dr.place.level', vars: { price: written(x, x.price) }, icon: 'draw-hline' }));
   if (x.time !== undefined && x.target !== 'chart.plus' && x.target !== 'chart.priceAxis') {
     // On a bar, as every line drawn by hand.
     const at = Math.round(c.time.timeToLogical(x.time) ?? 0);

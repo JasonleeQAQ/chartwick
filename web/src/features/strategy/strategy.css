@@ -338,10 +338,15 @@
 
 .st-plot-tip-row {
   display: grid;
-  grid-template-columns: 10px 1fr auto;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
   align-items: center;
   gap: 7px;
   line-height: 18px;
+}
+
+.st-plot-tip-row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .st-plot-tip-row b {

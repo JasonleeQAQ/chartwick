@@ -1,0 +1,540 @@
+/* The colours were checked for all kinds of colour blindness: one hue from little to much, blue and red on two sides of zero. */
+:root {
+  --ec-s1: #164687;
+  --ec-s2: #1b5cb0;
+  --ec-s3: #2473d2;
+  --ec-s4: #4c95e8;
+  --ec-s5: #7fb5f2;
+  --ec-s6: #b0d1f8;
+  --ec-s7: #e0edfd;
+  --ec-d1: #fbab9c;
+  --ec-d2: #dd5650;
+  --ec-d3: #7a262b;
+  --ec-d4: #1a4d92;
+  --ec-d5: #4594ec;
+  --ec-d6: #a9cefa;
+  --ec-none: #1e222d;
+  --ec-hatch: #3d424f;
+  --ec-border: #0c0f17;
+}
+
+[data-theme='light'] {
+  --ec-s1: #cce3fd;
+  --ec-s2: #9dc8f7;
+  --ec-s3: #6aabf1;
+  --ec-s4: #338ced;
+  --ec-s5: #2370cd;
+  --ec-s6: #1757ac;
+  --ec-s7: #0e3d7e;
+  --ec-d1: #9a1f24;
+  --ec-d2: #e2594f;
+  --ec-d3: #f9b3a6;
+  --ec-d4: #a3cefa;
+  --ec-d5: #338ced;
+  --ec-d6: #0f4a96;
+  --ec-none: #f3f5fa;
+  --ec-hatch: #c9cdd8;
+  --ec-border: #6a7388;
+}
+
+.ec [hidden] {
+  display: none;
+}
+
+.ec-muted {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.ec-head {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 20px;
+  padding: 0 12px 8px;
+}
+
+.ec-title {
+  display: flex;
+  flex: 1 1 420px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+  min-width: 0;
+}
+
+.ec h2 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.ec-note {
+  flex: 1 1 100%;
+}
+
+.ec-timeline {
+  display: flex;
+  flex: 1 1 340px;
+  align-items: center;
+  gap: 4px;
+  max-width: 560px;
+}
+
+.ec-slider {
+  flex: 1 1 auto;
+  min-width: 80px;
+  accent-color: var(--accent);
+}
+
+.ec-period {
+  flex: none;
+  min-width: 84px;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: right;
+}
+
+.ec-wait {
+  margin: 0;
+  padding: 60px 16px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.ec-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.ec-source {
+  flex: none;
+  padding: 5px 12px;
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.ec-source a {
+  color: var(--accent-text);
+}
+
+/* The map, and the list beside it */
+.ec-map-part {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr) 290px;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 12px 6px;
+}
+
+.ec-map-side,
+.ec-list-side {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ec-map-box {
+  position: relative;
+  flex: 1 1 auto;
+  overflow: hidden;
+  min-height: 180px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+}
+
+.ec-map {
+  position: absolute;
+  inset: 0;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.ec-map.zoomed {
+  cursor: grab;
+  touch-action: none;
+}
+
+.ec-map.moving {
+  cursor: grabbing;
+}
+
+.ec-map:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.ec-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.ec-zoom {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+}
+
+.ec-tip {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  max-width: 240px;
+  padding: 6px 9px;
+  border-radius: var(--radius);
+  background: var(--tip-bg);
+  box-shadow: var(--shadow);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.5;
+  pointer-events: none;
+}
+
+.ec-tip span {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ec-tip small {
+  opacity: 0.8;
+}
+
+.ec-broken {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  margin: 0;
+  color: var(--text-muted);
+  place-items: center;
+}
+
+.ec-legend {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+}
+
+.ec-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ec-step.none {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.ec-step.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.ec-step i,
+.ec-row i {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+.ec-step.none i {
+  background: repeating-linear-gradient(135deg, var(--ec-none) 0 3px, var(--ec-hatch) 3px 4px);
+}
+
+.ec-list {
+  flex: 1 1 auto;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  outline: none;
+  overscroll-behavior: contain;
+}
+
+.ec-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 10px 0 6px;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.ec-row i {
+  width: 10px;
+  height: 10px;
+}
+
+.ec-row.group i {
+  visibility: hidden;
+}
+
+.ec-row.group .ec-name {
+  color: var(--text-muted);
+}
+
+.ec-row.on {
+  background: var(--active);
+}
+
+.ec-rank {
+  flex: none;
+  width: 26px;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.ec-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ec-value {
+  flex: none;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.ec-row:focus-visible,
+.ec-table tr:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* The table and the page of a country */
+.ec-scroll {
+  flex: 1 1 auto;
+  overflow: auto;
+  min-width: 0;
+  padding: 0 12px 12px;
+  outline: none;
+  overscroll-behavior: contain;
+}
+
+.ec-scroll > * + * {
+  margin-top: 10px;
+}
+
+.ec-scroll .gr-box .st-plot {
+  height: 340px;
+}
+
+.ec-pick.field {
+  width: auto;
+  max-width: 220px;
+  height: 28px;
+}
+
+.ec-missing {
+  opacity: 0.55;
+}
+
+.ec-table tr[data-code],
+.ec-table tr[data-id] {
+  cursor: pointer;
+}
+
+/* Of the rows of the other pictures the second cell is the name, here it is a heading wherever it stands. */
+.ec-table tbody th,
+.ec-table [data-col='name'],
+.ec-table [data-col='figure'] {
+  text-align: left;
+}
+
+.ec-table .st-dot {
+  display: inline-block;
+  margin-right: 8px;
+}
+
+.ec-table .mk-sort {
+  justify-content: inherit;
+}
+
+.ec-table td[data-col='rank'],
+.ec-table td[data-col='before'],
+.ec-table td[data-col='period'],
+.ec-table td[data-col='source'],
+.ec-table tr.group th,
+.ec-table tr.off td {
+  color: var(--text-muted);
+}
+
+.ec-table td[data-col='value'] {
+  color: var(--text-strong);
+}
+
+.ec-table td[data-col='line'] {
+  width: 104px;
+}
+
+.ec-spark {
+  vertical-align: middle;
+}
+
+.ec-spark polyline {
+  stroke: var(--accent-text);
+}
+
+.ec-country-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.ec-figures thead th:nth-child(2) {
+  text-align: right;
+}
+
+.ec-figures th small {
+  margin-left: 8px;
+  color: var(--text-muted);
+}
+
+.ec-figures .ec-topic th {
+  background: var(--panel-alt);
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+@media (hover: hover) {
+  .ec-row:not(.on):hover,
+  .ec-step:not(.none, .on):hover {
+    background: var(--hover);
+  }
+}
+
+@media (max-width: 760px) {
+  /* What the page shows comes before the choices of it, though the movers have it the other way. */
+  .ec .mk-markets {
+    order: 0;
+  }
+
+  .ec-head {
+    padding: 0 8px 6px;
+  }
+
+  .ec-title {
+    flex-basis: 100%;
+  }
+
+  .ec-timeline {
+    flex-basis: 100%;
+  }
+
+  .ec-map-part {
+    display: block;
+    overflow: auto;
+    padding: 0 8px 8px;
+  }
+
+  .ec-map-part > * + * {
+    margin-top: 10px;
+  }
+
+  .ec-map-box {
+    flex: none;
+    height: 210px;
+  }
+
+  .ec-list {
+    overflow: visible;
+  }
+
+  .ec-row {
+    height: 40px;
+  }
+
+  .ec-step {
+    height: 32px;
+  }
+
+  .ec-scroll {
+    padding: 0 8px 8px;
+  }
+
+  .ec-scroll .gr-box .st-plot {
+    height: 260px;
+  }
+
+  .ec-pick.field {
+    height: 36px;
+    font-size: 16px;
+  }
+
+  .ec-table [data-col='before'],
+  .ec-table [data-col='source'] {
+    display: none;
+  }
+
+  .ec-table td,
+  .ec-table th {
+    padding: 9px 8px;
+  }
+
+  .ec-figures th small {
+    display: block;
+    margin-left: 0;
+  }
+
+  /* The names stay while the rest is moved sideways; here they are the first column, not the second. */
+  .ec-figures tbody th,
+  .ec-figures thead th:first-child {
+    position: sticky;
+    left: 0;
+    min-width: 116px;
+    max-width: 150px;
+    white-space: normal;
+  }
+
+  .ec-figures tr[data-id] th {
+    background: var(--panel);
+  }
+
+  .ec-figures thead th:nth-child(2) {
+    position: static;
+  }
+
+  .ec-table thead th:nth-child(2) {
+    background: var(--panel-alt);
+  }
+}

@@ -4,6 +4,7 @@
 package server
 
 import (
+	"context"
 	"io/fs"
 	"net/http"
 	"sync"
@@ -15,12 +16,15 @@ import (
 	"chartwick/internal/calendar"
 	"chartwick/internal/company"
 	"chartwick/internal/docs"
+	"chartwick/internal/economy"
 	"chartwick/internal/events"
 	"chartwick/internal/hub"
 	"chartwick/internal/indicators"
 	"chartwick/internal/logos"
 	"chartwick/internal/markets"
+	"chartwick/internal/options"
 	"chartwick/internal/paper"
+	"chartwick/internal/portfolio"
 	"chartwick/internal/provider"
 	"chartwick/internal/push"
 	"chartwick/internal/state"
@@ -55,15 +59,21 @@ type Dependencies struct {
 	Indicators *indicators.Engine
 	Alerts     *alerts.Manager
 	Paper      *paper.Manager
+	Portfolios *portfolio.Service
 	Events     *events.Store
 	Stats      *stats.Service
 	Company    *company.Service
 	Logos      logos.Source // nil for none
 	Calendar   *calendar.Service
-	Yields     *yields.Store
+	Yields     *yields.Book
+	World      *economy.Store
+	Options    *options.Store
 	Markets    *markets.Store
 	Funds      *markets.Store
 	Coins      *markets.CoinTable
+	Pairs      *markets.PairTable
+	Pools      *markets.PoolTable
+	Abroad     *markets.Abroad
 	Backup     *backup.Keeper
 	Push       *push.Manager
 	WebFS      fs.FS // optional embedded static assets (web/dist)
@@ -84,6 +94,8 @@ type Server struct {
 
 	barsEnc encodedBars
 
+	bodies, files places // for what takes much memory or time
+
 	loggedOut []func() // called when all sessions have ended
 }
 
@@ -94,6 +106,8 @@ func New(deps Dependencies) *Server {
 		mux:    http.NewServeMux(),
 		public: map[string]bool{},
 		etags:  map[string]string{},
+		bodies: newPlaces(2),
+		files:  newPlaces(2),
 	}
 	for _, add := range features {
 		add(s)
@@ -144,6 +158,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Body != nil {
 		r.Body = http.MaxBytesReader(w, r.Body, maxAnyBody)
+		if isStateChanging(r.Method) {
+			var held heldPlace
+			defer held.free()
+			r = r.WithContext(context.WithValue(r.Context(), heldKey{}, &held))
+			held.of = s.bodies
+		}
 	}
 
 	s.mux.ServeHTTP(w, r)

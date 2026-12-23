@@ -17,7 +17,7 @@ How the parts are cut and what they expect of each other. Change an interface he
 main.ts                 boot only: auth check → workspace
 app/        boot.ts, features.ts (what is registered at the start), later.ts (what comes after the first bars), complete.ts,
             shell.ts, topbar.ts, dock.ts, panel-menu.ts (right and bottom panels), statusbar.ts,
-            slots.ts (left toolbar), session.ts, search.ts (symbol search and command palette), shortcuts.ts, look.ts (theme, language)
+            slots.ts (left toolbar), session.ts, search.ts (symbol search and command palette), search-places.ts (limited to an exchange or a source), shortcuts.ts, look.ts (theme, language)
 core/       events.ts  commands.ts  contextmenu.ts  hotkeys.ts  undo.ts  store.ts  docs.ts  i18n.ts  equal.ts  format.ts  time.ts
 net/        api.ts  ws.ts  market.ts (the tab's one socket)  types.ts (wire types only)
 ui/         dom.ts  dialog.ts  settings-dialog.ts (fetched by `settingsDialog()` of dialog.ts)  menu.ts  contextmenu.ts (mouse, long press, keyboard)  popover.ts  tabs.ts  form.ts  colorpicker.ts  toast.ts  icons.ts  table.ts  splitter.ts
@@ -121,8 +121,13 @@ c.undo.push({ label, undo, redo })                  // one stack per workspace; 
 - Object tree: `panels.register({id: 'objects', area: 'right', …})` in `panels/registry.ts`; the basic one lists series and
   indicators and is extended with `objectTree.addSource(...)`.
 
-- **Second scales**: a pane has at most two visible price scales, one per side (Lightweight Charts draws no more); further series go on
-  hidden overlay scales ("no scale"). `c.scales.second('main')` names the second one and every `ScaleControl` method takes either name.
+- **Second scales**: Lightweight Charts draws at most two price scales a pane, one per side; further series go on hidden overlay scales
+  ("no scale"). `c.scales.second('main')` names the second one and every `ScaleControl` method takes either name.
+- **Further scales** (`chart/axes/`): `axis: 'right2'…'right4' | 'left2'…'left4'` beside `scale: 'none'` of a compared symbol or an indicator gives its hidden
+  scale an axis of ours (`main@right2`; series with the same `axis` in a pane share it). The library keeps range and series, `Strip` paints the numbers on one
+  canvas per edge, in room that `ScaleControl.setRoom` makes with `minimumWidth`. It paints from `updateAllViews`, only while there is such a scale: a chart
+  without one pays nothing. The library takes a range from outside only in the normal mode, so its axis is dragged there only. A version that does not know
+  `axis` shows the series without a scale. What offers something at a price asks `onMainScale(x)` first: the other scales have the numbers of something else.
   A plugin with series there says so with `c.scales.claimSecond(owner, list)`; the other side's axis shows while anything is on it.
 - **Panes several features use**: `c.panes.claim(owner, { panes, anchor? })`, then `c.panes.prune()` after removing a series; a pane goes when
   nobody claims it.
@@ -201,6 +206,9 @@ Everything else (list, order, hiding, copy, undo, layouts, object tree) is the `
   the replay goes back or ends.
 - For other features: `commands.run('paper.at', {chart, price, side})` places the order that waits at a price, `paper.order`
   opens the ticket (`{side, type, limit, stop, …}`), and `paper.fromPosition` takes `{side: 'long' | 'short', entry, stop, target, qty}`.
+- On a chart in another currency (`market.ts`) orders go to the market itself, in its own money: `toMarket` turns a height of the chart into a price of the
+  market at the rate of now, `rateOf` the other way for the lines, which move with the rate. In a replay the expression itself is traded, for its bars fill the orders.
+- `paper.hide` takes lines and arrows off all charts; what is ordered next shows them again.
 - Menus: groups in `chart.*`, and `positionLine`, `orderLine`, `execution`, `paper.row`, `paper.header`, `paper.account`. The lines are DOM labels
   placed by a series primitive; their hit tester answers before drawings.
 - `commands.forbid((id, arg) => boolean)` switches commands off for a time: a replay does it to alerts of its charts.
@@ -268,8 +276,9 @@ contextMenus.sections(ctx)                               // the same sections fo
   sent again by itself; until then it is also in `localStorage` (`core/unsaved.ts`), for a page that is closed meanwhile. Recent and favourite lists are `prefs` `watch.recent` and `watch.favorites`.
 - **How it looks** is a `Look` (`view.ts`): columns, grid, lines, heads, and `finish` for what is beside the name. `panel.ts` has a plain one;
   `display.ts` brings that of the user (`settings.ts`, `prefs` `watch.view`: columns, widths, group, table or cards, parts of a row).
-  Order by a column and groups by currency, type or exchange are `arrange.ts` (pure): they change what is shown, never the list, so rows cannot
-  be dragged meanwhile. The order lasts as long as the page and belongs to one list.
+  Order by a column and groups by currency, type, industry or exchange are `arrange.ts` (pure): they change what is shown, never the list, so rows cannot
+  be dragged meanwhile. The order lasts as long as the page and belongs to one list. The heading of such a group is the menu target `watchlist.group`;
+  commands about a part of the list take `{section: -1, group}` for it.
 - Notes belong to `panels/notes`; a row only shows a mark and the hover card the text.
 - `facts.ts` asks `GET /api/symbol?symbols=` for name, exchange, hours and delay of the rows in the page, in one request; it never makes the
   server ask a source. Volume is only shown where the quote brings it (`vol`).
@@ -293,6 +302,8 @@ contextMenus.sections(ctx)                               // the same sections fo
 
 - `Store.Figure(ctx, country, name)` serves `request.economic`: ten monthly figures of the US by the names scripts use, asked for when a script wants them, at
   most every six hours, and kept in `cache/macro/us.json`. Every value has the moment from which it counts, so that a past bar does not know it too early.
+- What it has not, `economy.Figures` takes from the tables of all countries (below), by the names scripts use or by our own ids (`script.go`). Their
+  offices do not say when a value was out: it counts from the time such figures are usually out, and not later than from when it was read.
 
 ### Market pages (`web/src/features/markets`, `server/internal/markets`)
 - `commands.ts` is all that `app/later.ts` loads; `page.ts` comes with the first opening. The page is a child of `.shell` over the tools and the
@@ -307,18 +318,26 @@ contextMenus.sections(ctx)                               // the same sections fo
 - The pages show one of three markets: `market.now` (`market.ts`) has its columns, sets, screens and kinds. A view is made anew for another market;
   `screen`, `heat` and `floor` (`state.ts`) then read that market's own `prefs` (`markets.screen.funds`). `mt('key')` takes `key@funds` where there is one.
 - On the server ETFs are a second `markets.Store` with the stocks' as its twin: they take turns at the same hosts and a refusal counts for both. Coins
-  are a `CoinTable`. All three answer the same `Query`; `lists` sums a table up for the movers (`movers.ts`).
+  are a `CoinTable`, the pairs of the exchanges a `PairTable` (`pairs.go`, in memory only), the pools of decentralised exchanges a `PoolTable` (`pools.go`). All answer the same `Query`; `lists` sums a table up for the movers (`movers.ts`).
 - A coin without a pair in dollars has the symbol `COIN:<id>`: `hasChart` is false and its menu has nothing that needs a chart.
 - **Technical columns** (`technical.go`, figures in `internal/stats/figures.go`, page in `technical*.ts`): RSI to candlestick patterns come out of 640
   daily bars a stock, which `days_read.go` keeps in `cache/markets/days`, one file of 14 KB each (`days.go`), read only when a figure is worked out.
   The past is read once from a `DaySource` (Tencent, `days_web.go`): one stock every 20 s, the largest first, not within 10 s of a chart's request to
-  the same host (`provider.UseOf`), and not for a day after any refusal. Each later day is put on from the table's own quotes, two hours after the
+  the same host (`provider.UseOf`), and not for a day after any refusal. A stock it does not have, for it went to another exchange, comes from where
+  the charts get theirs (`Elsewhere`), from its last break on. Each later day is put on from the table's own quotes, two hours after the
   close, as the volumes of some stocks lack up to a third of the day's before that (`allTraded`; the table is read once more then); a dividend shows in the quote's close before, and scales the days kept. What cannot be so explained, or a day that was missed, marks the
   stock: it has **no** values until its days have been read again. While a session runs the figures are of its bar so far, made of the quote.
   Nothing is read while nobody has looked at the table for 30 days.
 - A new technical column: a field of `stats.Figures`, a line in `technicals` (`technical.go`), its kind, group and ranges in `technical.ts`, two texts;
   `technical.test.ts` fails while one is missing, and `scripts/check-figures.py` should work it out a second time. The bits and codes of the
   patterns (`stats.Patterns`) are stored in saved screens: add at the end, never change one.
+- **Columns of company reports** (`fundamental.go`, `sheets.go`, page in `fundamental*.ts`): the last quarter, year and twelve months of each company, as
+  `company.Statements.Latest` takes them from the page of its statements, so that table and page cannot differ. They come from one file of the SEC a company
+  (`companyfacts`, streamed), not from the frames: those have no fourth quarter and the cash flow of few companies. Read one at a time, a company every 15 s, the
+  largest first, only while somebody has looked at the table within 30 days; read again when the frames of the P/E show a newer quarter, after a split, or after
+  40 days. A refusal stops it for a day. `cache/markets/sheets` has a file for each stock; 1,500 take 2.6 MB of memory. Opening the statements
+  of a company that has been read teaches the table at once (`Store.Filed`).
+- A new column of reports: a line in `families` or `valued`, its kind, group and ranges in `fundamental.ts`, two texts; `fundamental.test.ts` compares both sides.
 - A condition on a value a stock does not have is not met; the reply counts such stocks (`unknown`) and the page says so.
 - **Pine screener** (tab `pine`; `scan*.ts`, server `internal/indicators/scan*.go`): one script worked out for many symbols, `/api/scans`. The server gives
   every column of every symbol (each plot on the last two bars, each shape and alert as "how many bars ago"); conditions, order and columns are the
@@ -334,7 +353,7 @@ contextMenus.sections(ctx)                               // the same sections fo
 - What can be screened by has `scan: true` in `/api/indicators`: no strategies, no libraries, nothing without a plot, shape or alert, nothing of the
   library that needs minutes, company figures or the visible range. `markets.scanWith` (`scan-entry.ts`) is the way in from menus.
 - `markets.Facts(ctx, symbol)` gives market value, P/E, sector and industry of one stock to other packages.
-- The third tab is the open watchlist as tables (`web/src/features/watchtable`, command `markets.list`): `model.ts` has the tables, a column being
+- The tab `list` is the open watchlist as tables (`web/src/features/watchtable`, command `markets.list`): `model.ts` has the tables, a column being
   `{id, unit, needs, of(x)}` over what is known of a symbol (a cell of `undefined` is not known yet, `null` is that there is none). `feed.ts` reads it with
   the routes of the details, the visible rows first, then the first 150: three requests at a time for what the server makes itself, one for the strict
   sources. News is asked for the first 30 symbols. `prefs` `watch.wide` has the tab, the order of each table and whether amounts are in dollars.
@@ -344,11 +363,29 @@ contextMenus.sections(ctx)                               // the same sections fo
   (`Config.Reported`) and keeps the answer for the table. What stands in is grey (`peFrom`), what is missing says why (`peWhy`).
 - Splits: `events.Division` and `company/splits.go`. A figure filed before a split is divided by it; the numbers of shares in later filings tell a
   split from a spin-off.
+- Predecessors: `events/predecessors.txt` has companies that file under a new number for the same business, checked by hand with the source of each;
+  filings of the old number count until that day (`company/facts.go`, `events/sec.go`). `scripts/sec-predecessors.py` finds candidates by equal totals of assets.
 - Statements: `company/page.go` lays the figures of `formulas.go` out by period; the large view of the block "Financials" draws them
   (`panels/details/statements.ts`, rows in `statement-rows.ts`, filings in `filings.ts`). An `Item` with `plots` gets "draw on the chart" in its menu.
+- Segments: `server/internal/segments` reads the XBRL file of one report as a stream (`instance.go`), finds the sets of parts that add up to the whole (`divide.go`, `parts.go`, `fitting.go`)
+  and joins the reports into rows with breaks (`series.go`, `history.go`). Rows of two reports are joined only where they tell the same figures for the same period; what cannot
+  be shown to be the same stays apart. `company/desk.go` reads the files for whoever looks and does the sums, one after another in one goroutine; an answer has what is there.
+  Every part of it has a limit (`reader.go`, `divide.go`): the files are written by any company. The page is `panels/details/segments.ts` with
+  its arithmetic in `segments-model.ts`; an `Item` with a `table` gets copy, CSV and picture in its menu (`tables.ts`), and one with a `filing` the way to the report.
+  Only with `-sec-contact` / `CHARTWICK_SEC_CONTACT` (`Web.SetContact`), which goes to www.sec.gov in the User-Agent and nowhere else; `panels/details/offer.ts` keeps
+  every way to it off the page until the server has said that it has segments.
 - `lib:financials` draws any of these figures. The dialog, the search and the favourites offer it once for each (`indicators/offers.ts`) under ids like
   `lib:financials#Item=Net income`; `indicator.add` takes them apart. `figures.ts` must have the options of the script, which a test of the library compares.
 - A value that is not known stays empty; the heatmap leaves such a stock out and says how many.
+
+### Start page and overview of the world (`web/src/features/world`)
+- The tabs `start` (shown the first time) and `world` of the market pages. `places.ts` has the fixed list of markets: only what `StaticInfo` knows and a
+  source of the charts gives; each needs a name in both languages (`messages.ts`; a test looks).
+- They ask for nothing of their own: prices come over the socket, earlier ones from `/api/stats` through the `feed` of the watchlist's tables, the lines
+  from the bars of the charts. `valuesOf` (`model.ts`, pure) tells every change of a row by one price. A line is asked for after the figures of its
+  row, so that one request to the source serves both. A market without a price is left out and named below the table.
+- The start page is made of parts of others: `movers-cards.ts`, `passes` and the menus of the calendar (`today.ts`), `mergeNews` of the watchlist's
+  table. `prefs` `markets.world` has the group and the order of the overview.
 
 ### Calendars and yields (`web/src/features/calendar`, `web/src/features/yields`; `server/internal/calendar`, `server/internal/yields`)
 - Both are tabs of the market pages (`features/markets/tabs.ts`, `CODE` in `page.ts`). `calendar/commands.ts` and `yields/commands.ts` are what
@@ -363,10 +400,63 @@ contextMenus.sections(ctx)                               // the same sections fo
 - **Marks** (`calendar/marks.ts`): sources `economic` and `news` of `chart/events`, off by default (`events.economic`, `events.news`) and asked for only
   when their switch is on (`EventSource.wanted`). An event may have a minute (`at`), which gives it its bar within a day; `join` makes one mark of
   several of a kind on a bar. Economic: the important ones of the symbol's country (both of a currency pair), three months back and four weeks on.
-- Server: `internal/fetch` asks one host one thing at a time and rests after a 403 or 429. `internal/calendar` keeps months, dividends and companies as
+- Server: `internal/fetch` asks one host one thing at a time and rests after a 403 or 429. Its `Rows`, `Zip` and `Object` read tables, archives
+  and JSON with limits for lines, cells, files and names, `Rests` is how long an office or one page of it is left alone (economy and yields). `internal/calendar` keeps months, dividends and companies as
   files in `cache/calendar`, reads only when somebody looks, reads a month again when a figure in it is due, and still shows what it has when the source
   refuses (`state`, `next`, `more`). `internal/yields` keeps a file for each year since 1990; those that are over are read once.
+- Yields of six countries (`market.go`): each has its office, first year and terms. `yields/feed.ts` holds one country; the page has one or two of them (`yields.view`).
 - A date of the next report that nobody announced is that of the same quarter a year ago plus 52 weeks; it is marked `guessed` and the page says so.
+
+### Economies of the world (`web/src/features/economy`, `server/internal/economy`)
+- The second page of the tab "World" (`features/world/switch.ts` has both names), so that the bar of the markets stays as long as it was. Also opened by
+  `economy.open {view, id, code, add}` and `economy.country`, which the menus of the calendar and of the yields use.
+- Server: `indicators.go` is the list of all figures with office and code. `Store` reads one table at a time, all countries and years in one answer, when
+  somebody looks at it, keeps it as `cache/economy/<id>.json`, and still gives the old one while an office rests. A period nobody published is null.
+- Page: `state.ts` keeps the choice in the synced preference `economy.view`. `view.ts` holds one part at a time (`room.ts` has the interface): `map-part.ts`,
+  `table-part.ts`, `country-part.ts`. `Figures` (`model.ts`) answers what the parts ask: value in a period, rank, best period, steps of the legend.
+- **Map**: `scripts/world-map.py` makes `world.json` (12,000 points, 35 kB gzip, a chunk of its own that loads with the first map), `places.ts` and the codes of the
+  server from Natural Earth. A border is one line which both countries use. `shapes.ts` projects it to Equal Earth, on which countries are as large as they are;
+  `map.ts` draws on a canvas, with a dot for a country too small to see and hatching where there is no figure.
+- Colours are the tokens `--ec-*` in `economy.css`: seven steps of one blue, or six of red and blue around zero for the figures in `SIGNED`. They were
+  checked for the colour-blind, in dark and light; the list and the tip say the same in words.
+- `chart.ts` puts a figure on the chart with the script `world_economy`; a test of the server holds the names of both together.
+
+### Options (`web/src/features/options`, `server/internal/options`)
+- A tab of the market pages like the yields. `view.ts` holds one `Part` at a time (`part.ts`): `chain.ts`, `smile.ts` (volatility by strike and by
+  expiry), `payoff.ts` with `legs.ts`. `state.ts` keeps the look and the legs on paper in the browser's storage, not in the synced state.
+- `model.ts` is Black, Scholes and Merton: value, greeks, implied volatility, and what several legs make. Its tests compare it with a sum over all
+  outcomes, with slopes, with a textbook and with an answer of Deribit. Deribit prices by the forward: `spot` is the forward then and `rate` is 0.
+- `basis.ts` suggests the volatility: the VIX for the S&P 500 and its funds, Deribit at the money for bitcoin and ether, else the symbol's own past.
+  A leg says where its premium is `from`: `typed` stays, `quote` and `estimate` are made anew with every price. An estimate must be marked wherever it
+  is seen: at the leg, at the results, in the picture and in the CSV.
+- A leg is valued with the volatility its premium stands for, so that the line of today is at zero at the price of now.
+- `internal/options` asks nothing until the preference `options.deribit` is `true`, which only the owner sets, on the page itself. The pages and the details look at it
+  before they ask, and the server once more. Then it asks when somebody looks, a coin once a minute at most, and writes nothing to the disk: the source allows personal use, no automated collecting.
+
+### Portfolios (`web/src/features/portfolio`)
+
+- Rules and formulas are in [PORTFOLIO.md](PORTFOLIO.md). The server works everything out (`GET /api/portfolios/{id}/report`); the page only lays the
+  prices of now over it (`live.ts`), so there is one place that counts.
+- `store.ts` is the only place that writes. A change is a list of small steps (`model.ts`: put, edit, drop, meta, skip), not a new document: when another tab was
+  faster (409) the steps are applied again to what is there now. Steps that the server has not yet confirmed are kept in this browser and sent by the next page
+  that finds them.
+- `commands.ts` with `messages.ts` and `marks-loader.ts` is all that `app/later.ts` loads. The page's own commands and menus are in `actions.ts` and `menus.ts`;
+  `useActions()` counts its users, as the page and the trades on the chart both need them.
+- `view.ts` draws once per frame and asks nothing. Its tabs get a `Scene`; `fill.ts` leaves elements alone whose contents are the same, and nothing is drawn while a
+  button is down, so that prices that arrive never take away what is being pressed.
+
+### Fundamentals beside each other (`web/src/features/graphs`)
+- A tab of the market pages on the routes that were there: `/api/company/statements` through the book of the details, and weekly bars. `state.ts` keeps the
+  choice in the synced preference `graphs.view`. Each company and each figure has a `slot`, its colour or stroke, which it keeps while others come and go.
+- `model.ts` is without a page: `gather` makes lines and says what is missing (`Lack`), `scaled` puts them on a scale, `panesOf` on axes. No two units share an
+  axis; the price has a pane of its own, but lies among the others in percent and indexed to 100, where all are measured by their first value in the range.
+- With one company the colour is the figure. With several the colour is the company and the stroke the figure; `apart` gives each figure a pane.
+- Ratios to the price are made as the script `financials` makes them: the close of the week over the newest report filed before it. They are left out where the
+  server could not make a P/E of its own a share (`peFrom`, `peWhy: unsure`), as with several classes of shares, and for companies without quarters.
+
+### Large answers (`server/internal/large`)
+- The files of the SEC are megabytes and take many times that when they are decoded at once. They are read as streams, value by value
+  (`large.Object`), and `large.Turn` lets one at a time be read in the whole server.
 
 ### Backup, notifications, devices, keyboard
 - **Backup** (`web/src/features/backup`, `server/internal/backup`): the server writes and reads the file, entry by entry, and checks every entry with the
@@ -375,14 +465,18 @@ contextMenus.sections(ctx)                               // the same sections fo
   `kindsOf` in `backup/file.go`, or it is in no backup. After an import the page is loaded anew (`restored.ts`); other tabs get the ordinary messages.
 - **Toasts** (`web/src/ui/toast-place.ts`) never cover a dialog, a sheet, a drawer or what has `data-keep-clear`: they take the first free corner. When none is
   free they are at the top, two at most, and what is open gets shorter by `--toast-room`.
+  Above a bar with buttons under the charts (`data-lift`) they stand higher instead.
+- **What looks wrong** is found by `e2e/specs/tour.mjs`: it opens some forty views on four screens and fails on text that is cut or hard to read, on controls
+  that are covered, beyond the edge or too small for a finger. A new view is a line in its `VIEWS`.
 - **Notifications** (`web/src/features/notices`): the bell lists the alert log and the messages of this tab. A toast is kept there when it is an error or
   has `keep: true`; answers to a click ("copied") are not. The messages are in `sessionStorage` and go at sign-out.
 - **Devices** (`web/src/features/sessions`, `auth.Sessions`): a session has a random `id` for this; its token and the hash of it never leave the server.
 - **Keyboard** (`web/src/features/keynav`, `Alt+Z`): Tab goes through `AREAS`, arrows through the buttons of a bar. A new bar or dock of the shell is
   added there. While it is on, what opens gets the focus and gives it back (`overlayWatch` in `ui/overlay.ts`).
 - **Currency and unit** (`web/src/chart/convert`): a chart in yen is the expression `US:AAPL*FX:USDJPY`, one of gold by the gram `CME:GC/31.1034768`.
-  The server works it out like any other and says what currency it is in (`symexpr.Money`); drawings and alerts belong to the expression. A new pair
-  or unit is a line in `model.ts`.
+  The server works it out like any other, each bar at the rate that belongs to it, and says what currency it is in (`symexpr.Money`). Drawings and alerts
+  belong to the expression: they stay with the currency they were made in, which the menu says. Orders and positions are the market's (see paper trading).
+  `converted(symbol)` tells market, pairs and rate; `names.of` writes the name ("AAPL · JPY"). A new pair or unit is a line in `model.ts`.
 - **Installed as an app** (`web/public/sw.js`, `web/src/features/install`): the service worker answers only when a page cannot be loaded, with a page of
   its own, and shows push messages. It has no cache, and must get none: an old program or old prices would be taken for the present ones.
 - **Alerts without an open page** (`server/internal/push`, `web/src/features/push`): Web Push with the standard library. `alerts.Config.Push` gets each
@@ -473,7 +567,7 @@ Layouts, drawings, templates and preferences come from older and newer versions,
 - **Docs store** (`internal/docs`, `data/docs/<kind>/<id>.json`): `GET /api/docs/{kind}` · `GET|PUT|DELETE /api/docs/{kind}/{id}`;
   `PUT` body `{rev, data}` → 409 `{doc}` when `rev` is not current; kinds are whitelisted with a size and count limit each;
   total cap; atomic writes; change pushed as `{type:'doc_changed', kind, id, rev, deleted, clientId}`.
-  Kinds: `layout`, `drawings`, `drawing_template`, `indicator_template`, `chart_template`, `note`, `screener`, `misc`.
+  Kinds: `layout`, `drawings`, `drawing_template`, `indicator_template`, `chart_template`, `note`, `screener`, `misc`, `portfolio`.
 - **State v2** (`data/state.json`): `{version:2, activeWatchlist, watchlists, prefs, activeLayout}`. Layouts move to docs kind `layout`:
   `{name, grid, sync:{symbol,interval,crosshair,time,range,drawings}, active, charts: ChartCellState[]}`.
   v1 → v2 runs once at start-up, first copying `state.json` to `state.v1.bak.json`; idempotent; nothing of v1 may be lost

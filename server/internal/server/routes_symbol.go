@@ -5,12 +5,20 @@ import (
 	"net/http"
 	"strings"
 
+	"chartwick/internal/markets"
 	"chartwick/internal/provider"
 )
 
 func init() { register((*Server).routesSymbol) }
 
 const maxSymbolBatch = 200
+
+// listedSymbol is a symbol of a list, with what a list may be grouped by.
+type listedSymbol struct {
+	provider.Info
+	Sector   string `json:"sector,omitempty"`
+	Industry string `json:"industry,omitempty"`
+}
 
 func (s *Server) routesSymbol() {
 	s.handle("GET /api/symbol", s.handleSymbol)
@@ -35,7 +43,8 @@ func (s *Server) handleSymbol(w http.ResponseWriter, r *http.Request) {
 				out = append(out, map[string]string{"symbol": name, "error": err.Error()})
 				continue
 			}
-			out = append(out, info)
+			c := markets.ClassOf(info.Symbol)
+			out = append(out, listedSymbol{info, c.Sector, c.Industry})
 		}
 		writeJSON(w, r, http.StatusOK, map[string]any{"symbols": out})
 		return

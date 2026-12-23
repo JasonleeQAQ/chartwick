@@ -2,6 +2,7 @@ import { contextMenus, type ContextEntry, type MenuProvider } from '../../core/c
 import { addToMenu } from '../../panels/watchlist/menus';
 import { hasChart } from './coins';
 import { mt } from './market';
+import { groupArg } from './state';
 import type { GroupRow, StockRow } from './types';
 
 const cmd = (command: string, arg?: unknown, look: object = {}): ContextEntry => ({ command, arg, ...look });
@@ -18,9 +19,9 @@ const listMenu: MenuProvider = (x) => {
 
 const groupMenu: MenuProvider = (x) => {
   const { group } = x.data as { group: GroupRow };
-  const a = { sector: group.id, tab: 'movers' };
+  const a = groupArg(group);
   return [
-    { id: 'open', order: 10, items: [cmd('markets.toScreener', a), cmd('markets.toHeatmap', a, { label: mt('mkt.toHeatmap') })] },
+    { id: 'open', order: 10, items: [cmd('markets.toScreener', a), 'sector' in a && cmd('markets.toHeatmap', a, { label: mt('mkt.toHeatmap') })] },
     { id: 'edit', order: 50, items: [cmd('markets.copyGroup', { group })] },
   ];
 };

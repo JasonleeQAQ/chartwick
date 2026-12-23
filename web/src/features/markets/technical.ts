@@ -40,6 +40,7 @@ export const TECHNICAL = {
   volatY: 'span',
   newHigh: 'days',
   newLow: 'days',
+  beta: 'ratio',
 } as const satisfies Record<string, TechnicalKind | 'price' | 'percent' | 'ratio'>;
 export type TechnicalId = keyof typeof TECHNICAL;
 export const TECHNICAL_IDS = Object.keys(TECHNICAL) as TechnicalId[];
@@ -49,7 +50,7 @@ export const isTechnical = (id: string): id is TechnicalId => id in TECHNICAL;
 export const TECHNICAL_GROUPS = {
   indicators: ['rating', 'ratingAvg', 'ratingOsc', 'rsi', 'stoch', 'cci', 'adx', 'momentum', 'ao', 'macd', 'macdSignal', 'macdHist', 'candles'],
   trend: ['sma20', 'sma50', 'sma200', 'ema20', 'ema50', 'ema200', 'smaCross', 'bollPos', 'bollWidth', 'keltPos', 'atr', 'atrPct'],
-  performance: ['perfW', 'perfM', 'perf3M', 'perf6M', 'perfYtd', 'perfY', 'volatW', 'volatM', 'volatY', 'newHigh', 'newLow'],
+  performance: ['perfW', 'perfM', 'perf3M', 'perf6M', 'perfYtd', 'perfY', 'volatW', 'volatM', 'volatY', 'beta', 'newHigh', 'newLow'],
 } as const satisfies Record<string, readonly TechnicalId[]>;
 export type TechnicalGroup = keyof typeof TECHNICAL_GROUPS;
 export const TECHNICAL_GROUP_IDS = Object.keys(TECHNICAL_GROUPS) as TechnicalGroup[];
@@ -106,6 +107,7 @@ export const TECHNICAL_RANGES: Partial<Record<TechnicalId, readonly Range[]>> = 
   volatY: [[undefined, 20], [40, undefined], [60, undefined]],
   newHigh: reaches,
   newLow: reaches,
+  beta: [[1.5, undefined], [1, undefined], [0.8, 1.2], [undefined, 1], [undefined, 0.5]],
 };
 
 type Condition = { col: TechnicalId; from?: number; to?: number };

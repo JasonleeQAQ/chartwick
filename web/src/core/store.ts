@@ -103,6 +103,11 @@ export class Store {
     this.save();
   }
 
+  /** Something the selectors look at that is not in the state has changed. */
+  look(): void {
+    this.commit(this.state);
+  }
+
   /** The state another tab saved, or the one the server has after a break. */
   receive(remote: ServerState): void {
     if (this.sending || !this.merge) {
@@ -132,10 +137,13 @@ export class Store {
   }
 
   /** Sends what is not saved and waits until it is, at most this long: after signing out nothing should stay in the browser. */
-  async saved(most = 3000): Promise<void> {
-    const end = Date.now() + most;
+  async saved(most = 3000): Promise<boolean> {
+    let late = false;
+    setTimeout(() => (late = true), most); // not by the clock, which may be put back
     this.flush();
-    while (this.api && (this.sending || this.dirty) && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+    const left = (): boolean => !!this.api && (this.sending || this.dirty);
+    while (left() && !late) await new Promise((r) => setTimeout(r, 50));
+    return !left();
   }
 
   reset(): void {

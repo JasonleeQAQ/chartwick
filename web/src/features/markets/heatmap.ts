@@ -17,13 +17,13 @@ import { picture } from './heatmap-picture';
 import { market, mt } from './market';
 import type { View } from './page';
 import { colorOf, css, legendSteps, textOn } from './scale';
-import { heat, HEAT_PART_IDS, heatParts, heatQuery, isDepth, spanOf, SPANS, type Heat } from './state';
+import { heat, HEAT_PART_IDS, heatParts, heatQuery, isDepth, isRise, spanOf, SPANS, type Heat } from './state';
 import type { Status } from './status';
 import { layoutGroups, within, type Box, type Group, type Tile } from './treemap';
 import type { NumberId } from './model';
 import type { StockRow } from './types';
 
-const sizeOf = (h: Heat) => (r: StockRow): number => (h.size === 'equal' ? 1 : (r[h.size] ?? 0));
+const sizeOf = (h: Heat) => (r: StockRow): number => r[h.size] ?? 0;
 
 export function createHeatmap(status: Status): View {
   let set = heat.get();
@@ -31,6 +31,8 @@ export function createHeatmap(status: Status): View {
   let groups: Group<StockRow>[] = [];
   let active = charts.active()?.symbol ?? '';
   let over: Tile<StockRow> | null = null;
+  /** The card was opened by a tap: it has a button, so no pointer passing by takes it away. */
+  let held = false;
   let asking: AbortController | null = null;
 
   const canvas = h('canvas', { class: 'heat-canvas', role: 'img', tabIndex: 0 });
@@ -87,7 +89,7 @@ export function createHeatmap(status: Status): View {
         ),
     },
   });
-  const spanText = (v: number): string => (set.color === 'relVolume' ? `${v}×` : isDepth(set.color) ? `−${v}%` : `±${v}%`);
+  const spanText = (v: number): string => (set.color === 'relVolume' ? `${v}×` : isRise(set.color) ? `${v}%` : isDepth(set.color) ? `−${v}%` : `±${v}%`);
 
   const drawBar = (): void => {
     for (const p of pills) setText(p.text, `${mt(`heat.${p.part}`)}: ${mt(`heat.${p.part}.${set[p.part]}`)}`);
@@ -97,7 +99,7 @@ export function createHeatmap(status: Status): View {
     legend.replaceChildren(
       ...legendSteps(spanOf(set), set.color).map((v) => {
         const c = colorOf(v, spanOf(set), set.palette, theme);
-        const text = set.color === 'relVolume' ? `${Number(v.toFixed(1))}×` : `${v > 0 ? '+' : ''}${Number(v.toFixed(1))}%`;
+        const text = set.color === 'relVolume' ? `${Number(v.toFixed(1))}×` : `${v > 0 && !isRise(set.color) ? '+' : ''}${Number(v.toFixed(1))}%`;
         return h('span', { style: c ? { background: css(c), color: textOn(c) } : {} }, text);
       }),
     );
@@ -119,7 +121,7 @@ export function createHeatmap(status: Status): View {
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, tall);
     const shown = set.only ? rows.filter((r) => (r.sector ?? 'other') === set.only) : rows;
-    groups = layoutGroups(shown, sizeOf(set), set.group === 'sector' || set.only ? (r) => r.sector ?? 'other' : null, { x: 0, y: 0, w, h: tall });
+    groups = layoutGroups(shown, sizeOf(set), set.group === 'sector' || set.only ? (r) => r.sector ?? 'other' : null, { x: 0, y: 0, w, h: tall }, set.layout === 'equal');
     const drawn = groups.reduce((n, g) => n + g.tiles.length, 0);
     none.hidden = drawn > 0 || rows.length === 0;
     canvas.setAttribute('aria-label', mt('heat.label', { n: drawn, size: mt(`heat.size.${set.size}`), color: mt(`heat.color.${set.color}`) }));
@@ -169,7 +171,7 @@ export function createHeatmap(status: Status): View {
     const c = colorOf(item[set.color], spanOf(set), set.palette, theme);
     ctx.fillStyle = c ? css(c) : theme === 'dark' ? '#23262f' : '#eceef3';
     ctx.fillRect(x, y, w, tall);
-    const by: NumberId | null = set.value === 'none' ? null : set.value === 'price' ? 'price' : set.value === 'color' ? set.color : set.size === 'equal' ? 'cap' : set.size;
+    const by: NumberId | null = set.value === 'none' ? null : set.value === 'price' ? 'price' : set.value === 'color' ? set.color : set.size;
     const title = set.title === 'none' ? '' : set.title === 'name' ? item.name : rowCode(item);
     const number = by ? numberText(by, item[by]) : '';
     const [main, below] = title ? [title, number] : [number, ''];
@@ -203,19 +205,20 @@ export function createHeatmap(status: Status): View {
   };
   const hover = (tile: Tile<StockRow> | null, pinned = false): void => {
     if (over?.item === tile?.item && !pinned) return;
+    held = false;
     over = tile;
-    if (tile) card.show(tile.item, tile.box, pinned);
+    if (tile) card.show(tile.item, tile.box, pinned, [set.color, set.size]);
     else card.hide();
     draw();
   };
 
   canvas.addEventListener('pointermove', (ev) => {
-    if (ev.pointerType !== 'mouse') return;
+    if (ev.pointerType !== 'mouse' || held) return;
     const { tile, group } = point(ev);
     canvas.classList.toggle('on-group', !tile && Boolean(group) && set.only === '');
     hover(tile ?? null);
   });
-  canvas.addEventListener('pointerleave', (ev) => ev.pointerType === 'mouse' && hover(null));
+  canvas.addEventListener('pointerleave', (ev) => ev.pointerType === 'mouse' && !held && hover(null));
   canvas.addEventListener('click', (ev) => {
     const { tile, group } = point(ev);
     if (!tile) {
@@ -223,8 +226,11 @@ export function createHeatmap(status: Status): View {
       return;
     }
     // Tiles are small under a finger: the first tap says which one it is.
-    if (isPhone()) hover(tile, true);
-    else commands.run('markets.show', { symbol: tile.item.symbol });
+    if (isPhone()) {
+      const again = held && over?.item === tile.item;
+      hover(again ? null : tile, !again);
+      held = !again;
+    } else commands.run('markets.show', { symbol: tile.item.symbol });
   });
   canvas.addEventListener('dblclick', (ev) => {
     const { tile } = point(ev);
@@ -251,13 +257,13 @@ export function createHeatmap(status: Status): View {
     const own = new AbortController();
     asking = own;
     area.classList.add('busy');
-    askRows(heatQuery(set.set), own.signal).then(
+    askRows(heatQuery(set), own.signal).then(
       (r) => {
         if (own.signal.aborted) return;
         area.classList.remove('busy');
         rows = r.rows;
         poll.answered(r.state);
-        const out = rows.filter((x) => !(sizeOf(set)(x) > 0)).length;
+        const out = set.layout === 'equal' ? 0 : rows.filter((x) => !(sizeOf(set)(x) > 0)).length;
         status.answered(r, mt(out > 0 ? 'heat.count.missing' : 'heat.count', { n: (rows.length - out).toLocaleString('en-US'), out }));
         draw();
       },
@@ -279,7 +285,7 @@ export function createHeatmap(status: Status): View {
       set = heat.get();
       hover(null);
       drawBar();
-      if (before.set !== set.set || before.size !== set.size) load();
+      if (heatQuery(before) !== heatQuery(set) || before.size !== set.size || before.layout !== set.layout) load();
       draw();
     }),
     onTheme(() => {

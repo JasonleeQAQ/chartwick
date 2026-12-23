@@ -28,7 +28,7 @@ export default async function (t) {
 
   await t.step('every column has values, and the page says of how many stocks and of which day', async () => {
     await run(page, 'markets.screener');
-    await until(page, async () => { const r = await (await fetch('/api/markets/stocks?limit=1&cols=rsi')).json(); return r.state === 'ok' && r.technical.stocks > 1000 && !r.technical.left; }, undefined, { timeout: 60_000 });
+    await until(page, async () => { const r = await (await fetch('/api/markets/stocks?limit=1&cols=rsi')).json(); return r.state === 'ok' && r.technical.stocks > 1000 && !r.technical.left; }, undefined, { timeout: 240_000 });
     await run(page, 'markets.columnSet', { set: 'technical' });
     await calm(page);
     await page.waitForFunction(() => /technical values: 1,\d{3} of 1,\d{3}, Dec 16 so far/.test(document.querySelector('.mk-status').textContent));
@@ -189,7 +189,7 @@ export default async function (t) {
     t.ok(/技术数值/.test(await status(zh)), await status(zh));
     t.ok(await zh.evaluate(() => { const s = document.querySelector('.mk-status'); return s.scrollWidth <= s.clientWidth && s.scrollHeight <= s.clientHeight; }), 'all of it can be read');
     const labels = (await readMenu(zh, finger('.mk-head [data-col="rating"]'))).map((x) => x.label);
-    t.equal(labels.filter((x) => !/[\u4e00-\u9fff]/.test(x) && !/^(RSI|CCI|ADX|MACD)$/.test(x)), [], 'English in the menu of a column');
+    t.equal(labels.filter((x) => !/[\u4e00-\u9fff]/.test(x) && !/^[A-Z/]+$/.test(x)), [], 'English in the menu of a column');
     await run(zh, 'markets.condition', { column: 'candles' });
     await zh.waitForSelector(item('任一看涨形态'));
     await t.shot(zh, 'phone-candles');

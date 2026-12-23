@@ -65,9 +65,25 @@
   height: 14px;
 }
 
-.icon-btn:hover:not(:disabled) {
-  background: var(--hover);
-  color: var(--text-strong);
+@media (pointer: coarse) {
+  /* A small one answers to a finger that is a little beside it; those that are placed stay where they are. */
+  :where(.icon-btn.sm) {
+    position: relative;
+  }
+
+  .icon-btn.sm::after {
+    content: '';
+    position: absolute;
+    inset: -6px -3px;
+  }
+}
+
+/* After a tap the colour of hovering would stay. */
+@media (hover: hover) {
+  .icon-btn:hover:not(:disabled) {
+    background: var(--hover);
+    color: var(--text-strong);
+  }
 }
 
 .icon-btn.active,
@@ -517,6 +533,12 @@
   text-transform: uppercase;
 }
 
+/* With a name that somebody gave */
+.menu-header.as-is {
+  letter-spacing: normal;
+  text-transform: none;
+}
+
 /* Dialogs */
 .backdrop {
   position: fixed;
@@ -687,6 +709,17 @@
   overflow: auto;
 }
 
+/* Words for "nothing" stand in the middle of what is seen, also where the columns are wider than that. */
+.table-wrap:has(td.empty) {
+  container-type: inline-size;
+}
+
+td.empty > div {
+  position: sticky;
+  left: 14px;
+  width: calc(100cqw - 28px);
+}
+
 .table {
   width: 100%;
   border-collapse: collapse;
@@ -732,6 +765,13 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
+}
+
+@media (pointer: coarse) {
+  /* As high as the row of heads, for a finger. */
+  .th-btn {
+    min-height: 28px;
+  }
 }
 
 .th-btn:hover,
@@ -802,7 +842,7 @@
 .toast-stack {
   position: fixed;
   right: max(14px, env(safe-area-inset-right));
-  bottom: calc(max(14px, env(safe-area-inset-bottom)) + var(--status));
+  bottom: calc(max(14px, env(safe-area-inset-bottom)) + var(--status) + var(--lift, 0px));
   z-index: var(--z-toast);
   display: flex;
   flex-direction: column;
@@ -952,7 +992,7 @@
 
   /* Above the bar with the panels */
   .toast-stack {
-    bottom: calc(60px + env(safe-area-inset-bottom));
+    bottom: calc(60px + env(safe-area-inset-bottom) + var(--lift, 0px));
   }
 
   :root[style*='--toast-room'] .backdrop.backdrop {

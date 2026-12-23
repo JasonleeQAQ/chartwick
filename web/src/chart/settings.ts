@@ -106,7 +106,7 @@ export interface ChartSettings {
     watermarkText: 'both' | 'symbol' | 'name';
     marginTop: number;
     marginBottom: number;
-    cursor: 'cross' | 'dot' | 'arrow' | 'demo';
+    cursor: 'cross' | 'dot' | 'arrow' | 'demo' | 'magic';
     navButtons: 'always' | 'hover' | 'hidden';
     paneButtons: 'always' | 'hover' | 'hidden';
   };
@@ -437,7 +437,7 @@ const tabs: Array<{ id: string; title: string; specs: OptionSpec[] }> = [
         kind: 'select',
         key: 'canvas.cursor',
         label: 'nav.cursor',
-        choices: ['cross', 'dot', 'arrow', 'demo'].map((k) => ({ value: k, label: `nav.cursor.${k}` })),
+        choices: ['cross', 'dot', 'arrow', 'demo', 'magic'].map((k) => ({ value: k, label: `nav.cursor.${k}` })),
       },
       { kind: 'fontSize', key: 'canvas.fontSize', label: 'set.text', group: 'set.scales' },
       { kind: 'color', key: 'canvas.textColor', label: 'ui.color', inline: true, allowEmpty: true },

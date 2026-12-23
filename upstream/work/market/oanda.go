@@ -476,7 +476,7 @@ func (o Oanda) prices(ctx context.Context, codes []string, fn func(code string, 
 	o.auth(req)
 	// The stream outlives any request timeout the client has: only its
 	// handshake is bounded.
-	c := &http.Client{}
+	c := &http.Client{CheckRedirect: OwnRedirect}
 	if o.HTTP != nil {
 		c.Transport = o.HTTP.Transport
 	}

@@ -46,6 +46,8 @@ export function installContextMenus(doc: Document = document): Unsub {
   let hold: { id: number; x: number; y: number; timer: number; el: Element } | null = null;
   /** After a long press: swallow the click, and the native menu event, of the same touch. */
   let held = false;
+  /** Something was marked before this touch: that stays. */
+  let marked = false;
   const touches = new Set<number>();
   const cancelHold = (): void => {
     if (hold) window.clearTimeout(hold.timer);
@@ -63,12 +65,17 @@ export function installContextMenus(doc: Document = document): Unsub {
     }
     touches.add(ev.pointerId);
     cancelHold();
+    marked = doc.getSelection()?.isCollapsed === false;
     if (touches.size > 1 || keepsNativeMenu(ev.target, true)) return;
     const el = ev.target as Element;
     const { clientX: x, clientY: y, pointerId: id } = ev;
     const timer = window.setTimeout(() => {
       hold = null;
-      if (el.isConnected && openAt({ x, y, el, origin: 'touch' })) held = true;
+      if (!el.isConnected || !openAt({ x, y, el, origin: 'touch' })) return;
+      held = true;
+      // The browser takes the same press for marking a word, before or after this.
+      const now = doc.getSelection();
+      if (!marked && now?.isCollapsed === false) now.removeAllRanges();
     }, HOLD_MS);
     hold = { id, x, y, timer, el };
   };
@@ -131,6 +138,7 @@ export function installContextMenus(doc: Document = document): Unsub {
   doc.addEventListener('pointerup', onUp, capture);
   doc.addEventListener('pointercancel', onUp, capture);
   doc.addEventListener('click', swallow, capture);
+  doc.addEventListener('selectstart', swallow, capture);
   doc.addEventListener('touchmove', swallowMove, capture);
   doc.addEventListener('contextmenu', onContextMenu);
   doc.addEventListener('keydown', onKey);
@@ -141,6 +149,7 @@ export function installContextMenus(doc: Document = document): Unsub {
     doc.removeEventListener('pointerup', onUp, capture);
     doc.removeEventListener('pointercancel', onUp, capture);
     doc.removeEventListener('click', swallow, capture);
+    doc.removeEventListener('selectstart', swallow, capture);
     doc.removeEventListener('touchmove', swallowMove, capture);
     doc.removeEventListener('contextmenu', onContextMenu);
     doc.removeEventListener('keydown', onKey);

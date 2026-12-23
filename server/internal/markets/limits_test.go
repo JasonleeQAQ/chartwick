@@ -55,7 +55,7 @@ func TestAbsurdNumbersDoNotStopAnAnswer(t *testing.T) {
 	s := open(t, src, t.TempDir(), noon())
 	s.lookAndWait()
 	for name, v := range map[string]any{
-		"coins": rows, "lists of coins": lists(coinTops, rows, 5),
+		"coins": rows, "lists of coins": lists(coinTops, rows, 5, false),
 		"stocks": s.Stocks(context.Background(), Query{Limit: 9}), "lists of stocks": s.Lists(context.Background(), Query{}, 5),
 	} {
 		if _, err := json.Marshal(v); err != nil {

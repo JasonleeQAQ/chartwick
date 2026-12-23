@@ -281,8 +281,7 @@ func get(ctx context.Context, data Data, key any, from, to int64) (f *feed) {
 		if f.err == nil && len(f.bars) == 0 {
 			f.err = ErrNoSymbol
 		}
-		f.bars = inOrder(f.bars)
-		f.bars = f.bars[max(len(f.bars)-maxIntrabars, 0):]
+		f.bars = inOrder(f.bars, maxIntrabars)
 		if f.loc = time.UTC; f.info.Timezone != "" {
 			if loc, ok := zoneOf(f.info.Timezone); ok {
 				f.loc = loc
@@ -300,12 +299,25 @@ func get(ctx context.Context, data Data, key any, from, to int64) (f *feed) {
 	return f
 }
 
-// inOrder is a copy of bars by time, one at each, without those of no price.
-func inOrder(bars []market.Bar) []market.Bar {
-	out, sorted := make([]market.Bar, 0, len(bars)), true
-	for i := range bars {
+// inOrder is a copy of the newest most of bars by time, one at each, without
+// those of no price.
+func inOrder(bars []market.Bar, most int) []market.Bar {
+	newest := func(b []market.Bar) []market.Bar { return b[max(len(b)-most, 0):] }
+	priced := func(b *market.Bar) bool {
+		sum := b.O + b.H + b.L + b.C
+		return sum-sum == 0 // neither na nor infinite
+	}
+	as := 0 // so many are as they should be
+	for as < len(bars) && priced(&bars[as]) && (as == 0 || bars[as-1].T < bars[as].T) {
+		as++
+	}
+	if as == len(bars) { // nearly always: only what is of use is copied
+		return slices.Clone(newest(bars))
+	}
+	out, sorted := append(make([]market.Bar, 0, len(bars)), bars[:as]...), true
+	for i := as; i < len(bars); i++ {
 		b := &bars[i]
-		if sum := b.O + b.H + b.L + b.C; math.IsNaN(sum) || math.IsInf(sum, 0) {
+		if !priced(b) {
 			continue
 		}
 		if n := len(out); n > 0 && b.T <= out[n-1].T {
@@ -321,7 +333,7 @@ func inOrder(bars []market.Bar) []market.Bar {
 		slices.SortStableFunc(out, func(a, b market.Bar) int { return cmpF(float64(a.T), float64(b.T)) })
 		out = slices.CompactFunc(out, func(a, b market.Bar) bool { return a.T == b.T })
 	}
-	return out
+	return newest(out)
 }
 
 // dayLabels puts bars that are dated 0:00 UTC of a day at 0:00 of that day

@@ -3,6 +3,7 @@ package markets
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
@@ -30,6 +31,9 @@ type daySource struct {
 	use     provider.HostUse
 	quote   func(q *market.StockQuote)
 	missing int32 // a day the source does not give
+	// elsewhere is what the other source says of a stock.
+	elsewhere func(symbol string) ([]DayBar, error)
+	others    []string // asked for there
 }
 
 func (f *daySource) price(symbol string, day int32) float64 {
@@ -50,14 +54,25 @@ func (f *daySource) Days(_ context.Context, l Listed) ([]DayBar, error) {
 			return nil, err
 		}
 	}
-	var out []DayBar
+	return f.days(l.Symbol), nil
+}
+
+func (f *daySource) Elsewhere(_ context.Context, l Listed) ([]DayBar, error) {
+	f.others = append(f.others, l.Symbol)
+	if f.elsewhere == nil {
+		return nil, ErrNoDays
+	}
+	return f.elsewhere(l.Symbol)
+}
+
+func (f *daySource) days(symbol string) (out []DayBar) {
 	today := newYorkDay(f.c.now().UnixMilli())
 	for day := today - 500; day <= today; day++ {
 		if s, ok := sessionOn(day); ok && f.c.now().UnixMilli() >= s.opens && day != f.missing {
-			out = append(out, f.bar(l.Symbol, day))
+			out = append(out, f.bar(symbol, day))
 		}
 	}
-	return out, nil
+	return out
 }
 
 func (f *daySource) Others() provider.HostUse { return f.use }
@@ -264,6 +279,51 @@ func TestAStockTheSourceDoesNotHave(t *testing.T) {
 	s.steps(t, 9)
 	if got := f.histories(); len(got) != 3+mostUnknown {
 		t.Errorf("%d asked for", len(got))
+	}
+}
+
+// One that went to another exchange has its days where the charts get them.
+func TestDaysFromElsewhere(t *testing.T) {
+	f, dir := newDaySource(12), t.TempDir()
+	s := openDaily(t, f, dir)
+	f.err[code(0)], f.err[code(1)], f.err[code(2)] = ErrNoDays, ErrNoDays, ErrNoDays
+	f.elsewhere = func(symbol string) ([]DayBar, error) {
+		switch symbol {
+		case code(0):
+			return f.days(symbol), nil
+		case code(1):
+			return nil, errors.New("no answer")
+		}
+		return nil, ErrNoDays
+	}
+	s.steps(t, 4)
+	if got := s.kept1(t, code(0)); len(got.bars) < 300 || got.upTo != lastOver(f.c.now()).day {
+		t.Errorf("%d days up to %d", len(got.bars), got.upTo) // without the one that runs
+	}
+	if !slices.Equal(f.others, []string{code(0), code(1), code(2)}) {
+		t.Errorf("asked elsewhere for %v", f.others)
+	}
+	// Whoever did not answer is asked again the next day, who has none in a week.
+	again := func(days int) (out []string) {
+		f.c.add(time.Duration(days) * 24 * time.Hour)
+		f.others = nil
+		s.lookAndWait()
+		s.steps(t, 14)
+		return f.others
+	}
+	if got := again(1); slices.Contains(got, code(2)) || !slices.Contains(got, code(1)) {
+		t.Errorf("the next day: %v", got)
+	}
+	if got := again(6); !slices.Contains(got, code(2)) {
+		t.Errorf("a week later: %v", got)
+	}
+
+	// When the first has nothing for anyone, the other is not asked for all.
+	f.err[""], f.others = ErrNoDays, nil
+	f.c.add(20 * 24 * time.Hour)
+	s.lookAndWait()
+	if s.steps(t, 12); len(f.others) >= mostUnknown {
+		t.Errorf("%d asked for elsewhere", len(f.others))
 	}
 }
 
@@ -482,6 +542,7 @@ func TestDaysForScripts(t *testing.T) {
 // A file that is damaged while the server runs is read anew, whoever finds it.
 func TestDamagedWhileItRuns(t *testing.T) {
 	for name, look := range map[string]func(s *Store){
+		// Its figures are there already: the file is read for new prices.
 		"table":  func(s *Store) { s.Stocks(context.Background(), Query{Limit: 9, Cols: []string{"rsi"}}) },
 		"script": func(s *Store) { s.DayBars(code(0)) },
 	} {
@@ -501,6 +562,8 @@ func TestDamagedWhileItRuns(t *testing.T) {
 			if err := os.WriteFile(path, data[:len(data)/2], 0o600); err != nil {
 				t.Fatal(err)
 			}
+			f.c.add(openAge)
+			s.lookAndWait()
 			look(s)
 			s.steps(t, 1)
 			if got := f.histories(); len(got) != 3 || got[2] != code(0) {

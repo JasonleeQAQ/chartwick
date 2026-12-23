@@ -14,10 +14,12 @@ import './display-messages';
 import { colourOfSymbol } from './edits';
 import { facts } from './facts';
 import './icons';
+import { figureColumn, figures, followFigures, titleOf } from './figures';
+import { startHotLists } from './hot';
 import type { RowItem } from './model';
 import { quotesOf } from './quotes';
 import { COLOUR, FLAGS, labelOf, watchlists } from './service';
-import { viewSettings, WIDTH, type ColumnId, type ViewSettings } from './settings';
+import { isFigure, viewSettings, WIDTH, widthOf, type ColumnId, type PriceColumn, type ViewSettings } from './settings';
 import { CHG, LAST, signClass, type Column, type WatchView } from './view';
 
 const ABS: Column = {
@@ -53,7 +55,8 @@ const EXT: Column = {
     else delete el.dataset.tip;
   },
 };
-const COLUMN: Record<ColumnId, Column> = { last: LAST, abs: ABS, chg: CHG, vol: VOL, ext: EXT };
+const PRICE: Record<PriceColumn, Column> = { last: LAST, abs: ABS, chg: CHG, vol: VOL, ext: EXT };
+const columnOf = (id: ColumnId): Column => (isFigure(id) ? figureColumn(id) : PRICE[id]);
 /** What the head of a column says when the pointer rests on it */
 const TIP: Partial<Record<ColumnId, string>> = { vol: 'watch.col.vol.tip', ext: 'watch.col.ext.tip' };
 
@@ -88,21 +91,42 @@ export const ordering = {
 /** The rows are not where the list has them, so that none can be dropped between two others. */
 export const isArranged = (): boolean => ordering.get() !== null || !['section', 'none'].includes(viewSettings.get().group);
 
-export function toggleGroup(key: string): void {
-  if (!closed.delete(key)) closed.add(key);
-  events.emit('changed', undefined);
-}
+/** The groups by type, industry …, which the list itself knows nothing of. */
+export const groups = {
+  /** Their symbols by the key of the heading; empty while the list shows its own sections, or none. */
+  all(): Map<string, string[]> {
+    const { group } = viewSettings.get();
+    const out = new Map<string, string[]>();
+    if (group === 'section' || group === 'none') return out;
+    const of = groupOf(group);
+    for (const s of watchlists.symbols()) out.set(`@${of(s)}`, [...(out.get(`@${of(s)}`) ?? []), s]);
+    return out;
+  },
+  isShut: (key: string): boolean => closed.has(key),
+  close(shut: boolean, keys: Iterable<string> = groups.all().keys()): void {
+    for (const k of keys) {
+      if (shut) closed.add(k);
+      else closed.delete(k);
+    }
+    events.emit('changed', undefined);
+  },
+};
 
 const valueOf = (key: OrderKey) => (x: WatchSymbol): number | string | undefined => {
   if (key === 'symbol') return labelOf(x).toUpperCase();
+  if (isFigure(key)) return figures.value(x.symbol, key);
   const q = quotes.get(x.symbol);
   return q && { last: q.last, abs: q.last - q.open, chg: q.chg, vol: q.vol, ext: extOf(q)?.chg }[key];
 };
 
 const kindName = (kind: string): string => (kind ? t(`kind.${kind}`) : '');
+/** The names of industries come once somebody groups by them. */
+let industryName: ((name: string | undefined) => string) | null = null;
+const industryOf = (f: SymbolInfo): string | undefined => (industryName ? industryName(f.industry) : f.industry);
 const groupOf = (group: Group) => (symbol: string): string => {
   const f = facts.get(symbol);
-  return (group === 'currency' ? f?.currency : group === 'exchange' ? f?.exchange : kindName(f?.kind ?? '')) || '';
+  if (!f) return '';
+  return (group === 'industry' ? industryOf(f) : group === 'currency' ? f.currency : group === 'exchange' ? f.exchange : kindName(f.kind ?? '')) || '';
 };
 
 export function marketState(f: SymbolInfo | null | undefined): { phase: string; delay: number } | null {
@@ -175,7 +199,7 @@ function heads(s: ViewSettings, resize: (id: ColumnId, w: number, done: boolean)
         h('button', { type: 'button', class: 'wl-order', data: { order: key, ...(tip ? { tip } : {}) }, on: { click: () => ordering.next(key) } }, h('span', null, title), on && icon(now.desc ? 'arrow-down' : 'arrow-up')),
       );
     };
-    el.replaceChildren(head('symbol', t('watch.col.symbol')), ...s.cols.map((id) => head(id, t(COLUMN[id].title), TIP[id] ? t(TIP[id]) : '')));
+    el.replaceChildren(head('symbol', t('watch.col.symbol')), ...s.cols.map((id) => head(id, t(titleOf(id)), TIP[id] ? t(TIP[id]) : isFigure(id) ? t('watch.fig.tip') : '')));
   };
 }
 
@@ -183,7 +207,7 @@ function dragEdge(grip: HTMLElement, id: ColumnId, resize: (id: ColumnId, w: num
   grip.addEventListener('pointerdown', (ev) => {
     if (ev.button !== 0) return;
     ev.preventDefault();
-    const start = viewSettings.get().widths[id] ?? WIDTH.of[id];
+    const start = viewSettings.get().widths[id] ?? widthOf(id);
     const at = (e: PointerEvent): number => Math.round(Math.max(WIDTH.min, Math.min(WIDTH.max, start + ev.clientX - e.clientX)));
     grip.setPointerCapture(ev.pointerId);
     const off = new Disposer();
@@ -197,7 +221,21 @@ function dragEdge(grip: HTMLElement, id: ColumnId, resize: (id: ColumnId, w: num
       resize(id, start, true);
     });
   });
-  grip.addEventListener('dblclick', () => resize(id, WIDTH.of[id], true));
+  grip.addEventListener('dblclick', () => resize(id, widthOf(id), true));
+}
+
+/** On a touch screen: narrower than this nothing can be read. */
+const least = (id: ColumnId): number => (id === 'last' ? 66 : id === 'ext' ? 96 : WIDTH.min);
+/**
+ * The first columns that have room beside the name: sideways is a swipe there. The price outside the hours, which
+ * somebody has asked for, goes before the volume and the change in points.
+ */
+export function fitting(cols: ColumnId[], width: number): ColumnId[] {
+  const room = width - WIDTH.symbol - 30;
+  let kept = cols;
+  for (const id of ['vol', 'abs']) if (kept.slice(0, kept.indexOf('ext') + 1).reduce((n, x) => n + least(x) + 8, 0) > room) kept = kept.filter((x) => x !== id);
+  let left = room;
+  return kept.filter((id) => (left -= least(id) + 8) >= 0);
 }
 
 const PHASE_MS = 30_000;
@@ -211,14 +249,20 @@ export function display(v: WatchView): Unsub {
   const grid = (s: ViewSettings, widths = s.widths) => {
     const symbol = WIDTH.symbol + (s.line.includes('logo') ? WIDTH.logo : 0);
     // Sideways is a swipe there and no edge can be dragged, so the columns share the width of the screen.
-    if (isTouch()) return { grid: [`minmax(${symbol}px, 1fr)`, ...s.cols.map((id) => `minmax(${id === 'last' ? 66 : id === 'ext' ? 96 : WIDTH.min}px, ${WIDTH.of[id]}px)`)].join(' '), min: 0 };
-    const w = s.cols.map((id) => widths[id] ?? WIDTH.of[id]);
+    if (isTouch()) return { grid: [`minmax(${symbol}px, 1fr)`, ...s.cols.map((id) => `minmax(${least(id)}px, ${widthOf(id)}px)`)].join(' '), min: 0 };
+    const w = s.cols.map((id) => widths[id] ?? widthOf(id));
     return { grid: [`minmax(${symbol}px, 1fr)`, ...w.map((n) => `${n}px`)].join(' '), min: symbol + w.reduce((a, b) => a + b + 8, 0) + 30 };
   };
   const draw = (): void => {
-    const s = viewSettings.get();
+    const all = viewSettings.get();
+    const s = isTouch() ? { ...all, cols: fitting(all.cols, window.innerWidth - (all.line.includes('logo') ? WIDTH.logo : 0)) } : all;
+    if (s.group === 'industry' && !industryName)
+      void import('../../features/markets/industries').then((m) => {
+        industryName = m.industryName;
+        v.redraw();
+      });
     v.use({
-      columns: s.cols.map((id) => COLUMN[id]),
+      columns: s.cols.map(columnOf),
       ...grid(s),
       cards: !s.table,
       logo: viewSettings.parts(s).includes('logo'),
@@ -226,7 +270,7 @@ export function display(v: WatchView): Unsub {
       lines: (w, heights) => {
         const o = ordering.get();
         return arrange(w, heights, { group: s.group, groupOf: groupOf(s.group), closed, value: o && valueOf(o.key), desc: o?.desc ?? false, label: labelOf }).map((it) =>
-          it.kind === 'head' && it.section < 0 && !it.name ? { ...it, name: t('watch.group.unknown') } : it,
+          it.kind === 'head' && it.section < 0 && !it.name ? { ...it, name: t(s.group === 'industry' ? 'watch.group.noIndustry' : 'watch.group.unknown') } : it,
         );
       },
       heads: heads(s, (id, width, done) => {
@@ -246,7 +290,7 @@ export function display(v: WatchView): Unsub {
   let busy = false;
   const fetch = async (): Promise<void> => {
     const o = ordering.get();
-    if (!o || o.key === 'symbol' || busy || document.hidden || !v.rows.el.clientHeight || Date.now() - fetched < FETCH_MS * Math.ceil(watchlists.symbols().length / 100)) return;
+    if (!o || o.key === 'symbol' || isFigure(o.key) || busy || document.hidden || !v.rows.el.clientHeight || Date.now() - fetched < FETCH_MS * Math.ceil(watchlists.symbols().length / 100)) return;
     busy = true;
     const first = fetched === 0;
     fetched = Date.now();
@@ -273,6 +317,9 @@ export function display(v: WatchView): Unsub {
     store.subscribe((s) => watchlists.active(s)?.id, changed),
     events.on('changed', changed),
     facts.events.on('changed', () => v.redraw()),
+    followFigures(),
+    startHotLists(),
+    figures.events.on('changed', () => v.redraw()),
     notes.events.on('changed', () => v.redraw()),
     () => window.clearInterval(phases),
     () => window.clearInterval(orders),

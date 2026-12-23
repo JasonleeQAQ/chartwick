@@ -54,6 +54,35 @@ func TestPlaceholders(t *testing.T) {
 	}
 }
 
+// The exchange and the code are what other programs take, not OpenBar's own.
+func TestTickerAndExchange(t *testing.T) {
+	for _, c := range []struct{ symbol, ticker, want string }{
+		{"US:AAPL", "NASDAQ:AAPL", "NASDAQ|AAPL"},
+		{"US:BRK-B", "NYSE:BRK.B", "NYSE|BRK.B"},
+		{"BTCUSDT", "", "BINANCE|BTCUSDT"},
+		{"HKEX:00700", "", "HKEX|700"},
+		{"CME:NQ", "", "CME_MINI|NQ1!"},
+		{"TVC:SPX", "", "SP|SPX"},
+		{"US:AAPL/US:MSFT", "", "|US:AAPL/US:MSFT"},
+	} {
+		f := facts{symbol: c.symbol, ticker: c.ticker}
+		if got := f.render("{{exchange}}|{{ticker}}", false); got != c.want {
+			t.Errorf("%s: %q, want %q", c.symbol, got, c.want)
+		}
+	}
+}
+
+func TestAnOrdersComment(t *testing.T) {
+	f := facts{order: &indicators.OrderFill{ID: "Long", Comment: ""}}
+	if got := f.render("{{strategy.order.comment}}", false); got != "Long" {
+		t.Errorf("without a comment: %q", got)
+	}
+	f.order.Comment = "breakout"
+	if got := f.render("{{strategy.order.comment}}", false); got != "breakout" {
+		t.Errorf("%q", got)
+	}
+}
+
 type oneAddress struct{}
 
 func (oneAddress) LookupNetIP(context.Context, string, string) ([]netip.Addr, error) {

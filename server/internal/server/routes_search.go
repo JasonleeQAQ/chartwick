@@ -13,6 +13,7 @@ func init() { register((*Server).routesSearch) }
 
 func (s *Server) routesSearch() {
 	s.handle("GET /api/search", s.handleSearch)
+	s.handle("GET /api/search/places", s.handleSearchPlaces)
 }
 
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
@@ -27,7 +28,8 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, r, http.StatusOK, map[string]any{"query": "", "results": []provider.SearchResult{}})
 		return
 	}
-	results, err := s.deps.Prov.Search(r.Context(), q, limit)
+	v := r.URL.Query()
+	results, err := s.deps.Prov.Search(r.Context(), provider.SearchQuery{Text: q, Limit: limit, Kind: v.Get("kind"), Exchange: v.Get("exchange"), Source: v.Get("source")})
 	if err != nil {
 		log.Printf("upstream search error q=%q err=%v", q, err)
 		writeError(w, http.StatusBadGateway, "upstream error")
@@ -38,4 +40,10 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, r, http.StatusOK, map[string]any{"query": q, "results": results})
+}
+
+// handleSearchPlaces lists the exchanges and sources a search can be limited to.
+func (s *Server) handleSearchPlaces(w http.ResponseWriter, r *http.Request) {
+	exchanges, sources := provider.Places()
+	writeJSON(w, r, http.StatusOK, map[string]any{"exchanges": exchanges, "sources": sources})
 }

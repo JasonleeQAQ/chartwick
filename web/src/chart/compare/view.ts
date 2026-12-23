@@ -35,8 +35,8 @@ export class CompareView {
   }
 
   private scaleId(): string {
-    const { scale, key } = this.state;
-    return scale === 'none' ? `none-${key}` : scale === 'second' ? this.c.scales.secondSide() : this.c.scales.side();
+    const { scale, axis, key } = this.state;
+    return this.c.scales.idOf(scale, axis, key);
   }
 
   decimals(): number {
@@ -66,7 +66,8 @@ export class CompareView {
       visible: s.visible,
       priceScaleId: this.scaleId(),
       priceLineVisible: false,
-      lastValueVisible: scales.lastPrice,
+      // An axis of its own shows it there.
+      lastValueVisible: scales.lastPrice && !this.state.axis,
       title: scales.indicatorNames ? shortSymbol(s.symbol) : '',
       priceFormat: { type: 'custom', minMove: this.feed.info?.tick || 10 ** -decimals, formatter: this.format },
     };
@@ -82,7 +83,7 @@ export class CompareView {
 
   restyle(): void {
     this.series.applyOptions(this.options() as never);
-    if (this.state.scale !== 'none') return;
+    if (this.state.scale !== 'none' || this.state.axis) return;
     const { marginTop, marginBottom } = this.c.settings.get().canvas;
     this.c.lwc.priceScale(this.scaleId(), this.c.panes.index(this.pane)).applyOptions({
       scaleMargins: this.pane === MAIN ? { top: marginTop / 100, bottom: marginBottom / 100 } : { top: 0.1, bottom: 0.08 },

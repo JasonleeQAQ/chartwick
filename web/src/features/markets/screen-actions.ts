@@ -1,12 +1,15 @@
 import { type Command, commands } from '../../core/commands';
 import { t } from '../../core/i18n';
 import { writeText } from '../../ui/clipboard';
+import { toast } from '../../ui/toast';
+import { desk } from '../portfolio/current';
 import { openAdd, openScreens } from './bar';
 import { hasChart } from './coins';
 import { market } from './market';
 import type { View } from './page';
 import { refreshes } from './refreshes';
-import { recent, screens } from './screens';
+import { openedAs, recent, screens } from './screens';
+import { isTableOnly } from './tabs';
 import { barHidden, heat, screen } from './state';
 
 interface Arg {
@@ -30,24 +33,48 @@ export const screenCommands = (view: () => View | null): Command[] => {
   return [
     { ...hidden, id: 'markets.addCondition', title: 'mkt.condition', icon: 'plus', keys: ['Shift+F'], keysFirst: true, when: onScreener, run: () => { const el = shownBar('add'); if (el) openAdd(el); } },
     { ...hidden, id: 'markets.screens', title: 'mkt.screens', icon: 'folder', keys: ['.'], keysFirst: true, when: onScreener, run: () => { const el = shownBar('screens'); if (el) openScreens(el); } },
-    { ...hidden, id: 'markets.newScreen', title: 'mkt.screen.new', icon: 'plus', keys: ['Shift+N'], keysFirst: true, when: onScreener, run: () => screen.set(market.now.empty) },
+    { ...hidden, id: 'markets.newScreen', title: 'mkt.screen.new', icon: 'plus', keys: ['Shift+N'], keysFirst: true, when: onScreener, run: () => screen.open(market.now.empty, '') },
+    {
+      ...hidden,
+      id: 'markets.save',
+      title: 'mkt.screen.saveNow',
+      icon: 'save',
+      keys: ['Mod+S'],
+      keysFirst: true,
+      when: onScreener,
+      // What has no name yet is asked for one.
+      run: async () => {
+        const { own } = openedAs();
+        if (!own) return commands.run('markets.saveScreen');
+        await screens.replace(own.id, screen.get());
+        toast({ title: t('mkt.screen.saved', { name: own.data.name }), timeout: 2000 });
+      },
+    },
+    // Without a step they do nothing here: the page covers the chart, whose last change must not go unseen. The portfolios have their own.
+    { ...hidden, id: 'markets.undo', title: 'cmd.undo', icon: 'undo', keys: ['Mod+Z'], keysFirst: true, keysWhen: () => desk() === null, when: () => view() !== null, run: () => { if (onScreener()) screen.undo(); } },
+    { ...hidden, id: 'markets.redo', title: 'cmd.redo', icon: 'redo', keys: ['Mod+Y', 'Mod+Shift+Z'], keysFirst: true, keysWhen: () => desk() === null, when: () => view() !== null, run: () => { if (onScreener()) screen.redo(); } },
     {
       ...hidden,
       id: 'markets.copyScreen',
       title: 'mkt.screen.copy',
       icon: 'copy',
+      when: (raw) => read(raw).id !== undefined || openedAs().own !== undefined,
+      // Of the open one as it stands, and the copy is open then.
       run: async (raw) => {
-        const d = screens.get(read(raw).id ?? '');
-        if (d) await screens.save(freeName(d.data.name), d.data.screen);
+        const { id } = read(raw);
+        const d = id === undefined ? openedAs().own : screens.get(id);
+        if (!d) return;
+        const copy = await screens.save(freeName(d.data.name), id === undefined ? screen.get() : d.data.screen);
+        if (id === undefined) screen.named(copy);
       },
     },
-    { ...hidden, id: 'markets.bar', title: 'mkt.bar', icon: 'filter', checked: () => !barHidden.get(), when: onScreener, run: () => barHidden.set(!barHidden.get()) },
+    { ...hidden, id: 'markets.bar', title: 'mkt.bar', icon: 'filter', keys: ['Shift+H'], keysFirst: true, checked: () => !barHidden.get(), when: onScreener, run: () => barHidden.set(!barHidden.get()) },
     {
       ...hidden,
       id: 'markets.asHeatmap',
       title: 'mkt.asHeatmap',
       icon: 'treemap',
-      when: onScreener,
+      when: () => onScreener() && !isTableOnly(market.id),
       run: () => {
         heat.set({ set: 'screen', only: '' });
         commands.run('markets.view', { tab: 'heatmap' });

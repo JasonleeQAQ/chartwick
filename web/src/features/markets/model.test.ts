@@ -11,8 +11,8 @@ describe('a screen', () => {
   });
 
   it('becomes a question', () => {
-    const s = { ...EMPTY, q: ' a&b ', sectors: ['tech' as const, 'other' as const], index: ['500'], list: 'flag:red', where: [{ col: 'pct' as const, to: -2 }, { col: 'cap' as const, from: 1e10, to: 2e11 }] };
-    expect(decodeURIComponent(queryOf(s, { offset: 100, limit: 50 }))).toBe('sort=cap&dir=desc&offset=100&limit=50&q=a&b&sector=tech,other&index=500&list=flag:red&f=pct::-2&f=cap:10000000000:200000000000');
+    const s = { ...EMPTY, q: ' a&b ', sectors: ['tech' as const, 'other' as const], index: ['500'], venues: ['NYSE'], industries: ['Gas, Oil'], list: 'flag:red', where: [{ col: 'pct' as const, to: -2 }, { col: 'cap' as const, from: 1e10, to: 2e11 }] };
+    expect(decodeURIComponent(queryOf(s, { offset: 100, limit: 50 }))).toBe('sort=cap&dir=desc&offset=100&limit=50&q=a&b&sector=tech,other&index=500&venue=NYSE&industry=Gas,+Oil&list=flag:red&f=pct::-2&f=cap:10000000000:200000000000');
     expect(isFiltered(s)).toBe(true);
     expect(isFiltered(unfiltered(s))).toBe(false);
   });

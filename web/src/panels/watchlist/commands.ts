@@ -9,7 +9,7 @@ import { h, isPhone } from '../../ui/dom';
 import { toast } from '../../ui/toast';
 import { panels } from '../registry';
 import { displayCommands } from './display-commands';
-import { toggleGroup } from './display';
+import { groups } from './display';
 import { adoptCollapsed, edits, type SortKey } from './edits';
 import { choose, interactive, walkCommands } from './interact';
 import './later-messages';
@@ -20,7 +20,8 @@ import { isBare } from './model';
 import type { Place } from './moves';
 import { picked } from './picked';
 import { quotesOf } from './quotes';
-import { holds, isFlagList, labelOf, watchlists } from './service';
+import { holds, isFlagList, isHotList, labelOf, watchlists } from './service';
+import { viewSettings } from './settings';
 import { writeList } from './transfer';
 import { watchView } from './view';
 
@@ -59,8 +60,12 @@ const orChart = (raw: unknown): string[] => {
 const entry = (symbol: string): WatchSymbol =>
   watchlists.active()?.sections.flatMap((s) => s.symbols).find((x) => x.symbol === symbol) ?? { symbol };
 const sectionOf = (raw: unknown) => watchlists.active()?.sections[read(raw).section ?? 0];
+/** What stands under a heading, one of the list's own or of a group */
+const partOf = (raw: unknown): string[] => ((read(raw).section ?? 0) < 0 ? groups.all().get(read(raw).group ?? '') : sectionOf(raw)?.symbols.map((x) => x.symbol)) ?? [];
 /** The list of a colour has a name and an order, but no sections or labels of its own. */
-const ownList = (raw: unknown): boolean => !isFlagList(watchlists.get(read(raw).id)?.id);
+const ownList = (raw: unknown): boolean => !isFlagList(watchlists.get(read(raw).id)?.id) && changeable(raw);
+/** That of a colour can be changed, one of the movers cannot. */
+const changeable = (raw: unknown): boolean => !isHotList(watchlists.get(read(raw).id)?.id);
 const headed = (): number[] => {
   const w = watchlists.active();
   return w ? w.sections.flatMap((_, i) => (isBare(w, i) ? [] : [i])) : [];
@@ -169,7 +174,7 @@ const listCommands: Command[] = [
     title: 'watch.clear',
     category: 'panel',
     icon: 'eraser',
-    when: (raw) => watchlists.symbols(read(raw).id).length > 0,
+    when: (raw) => changeable(raw) && watchlists.symbols(read(raw).id).length > 0,
     run: async (raw) => {
       const w = watchlists.get(read(raw).id);
       if (!w) return;
@@ -234,7 +239,7 @@ const rowCommands: Command[] = [
     category: 'panel',
     icon: 'plus',
     keys: ['Alt+W'],
-    when: (raw) => orChart(raw).some((s) => !watchlists.has(s)),
+    when: (raw) => changeable(raw) && orChart(raw).some((s) => !watchlists.has(s)),
     run: (raw) => {
       const symbols = orChart(raw);
       const n = edits.add(symbols.map((symbol) => ({ symbol, display: read(raw).display })), { section: read(raw).section });
@@ -247,6 +252,7 @@ const rowCommands: Command[] = [
     title: 'watch.add',
     category: 'panel',
     icon: 'plus',
+    when: () => changeable(undefined),
     run: (raw) => commands.run('symbol.search', { mode: 'add', section: read(raw).section, after: read(raw).after }),
   },
   {
@@ -271,7 +277,7 @@ const rowCommands: Command[] = [
     category: 'panel',
     icon: 'x',
     hidden: true,
-    when: (raw) => symbolsOf(raw).some(watchlists.has),
+    when: (raw) => changeable(undefined) && symbolsOf(raw).some(watchlists.has),
     run: (raw) => {
       const gone = new Set(symbolsOf(raw));
       edits.drop(gone);
@@ -310,6 +316,7 @@ const rowCommands: Command[] = [
     category: 'panel',
     hidden: true,
     when: (raw) => {
+      if (!changeable(undefined)) return false;
       const set = new Set(symbolsOf(raw));
       const { to } = read(raw);
       return (watchlists.active()?.sections ?? []).some(({ symbols }) => {
@@ -375,6 +382,7 @@ const rowCommands: Command[] = [
     title: 'watch.sort',
     category: 'panel',
     hidden: true,
+    when: () => changeable(undefined),
     run: async (raw) => {
       const { key = 'symbol', desc = false, section } = read(raw);
       const id = watchlists.active()?.id;
@@ -417,8 +425,12 @@ const sectionCommands: Command[] = [
       title: shut ? 'watch.section.closeAll' : 'watch.section.openAll',
       category: 'panel',
       icon: shut ? 'collapse' : 'expand',
-      when: () => headed().some((i) => Boolean(watchlists.active()?.sections[i].collapsed) !== shut),
-      run: () => edits.collapse(shut),
+      when: () => {
+        const { group } = viewSettings.get();
+        if (group === 'section') return headed().some((i) => Boolean(watchlists.active()?.sections[i].collapsed) !== shut);
+        return Array.from(groups.all().keys()).some((k) => groups.isShut(k) !== shut);
+      },
+      run: () => (viewSettings.get().group === 'section' ? edits.collapse(shut) : groups.close(shut)),
     }),
   ),
   {
@@ -467,8 +479,8 @@ const sectionCommands: Command[] = [
     category: 'panel',
     hidden: true,
     run: (raw) => {
-      const { section = 0, group } = read(raw);
-      if (section < 0) toggleGroup(group ?? '');
+      const { section = 0, group = '' } = read(raw);
+      if (section < 0) groups.close(!groups.isShut(group), [group]);
       else edits.collapse(!sectionOf(raw)?.collapsed, [section]);
     },
   },
@@ -478,12 +490,14 @@ const sectionCommands: Command[] = [
     category: 'panel',
     icon: 'check',
     hidden: true,
-    when: (raw) => (sectionOf(raw)?.symbols.length ?? 0) > 0,
+    when: (raw) => partOf(raw).length > 0,
     run: (raw) => {
-      const { section = 0 } = read(raw);
+      const { section = 0, group = '' } = read(raw);
+      const symbols = partOf(raw);
       // Chosen rows are to be seen.
-      edits.collapse(false, [section]);
-      picked.replace(sectionOf(raw)?.symbols.map((x) => x.symbol) ?? []);
+      if (section < 0) groups.close(false, [group]);
+      else edits.collapse(false, [section]);
+      picked.replace(symbols);
     },
   },
 ];

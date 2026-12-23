@@ -1,9 +1,12 @@
 import { COIN_NUMBERS, isCoinNumber } from './coins';
+import { FUNDAMENTAL, FUNDAMENTAL_PRESETS, FUNDAMENTAL_RANGES, FUNDAMENTAL_SETS, isFundamental, type FundamentalKind, type FundamentalPreset } from './fundamental';
+import { isPoolNumber, POOL_NUMBERS } from './pools';
+import { isSum, SUMS } from './sums';
 import { isTechnical, TECHNICAL, TECHNICAL_PRESETS, TECHNICAL_RANGES, TECHNICAL_SETS, type TechnicalKind, type TechnicalPreset } from './technical';
 import type { StockRow } from './types';
 
 /** Kinds of numbers: how one is written and typed in. */
-export type NumberKind = 'price' | 'percent' | 'count' | 'money' | 'ratio' | 'place' | TechnicalKind;
+export type NumberKind = 'price' | 'percent' | 'count' | 'money' | 'ratio' | 'place' | TechnicalKind | FundamentalKind;
 
 export type NumberId = Exclude<
   {
@@ -35,13 +38,16 @@ export const NUMBERS: Record<NumberId, NumberKind> = {
   fromHigh: 'percent',
   fromLow: 'percent',
   ...TECHNICAL,
+  ...FUNDAMENTAL,
   ...COIN_NUMBERS,
+  ...POOL_NUMBERS,
+  ...SUMS,
 };
 export const isNumber = (id: string): id is NumberId => id in NUMBERS;
 
 export const SECTORS = ['tech', 'financials', 'health', 'discretionary', 'communication', 'industrials', 'staples', 'energy', 'utilities', 'materials', 'realestate', 'other'] as const;
-/** Of stocks; of funds and coins the kinds they are told apart by */
-export type SectorId = (typeof SECTORS)[number] | 'equity' | 'bonds' | 'commodities' | 'coins' | 'options' | 'leveraged' | 'coin' | 'stable';
+/** Of stocks; of the others the kinds they are told apart by, of pools the networks */
+export type SectorId = (typeof SECTORS)[number] | 'equity' | 'bonds' | 'commodities' | 'coins' | 'options' | 'leveraged' | 'coin' | 'stable' | 'spot' | 'perp' | 'eth' | 'solana' | 'bsc' | 'base' | 'arbitrum' | 'polygon_pos' | 'sui-network' | 'ton';
 export const INDICES = ['500', '400', '600'] as const;
 
 /** Sets of columns with a name */
@@ -51,6 +57,7 @@ const COLUMN_SETS = {
   volume: ['price', 'pct', 'volume', 'avgVolume', 'relVolume', 'turnover'],
   year: ['price', 'pct', 'yearHigh', 'fromHigh', 'yearLow', 'fromLow', 'cap'],
   ...TECHNICAL_SETS,
+  ...FUNDAMENTAL_SETS,
 } as const satisfies Record<string, readonly ColumnId[]>;
 export type ColumnSet = keyof typeof COLUMN_SETS | 'supply';
 
@@ -65,6 +72,9 @@ export interface Screen {
   q: string;
   sectors: SectorId[];
   index: string[];
+  /** Exchanges, and industries by the names the server has; none for all */
+  venues: string[];
+  industries: string[];
   /** Id of a watchlist */
   list: string;
   where: Condition[];
@@ -73,7 +83,7 @@ export interface Screen {
   cols: ColumnId[];
 }
 
-export const EMPTY: Screen = { q: '', sectors: [], index: [], list: '', where: [], sort: 'cap', up: false, cols: [...COLUMN_SETS.overview] };
+export const EMPTY: Screen = { q: '', sectors: [], index: [], venues: [], industries: [], list: '', where: [], sort: 'cap', up: false, cols: [...COLUMN_SETS.overview] };
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 const finite = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
@@ -91,6 +101,8 @@ export function readScreen(raw: unknown, m: Market = STOCKS): Screen {
     q: typeof o.q === 'string' ? o.q.slice(0, 100) : '',
     sectors: m.kinds.filter((s) => strings(o.sectors).includes(s)),
     index: m.indices ? INDICES.filter((i) => strings(o.index).includes(i)) : [],
+    venues: m.venues.filter((v) => strings(o.venues).includes(v)),
+    industries: m.indices ? [...new Set(strings(o.industries))].slice(0, 40) : m.quotes.filter((x) => strings(o.industries).includes(x)),
     list: typeof o.list === 'string' ? o.list : '',
     where,
     sort: typeof o.sort === 'string' && [...m.columns, 'symbol', 'name'].includes(o.sort) ? (o.sort as SortId) : m.empty.sort,
@@ -100,17 +112,19 @@ export function readScreen(raw: unknown, m: Market = STOCKS): Screen {
 }
 
 /** The part that decides which stocks are listed */
-export const isFiltered = (s: Screen): boolean => s.q !== '' || s.sectors.length > 0 || s.index.length > 0 || s.list !== '' || s.where.length > 0;
-export const unfiltered = (s: Screen): Screen => ({ ...s, q: '', sectors: [], index: [], list: '', where: [] });
+export const isFiltered = (s: Screen): boolean => s.q !== '' || s.sectors.length > 0 || s.index.length > 0 || s.venues.length > 0 || s.industries.length > 0 || s.list !== '' || s.where.length > 0;
+export const unfiltered = (s: Screen): Screen => ({ ...s, q: '', sectors: [], index: [], venues: [], industries: [], list: '', where: [] });
 
 /** The columns a reply has only when they are asked for */
-export const askedCols = (s: Screen): ColumnId[] => s.cols.filter(isTechnical);
+export const askedCols = (s: Screen): ColumnId[] => s.cols.filter((c) => isTechnical(c) || isFundamental(c));
 
 export function queryOf(s: Screen, page: { offset: number; limit: number }): string {
   const p = new URLSearchParams({ sort: s.sort, dir: s.up ? 'asc' : 'desc', offset: String(page.offset), limit: String(page.limit) });
   if (s.q.trim()) p.set('q', s.q.trim());
   if (s.sectors.length > 0) p.set('sector', s.sectors.join(','));
   if (s.index.length > 0) p.set('index', s.index.join(','));
+  if (s.venues.length > 0) p.set('venue', s.venues.join(','));
+  for (const x of s.industries) p.append('industry', x);
   if (s.list) p.set('list', s.list);
   const cols = askedCols(s);
   if (cols.length > 0) p.set('cols', cols.join(','));
@@ -118,8 +132,8 @@ export function queryOf(s: Screen, page: { offset: number; limit: number }): str
   return p.toString();
 }
 
-export type PresetId = 'gainers' | 'losers' | 'active' | 'unusual' | 'gapUp' | 'gapDown' | 'nearHigh' | 'nearLow' | 'cheap' | 'largest' | 'volatile' | TechnicalPreset | CoinPreset;
-export type CoinPreset = 'weekUp' | 'weekDown' | 'nearTop';
+export type PresetId = 'gainers' | 'losers' | 'active' | 'unusual' | 'gapUp' | 'gapDown' | 'nearHigh' | 'nearLow' | 'cheap' | 'largest' | 'volatile' | TechnicalPreset | FundamentalPreset | CoinPreset;
+export type CoinPreset = 'weekUp' | 'weekDown' | 'nearTop' | 'newest' | 'busiest';
 export type Preset = Pick<Screen, 'where' | 'sort' | 'up'> & { cols: ColumnSet };
 
 /** Screens to begin with. The small ones are left out where they would fill the top of the list. */
@@ -135,6 +149,7 @@ export const PRESETS: Record<Exclude<PresetId, CoinPreset>, Preset> = {
   nearLow: { where: [{ col: 'fromLow', to: 5 }], sort: 'fromLow', up: true, cols: 'year' },
   volatile: { where: [], sort: 'range', up: false, cols: 'day' },
   cheap: { where: [{ col: 'pe', to: 12 }, { col: 'cap', from: 1e10 }], sort: 'pe', up: true, cols: 'overview' },
+  ...(FUNDAMENTAL_PRESETS as Record<FundamentalPreset, Preset>),
   ...(TECHNICAL_PRESETS as Record<TechnicalPreset, Preset>),
 };
 
@@ -146,13 +161,17 @@ export interface Market {
   sets: Partial<Record<ColumnSet, readonly ColumnId[]>>;
   presets: Partial<Record<PresetId, Preset>>;
   kinds: readonly SectorId[];
-  /** Whether its members are in an index */
+  /** Exchanges its members are listed on */
+  venues: readonly string[];
+  /** Whether its members are in an index, and of an industry */
   indices: boolean;
+  /** What pairs are priced in, which is their `industry` */
+  quotes: readonly string[];
   empty: Screen;
 }
 
-const NUMBER_IDS = (Object.keys(NUMBERS) as NumberId[]).filter((id) => !isCoinNumber(id));
-export const STOCKS: Market = { numbers: NUMBER_IDS, columns: [...NUMBER_IDS, 'sector', 'industry'], sets: COLUMN_SETS, presets: PRESETS, kinds: SECTORS, indices: true, empty: EMPTY };
+const NUMBER_IDS = (Object.keys(NUMBERS) as NumberId[]).filter((id) => !isCoinNumber(id) && !isPoolNumber(id) && !isSum(id));
+export const STOCKS: Market = { numbers: NUMBER_IDS, columns: [...NUMBER_IDS, 'sector', 'industry'], sets: COLUMN_SETS, presets: PRESETS, kinds: SECTORS, venues: ['NASDAQ', 'NYSE', 'AMEX'], indices: true, quotes: [], empty: EMPTY };
 
 export const presetIds = (m: Market = STOCKS): PresetId[] => Object.keys(m.presets) as PresetId[];
 export const setIds = (m: Market): ColumnSet[] => Object.keys(m.sets) as ColumnSet[];
@@ -177,11 +196,18 @@ export const RANGES: Partial<Record<NumberId, ReadonlyArray<readonly [number | u
   fromHigh: [[-3, undefined], [-10, undefined], [undefined, -20], [undefined, -50]],
   fromLow: [[undefined, 5], [undefined, 20], [100, undefined]],
   ...TECHNICAL_RANGES,
+  ...FUNDAMENTAL_RANGES,
+  age: [[undefined, 30], [undefined, 90], [undefined, 365], [1000, undefined]],
   rank: [[undefined, 100], [undefined, 300], [2, undefined]],
   pct1h: [[1, undefined], [undefined, -1]],
   pct7d: [[0, undefined], [10, undefined], [undefined, 0], [undefined, -10]],
   pct30d: [[0, undefined], [25, undefined], [undefined, 0], [undefined, -25]],
   pct1y: [[0, undefined], [100, undefined], [undefined, 0], [undefined, -50]],
+  liquidity: [[5e4, undefined], [1e6, undefined], [1e7, undefined]],
+  trades: [[1000, undefined], [10_000, undefined]],
+  buyers: [[100, undefined], [1000, undefined]],
+  sellers: [[100, undefined], [1000, undefined]],
+  pct6h: [[0, undefined], [5, undefined], [undefined, 0], [undefined, -5]],
   fromTop: [[-10, undefined], [-30, undefined], [undefined, -70], [undefined, -90]],
 };
 
@@ -209,7 +235,7 @@ export function shortNumber(v: number): string {
 
 /** '≥ 10B', '15 – 25' */
 export function rangeText(c: Pick<Condition, 'from' | 'to'>, kind: NumberKind): string {
-  const one = (v: number): string => shortNumber(v) + (kind === 'percent' || kind === 'span' ? '%' : '');
+  const one = (v: number): string => shortNumber(v) + (['percent', 'span', 'part', 'growth'].includes(kind) ? '%' : '');
   if (c.from !== undefined && c.to !== undefined) return `${one(c.from)} – ${one(c.to)}`;
   return c.from !== undefined ? `≥ ${one(c.from)}` : `≤ ${one(c.to ?? 0)}`;
 }

@@ -136,6 +136,327 @@ func TestMoreTaAgainstDefinitions(t *testing.T) {
 	}
 }
 
+// Prices with many equal ones and holes, over lengths that hold, change and
+// begin late: what is kept from the bar before is what the ranks give.
+func TestRankCorrelationAsTheBarsGoOn(t *testing.T) {
+	bars := randomWalk(400, 3_600_000)
+	for i := range bars {
+		bars[i].C = math.Round(bars[i].C / 2)
+	}
+	ranks := func(w []float64) float64 {
+		d2, n := 0.0, float64(len(w))
+		for i, v := range w {
+			less, same := 0.0, 0.0
+			for _, u := range w {
+				if u != u {
+					return na
+				} else if u < v {
+					less++
+				} else if u == v {
+					same++
+				}
+			}
+			d := less + (same+1)/2 - float64(i+1)
+			d2 += d * d
+		}
+		return 100 * (1 - 6*d2/(n*(n*n-1)))
+	}
+	value := func(i int) float64 {
+		if i%91 == 40 {
+			return na
+		}
+		return bars[i].C
+	}
+	for length, of := range map[string]func(i int) int{
+		"1": func(int) int { return 1 }, "2": func(int) int { return 2 }, "3": func(int) int { return 3 }, "50": func(int) int { return 50 },
+		"bar_index % 60 < 30 ? 9 : 14": func(i int) int {
+			if i%60 < 30 {
+				return 9
+			}
+			return 14
+		},
+	} {
+		// The second is not worked out on every bar: there its window has holes.
+		_, m := run(t, "//@version=6\nindicator(\"t\")\nfloat x = bar_index % 91 == 40 ? na : close\nplot(ta.rci(x, "+length+"))\nplot(bar_index % 91 != 40 ? ta.rci(close, "+length+") : na)\n", bars)
+		for i := range bars {
+			want := na
+			if n := of(i); n > 1 && i >= n-1 {
+				var w []float64
+				for k := i - n + 1; k <= i; k++ {
+					w = append(w, value(k))
+				}
+				want = ranks(w)
+			}
+			for k := range 2 {
+				if got := m.Plots[k][i]; got != want && !(got != got && want != want) {
+					t.Fatalf("length %s, plot %d, bar %d: %v, want %v", length, k, i, got, want)
+				}
+			}
+		}
+	}
+}
+
+// The same of what is kept of the highest and the lowest value.
+func TestExtremesAsTheBarsGoOn(t *testing.T) {
+	bars := randomWalk(500, 3_600_000)
+	for i := range bars {
+		bars[i].C = math.Round(bars[i].C / 2)
+	}
+	src := "//@version=6\nindicator(\"t\")\nfloat x = bar_index % 50 < 12 and bar_index > 100 ? na : close\nn = bar_index % 60 < 30 ? 9 : 4\n"
+	lengths := []func(i int) int{func(int) int { return 1 }, func(int) int { return 7 }, func(i int) int {
+		if i%60 < 30 {
+			return 9
+		}
+		return 4
+	}}
+	for _, n := range []string{"1", "7", "n"} {
+		src += "plot(ta.highest(x, " + n + "))\nplot(ta.lowest(x, " + n + "))\nplot(ta.stoch(x, x, x, " + n + "))\n" +
+			"float h" + n + " = na\nif bar_index % 5 != 2\n    h" + n + " := ta.highest(x + 1, " + n + ")\nplot(h" + n + ")\n"
+	}
+	_, m := run(t, src, bars)
+	if m.Err != nil {
+		t.Fatal(m.Err)
+	}
+	for i := range bars {
+		for k, length := range lengths {
+			hi, lo, some := na, na, na
+			if n := length(i); i >= n-1 {
+				for j := i - n + 1; j <= i; j++ {
+					if j%50 < 12 && j > 100 {
+						continue
+					}
+					if v := bars[j].C; hi != hi {
+						hi, lo = v, v
+					} else {
+						hi, lo = max(hi, v), min(lo, v)
+					}
+					if v := bars[j].C + 1; j%5 != 2 && !(some >= v) { // where the call was made
+						some = v
+					}
+				}
+			}
+			x := bars[i].C
+			if i%50 < 12 && i > 100 {
+				x = na
+			}
+			stoch := 100 * (x - lo) / (hi - lo)
+			if hi == lo {
+				stoch = na
+			}
+			if i%5 == 2 {
+				some = na
+			}
+			for j, want := range []float64{hi, lo, stoch, some} {
+				if got := m.Plots[4*k+j][i]; got != want && !(got != got && want != want) {
+					t.Fatalf("length %d, plot %d, bar %d: %v, want %v", length(i), j, i, got, want)
+				}
+			}
+		}
+	}
+}
+
+// The value is compared with as many before it as the length says, and is not
+// among them.
+func TestPercentRankCountsTheValuesBefore(t *testing.T) {
+	bars := randomWalk(12, 3_600_000)
+	for i, c := range []float64{50, 10, 20, 30, 40, 60, 40, 70, 80, 90, 10, 95} {
+		bars[i].C = c
+	}
+	_, m := run(t, `//@version=6
+indicator("t")
+plot(ta.percentrank(close, 3))
+plot(ta.percentrank(close, bar_index >= 9 ? 9 : 3))
+float inIf = na
+if bar_index > 5
+    inIf := ta.percentrank(close, 3)
+plot(inIf)
+plot(ta.percentrank(close, 0))
+`, bars)
+	third := 100.0 / 3
+	want := []float64{na, na, na, 2 * third, 100, 100, 2 * third, 100, 100, 100, 0, 100}
+	for i, w := range want {
+		if got := m.Plots[0][i]; !near(got, w) {
+			t.Errorf("bar %d: %v, want %v", i, got, w)
+		}
+		if got := m.Plots[2][i]; i > 5 && !near(got, w) || i <= 5 && got == got {
+			t.Errorf("in an if, bar %d: %v, want %v", i, got, w)
+		}
+		if got := m.Plots[3][i]; got == got {
+			t.Errorf("of none, bar %d: %v", i, got)
+		}
+	}
+	if got := m.Plots[1][10]; !near(got, 100.0/9) { // only the 10 of bar 1 is not above it
+		t.Errorf("nine: %v", got)
+	}
+}
+
+// The functions neither the tests above nor the library's scripts use, each
+// against its definition.
+func TestTheOtherTaFunctions(t *testing.T) {
+	bars := randomWalk(150, 3_600_000)
+	for i := 90; i < 100; i++ { // ten rises
+		bars[i].C = bars[i-1].C + 1
+	}
+	const n = 7
+	mean := func(at func(i int) float64) func(i int) float64 {
+		return func(i int) float64 {
+			s := 0.0
+			for k := i - n + 1; k <= i; k++ {
+				if k < 0 {
+					return na
+				}
+				s += at(k) / n
+			}
+			return s
+		}
+	}
+	price := func(i int) float64 { return bars[i].C }
+	off := func(power float64) func(i int) float64 { // the mean distance from the mean, or its square
+		return func(i int) float64 {
+			mu := mean(price)(i)
+			return mean(func(k int) float64 { return math.Pow(math.Abs(bars[k].C-mu), power) })(i)
+		}
+	}
+	ema := func(at func(i int) float64) func(i int) float64 {
+		return func(i int) float64 {
+			if i < n-1 {
+				return na
+			}
+			v := mean(at)(n - 1)
+			for k := n; k <= i; k++ {
+				v += (at(k) - v) * 2 / (n + 1)
+			}
+			return v
+		}
+	}
+	width := ema(func(i int) float64 { return bars[i].H - bars[i].L })
+	moves := func(weight func(k int) float64) func(i int) (up, down float64) {
+		return func(i int) (up, down float64) {
+			for k := i - n + 1; k <= i; k++ {
+				if k < 1 {
+					return na, na
+				}
+				if d := bars[k].C - bars[k-1].C; d > 0 {
+					up += weight(k)
+				} else if d < 0 {
+					down += weight(k)
+				}
+			}
+			return up, down
+		}
+	}
+	so := func(better func(a, b float64) float64) func(i int) float64 {
+		return func(i int) float64 {
+			v := bars[0].C
+			for k := range i + 1 {
+				v = better(v, bars[k].C)
+			}
+			return v
+		}
+	}
+	for expr, want := range map[string]func(i int) float64{
+		"ta.dev(close, 7)":      off(1),
+		"ta.variance(close, 7)": off(2),
+		"ta.variance(close, 7, false)": func(i int) float64 {
+			return off(2)(i) * n / (n - 1)
+		},
+		"ta.bbw(close, 7, 2)": func(i int) float64 { return 100 * 4 * math.Sqrt(off(2)(i)) / mean(price)(i) }, // in percent
+		"ta.max(close)":       so(math.Max),
+		"ta.min(close)":       so(math.Min),
+		"ta.range(close, 7)": func(i int) float64 {
+			if i < n-1 {
+				return na
+			}
+			hi, lo := price(i), price(i)
+			for k := i - n + 1; k < i; k++ {
+				hi, lo = max(hi, price(k)), min(lo, price(k))
+			}
+			return hi - lo
+		},
+		"ta.kcw(close, 7, 1.5, false)": func(i int) float64 { return 3 * width(i) / ema(price)(i) }, // a ratio
+		"kc(7)":                        func(i int) float64 { return 3*ema(price)(i) + 10*width(i) },
+		"ta.cmo(close, 7)": func(i int) float64 {
+			up, down := moves(func(k int) float64 { return math.Abs(bars[k].C - bars[k-1].C) })(i)
+			return 100 * (up - down) / (up + down)
+		},
+		"ta.mfi(close, 7)": func(i int) float64 { // 100 where all have risen; the first bar, without a change, is on both sides
+			money := func(k int) float64 { return bars[k].C * bars[k].V }
+			if i == n-1 {
+				up, down := 0.0, 0.0
+				for k := range n {
+					if k == 0 || bars[k].C > bars[k-1].C {
+						up += money(k)
+					}
+					if k == 0 || bars[k].C < bars[k-1].C {
+						down += money(k)
+					}
+				}
+				return 100 * up / (up + down)
+			}
+			up, down := moves(money)(i)
+			return 100 * up / (up + down)
+		},
+		"ta.falling(close, 2) ? 1 : 0": func(i int) float64 {
+			if i > 1 && price(i) < price(i-1) && price(i) < price(i-2) {
+				return 1
+			}
+			return 0
+		},
+	} {
+		_, m := run(t, `//@version=6
+indicator("t")
+kc(n) =>
+    [mid, top, bottom] = ta.kc(close, n, 1.5, false)
+    mid + top + bottom + 10 * (top - mid) / 1.5
+plot(`+expr+`)
+`, bars)
+		for i := range bars {
+			got, w := m.Plots[0][i], want(i)
+			if math.IsNaN(got) != math.IsNaN(w) || math.Abs(got-w) > 1e-8*math.Max(1, math.Abs(w)) {
+				t.Errorf("%s at %d: %v, want %v", expr, i, got, w)
+				break
+			}
+		}
+	}
+}
+
+// Alan Hull's own formula (alanhull.com/hull-moving-average) is
+//
+//	Integer(SquareRoot(Period)) WMA [2 x Integer(Period/2) WMA(Price) - Period WMA(Price)]
+//
+// so both lengths are rounded down. The numbers below were cut by hand: for each
+// of these periods the nearest whole number is another for the root or the half.
+func TestHullRoundsDown(t *testing.T) {
+	bars := randomWalk(120, 3_600_000)
+	weighted := func(at func(i int) float64, n int) func(i int) float64 {
+		return func(i int) float64 {
+			sum, weights := 0.0, 0.0
+			for k := range n {
+				if i-k < 0 {
+					return na
+				}
+				sum += at(i-k) * float64(n-k)
+				weights += float64(n - k)
+			}
+			return sum / weights
+		}
+	}
+	price := func(i int) float64 { return bars[i].C }
+	for _, c := range []struct{ period, half, root int }{
+		{7, 3, 2}, {8, 4, 2}, {9, 4, 3}, {13, 6, 3}, {14, 7, 3}, {15, 7, 3}, {21, 10, 4}, {24, 12, 4}, {55, 27, 7},
+	} {
+		short, long := weighted(price, c.half), weighted(price, c.period)
+		want := weighted(func(i int) float64 { return 2*short(i) - long(i) }, c.root)
+		_, m := run(t, fmt.Sprintf("//@version=6\nindicator(\"t\")\nplot(ta.hma(close, %d))\n", c.period), bars)
+		for i := range bars {
+			if got, w := m.Plots[0][i], want(i); math.IsNaN(got) != math.IsNaN(w) || math.Abs(got-w) > 1e-8 {
+				t.Errorf("period %d at %d: %v, want %v", c.period, i, got, w)
+				break
+			}
+		}
+	}
+}
+
 // Pivot points of a day that opened at 10 and went 14, 8, 12, the next
 // opening at 11, by each formula.
 func TestPivotPointLevels(t *testing.T) {

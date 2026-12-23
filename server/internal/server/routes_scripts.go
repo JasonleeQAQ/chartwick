@@ -1,7 +1,10 @@
 package server
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
+	"log"
 	"net/http"
 
 	"chartwick/internal/indicators"
@@ -28,7 +31,25 @@ func (s *Server) handleListScripts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, r, http.StatusOK, map[string]any{"scripts": s.deps.Indicators.Scripts().List()})
+	// One by one: all of them may be many times the largest.
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	out, end := compressedWriter(w, r)
+	defer end()
+	_, _ = io.WriteString(out, `{"scripts":[`)
+	for i, us := range s.deps.Indicators.Scripts().List() {
+		if i > 0 {
+			_, _ = io.WriteString(out, ",")
+		}
+		data, err := json.Marshal(us)
+		if err != nil {
+			log.Printf("script %s: %v", us.ID, err)
+			panic(http.ErrAbortHandler)
+		}
+		if _, err := out.Write(data); err != nil {
+			return
+		}
+	}
+	_, _ = io.WriteString(out, "]}")
 }
 
 func (s *Server) handleCreateScript(w http.ResponseWriter, r *http.Request) {

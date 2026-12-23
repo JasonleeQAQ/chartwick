@@ -24,14 +24,14 @@ const (
 )
 
 func (s *Server) routesBackup() {
-	s.handle("GET /api/backup", s.withBackup(s.handleExport))
+	s.handle("GET /api/backup", s.withBackup(s.withFile(s.handleExport)))
 	s.handle("GET /api/backup/kept", s.withBackup(s.handleListKept))
-	s.handle("GET /api/backup/kept/{name}", s.withBackup(s.handleGetKept))
+	s.handle("GET /api/backup/kept/{name}", s.withBackup(s.withFile(s.handleGetKept)))
 	s.handle("DELETE /api/backup/kept/{name}", s.withBackup(s.handleDeleteKept))
 	s.handle("POST /api/backup/files", s.withBackup(s.handleBeginUpload))
 	s.handle("PUT /api/backup/files/{id}", s.withBackup(s.handleUpload))
-	s.handle("POST /api/backup/check", s.withBackup(s.handleCheckImport))
-	s.handle("POST /api/backup/import", s.withBackup(s.handleImport))
+	s.handle("POST /api/backup/check", s.withBackup(s.withFile(s.handleCheckImport)))
+	s.handle("POST /api/backup/import", s.withBackup(s.withFile(s.handleImport)))
 }
 
 func (s *Server) withBackup(h http.HandlerFunc) http.HandlerFunc {

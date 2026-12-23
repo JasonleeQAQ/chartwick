@@ -112,7 +112,7 @@ func (s source) Bars(_ context.Context, symbol, interval string, from, to int64,
 
 // economy has a number out of the figure's name and the month, out on the 12th.
 func (s source) economy(q pine.ValueQuery) (out []pine.Value) {
-	if q.Symbol != "US" {
+	if q.Symbol != "US" && q.Symbol != "CN" {
 		return nil
 	}
 	first := time.UnixMilli(s.f.bars[0].T).In(s.f.env.Loc)

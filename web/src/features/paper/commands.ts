@@ -4,11 +4,12 @@ import { commands, type Command } from '../../core/commands';
 import { t } from '../../core/i18n';
 import { promptDialog } from '../../ui/dialog';
 import { replay } from '../replay/service';
-import { ask, attempt, classOf, failed, lastPrice, orderAt, quick } from './actions';
+import { ask, attempt, classOf, failed, lastOf, lastPrice, marketOrder, noRate, orderAt, quick } from './actions';
 import { formatQty, positionText } from './format';
 import './icons';
 import { ALIGN, type PaperLineData } from './items';
-import { levelsOf, roundTo } from './math';
+import { marketOf, toMarket } from './market';
+import { levelsOf } from './math';
 import './messages';
 import { options, type PaperFlag, type PnlUnit } from './options';
 import { paper } from './service';
@@ -32,7 +33,7 @@ export function subject(raw: unknown): { a: PaperAccount; symbol: string; order?
   const { data = {} } = argOf<Arg>(raw) as Arg;
   const c = chartOf(raw);
   const a = (data.account ? paper.get(data.account) : null) ?? paper.forChart(c) ?? null;
-  const symbol = data.symbol ?? c?.symbol;
+  const symbol = data.symbol ?? (c ? marketOf(c).symbol : undefined);
   if (!a || !symbol) return null;
   return { a, symbol, order: data.order ? a.orders.find((o) => o.id === data.order) : undefined, position: a.positions[symbol], data };
 }
@@ -44,13 +45,15 @@ const trade = (id: string, title: string, icon: string | undefined, run: Command
 async function ticket(raw: unknown): Promise<void> {
   const { price, side, type, symbol, limit, stop, qty, levels } = argOf<OrderRequest & { price: number }>(raw);
   const c = chartOf(raw);
+  const of = symbol ?? (c ? marketOf(c).symbol : undefined);
+  const at = price && c && of ? toMarket(c, of, price) : undefined;
+  if (at === null) return noRate();
   const { openTicket } = await import('./ticket');
-  const last = c && lastPrice(c);
+  const last = c && of && lastOf(c, of);
   // A price without a type: the side that waits there as a limit, as most orders do.
-  const at = price && c ? roundTo(price, c.tick()) : undefined;
-  const s = side ?? (at && last && at > last ? 'sell' : 'buy');
-  const auto = at && c ? orderAt(c, s, at) : null;
-  await openTicket(c, { symbol, side: s, type: type ?? auto?.type, limit: limit ?? at, stop: stop ?? at, qty, levels });
+  const s = side ?? (price && last && price > last ? 'sell' : 'buy');
+  const auto = price && c ? orderAt(c, s, price, of) : null;
+  await openTicket(c, { symbol: of, side: s, type: type ?? auto?.type, limit: limit ?? at, stop: stop ?? at, qty, levels });
 }
 
 async function closeSome(raw: unknown): Promise<void> {
@@ -119,8 +122,12 @@ const hot = (id: string, title: string, keys: string, side: Side, limit: boolean
       if (!c) return;
       const at = c.crosshair;
       const price = at?.pane === MAIN && at.price !== null ? at.price : lastPrice(c);
-      const r = limit ? price !== undefined && { symbol: c.symbol, side, type: 'limit' as OrderType, qty: options.qty(classOf(c)), limit: roundTo(price, c.tick()) } : { symbol: c.symbol, side, type: 'market' as OrderType, qty: options.qty(classOf(c)) };
-      if (r) await quick(c, r);
+      if (!limit) return quick(c, marketOrder(c, side));
+      const { symbol } = marketOf(c);
+      if (price === undefined) return;
+      const own = toMarket(c, symbol, price);
+      if (own === null) return noRate();
+      await quick(c, { symbol, side, type: 'limit', qty: options.qty(classOf(c)), limit: own });
     },
     { keys: [keys], when: () => options.flag('hotkeys') && charts.active() !== null },
   );
@@ -164,10 +171,12 @@ export const list: Command[] = [
       const c = chartOf(raw);
       if (!c || !p.entry) return;
       const side: Side = p.side === 'long' || p.side === 'buy' ? 'buy' : 'sell';
-      const o = orderAt(c, side, p.entry);
-      const f = (x?: number): number | undefined => (x ? roundTo(x, c.tick()) : undefined);
+      const symbol = p.symbol ?? marketOf(c).symbol;
+      if (toMarket(c, symbol, p.entry) === null) return noRate();
+      const o = orderAt(c, side, p.entry, symbol);
+      const f = (x?: number): number | undefined => (x ? (toMarket(c, symbol, x) ?? undefined) : undefined);
       const { openTicket } = await import('./ticket');
-      await openTicket(c, { symbol: p.symbol, side, type: o?.type ?? 'limit', limit: f(p.entry), stop: f(p.entry), qty: p.qty, levels: p.stop || p.target ? [{ percent: 100, tp: f(p.target), sl: f(p.stop) }] : [] });
+      await openTicket(c, { symbol, side, type: o?.type ?? 'limit', limit: f(p.entry), stop: f(p.entry), qty: p.qty, levels: p.stop || p.target ? [{ percent: 100, tp: f(p.target), sl: f(p.stop) }] : [] });
     },
     { hidden: true, when: (raw) => Number((argOf(raw) as unknown as FromPosition).entry) > 0 },
   ),
@@ -284,7 +293,8 @@ export const list: Command[] = [
       const { data } = argOf<Arg>(raw) as Arg;
       const c = charts.active();
       if (!c || !data?.symbol) return;
-      if (c.symbol !== data.symbol) {
+      // A chart that shows it in another currency is on it already.
+      if (c.symbol !== data.symbol && marketOf(c).symbol !== data.symbol) {
         charts.host?.setSymbol(data.symbol, c);
         await new Promise<void>((done) => {
           const stop = c.events.on('status', (s) => {
@@ -301,6 +311,7 @@ export const list: Command[] = [
   // Look
   flag('paper.buttons', 'paper.buttons', 'buttons'),
   flag('paper.spread', 'paper.spread', 'spread'),
+  flag('paper.hide', 'paper.hide', 'hide', { icon: 'eye-off', when: () => paper.list().length > 0 }),
   flag('paper.confirm', 'paper.confirm', 'confirm'),
   flag('paper.hotkeys', 'paper.hotkeys', 'hotkeys'),
   flag('paper.toast', 'paper.toast', 'toast'),

@@ -20,8 +20,9 @@
   container: mk-top / inline-size;
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 0 4px;
   padding: 0 8px 0 4px;
   border-bottom: 1px solid var(--border);
   background: var(--panel);
@@ -31,8 +32,8 @@
   border-bottom: 0;
 }
 
-/* Seven names, and what is said of the data, need the room more than the pictures beside them. */
-@container mk-top (max-width: 1250px) {
+/* Twelve names, and what is said of the data, need the room more than the pictures beside them. */
+@container mk-top (max-width: 1500px) {
   .tabs .icon {
     display: none;
   }
@@ -42,19 +43,62 @@
   }
 }
 
-.mk-top .spacer,
+.mk-top .spacer {
+  flex: 0 0 0;
+}
+
 .mk-bar .spacer {
   flex: 1 1 auto;
 }
 
 .mk-status {
   display: flex;
-  flex-shrink: 50;
-  gap: 5px;
+  flex: 1 1 180px;
+  flex-wrap: wrap; /* two lines have room beside the tabs */
+  justify-content: flex-end;
+  gap: 0 5px;
+  min-width: 0;
+  max-height: 30px;
   overflow: hidden;
   color: var(--text-muted);
   font-size: 12px;
+  line-height: 15px;
   white-space: nowrap;
+}
+
+/* The tabs scroll beside the buttons; the choice and the state are below. */
+@container mk-top (max-width: 1250px) {
+  .mk-top .tabs {
+    flex: 1 1 0;
+    order: -2;
+    min-width: 0;
+  }
+
+  .mk-top .icon-btn {
+    order: -1;
+  }
+
+  .mk-top .spacer {
+    flex: 0 0 100%;
+  }
+
+  .mk-top .mk-markets {
+    order: 1;
+    margin: 2px 0 6px 4px;
+  }
+
+  .mk-status {
+    flex: 1 1 0;
+    order: 2;
+    justify-content: flex-start;
+    max-height: none;
+    padding: 2px 4px 6px 8px;
+    white-space: normal;
+  }
+
+  .mk-status:has(> .mk-count:empty) {
+    padding: 0;
+  }
 }
 
 .mk-notice {
@@ -126,6 +170,11 @@
   background: var(--accent-soft);
 }
 
+.mk-pill.changed .mk-pill-text::after {
+  content: ' •';
+  color: var(--warn-text);
+}
+
 .mk-pill .icon {
   flex: none;
   width: 14px;
@@ -139,8 +188,7 @@
 
 .mk-pill-main,
 .mk-pill-x {
-  display: inline-flex;
-  align-items: center;
+  flex: none;
   height: 100%;
   padding: 0;
   border: 0;
@@ -150,7 +198,16 @@
   cursor: pointer;
 }
 
+.mk-pill-main {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .mk-pill-x {
+  display: inline-flex;
+  align-items: center;
   margin-right: -4px;
   color: var(--text-muted);
 }
@@ -286,6 +343,21 @@
   font-size: 12px;
   white-space: nowrap;
   cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  /* As high as the head, for a finger. */
+  .mk-sort {
+    min-height: 31px;
+  }
+}
+
+/* Names with a period: the period goes to a second line where the column is narrow. */
+.mk-head .mk-cell[data-col*='.'] .mk-sort {
+  line-height: 14px;
+  text-align: right;
+  text-wrap: balance;
+  white-space: normal;
 }
 
 .mk-sort:hover,
@@ -433,6 +505,12 @@
   pointer-events: auto;
 }
 
+.heat-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .heat-card-code {
   color: var(--text-strong);
   font-weight: 600;
@@ -441,6 +519,23 @@
 
 .heat-card-kind {
   color: var(--text-muted);
+}
+
+.heat-card-line {
+  min-height: 58px;
+  margin-top: 8px;
+}
+
+.mk-line {
+  display: block;
+  fill: none;
+  stroke: var(--up);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.mk-line.down {
+  stroke: var(--down);
 }
 
 .heat-card dl {
@@ -477,42 +572,6 @@
     grid-area: center;
   }
 
-  /* The tabs scroll beside the buttons; the choice and the state are below. */
-  .mk-top {
-    flex-wrap: wrap;
-  }
-
-  .mk-top .tabs {
-    order: -2;
-    flex: 1 1 0;
-    min-width: 0;
-  }
-
-  .mk-top > .icon-btn {
-    order: -1;
-  }
-
-  .mk-top .spacer {
-    flex: 0 0 100%;
-    order: 0;
-    margin-top: -4px;
-  }
-
-  .mk-top > .mk-markets {
-    order: 1;
-    margin: 4px 0 6px 4px;
-  }
-
-  .mk-status {
-    order: 2;
-    flex: 1 1 0;
-    flex-wrap: wrap;
-    gap: 0 5px;
-    min-width: 0;
-    padding: 4px;
-    white-space: normal;
-  }
-
   /* One line that scrolls: the rows need the room. */
   .mk-bar {
     flex-wrap: nowrap;
@@ -535,7 +594,7 @@
   }
 
   .mk-search.field {
-    width: 140px;
+    width: 154px;
   }
 
   .mk-first {
@@ -543,6 +602,25 @@
     align-items: flex-start;
     justify-content: center;
     gap: 0;
+  }
+
+  .mk-row > .mk-first {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr);
+    align-content: center;
+    column-gap: 6px;
+  }
+
+  .mk-first > .logo {
+    grid-row: 1 / 3;
+    align-self: center;
+  }
+
+  .mk-first > .mk-code {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .mk-name {

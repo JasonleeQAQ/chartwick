@@ -3,6 +3,7 @@ package derivs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -11,6 +12,8 @@ import (
 	"time"
 
 	"candle/market"
+
+	"chartwick/internal/jsonparts"
 )
 
 var klinePeriods = map[string]int64{
@@ -47,6 +50,12 @@ func (s *Source) kinds() map[string]feed {
 	}
 }
 
+// A page of 1,000 bars has 130 KB and 13,000 parts.
+const (
+	mostAnswer = 1 << 20
+	mostParts  = 60_000
+)
+
 // ask reads the JSON at address into v.
 func (s *Source) ask(ctx context.Context, address string, v any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
@@ -59,12 +68,15 @@ func (s *Source) ask(ctx context.Context, address string, v any) error {
 		return err
 	}
 	defer res.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
+	body, err := io.ReadAll(io.LimitReader(res.Body, mostAnswer+1))
 	if err != nil {
 		return err
 	}
+	if len(body) > mostAnswer || !jsonparts.Within(body, mostParts) {
+		return errors.New("an answer that is too long")
+	}
 	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s: %.200s", res.Status, body)
+		return fmt.Errorf("status %d", res.StatusCode)
 	}
 	return json.Unmarshal(body, v)
 }

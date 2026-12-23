@@ -139,6 +139,7 @@ func (e *backupEnv) fill() (script, alert string) {
 		"misc/replay":             `{"on":true}`,
 		"chart_template/t1":       `{"name":"T"}`,
 		"note/US:SPY":             `{"symbol":"US:SPY","text":"hello"}`,
+		"portfolio/p-1":           `{"name":"Main","currency":"USD","txs":[{"id":"t1","type":"buy","date":"2025-03-14","symbol":"US:SPY","qty":"0.10","price":"500"}]}`,
 	}
 	for path, data := range docs {
 		var cur struct{ Rev int64 }

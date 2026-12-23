@@ -44,6 +44,8 @@ type Change = { id: string; rev: number; remote: boolean; deleted: boolean };
 export class DocStore {
   private revs = new Map<string, number>();
   private pending = new Map<string, Pending>();
+  /** Layouts and drawings whose last write the server did not take. What else fails is said where it was entered, and still on screen there. */
+  private failed = new Set<string>();
   private events = new Emitter<Record<string, Change>>();
 
   constructor(
@@ -100,6 +102,7 @@ export class DocStore {
     const p = this.pending.get(key);
     if (p?.timer) clearTimeout(p.timer);
     this.pending.delete(key);
+    this.failed.delete(key);
     p?.waiters.forEach((w) => w.reject(new Error('document deleted')));
     try {
       await this.api.del(kind, id);
@@ -141,7 +144,24 @@ export class DocStore {
     return Promise.all(jobs);
   }
 
+  /**
+   * Sends everything, also what is changed while it is being sent, and waits for it at most this long. False when
+   * something has not reached the server.
+   */
+  async saved(most = 3000): Promise<boolean> {
+    let late = false;
+    const timer = setTimeout(() => (late = true), most);
+    while (this.pending.size > 0 && !late) {
+      void this.flush();
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    clearTimeout(timer);
+    return this.pending.size === 0 && this.failed.size === 0;
+  }
+
+  /** Forgets everything; `saved` comes first where nothing is to be lost. */
   reset(): void {
+    this.failed.clear();
     for (const p of this.pending.values()) if (p.timer) clearTimeout(p.timer);
     this.pending.clear();
     this.revs.clear();
@@ -170,6 +190,8 @@ export class DocStore {
     }
     p.sending = false;
     if (this.pending.get(key) === p) {
+      if (doc) this.failed.delete(key);
+      else if (p.kind === 'layout' || p.kind === 'drawings') this.failed.add(key);
       // Written to again while this one was under way.
       if (p.waiters.length > 0) this.arm(key, p, 0);
       else this.pending.delete(key);

@@ -4,7 +4,7 @@ What the indicator library still waits for. The bugs and gaps G-1 … G-4, G-10,
 engine (see `docs/UPSTREAM.md`); the work-arounds in the scripts were left, they give the same numbers. What the engine as a
 whole does and does not do is in `docs/PINE-SUPPORT.md`.
 
-All 221 scripts run and are compared with a reference, on made-up data where they ask for other symbols, smaller bars or company figures. A script
+All 222 scripts run and are compared with a reference, on made-up data where they ask for other symbols, smaller bars or company figures. A script
 whose `//@needs` names something the server cannot serve stays out of the catalog: `engineHas` in
 `server/internal/indicators/catalog_library.go` lists what it can (now `security_symbol`, `lower_tf`, `visible_range`, `derivs`, `events`,
 `financials` and `economy`). `//@bars 1500` in a header has the server work out that many bars even when a chart asks for fewer, for a script whose first
@@ -32,8 +32,10 @@ filing on, and corrections made later are not in it. Periods are `FQ`, `FY` and 
 `CASH_F_OPERATING_ACTIVITIES` `CASH_FLOW_DEPRECATION_N_AMORTIZATION` `STOCK_BASED_COMPENSATION` `CASH_F_INVESTING_ACTIVITIES` `CAPITAL_EXPENDITURES`
 `CASH_F_FINANCING_ACTIVITIES` `TOTAL_CASH_DIVIDENDS_PAID` `PURCHASE_OF_STOCK` `FREE_CASH_FLOW` `GROSS_MARGIN` `OPERATING_MARGIN` `EBITDA_MARGIN`
 `NET_MARGIN` `FREE_CASH_FLOW_MARGIN` `RETURN_ON_EQUITY` `RETURN_ON_ASSETS` `CURRENT_RATIO` `QUICK_RATIO` `DEBT_TO_EQUITY` `DEBT_TO_ASSET`
-`DEBT_TO_EBITDA` `INTERST_COVER`.
-Any other is na. `STOCK_BASED_COMPENSATION` is a name of ours. Margins, returns and growth are in percent; investments, dividends and shares bought back
+`DEBT_TO_EBITDA` `INTERST_COVER` `RETURN_ON_INVESTED_CAPITAL` `DIVIDEND_PAYOUT_RATIO` `NET_INCOME_ONE_YEAR_GROWTH` `EBITDA_ONE_YEAR_GROWTH`
+`FREE_CASH_FLOW_ONE_YEAR_GROWTH`.
+Any other is na. `STOCK_BASED_COMPENSATION` is a name of ours. Returns are the net income of twelve months over the mean of what earned it at their begin
+and end: equity, assets, or debt and equity for the invested capital. Margins, returns and growth are in percent; investments, dividends and shares bought back
 are negative. `EBITDA` is operating income and depreciation; returns, and debt to EBITDA, take twelve months also in a quarter.
 
 - A bar of a day, a week or a month has what was known by the midnight after its last trading day (`lastDayEnd` in `pine/values.go`): a day's bar opens with

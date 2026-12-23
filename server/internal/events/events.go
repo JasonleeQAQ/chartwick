@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"chartwick/internal/fetch"
 	"chartwick/internal/fsutil"
 )
 
@@ -36,6 +37,9 @@ type Event struct {
 	Forecast *float64 `json:"forecast,omitempty"`
 	Surprise *float64 `json:"surprise,omitempty"` // percent
 	YearEPS  *float64 `json:"yearEps,omitempty"`  // where only the whole year's is known
+	// FiledAt is when the release of the results was filed with the SEC, Unix
+	// seconds: the company may have told them earlier on that day.
+	FiledAt int64 `json:"filedAt,omitempty"`
 	// Expected is set while the date is a guess of the source's.
 	Expected bool `json:"expected,omitempty"`
 
@@ -226,6 +230,9 @@ func (s *Store) refresh(symbol string, old record, done chan struct{}) {
 			rec.Status = "unavailable"
 		}
 	}
+	if errors.Is(err, fetch.ErrBusy) { // not all was asked for
+		rec.Until = now.Add(time.Minute).Unix()
+	}
 	if err != nil {
 		log.Printf("events symbol=%s err=%v", symbol, err)
 	}
@@ -247,6 +254,9 @@ func (s *Store) refresh(symbol string, old record, done chan struct{}) {
 // fill puts into e what an earlier source knew of the same event and this one
 // does not tell.
 func (e Event) fill(old Event) Event {
+	if e.Date == old.Date {
+		e.FiledAt = cmp.Or(e.FiledAt, old.FiledAt)
+	}
 	if e.Source == "" || old.Expected || old.Source != "" {
 		return e
 	}

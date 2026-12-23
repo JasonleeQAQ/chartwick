@@ -1,9 +1,10 @@
 import { docs } from '../../core/docs';
+import { deepEqual } from '../../core/equal';
 import { Emitter } from '../../core/events';
 import type { Doc } from '../../net/types';
 import { market, MARKETS, MARKET_IDS, type MarketId } from './market';
-import { presetIds, readScreen, type PresetId, type Screen } from './model';
-import { recentIds } from './state';
+import { presetIds, presetScreen, readScreen, type PresetId, type Screen } from './model';
+import { recentIds, screen as shown } from './state';
 
 export interface SavedScreen {
   name: string;
@@ -43,11 +44,20 @@ class Screens {
     this.events.emit('changed', undefined);
   }
 
-  /** One of the same name is replaced. */
-  async save(name: string, screen: Screen): Promise<void> {
+  /** One of the same name is replaced. Gives its id. */
+  async save(name: string, screen: Screen): Promise<string> {
     await this.load();
     const id = this.list().find((d) => d.data.name === name)?.id ?? `s-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     await docs.put<SavedScreen>('screener', id, { name, screen, ...(market.id === 'stocks' ? {} : { market: market.id }) });
+    await this.load();
+    return id;
+  }
+
+  /** Puts another screen under the name it has. */
+  async replace(id: string, screen: Screen): Promise<void> {
+    const d = this.get(id);
+    if (!d) return;
+    await docs.put<SavedScreen>('screener', id, { ...d.data, screen });
     await this.load();
   }
 
@@ -65,6 +75,14 @@ class Screens {
 }
 
 export const screens = new Screens();
+
+/** What the screen on the page was opened as, and whether it is not that any more */
+export function openedAs(): { preset?: PresetId; own?: Doc<SavedScreen>; changed: boolean } {
+  const preset = presetIds(market.now).find((p) => shown.id === `preset:${p}`);
+  const own = preset ? undefined : screens.list().find((d) => d.id === shown.id);
+  const was = preset ? presetScreen(preset, market.now) : own?.data.screen;
+  return { preset, own, changed: was !== undefined && !deepEqual({ ...shown.get() }, { ...was }) };
+}
 
 /** The screens opened last that are still there */
 export const recent = {

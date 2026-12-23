@@ -43,7 +43,11 @@ export class PaneManager {
   private maximised: string | null = null;
   private wanted = new Map<string, PaneState>();
 
-  constructor(private readonly lwc: IChartApi) {
+  constructor(
+    private readonly lwc: IChartApi,
+    /** The scale is still that of another symbol: no height is a price then. */
+    private readonly foreign: () => boolean = () => false,
+  ) {
     this.panes.set(MAIN, this.record(MAIN, lwc.panes()[0], 1));
   }
 
@@ -298,7 +302,7 @@ export class PaneManager {
   }
 
   yToPrice(id: string, y: number): number | null {
-    return this.anchor(id)?.coordinateToPrice(y) ?? null;
+    return this.foreign() ? null : (this.anchor(id)?.coordinateToPrice(y) ?? null);
   }
 
   private changed(): void {

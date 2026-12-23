@@ -89,6 +89,22 @@ export default async function (t) {
       t.equal(page.url(), url, 'the page');
     });
   }
+  await t.step('Back ends the choice of a start, and the replay', async () => {
+    const off = () => !document.querySelector('.replay-bar') && !window.__chartwick.chart().replay;
+    await page.evaluate(() => window.__chartwick.commands.run('replay.toggle'));
+    await page.waitForSelector('.replay-bar');
+    await page.waitForTimeout(300);
+    await u.back();
+    await page.waitForFunction(off);
+    await page.evaluate(() => window.__chartwick.commands.run('replay.toggle'));
+    await page.waitForSelector('.replay-bar');
+    await u.tap({ x: 150, y: 350 });
+    await page.waitForFunction(() => Boolean(window.__chartwick.chart().replay));
+    await page.waitForTimeout(300);
+    await u.back();
+    await page.waitForFunction(off);
+    t.equal(page.url(), url, 'the page');
+  });
   await t.step('with nothing open Back leaves the page, as everywhere', async () => {
     await page.waitForTimeout(300);
     const state = await page.evaluate(() => history.state);

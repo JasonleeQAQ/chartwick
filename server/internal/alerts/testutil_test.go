@@ -26,8 +26,8 @@ type bench struct {
 	scripts *indicators.ScriptStore
 	store   *bars.Store
 	hooks   *safehttp.Client
-	silent  string        // the symbol no bars come of
-	late    time.Duration // of the source the bars come from now
+	silent  string            // the symbol no bars come of
+	late    provider.Lateness // of the source the bars come from now
 }
 
 // feed is a market whose bars are the bench's.
@@ -74,7 +74,7 @@ func (b *bench) open() {
 	root := filepath.Join("..", "..", "..")
 	engine := indicators.NewEngine(b.store, mapper, b.scripts, indicators.Config{
 		UpstreamFS: os.DirFS(filepath.Join(root, "upstream", "work", "indicators")), Now: now,
-		Late: func(string, string) time.Duration { return b.late },
+		Late: func(string, string) provider.Lateness { return b.late },
 	})
 	b.Manager, err = Open(Config{
 		DataDir: b.dir, Mapper: mapper, Bars: b.store, Indicators: engine, Now: now, Webhooks: b.webhooks(),
@@ -178,4 +178,15 @@ func (b *bench) webhooks() *safehttp.Client {
 	return safehttp.New(safehttp.Config{Dial: func(context.Context, string, string) (net.Conn, error) {
 		return nil, errors.New("no network in tests")
 	}, Resolver: oneAddress{}})
+}
+
+// change has the bar of a minute as it is in bars now, after a later one.
+func (b *bench) change(minute int) {
+	b.t.Helper()
+	at := testStart.UnixMilli() + int64(minute)*60_000
+	for _, bar := range b.bars {
+		if bar.T == at && !b.store.MergeLive("US:SPY", "1m", bar, false) {
+			b.t.Fatal("the store did not take it")
+		}
+	}
 }

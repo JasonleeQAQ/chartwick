@@ -1,0 +1,55 @@
+name: Build and test
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_call:
+
+# Nobody needs more than to read the code here, forks least of all.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: make build, make test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - run: make build
+      - run: make test
+      - name: Nothing in the clone has changed
+        run: test -z "$(git status --porcelain)" || { git status --short; exit 1; }
+
+  docker:
+    name: Dockerfile and compose.yaml
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker compose build
+      - run: docker compose up -d --wait --wait-timeout 90
+      - name: It answers, asks for the setup code, and runs without root
+        run: |
+          curl -fsS http://127.0.0.1:8787/api/health
+          docker compose exec -T chartwick test -s /data/setup-code
+          test "$(docker compose exec -T chartwick id -u)" = 10001
+      - if: failure()
+        run: docker compose logs

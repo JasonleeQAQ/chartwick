@@ -36,9 +36,18 @@ type alertNote struct {
 
 const maxAlertNotes = 20_000
 
+// isLive is whether bar i is seen as it trades, or was: barstate.isrealtime.
+func (m *Machine) isLive(i int) bool {
+	return i == m.n-1 && !m.env.LastClosed || m.env.LiveFrom != 0 && m.bars[i].T >= m.env.LiveFrom
+}
+
 // noteAlert keeps a call of alert(): one a bar for each call in the script,
-// or every one with alert.freq_all.
+// or every one with alert.freq_all. A strategy that is calculated as bars
+// close has not called it on one that goes on.
 func (m *Machine) noteAlert(text string, freq int) {
+	if m.strat != nil && m.strat.waits(m) {
+		return
+	}
 	if freq != 0 {
 		for k := len(m.alertNotes) - 1; k >= 0 && m.alertNotes[k].bar == m.i; k-- {
 			if n := &m.alertNotes[k]; n.at == m.at {

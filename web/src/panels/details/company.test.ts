@@ -4,7 +4,7 @@ import type { CorporateEvent } from '../../chart/events/source';
 import { PARTS, type Period } from './api';
 import { isOld } from './block';
 import { columns, quarterText, yearText } from './columns';
-import { yearOfDividends } from './dates';
+import { yearlyYields, yearOfDividends } from './dates';
 import { newsTime, outside, webPage } from './news';
 import { marginOf } from './reports';
 import { readDetails } from './settings';
@@ -26,6 +26,25 @@ describe('dividends of twelve months', () => {
     expect(yearOfDividends([paid('2026-06-19', 1), paid('2026-09-18')], '2026-12-23')).toBeNull();
     expect(yearOfDividends([paid('2024-06-19', 1)], '2026-12-23')).toBeNull();
     expect(yearOfDividends([], '2026-12-23')).toBeNull();
+  });
+});
+
+describe('dividend yields by year', () => {
+  const closes = { 2022: 40, 2023: 50, 2024: 100, 2025: 80, 2026: 90 };
+  const show = (list: CorporateEvent[], prices: Record<string, number> = closes): string[] => yearlyYields(list, prices, '2026-12-23').map((y) => `${y.year} ${((100 * y.sum) / y.price).toFixed(2)}`);
+  const whole = (l: string[]): string[] => l.filter((x) => !x.startsWith(' '));
+  const quarters = (year: number, amount: number): CorporateEvent[] => ['03-10', '06-10', '09-10', '12-10'].map((d) => paid(`${year}-${d}`, amount));
+
+  it('takes the last price of each year, and the last twelve months at the price of now', () => {
+    expect(show([...quarters(2024, 1), ...quarters(2025, 1), ...quarters(2026, 2)])).toEqual(['2024 4.00', '2025 5.00', ' 8.89']);
+  });
+  it('leaves out a first year the list begins in, and years whose price or amount is not known', () => {
+    expect(whole(show([paid('2023-12-10', 1), ...quarters(2024, 1), ...quarters(2025, 1)]))).toEqual(['2024 4.00', '2025 5.00']);
+    expect(whole(show([...quarters(2023, 1), ...quarters(2024, 1).slice(1), paid('2024-03-10'), ...quarters(2025, 1)], { 2024: 100, 2025: 80 }))).toEqual(['2025 5.00']);
+  });
+  it('has nothing paid as 0, until today for who has stopped', () => {
+    expect(show([...quarters(2022, 1), ...quarters(2024, 1)])).toEqual(['2022 10.00', '2023 0.00', '2024 4.00', '2025 0.00']);
+    expect(show([])).toEqual([]);
   });
 });
 

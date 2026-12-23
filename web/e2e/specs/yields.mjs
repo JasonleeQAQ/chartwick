@@ -1,4 +1,4 @@
-/** The page of the US Treasury yields: the curve on three days, and the difference of long and short ones since 1990. */
+/** The page of the yields: the curve on three days, the difference of long and short ones, and two countries beside each other. */
 import { readFileSync } from 'node:fs';
 import { plain, run } from '../checks-panels.mjs';
 import { PHONE, until } from '../lib.mjs';
@@ -13,7 +13,7 @@ export default async function yields(t) {
     await page.clock.setFixedTime(new Date(NOW * 1000));
     await run(page, 'markets.yields');
     await page.waitForSelector('.yld-table tbody tr');
-    await until(page, () => document.querySelector('.yld-head [class="yld-muted"]')?.textContent === '', null, { timeout: 90_000 });
+    await until(page, () => document.querySelector('.yld-head [data-is="reading"]')?.textContent === '', null, { timeout: 90_000 });
     await drawn(page);
     return page;
   };
@@ -70,10 +70,20 @@ export default async function yields(t) {
     },
   });
   const pressedPills = () => Array.from(document.querySelectorAll('.yld-chips .on'), (b) => b.textContent);
+  const chosen = () => window.__chartwick.store.get().prefs['yields.view'] ?? null;
+  const settled = (p, n) => until(p, (k) => document.querySelectorAll('.yld-table tbody tr:not(.yld-diff)').length === k && document.querySelector('.yld-head [data-is="reading"]').textContent === '', n, { timeout: 90_000 });
+  const home = async (p) => {
+    await p.evaluate(() => window.__chartwick.store.update((x) => { x.prefs['yields.view'] = { country: 'US', with: '' }; }));
+    await until(p, () => document.querySelector('[data-country="US"].active') && document.querySelectorAll('.yld-table tbody tr').length >= 5 && document.querySelector('.yld-head [data-is="reading"]').textContent === '', null, { timeout: 90_000 });
+    await drawn(p);
+  };
   const menuChecks = {
     'yields.clear': plain(() => document.querySelectorAll('.yld-table tbody tr').length, { before: async (p) => { await p.fill('[data-chart="curve"] input[type="date"]', '2023-07-03'); await p.waitForFunction(() => document.querySelectorAll('.yld-table tbody tr').length === 6); } }),
     'yields.pair': plain(pressedPills, { radio: true, after: (p) => run(p, 'yields.pair', { pair: 0 }) }),
     'yields.range': plain(pressedPills, { radio: true, after: (p) => run(p, 'yields.range', { years: 0 }) }),
+    'yields.of': plain(chosen, { radio: true, after: home }),
+    'yields.with': plain(chosen, { radio: true, after: home }),
+    'economy.country': { after: async (p) => { await p.waitForSelector('.ec-figures tr[data-id]'); await run(p, 'markets.yields'); await p.waitForSelector('.yld-table tbody tr'); await drawn(p); } },
     'yields.copy': copies((text) => text.split('\n').length >= 4 && !/undefined|NaN/.test(text)),
     'yields.export': files(/^(yields-2026-12-16|spread-10Y-2Y)\.csv$/, (b) => b.toString().trim().split('\r\n').length >= 4 && !/undefined|NaN/.test(b.toString())),
     'yields.picture': files(/^(yields-2026-12-16|spread-10Y-2Y)\.png$/, (b) => b.length > 5000 && b.subarray(1, 4).toString() === 'PNG'),
@@ -99,6 +109,34 @@ export default async function yields(t) {
     await clickEvery(t, page, 'difference', at('spread'), menuChecks, seen);
     t.equal(seen.failures, [], 'entries of the menus');
     t.ok(seen.clicked.length >= 14, seen.clicked.join());
+  });
+
+  await t.step('another country, and two beside each other: the curves, the difference of each, and between them', async () => {
+    const cells = () => page.locator('.yld-table tbody tr').evaluateAll((l) => l.map((x) => Array.from(x.querySelectorAll('td'), (c) => c.textContent)));
+    const de = await api(page, '/api/yields?country=DE');
+    await page.click('[data-country="DE"]');
+    await page.waitForSelector('[data-country="DE"].active');
+    await settled(page, 3);
+    t.equal((await cells())[0], de.curves[0].values.map((v) => (v === null ? '—' : v.toFixed(2))), 'the German curve');
+    t.equal(await page.locator('[data-pair]:visible').allInnerTexts(), ['10Y − 2Y', '30Y − 5Y'], 'there is no German bill of three months');
+    t.ok((await page.locator('[data-years="0"]').innerText()) === 'Since 1998' && (await page.locator('.yld-notes').innerText()).includes('Bundesbank'), 'its own first year and source');
+    await t.shot(page, 'germany');
+    await page.selectOption('[data-act="with"]', 'US');
+    await settled(page, 4);
+    const us = await api(page, '/api/yields');
+    const terms = await page.locator('.yld-table thead th').allInnerTexts();
+    const two = await cells();
+    const ten = (r) => r.curves[0].values[r.terms.indexOf('10Y')];
+    const i = terms.indexOf('10Y') - 1;
+    const by = Math.round((ten(de) - ten(us)) * 100) / 100;
+    t.equal([two[0][i], two[2][i], two[4][i]], [ten(de).toFixed(2), ten(us).toFixed(2), `${by > 0 ? '+' : by < 0 ? '−' : ''}${Math.abs(by).toFixed(2)}`], 'ten years of both, and the difference');
+    await t.shot(page, 'two');
+    await page.click('[data-pair="3"]');
+    await page.waitForFunction(() => /^10Y: Germany less United States: /.test(document.querySelector('.yld-now').textContent));
+    await page.locator('[data-chart="spread"]').scrollIntoViewIfNeeded();
+    await t.shot(page, 'between');
+    await page.click('[data-pair="0"]');
+    await home(page);
   });
 
   await t.step('the source is silent', async () => {

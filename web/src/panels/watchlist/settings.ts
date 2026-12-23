@@ -1,12 +1,22 @@
 import { prefs } from '../../core/store';
+import { TECHNICAL_IDS, type TechnicalId } from '../../features/markets/technical';
 import { GROUPS, type Group } from './arrange';
 
-export const COLUMNS = ['last', 'abs', 'chg', 'vol', 'ext'] as const;
-export type ColumnId = (typeof COLUMNS)[number];
+/** What comes with a price */
+export const PRICES = ['last', 'abs', 'chg', 'vol', 'ext'] as const;
+export type PriceColumn = (typeof PRICES)[number];
+export const FUNDAMENTALS = ['cap', 'pe', 'relVolume', 'turnover', 'fromHigh', 'fromLow'] as const;
+/** Out of the tables of the market. The names of candle patterns are too long for a list. */
+export type FigureId = (typeof FUNDAMENTALS)[number] | Exclude<TechnicalId, 'candles'>;
+export const FIGURES: readonly FigureId[] = [...FUNDAMENTALS, ...TECHNICAL_IDS.filter((id) => id !== 'candles')];
+export const isFigure = (id: string): id is FigureId => FIGURES.some((f) => f === id);
+export type ColumnId = PriceColumn | FigureId;
+export const COLUMNS: readonly ColumnId[] = [...PRICES, ...FIGURES];
 export const PARTS = ['logo', 'code', 'name', 'status'] as const;
 export type Part = (typeof PARTS)[number];
 
-export const WIDTH = { min: 44, max: 240, symbol: 76, logo: 24, of: { last: 74, abs: 64, chg: 62, vol: 62, ext: 112 } satisfies Record<ColumnId, number> };
+export const WIDTH = { min: 44, max: 240, symbol: 76, logo: 24, of: { last: 74, abs: 64, chg: 62, vol: 62, ext: 112 } satisfies Record<PriceColumn, number> };
+export const widthOf = (id: ColumnId): number => (isFigure(id) ? (id.startsWith('rating') ? 80 : 66) : WIDTH.of[id]);
 
 export interface ViewSettings {
   /** Shown columns, always in the order of COLUMNS */

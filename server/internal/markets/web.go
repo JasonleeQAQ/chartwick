@@ -17,6 +17,7 @@ import (
 
 	"candle/market"
 
+	"chartwick/internal/large"
 	"chartwick/internal/provider"
 
 	"chartwick/internal/fsutil"
@@ -46,6 +47,7 @@ const (
 	frameRows  = 50_000 // several times the companies that report
 	framePause = 2 * time.Second
 	listAge    = 7 * 24 * time.Hour
+	listMost   = 4 << 20
 )
 
 // incomes are the names net income is filed under: the parent's, the common
@@ -59,20 +61,26 @@ const perShareTag = "EarningsPerShareDiluted/USD-per-shares"
 type Web struct {
 	backup market.Backup
 	http   *http.Client
+	whole  *http.Client // for the list, which is read whole; one for good, as a refusal is noted by client
 	// list is the file the symbol search keeps Nasdaq's list in.
 	list  string
 	sec   string
 	coins string
-	days  string // where the daily bars are, "" for the real place
-	pause time.Duration
-	now   func() time.Time
+	pools string
+	// listings is where it is known since when a coin is traded.
+	listings string
+	days     string // where the daily bars are, "" for the real place
+	pause    time.Duration
+	now      func() time.Time
 }
 
 // NewWeb shares the list of symbols in cacheDir with the search.
 func NewWeb(cacheDir string) *Web {
 	// A redirect is no answer: it leads to a page that asks who is there.
-	c := &http.Client{Transport: provider.Noted{Next: provider.NewSteady(http.DefaultTransport.(*http.Transport).Clone(), 5*time.Second)}, Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return &Web{backup: market.NewBackup(c), http: c, list: filepath.Join(cacheDir, "us-symbols.txt"), sec: "https://data.sec.gov", coins: "https://api.coingecko.com", pause: framePause, now: time.Now}
+	c := &http.Client{Transport: provider.Limited{Next: provider.Noted{Next: provider.NewSteady(http.DefaultTransport.(*http.Transport).Clone(), 5*time.Second)}}, Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	whole := *c
+	whole.Transport = provider.Limited{Next: c.Transport, Most: listMost}
+	return &Web{backup: market.NewBackup(c), http: c, whole: &whole, list: filepath.Join(cacheDir, "us-symbols.txt"), sec: "https://data.sec.gov", coins: "https://api.coingecko.com", pools: "https://api.geckoterminal.com", listings: "https://api.coinpaprika.com", pause: framePause, now: time.Now}
 }
 
 func (w *Web) Stocks(ctx context.Context) ([]Listed, error) { return w.listed(ctx, Stocks) }
@@ -86,7 +94,7 @@ func (w *Web) listed(ctx context.Context, read func([]byte) ([]Listed, error)) (
 			}
 		}
 	}
-	data, err := market.USList(ctx, w.http)
+	data, err := market.USList(ctx, w.whole)
 	if err != nil {
 		return nil, err
 	}
@@ -239,6 +247,11 @@ func (w *Web) frame(ctx context.Context, path string) ([]fact, error) {
 	default:
 		return nil, fmt.Errorf("sec %s: %s", path, resp.Status)
 	}
+	done, err := large.Turn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	list, err := readFrame(io.LimitReader(resp.Body, frameMost))
 	if err != nil {
 		return nil, fmt.Errorf("sec %s: %w", path, err)

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SymbolLogo } from './symbol-logo';
 
 let report: (entries: Array<{ target: Element; isIntersecting: boolean }>) => void;
@@ -20,6 +20,8 @@ const rest = (): void => void vi.advanceTimersByTime(100);
 const img = (l: SymbolLogo): HTMLImageElement | null => l.el.querySelector('img');
 const painted = (l: SymbolLogo): boolean => l.el.classList.contains('painted');
 
+// The first reading of the modules takes seconds, on a busy machine more than a hook may.
+beforeAll(() => import('./logos/painter'), 60_000);
 beforeEach(async () => {
   vi.useFakeTimers();
   vi.stubGlobal('IntersectionObserver', Observer);

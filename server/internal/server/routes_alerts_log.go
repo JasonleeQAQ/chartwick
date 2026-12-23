@@ -27,6 +27,9 @@ func logQuery(q url.Values) alerts.LogQuery {
 
 func (s *Server) handleAlertsLog(w http.ResponseWriter, r *http.Request) {
 	params := r.URL.Query()
+	if !searchable(w, params.Get("q")) {
+		return
+	}
 	q := logQuery(params)
 	if q.Limit = intParam(params, "limit", 100, alerts.MaxLogEntries); q.Limit == 0 {
 		q.Limit = 100
@@ -37,6 +40,9 @@ func (s *Server) handleAlertsLog(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAlertsCSV(w http.ResponseWriter, r *http.Request) {
+	if !searchable(w, r.URL.Query().Get("q")) {
+		return
+	}
 	entries, _ := s.deps.Alerts.Search(logQuery(r.URL.Query()))
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="alerts-log.csv"`)
@@ -54,6 +60,9 @@ func (s *Server) handleDeleteAlertsLogEntry(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Server) deleteLog(w http.ResponseWriter, r *http.Request, ids []string) {
+	if !searchable(w, r.URL.Query().Get("q")) {
+		return
+	}
 	n, err := s.deps.Alerts.DeleteLog(ids, logQuery(r.URL.Query()))
 	switch {
 	case err != nil:

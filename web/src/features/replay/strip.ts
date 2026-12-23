@@ -2,6 +2,7 @@ import { commands } from '../../core/commands';
 import { Disposer } from '../../core/events';
 import { t } from '../../core/i18n';
 import { intervalSeconds } from '../../core/time';
+import { backSteps } from '../../ui/back';
 import { menuTarget } from '../../ui/contextmenu';
 import { h, isPhone, setText } from '../../ui/dom';
 import { icon } from '../../ui/icons';
@@ -98,6 +99,12 @@ export function createReplayStrip(host: HTMLElement): () => void {
     showTime();
   };
   draw();
+  // On a phone Back ends it before it leaves the page.
+  off.add(
+    backSteps.add({ order: -1, depth: () => (replay.on || replayUi.picking ? 1 : 0), close: () => commands.run(replayUi.picking ? 'replay.toggle' : 'replay.exit') }),
+    replay.events.on('changed', backSteps.changed),
+    replayUi.events.on('changed', backSteps.changed),
+  );
   off.add(replay.events.on('changed', draw), replay.events.on('time', showTime), replayUi.events.on('changed', draw));
   return () => off.dispose();
 }

@@ -1,0 +1,35 @@
+# Where companies have their headquarters that neither Wikipedia's S&P lists nor Wikidata tell plainly: country, symbols.
+# Only those that are beyond doubt; one that moved, or names two seats, stays out. It goes before Wikidata, which has the
+# former owner of some symbols, and Brisbane, California, in Australia. "-": the sources are wrong or name a former seat.
+- AEG ARGX ARX BBUC CPNG FLUT IMVT JOYY LBTYA LBTYB LBTYK MELI SIMO SPOT TIGO
+US AU CDNA
+CA B DSGX WFG
+BR NU
+CL LTM
+GB MRX
+GR TEN
+HK FUTU
+US MPLX MDLN FWONK FWONA ARQT AXGN BATRA BRZE BWIN BXSL CGON COGT COIN CRCL CRDO CRWV ERAS EWTX FTAI GSAT HEI-A HESM HNGE IBRX INSM IONS IOT IRTC LLYVA LLYVK
+US OBDC OSCR PACS PAGP PRAX PRM QXO RPRX SAIL SRRK TAP TAP-A TVTX VG VRDN WULF
+CA AQN BLCO BN DOO EMA EQX FSV FTS GFL MDA NXE OR SOBO WPM
+GB CCEP KNSA NWG RELX RIO WPP
+NL ASML FER ING NBIS PHG QGEN STLA
+BR BBDO CIG-C ELPC EMBJ PBR-A SBS SUZ XP
+CN ATAT NTES YMM YUMC
+IL ENLT GLBE MBLY
+CL AKO-B ENIC SQM
+DK ASND GMAB
+JP MUFG
+TW ASX
+FR ABVX
+CH ONC
+SE KLAR
+PE IFS
+AR PAM
+MX VIST
+KZ FRHC
+CY FRO
+MC STNG
+SG HAFN
+ZA SBSW
+VN VFS

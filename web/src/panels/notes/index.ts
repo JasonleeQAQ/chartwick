@@ -1,9 +1,10 @@
-import { argOf, chartOf } from '../../chart/host';
+import { argOf, chartOf, charts } from '../../chart/host';
 import { commands } from '../../core/commands';
 import { contextMenus, type MenuContext, type MenuSection } from '../../core/contextmenu';
 import { formatPrice } from '../../core/format';
 import { quotes } from '../../net/market';
 import './messages';
+import { registerPictureMenu } from './picture-menu';
 import { notes } from './service';
 
 const entry = (symbol: string | undefined, arg: object): MenuSection => ({
@@ -25,9 +26,9 @@ export function registerNotes(): () => void {
         const c = chartOf(raw);
         const symbol = argOf(raw).symbol ?? c?.symbol;
         if (!symbol) return;
-        const own = c?.symbol === symbol ? c.data.last?.close : undefined;
+        const own = c?.symbol === symbol ? c.lastClose : undefined;
         const last = quotes.get(symbol)?.last;
-        (await import('./dialog')).openNote(symbol, own !== undefined && c ? c.formatPrice(own) : last === undefined ? undefined : formatPrice(last));
+        (await import('./dialog')).openNote(symbol, own !== undefined && c ? c.formatPrice(own) : last === undefined ? undefined : formatPrice(last), c?.symbol === symbol ? c : charts.host?.all().find((x) => x.symbol === symbol));
       },
     }),
     contextMenus.register(['chart.empty', 'chart.series', 'legend.symbol'], (x: MenuContext) => [entry(x.chart?.symbol, { chart: x.chart })]),
@@ -39,6 +40,7 @@ export function registerNotes(): () => void {
       const { symbol, large } = x.data as { symbol: string; large?: boolean };
       return large ? [] : [{ ...entry(symbol, { symbol }), order: 25 }];
     }),
+    registerPictureMenu(),
     notes.start(),
   ];
   return () => off.forEach((f) => f());

@@ -62,6 +62,18 @@ func (f StockSource) Quotes(ctx context.Context, symbols []string) ([]market.Sto
 		q.Volume = math.Round(s.volume * (0.3 + r.ExpFloat64()/2))
 		q.Turnover = math.Round(q.Volume * q.Price)
 		q.YearHigh, q.YearLow = cents(q.High*(1+r.Float64()/2)), cents(q.Low*(1-r.Float64()/2))
+		// One in five is not traded outside the hours; the night keeps the evening's.
+		t := now.UnixMilli()
+		closed := market.LastUSClose(t)
+		_, from, to, ok := market.USExtended(t)
+		if !ok {
+			from, to = closed, closed+4*time.Hour.Milliseconds()
+		}
+		if open, closes, day := market.USSessionOf(t); (!day || t < open || t >= closes) && seedOf(sym)%5 > 0 {
+			moved := s.vol / 2 * math.Sin(float64(seedOf(sym)%628)/100+minute/30)
+			q.At = min(q.At, closed)
+			q.ExtPrice, q.ExtVolume, q.ExtAt = cents(q.Price*(1+moved)), math.Round(s.volume*0.001*float64(1+seedOf(sym)%30)), max(from, min(t, to)-60_000)
+		}
 		if i, ok := at[sym]; ok {
 			q.Cap = math.Round(4.5e12 / math.Pow(float64(i+1), 0.95))
 		} else if i, ok := funds[sym]; ok {

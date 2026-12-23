@@ -1,8 +1,12 @@
 package stats
 
 import (
+	"context"
 	"math"
+	"slices"
 	"time"
+
+	"chartwick/internal/provider"
 )
 
 // Beta is how much the symbol moved with the market.
@@ -69,6 +73,40 @@ func betas(h, m *history, weekly bool) []Beta {
 		}
 	}
 	return out
+}
+
+// MarketDays are the days of the index that are over, T the midnight UTC of
+// each date: what YearBeta takes.
+func (s *Service) MarketDays(ctx context.Context) ([]provider.Bar, error) {
+	h, err := s.daily(ctx, Market)
+	if err != nil {
+		return nil, err
+	}
+	out := slices.Clone(h.bars[:h.finished()])
+	for i := range out {
+		out[i].T = h.dates[i].UnixMilli()
+	}
+	return out, nil
+}
+
+// YearBeta is the beta of one year of a stock of New York, as Summary has it:
+// of the daily returns up to the last day that is over. NaN when its days do
+// not go back so far. The T of both are midnights UTC; over is whether the
+// last session of the stock has ended.
+func YearBeta(own, market []provider.Bar, over bool) float64 {
+	of := func(list []provider.Bar, over bool) *history {
+		h := &history{bars: list, over: over, dates: make([]time.Time, len(list))}
+		for i, b := range list {
+			h.dates[i] = time.UnixMilli(b.T).UTC()
+		}
+		return h
+	}
+	for _, b := range betas(of(own, over), of(market, true), false) {
+		if b.Years == 1 {
+			return b.Value
+		}
+	}
+	return nan
 }
 
 // beta is cov(r, m)/var(m) of the returns between prices.

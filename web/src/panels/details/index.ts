@@ -13,8 +13,11 @@ import { below, detailsBelow } from './below';
 import { book } from './book';
 import './messages';
 import { webPage } from './news';
-import { BLOCKS, detailSettings, SHEETS, type BlockId, type Sheet } from './settings';
+import { blocks, segmentsOffer, sheets } from './offer';
+import { detailSettings, type BlockId, type Sheet } from './settings';
+import './segment-messages';
 import './statement-messages';
+import { tableCommands, tableItems } from './tables';
 
 interface DetailArg {
   symbol: string;
@@ -38,6 +41,7 @@ const copy = async (raw: unknown): Promise<void> => {
 const secondsOf = (date: string): number => Date.parse(`${date}T17:00:00Z`) / 1000;
 
 const list: Command[] = [
+  ...tableCommands,
   { id: 'details.copy', title: 'det.copy', category: 'panel', icon: 'copy', hidden: true, run: copy },
   { id: 'details.copyBlock', title: 'det.copyBlock', category: 'panel', icon: 'copy', hidden: true, run: copy },
   {
@@ -168,10 +172,14 @@ const menu: MenuProvider = (x) => {
       id: 'value',
       order: 10,
       items: [
+        ...(item?.first ?? []),
         item?.url !== undefined && cmd('details.openLink', { url: item.url }),
         item?.url !== undefined && cmd('details.copyLink', { text: item.url }),
         item && cmd('details.copy', { text: item.value }, block === 'news' ? { label: 'det.copyTitle' } : {}),
-        all.length > 1 && cmd('details.copyBlock', { text: all.map(textOf).join('\n') }),
+        ...tableItems(item?.table),
+        item?.filing && cmd('details.openLink', { url: item.filing.url }, { label: 'sg.filing', vars: { form: item.filing.form, date: item.filing.filed } }),
+        item?.filing && cmd('details.copyLink', { text: item.filing.url }),
+        !item?.table && all.length > 1 && cmd('details.copyBlock', { text: all.map(textOf).join('\n') }),
         item?.price !== undefined && cmd('alert.create', { symbol, price: item.price }, { label: 'det.alert', vars: { price: item.value } }),
         item?.date !== undefined && mine && cmd('details.goTo', { symbol, date: item.date }, { vars: { date: item.date } }),
         !large && item?.tf !== undefined && cmd('chart.interval', { tf: item.tf }, { label: 'det.interval', vars: { tf: item.tf } }),
@@ -186,7 +194,7 @@ const menu: MenuProvider = (x) => {
       items: [
         !large && block !== 'price' && cmd('details.enlarge', { symbol, block }),
         cmd('details.refresh', { symbol }),
-        !large && { label: 'det.blocks', icon: 'eye', submenu: BLOCKS.map((b) => cmd('details.toggle', { block: b }, { label: `det.${b}`, keepOpen: true })) },
+        !large && { label: 'det.blocks', icon: 'eye', submenu: blocks().map((b) => cmd('details.toggle', { block: b }, { label: `det.${b}`, keepOpen: true })) },
         !large && block !== 'price' && cmd('details.hide', { block }),
         !large && cmd('details.below', undefined, { toggle: true }),
       ],
@@ -200,13 +208,14 @@ export const metricsMenu = (symbol: string): ContextEntry | false =>
     label: 'det.metrics',
     icon: 'info',
     submenu: [
-      ...SHEETS.map((sheet) => cmd('details.enlarge', { symbol, block: 'financials', sheet }, { label: `det.by.${sheet}`, icon: undefined })),
+      ...sheets().map((sheet) => cmd('details.enlarge', { symbol, block: 'financials', sheet }, { label: `det.by.${sheet}`, icon: undefined })),
       'separator',
       ...(['earnings', 'dividends', 'facts', 'performance', 'rating', 'seasons', 'risk', 'profile'] as const).map((block) => cmd('details.enlarge', { symbol, block }, { label: `det.${block}`, icon: undefined })),
     ],
   };
 
 export function registerDetails(): () => void {
+  void segmentsOffer.ask();
   const off = [
     commands.register(list),
     contextMenus.register('details.block', menu),

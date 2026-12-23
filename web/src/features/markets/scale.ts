@@ -1,5 +1,5 @@
 import type { Theme } from '../../net/types';
-import { isDepth, type Heat, type HeatColor } from './state';
+import { isDepth, isRise, type Heat, type HeatColor } from './state';
 
 type Rgb = readonly [number, number, number];
 interface Poles {
@@ -41,7 +41,7 @@ export const textContrast = (c: Rgb): number => contrast(luminance(c), textOn(c)
 
 /** Values under the steps of the legend */
 export function legendSteps(span: number, by: HeatColor): number[] {
-  if (by === 'relVolume') return [0, span / 2, span];
+  if (isRise(by)) return [0, span / 2, span];
   if (isDepth(by)) return [-span, -span / 2, 0];
   return [-span, (-span * 2) / 3, -span / 3, 0, span / 3, (span * 2) / 3, span];
 }

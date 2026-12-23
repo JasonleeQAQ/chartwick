@@ -13,6 +13,11 @@ export function chartImage(c: ChartController): HTMLCanvasElement {
   if (!ctx) return shot;
   const k = shot.width / c.root.clientWidth;
   ctx.scale(k, k);
+  // The library knows nothing of the axes beside its own.
+  for (const el of c.root.querySelectorAll<HTMLElement>('.axes:not([hidden])')) {
+    const canvas = el.querySelector('canvas');
+    if (canvas) ctx.drawImage(canvas, el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight);
+  }
   ctx.textBaseline = 'top';
   const p = c.palette();
   for (const box of c.root.querySelectorAll<HTMLElement>('.legend')) {
@@ -41,19 +46,30 @@ export function chartImage(c: ChartController): HTMLCanvasElement {
   return shot;
 }
 
-const blobOf = (c: ChartController): Promise<Blob> =>
-  new Promise((resolve, reject) =>
-    chartImage(c).toBlob((b) => (b ? resolve(b) : reject(new Error('no image'))), 'image/png'),
-  );
+/** The bars of the symbol and interval that the picture is named after. */
+const there = (c: ChartController): Promise<void> =>
+  new Promise((resolve) => {
+    if (!c.loading) return resolve();
+    const off = c.events.on('status', (s) => {
+      if (s.state === 'loading') return;
+      off();
+      resolve();
+    });
+  });
+
+export const chartBlob = async (c: ChartController): Promise<Blob> => {
+  await there(c);
+  return new Promise((resolve, reject) => chartImage(c).toBlob((b) => (b ? resolve(b) : reject(new Error('no image'))), 'image/png'));
+};
 
 export async function saveScreenshot(c: ChartController): Promise<void> {
-  saveFile(`${c.symbol}-${c.tf}-${new Date().toISOString().slice(0, 16)}.png`, await blobOf(c));
+  saveFile(`${c.symbol}-${c.tf}-${new Date().toISOString().slice(0, 16)}.png`, await chartBlob(c));
 }
 
 export async function copyScreenshot(c: ChartController): Promise<void> {
   try {
     // The promise goes in directly: Safari only allows the write inside the user's gesture.
-    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobOf(c) })]);
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': chartBlob(c) })]);
     toast({ title: t('shot.copied'), timeout: 2000 });
   } catch (err) {
     toast({ title: t('shot.failed', { error: (err as Error).message }), kind: 'error' });
@@ -67,7 +83,7 @@ export async function openScreenshot(c: ChartController): Promise<void> {
     toast({ title: t('csv.blocked'), kind: 'error' });
     return;
   }
-  const url = URL.createObjectURL(await blobOf(c));
+  const url = URL.createObjectURL(await chartBlob(c));
   tab.location.href = url;
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
@@ -76,7 +92,7 @@ export async function openScreenshot(c: ChartController): Promise<void> {
 export async function linkScreenshot(c: ChartController): Promise<void> {
   try {
     const { keepPicture, pictureOfHash, openPicture } = await import('./picture-link');
-    const url = await keepPicture(await blobOf(c), `${c.symbol} ${c.tf} ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`);
+    const url = await keepPicture(await chartBlob(c), `${c.symbol} ${c.tf} ${new Date().toISOString().slice(0, 16).replace('T', ' ')}`);
     await writeText(url);
     toast({ title: t('shot.link.done'), body: url, onClick: () => void openPicture(pictureOfHash(new URL(url).hash) ?? '') });
   } catch (err) {
@@ -86,7 +102,7 @@ export async function linkScreenshot(c: ChartController): Promise<void> {
 
 /** Prints the picture alone: a style sheet hides everything else on paper. */
 export async function printChart(c: ChartController): Promise<void> {
-  const url = URL.createObjectURL(await blobOf(c));
+  const url = URL.createObjectURL(await chartBlob(c));
   const img = document.createElement('img');
   img.src = url;
   img.className = 'print-sheet';

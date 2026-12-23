@@ -84,7 +84,8 @@ func (m *Manager) ClearSessionCookie(w http.ResponseWriter) {
 }
 
 // SetKnownDeviceCookie issues a signed HMAC cookie marking this browser as a
-// previously authenticated device so it can bypass per-IP/global login blocks.
+// previously authenticated device, which the per-IP/global login blocks do not
+// stop. Each cookie has a count of its own (see devices.go).
 func (m *Manager) SetKnownDeviceCookie(w http.ResponseWriter) {
 	val, err := m.mintKnownDeviceToken()
 	if err != nil {
@@ -102,13 +103,15 @@ func (m *Manager) SetKnownDeviceCookie(w http.ResponseWriter) {
 	})
 }
 
-// IsKnownDevice verifies the signed known-device cookie on r.
-func (m *Manager) IsKnownDevice(r *http.Request) bool {
+// KnownDevice verifies the signed known-device cookie on r and returns the
+// number the device goes by, "" without a valid one.
+func (m *Manager) KnownDevice(r *http.Request) string {
 	c, err := r.Cookie(m.DeviceCookieName())
-	if err != nil || c.Value == "" {
-		return false
+	if err != nil || !m.verifyKnownDeviceToken(c.Value) {
+		return ""
 	}
-	return m.verifyKnownDeviceToken(c.Value)
+	device, _, _ := strings.Cut(c.Value, ".")
+	return device
 }
 
 func (m *Manager) mintKnownDeviceToken() (string, error) {

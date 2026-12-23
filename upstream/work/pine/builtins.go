@@ -320,30 +320,16 @@ func init() {
 			}
 			return (s[len(s)/2-1] + s[len(s)/2]) / 2
 		}),
-		"ta.highest": rolling("high", highest),
-		"ta.lowest":  rolling("low", lowest),
+		"ta.highest": rollingBy("high", highest, extremeOver(true)),
+		"ta.lowest":  rollingBy("low", lowest, extremeOver(false)),
 		"ta.highestbars": rolling("high", func(w []float64) float64 {
 			return extremeAt(w, 1)
 		}),
 		"ta.lowestbars": rolling("low", func(w []float64) float64 {
 			return extremeAt(w, -1)
 		}),
-		"ta.range": rolling("", func(w []float64) float64 { return highest(w) - lowest(w) }),
-		"ta.percentrank": rolling("", func(w []float64) float64 {
-			cur := w[len(w)-1]
-			if math.IsNaN(cur) {
-				return nan
-			}
-			k := 0
-			for _, v := range w[:len(w)-1] {
-				one := 0
-				if v <= cur { // no jump: there is no guessing this one
-					one = 1
-				}
-				k += one
-			}
-			return 100 * float64(k) / float64(len(w)-1)
-		}),
+		"ta.range":       rolling("", func(w []float64) float64 { return highest(w) - lowest(w) }),
+		"ta.percentrank": percentRank(),
 		"ta.vwma": {params: []string{"source", "length"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
 			if err := need(x, a, []string{"source", "length"}, "source", "length"); err != nil {
 				return cx{}, err
@@ -367,7 +353,7 @@ func init() {
 			half := c.wma(a[0], numX(func(m *Machine) float64 { return math.Floor(ln(m) / 2) })).f
 			full := c.wma(a[0], a[1]).f
 			diff := numX(func(m *Machine) float64 { h := half(m); return 2*h - full(m) })
-			return c.wma(diff, numX(func(m *Machine) float64 { return math.Round(math.Sqrt(ln(m))) })), nil
+			return c.wma(diff, numX(func(m *Machine) float64 { return math.Floor(math.Sqrt(ln(m))) })), nil
 		}},
 		"ta.alma": {params: []string{"series", "length", "offset", "sigma", "floor"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
 			if err := need(x, a, []string{"series", "length", "offset", "sigma"}, "series", "length", "offset", "sigma"); err != nil {
@@ -609,16 +595,13 @@ func init() {
 			rh, bh := c.record(a[1])
 			rl, bl := c.record(a[2])
 			src, bars := c.operand(a[0]), c.span(a[3])
+			top, bottom := c.extreme(true), c.extreme(false)
 			return numX(func(m *Machine) float64 {
 				rh(m)
 				rl(m)
 				v := src.get(m)
 				n := bars.get(m)
-				wh, wl := win(m, bh, n), win(m, bl, n)
-				if wh == nil {
-					return nan
-				}
-				hi, lo := highest(wh), lowest(wl)
+				hi, lo := top.of(m, bh, n), bottom.of(m, bl, n)
 				if hi == lo || math.IsNaN(hi) || math.IsNaN(lo) {
 					return nan
 				}

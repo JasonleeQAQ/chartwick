@@ -6,7 +6,7 @@ import { t } from '../../core/i18n';
 import { quotes } from '../../net/market';
 import { h, setText } from '../../ui/dom';
 import { replay } from '../replay/service';
-import { classOf, lastPrice, quick } from './actions';
+import { classOf, lastPrice, marketOrder, quick } from './actions';
 import { options } from './options';
 import { paper } from './service';
 import type { Side } from './types';
@@ -19,7 +19,7 @@ export class TradeButtonsPlugin implements ChartPlugin {
     const off = new Disposer();
     const price = { buy: h('b'), sell: h('b') };
     const side = (s: Side): HTMLButtonElement =>
-      h('button', { type: 'button', class: `paper-quick ${s}`, data: { side: s }, tip: t('paper.badge'), on: { click: () => void quick(c, { symbol: c.symbol, side: s, type: 'market', qty: options.qty(classOf(c)) }) } }, price[s], h('span', null, t(`paper.${s}`)));
+      h('button', { type: 'button', class: `paper-quick ${s}`, data: { side: s }, tip: t('paper.badge'), on: { click: () => !c.stale && void quick(c, marketOrder(c, s)) } }, price[s], h('span', null, t(`paper.${s}`)));
     const qty = h('input', { type: 'number', min: '0', step: 'any', inputMode: 'decimal', class: 'paper-quick-qty', 'aria-label': t('paper.quantity') });
     qty.addEventListener('change', () => {
       const n = qty.valueAsNumber;
@@ -44,7 +44,7 @@ export class TradeButtonsPlugin implements ChartPlugin {
     const size = new ResizeObserver(() => place());
     const place = (): void => {
       // A symbol whose price is not one to trade at has none, and while another pane fills the chart they would lie on its legend.
-      el.hidden = !options.flag('buttons') || c.data.length === 0 || !c.panes.rect(MAIN);
+      el.hidden = !options.flag('buttons') || (c.data.length === 0 && !c.late) || !c.panes.rect(MAIN);
       // The legend makes the box of a pane when it has something for it.
       const now = c.root.querySelector<HTMLElement>(`.legend[data-pane="${MAIN}"] .legend-rows`);
       if (now !== legend) {

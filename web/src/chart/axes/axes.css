@@ -1,0 +1,29 @@
+.axes {
+  position: absolute;
+  top: 0;
+  z-index: 3;
+  overflow: hidden;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.axes[hidden] {
+  display: none;
+}
+
+.axes canvas {
+  display: block;
+}
+
+.axis-cross {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 0 4px;
+  border-radius: 2px;
+  color: #fff;
+  white-space: nowrap;
+  pointer-events: none;
+  will-change: transform;
+}

@@ -138,19 +138,30 @@ export function openIndicatorPicker(c: ChartController, { query = '', on, choose
   const load = async (): Promise<void> => {
     if (!all) empty(t('common.loading'));
     try {
+      const first = !all;
       all = [...(await catalog.offers()), ...nativeInfos()].filter((i) => (!on || i.inputs.some((s) => s.kind === 'source')) && (!choose || i.scan));
-      draw();
+      // A script that was saved meanwhile must not move the mark from the row somebody is at.
+      draw(first ? 0 : at);
+      if (entered && rows[at]) add(rows[at].info);
+      entered = false;
     } catch (err) {
+      entered = false;
       empty(t('ind.loadFailed', { error: (err as Error).message }));
     }
   };
 
-  input.addEventListener('input', () => draw());
+  /** Enter came before the list did: the first one found is meant, as soon as it is there. */
+  let entered = false;
+  input.addEventListener('input', () => {
+    entered = false;
+    draw();
+  });
   input.addEventListener('keydown', (ev) => {
     if (ev.key === 'ArrowDown') mark(at + 1);
     else if (ev.key === 'ArrowUp') mark(at - 1);
     else if (ev.key === 'Enter') {
       if (rows[at]) add(rows[at].info);
+      else entered = !all && input.value.trim() !== '';
     } else return;
     ev.preventDefault();
   });
@@ -174,7 +185,10 @@ export function openIndicatorPicker(c: ChartController, { query = '', on, choose
       t('ind.newScript'),
     ),
     body: [h('div', { class: 'search-head' }, icon('search'), input), cats, list],
-    onClose: off,
+    onClose: () => {
+      off();
+      entered = false;
+    },
   });
   void load();
 }

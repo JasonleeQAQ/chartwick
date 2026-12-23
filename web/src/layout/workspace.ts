@@ -76,7 +76,7 @@ export class Workspace implements ChartHost {
   private last: LayoutDoc | null = null;
   private stored = new Map<string, Doc<LayoutDoc>>();
   private readonly grid = new Grid((sizes) => this.setSizes(sizes));
-  private readonly pager = h('div', { class: 'cell-pager', hidden: true });
+  private readonly pager = h('div', { class: 'cell-pager', hidden: true, data: { lift: '' } });
   private off = new Disposer();
   /** Without autosave the change only shows in the top bar. */
   private readonly saveSoon = debounce(() => (this.autosave ? void this.store() : this.events.emit('layout', undefined)), SAVE_MS);

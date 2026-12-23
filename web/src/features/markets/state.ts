@@ -1,27 +1,75 @@
 import type { Unsub } from '../../core/events';
+import { deepEqual } from '../../core/equal';
 import { prefs } from '../../core/store';
+import { History } from './history';
 import { market, type MarketId } from './market';
+import { isTableOnly, type TableOnly } from './tabs';
 import { queryOf, readScreen, type Screen, type SectorId } from './model';
+import { isSum, type SumId } from './sums';
+import { isTechnical } from './technical';
 
 /** Each market has its own; the stocks' was there first and has the plain name. */
 const keyOf = (name: string): string => (market.id === 'stocks' ? `markets.${name}` : `markets.${name}.${market.id}`);
 
+/** With what it was opened as */
+interface Step {
+  screen: Screen;
+  id: string;
+}
+/** Of this page load; one for each market */
+const steps: Record<MarketId, History<Step>> = { stocks: new History(), funds: new History(), coins: new History(), pairs: new History(), pools: new History() };
+const step = (): Step => ({ screen: screen.get(), id: screen.id });
+const put = (s: Step | undefined): void => {
+  if (!s) return;
+  prefs.set(keyOf('current'), s.id);
+  prefs.set(keyOf('screen'), s.screen);
+};
+
 /** The screener of the market that is shown, as it stands: the same on every device. */
 export const screen = {
   get: (): Screen => readScreen(prefs.get<unknown>(keyOf('screen'), undefined), market.now),
-  set: (part: Partial<Screen>): void => prefs.set(keyOf('screen'), { ...screen.get(), ...part }),
+  set(part: Partial<Screen>): void {
+    const now = step();
+    const next = { ...now.screen, ...part };
+    if (deepEqual(next, now.screen)) return;
+    steps[market.id].push(now, deepEqual({ ...next, q: '' }, { ...now.screen, q: '' }) ? 'q' : '');
+    prefs.set(keyOf('screen'), next);
+  },
+  /** What it was opened as: the id of a saved one, `preset:gainers`, or '' */
+  get id(): string {
+    const v = prefs.get<unknown>(keyOf('current'), '');
+    return typeof v === 'string' ? v : '';
+  },
+  open(next: Screen, id: string): void {
+    const now = step();
+    if (id !== now.id || !deepEqual(next, now.screen)) steps[market.id].push(now);
+    put({ screen: next, id });
+  },
+  /** It has this name from now on, and stays what it is. */
+  named: (id: string): void => prefs.set(keyOf('current'), id),
+  get canUndo(): boolean {
+    return steps[market.id].canUndo;
+  },
+  get canRedo(): boolean {
+    return steps[market.id].canRedo;
+  },
+  undo: (): void => put(steps[market.id].undo(step())),
+  redo: (): void => put(steps[market.id].redo(step())),
+  onId: (fn: () => void): Unsub => prefs.on(keyOf('current'), fn),
   /** For a view, which is made anew for another market */
   on: (fn: () => void): Unsub => prefs.on(keyOf('screen'), fn),
 };
 
-export const HEAT_COLORS = ['pct', 'gap', 'relVolume', 'fromHigh', 'pct1h', 'pct7d', 'pct30d', 'pct1y', 'fromTop'] as const;
+export const HEAT_COLORS = ['pct', 'perfW', 'perfM', 'perf3M', 'perf6M', 'perfYtd', 'perfY', 'gap', 'relVolume', 'volatW', 'volatM', 'fromHigh', 'pct1h', 'pct7d', 'pct30d', 'pct1y', 'fromTop'] as const;
 export type HeatColor = (typeof HEAT_COLORS)[number];
 export const HEAT_PALETTES = ['classic', 'safe', 'mono'] as const;
 
 export interface Heat {
   /** `screen`: what the screener lists */
-  set: '500' | '100' | '300' | '1000' | 'all' | 'noStable' | 'noBitcoin' | 'screen';
-  size: 'cap' | 'turnover' | 'volume' | 'diluted' | 'equal';
+  set: '500' | '100' | '300' | '1000' | 'all' | 'noStable' | 'noBitcoin' | 'defi' | 'screen';
+  size: 'cap' | 'turnover' | 'volume' | 'diluted' | SumId;
+  /** `equal`: tiles are alike, and the size decides only on their order. */
+  layout: 'area' | 'equal';
   color: HeatColor;
   group: 'sector' | 'none';
   palette: (typeof HEAT_PALETTES)[number];
@@ -33,23 +81,34 @@ export interface Heat {
   /** The only sector shown */
   only: SectorId | '';
 }
-export type HeatPart = 'set' | 'size' | 'color' | 'group' | 'palette' | 'title' | 'value';
+export type HeatPart = 'set' | 'size' | 'layout' | 'color' | 'group' | 'palette' | 'title' | 'value';
 type Parts = { readonly [P in HeatPart]: readonly Heat[P][] };
 
+const LAYOUT = ['area', 'equal'] as const;
 const TILE = { title: ['code', 'name', 'none'], value: ['color', 'price', 'size', 'none'] } as const;
 
+type Mapped = Exclude<MarketId, TableOnly>;
+const mapped = (): Mapped => (isTableOnly(market.id) ? 'coins' : market.id);
 /** What there is to choose from; the first is what a market begins with. */
-const PARTS: Record<MarketId, Parts> = {
-  stocks: { set: ['500', '100', '300', '1000', 'all', 'screen'], size: ['cap', 'turnover', 'volume', 'equal'], color: ['pct', 'gap', 'relVolume', 'fromHigh'], group: ['sector', 'none'], palette: HEAT_PALETTES, ...TILE },
-  funds: { set: ['300', '100', '1000', 'all', 'screen'], size: ['cap', 'turnover', 'volume', 'equal'], color: ['pct', 'gap', 'relVolume', 'fromHigh'], group: ['sector', 'none'], palette: HEAT_PALETTES, ...TILE },
-  coins: { set: ['100', 'noStable', 'noBitcoin', '300', 'all', 'screen'], size: ['cap', 'turnover', 'diluted', 'equal'], color: ['pct', 'pct1h', 'pct7d', 'pct30d', 'pct1y', 'fromTop'], group: ['none', 'sector'], palette: HEAT_PALETTES, ...TILE },
+const PARTS: Record<Mapped, Parts> = {
+  stocks: { set: ['500', '100', '300', '1000', 'all', 'screen'], size: ['cap', 'turnover', 'turnoverW', 'turnoverM', 'volume', 'volumeW', 'volumeM'], layout: LAYOUT, color: ['pct', 'perfW', 'perfM', 'perf3M', 'perf6M', 'perfYtd', 'perfY', 'gap', 'relVolume', 'volatW', 'volatM', 'fromHigh'], group: ['sector', 'none'], palette: HEAT_PALETTES, ...TILE },
+  funds: { set: ['300', '100', '1000', 'all', 'screen'], size: ['cap', 'turnover', 'volume'], layout: LAYOUT, color: ['pct', 'gap', 'relVolume', 'fromHigh'], group: ['sector', 'none'], palette: HEAT_PALETTES, ...TILE },
+  coins: { set: ['100', 'noStable', 'noBitcoin', 'defi', '300', 'all', 'screen'], size: ['cap', 'turnover', 'diluted'], layout: LAYOUT, color: ['pct', 'pct1h', 'pct7d', 'pct30d', 'pct1y', 'fromTop'], group: ['none', 'sector'], palette: HEAT_PALETTES, ...TILE },
 };
-export const heatParts = (): Parts => PARTS[market.id];
-export const HEAT_PART_IDS: readonly HeatPart[] = ['set', 'size', 'color', 'group', 'palette', 'title', 'value'];
+export const heatParts = (): Parts => PARTS[mapped()];
+export const HEAT_PART_IDS: readonly HeatPart[] = ['set', 'size', 'layout', 'color', 'group', 'palette', 'title', 'value'];
 
 /** Choices for the end of the scale; the first is the one to begin with. */
 export const SPANS: Record<HeatColor, readonly number[]> = {
   pct: [3, 1, 2, 5, 10],
+  perfW: [6, 3, 10, 20],
+  perfM: [12, 6, 20, 40],
+  perf3M: [20, 10, 40],
+  perf6M: [30, 15, 60],
+  perfYtd: [40, 20, 80],
+  perfY: [40, 20, 80],
+  volatW: [5, 3, 8],
+  volatM: [5, 3, 8],
   gap: [2, 1, 3, 5],
   relVolume: [2, 1, 3, 5],
   fromHigh: [40, 20, 60],
@@ -59,6 +118,8 @@ export const SPANS: Record<HeatColor, readonly number[]> = {
   pct1y: [100, 50, 200],
   fromTop: [90, 50, 70],
 };
+/** Never below 0 */
+export const isRise = (c: HeatColor): boolean => c === 'relVolume' || c === 'volatW' || c === 'volatM';
 /** Counted down from a peak: never above 0 */
 export const isDepth = (c: HeatColor): boolean => c === 'fromHigh' || c === 'fromTop';
 
@@ -72,6 +133,8 @@ export function readHeat(raw: unknown): Heat {
   return {
     set: pick(p.set, o.set),
     size: pick(p.size, o.size),
+    // It was one of the sizes before.
+    layout: o.size === 'equal' ? 'equal' : pick(p.layout, o.layout),
     color: pick(p.color, o.color),
     group: pick(p.group, o.group),
     palette: pick(p.palette, o.palette),
@@ -90,22 +153,42 @@ export const heat = {
 export const spanOf = (h: Heat): number => h.spans[h.color] ?? SPANS[h.color][0];
 
 /** Which rows the heatmap has, as a question to the server */
-export function heatQuery(set: Heat['set']): string {
-  if (set === 'screen') return queryOf({ ...screen.get(), sort: 'cap', up: false, cols: [] }, { offset: 0, limit: 2000 });
-  const limit = set === '500' || set === 'all' ? 2000 : set === 'noStable' || set === 'noBitcoin' ? 100 : set;
-  const more = { 500: '&index=500', noStable: '&sector=coin', noBitcoin: '&f=rank:2:' }[set as string] ?? '';
-  return `sort=cap&dir=desc&offset=0&classes=one&limit=${limit}${more}`;
+export function heatQuery({ set, size, color }: Pick<Heat, 'set' | 'size' | 'color'>): string {
+  const asked = [...new Set<string>([size, color])].filter((id) => isTechnical(id) || isSum(id));
+  const cols = asked.length > 0 ? `&cols=${asked.join()}` : '';
+  if (set === 'screen') return queryOf({ ...screen.get(), sort: 'cap', up: false, cols: [] }, { offset: 0, limit: 2000 }) + cols;
+  const limit = set === '500' || set === 'all' || set === 'defi' ? 2000 : set === 'noStable' || set === 'noBitcoin' ? 100 : set;
+  const more = { 500: '&index=500', noStable: '&sector=coin', noBitcoin: '&f=rank:2:', defi: '&index=defi' }[set as string] ?? '';
+  return `sort=cap&dir=desc&offset=0&classes=one&limit=${limit}${more}${cols}`;
 }
 
 /** The least size of what is in the lists of movers, in dollars */
-export const FLOORS: Record<MarketId, readonly number[]> = { stocks: [0, 2e9, 1e10, 5e10, 2e11], funds: [0, 1e8, 1e9, 1e10], coins: [0, 1e8, 1e9, 1e10] };
+const FLOORS: Record<Mapped, readonly number[]> = { stocks: [0, 2e9, 1e10, 5e10, 2e11], funds: [0, 1e8, 1e9, 1e10], coins: [0, 1e8, 1e9, 1e10] };
+export const floors = (): readonly number[] => FLOORS[mapped()];
 /** The ends of the list of coins are of ones hardly anybody trades. */
-const BEGIN: Record<MarketId, number> = { stocks: 0, funds: 0, coins: 1e8 };
+const BEGIN: Record<Mapped, number> = { stocks: 0, funds: 0, coins: 1e8 };
 export const floor = {
-  get: (): number => FLOORS[market.id].find((v) => v === prefs.get<unknown>(keyOf('floor'), undefined)) ?? BEGIN[market.id],
+  get: (): number => floors().find((v) => v === prefs.get<unknown>(keyOf('floor'), undefined)) ?? BEGIN[mapped()],
   set: (v: number): void => prefs.set(keyOf('floor'), v),
   on: (fn: () => void): Unsub => prefs.on(keyOf('floor'), fn),
 };
+
+/** The exchange the movers are of, '' for all */
+export const venue = {
+  get: (): string => market.now.venues.find((v) => v === prefs.get<unknown>(keyOf('venue'), '')) ?? '',
+  set: (v: string): void => prefs.set(keyOf('venue'), v),
+  on: (fn: () => void): Unsub => prefs.on(keyOf('venue'), fn),
+};
+
+/** What the table below the movers sums up; only stocks have industries. */
+export const groupBy = {
+  get: (): 'sector' | 'industry' => (market.now.indices && prefs.get<unknown>('markets.groupBy', '') === 'industry' ? 'industry' : 'sector'),
+  set: (v: string): void => prefs.set('markets.groupBy', v),
+  on: (fn: () => void): Unsub => prefs.on('markets.groupBy', fn),
+};
+
+/** What the screener is to show of a line of that table */
+export const groupArg = (g: { id: string }): object => ({ ...(groupBy.get() === 'industry' ? { industry: g.id } : { sector: g.id }), tab: 'movers' });
 
 /** Whether the conditions above the table are put away, on every device */
 export const barHidden = {

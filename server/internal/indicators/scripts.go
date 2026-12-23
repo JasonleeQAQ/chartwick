@@ -22,12 +22,14 @@ const (
 	MaxUserScripts = 200
 	MaxSourceBytes = 256 * 1024
 	MaxNameLength  = 100
+	MaxAllSources  = 16 << 20 // of all scripts together
 )
 
 var (
 	ErrScriptNotFound = errors.New("script not found")
 	ErrInvalidScript  = errors.New("invalid script")
 	ErrTooManyScripts = errors.New("maximum number of user scripts reached")
+	ErrTooMuchSource  = fmt.Errorf("%w: all scripts together may have %d MB", ErrInvalidScript, MaxAllSources>>20)
 )
 
 // UserScript is a user-authored Pine script persisted under data/scripts/.
@@ -66,11 +68,14 @@ type ScriptStore struct {
 	scripts map[string]*UserScript
 	gen     int64                      // goes up with every change
 	past    map[string][]ScriptVersion // the history without a directory: tests
+
+	headMu sync.Mutex
+	heads  map[string]map[int]ScriptVersion // the history as listed, by script and version
 }
 
 // OpenScriptStore loads existing user scripts from dataDir/scripts.
 func OpenScriptStore(dataDir string) (*ScriptStore, error) {
-	st := &ScriptStore{scripts: map[string]*UserScript{}, past: map[string][]ScriptVersion{}}
+	st := &ScriptStore{scripts: map[string]*UserScript{}, past: map[string][]ScriptVersion{}, heads: map[string]map[int]ScriptVersion{}}
 	if dataDir == "" {
 		return st, nil
 	}
@@ -156,6 +161,10 @@ func (s *ScriptStore) Create(name, source string) (UserScript, error) {
 		s.mu.Unlock()
 		return UserScript{}, ErrTooManyScripts
 	}
+	if !s.roomLocked("", source) {
+		s.mu.Unlock()
+		return UserScript{}, ErrTooMuchSource
+	}
 	compiled.ID = s.newIDLocked(name)
 	err := errors.Join(s.keepLocked(compiled), s.saveLocked(compiled))
 	if err == nil {
@@ -193,6 +202,10 @@ func (s *ScriptStore) Update(id, name, source string) (UserScript, error) {
 		s.mu.Unlock()
 		return UserScript{}, ErrScriptNotFound
 	}
+	if !s.roomLocked(norm, source) {
+		s.mu.Unlock()
+		return UserScript{}, ErrTooMuchSource
+	}
 	us.Version = was.Version
 	var err error
 	if was.Source != source {
@@ -212,6 +225,30 @@ func (s *ScriptStore) Update(id, name, source string) (UserScript, error) {
 	}
 	s.rebuildImporters(norm)
 	return cloneUserScript(us), nil
+}
+
+// roomLocked is whether the script id may have source. One that does not grow
+// always may.
+func (s *ScriptStore) roomLocked(id, source string) bool {
+	was := 0
+	if us := s.scripts[id]; us != nil {
+		was = len(us.Source)
+	}
+	return len(source) <= was || s.sizeLocked()-was+len(source) <= MaxAllSources
+}
+
+func (s *ScriptStore) sizeLocked() (n int) {
+	for _, us := range s.scripts {
+		n += len(us.Source)
+	}
+	return n
+}
+
+// Size is how many bytes the sources have together.
+func (s *ScriptStore) Size() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.sizeLocked()
 }
 
 // Delete removes a user script.

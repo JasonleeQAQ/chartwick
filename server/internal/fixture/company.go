@@ -15,8 +15,13 @@ import (
 
 // CompanySource makes up companies, their reports, coins and headlines.
 // NVDA's sources refuse, SPY and QQQ are funds and TSM is a receipt of a
-// company that reports once a year in its own currency.
-type CompanySource struct{ P *Provider }
+// company that reports once a year in its own currency. HOOD has just been
+// listed and has filed three quarters.
+type CompanySource struct {
+	P *Provider
+	// NoReports is as on a server without a contact for the SEC.
+	NoReports bool
+}
 
 var errRefused = errors.New("fixture: refused")
 
@@ -57,11 +62,15 @@ func (s CompanySource) Financials(_ context.Context, code string) (company.Finan
 	}
 	f := company.Financials{Name: code, Currency: "USD", Quarters: []company.Period{}, Years: []company.Period{}, Source: "Fixture"}
 	now := s.P.Now()
+	turn := 0.0 // so that not all companies have the same growth and margins
+	if code != "AAPL" {
+		turn = float64(seedOf("US:"+code) % 7)
+	}
 	period := func(end time.Time, n int, size float64) company.Period {
 		p := func(v float64) *float64 { v = math.Round(v*100) / 100; return &v }
-		revenue := size * w.price * 1e8 * (1 + 0.03*float64(n) + 0.1*math.Sin(float64(n)*1.7))
-		income := revenue * (0.18 + 0.12*math.Sin(float64(n)))
-		if n%7 == 3 {
+		revenue := size * w.price * 1e8 * (1 + 0.03*float64(n) + 0.1*math.Sin(float64(n)*1.7+turn))
+		income := revenue * (0.18 + 0.12*math.Sin(float64(n)+turn))
+		if n%7 == 3 && (n == 3 || turn < 4) { // the others earn more than a year ago
 			income = -0.05 * revenue
 		}
 		filed, before := end.AddDate(0, 0, 40).Format(time.DateOnly), 1.0
@@ -94,8 +103,35 @@ func (s CompanySource) Financials(_ context.Context, code string) (company.Finan
 	for i := range 6 {
 		f.Years = append(f.Years, period(time.Date(now.Year()-6-old+i, 12, 31, 0, 0, 0, 0, time.UTC), i, 4))
 	}
+	if code != "AAPL" {
+		sumYears(&f)
+	}
+	if code == "HOOD" {
+		f.Quarters, f.Years, f.EPS12 = f.Quarters[len(f.Quarters)-3:], []company.Period{}, nil
+	}
 	f.Filed = last.AddDate(0, 1, 0).Format(time.DateOnly)
 	return f, nil
+}
+
+// sumYears makes a year whose quarters are all there the sum of them, as it is
+// with real companies. That of AAPL stays another one: a fourth quarter that
+// is the rest of its year is then seen.
+func sumYears(f *company.Financials) {
+	for i := range f.Years {
+		y := &f.Years[i]
+		n, revenue, operating, income, cash := 0, 0.0, 0.0, 0.0, 0.0
+		for _, q := range f.Quarters {
+			if q.End[:4] == y.End[:4] {
+				n++
+				revenue, operating, income, cash = revenue+*q.Revenue, operating+*q.Operating, income+*q.Income, cash+*q.Cash
+			}
+		}
+		if n < 4 || *y.Income == 0 {
+			continue
+		}
+		eps := math.Round(*y.EPS*income / *y.Income * 100) / 100
+		y.Revenue, y.Operating, y.Income, y.Cash, y.EPS = &revenue, &operating, &income, &cash, &eps
+	}
 }
 
 // shareOf are the other figures of a statement, as parts of the revenue.
@@ -142,9 +178,10 @@ func (s CompanySource) Statements(ctx context.Context, code string) (company.Sta
 		return to
 	}
 	out := company.Statements{Currency: f.Currency, Years: enter(f.Years), Quarters: enter(f.Quarters)}
-	first := &out.Years["revenue"][1]
-	now := first.V
-	first.V, first.Last, first.LastFiled = math.Round(now*0.9), &now, out.Years["revenue"][2].Filed
+	if years := out.Years["revenue"]; len(years) > 2 {
+		now := years[1].V
+		years[1].V, years[1].Last, years[1].LastFiled = math.Round(now*0.9), &now, years[2].Filed
+	}
 	return out, nil
 }
 

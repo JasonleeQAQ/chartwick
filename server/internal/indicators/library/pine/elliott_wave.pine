@@ -27,6 +27,10 @@ three = strict ? 3 : 1
 var array<int> swX = array.new<int>()
 var array<float> swY = array.new<float>()
 var array<int> swD = array.new<int>()
+type Starts
+    array<int> back // so many swings before the wave's end
+var array<Starts> ofLong = array.new<Starts>() // by swing: where waves 1, 3, 5, A and C that end there may have begun, na until it is asked
+var array<Starts> ofShort = array.new<Starts>() // and waves 2, 4 and B
 addSwing(float y, int d) => // the bar of the swing that lost its place, 0 for none, -1 when nothing changed
     n = array.size(swX)
     int lost = 0
@@ -35,16 +39,22 @@ addSwing(float y, int d) => // the bar of the swing that lost its place, 0 for n
             lost := array.last(swX)
             array.set(swX, n - 1, bar_index - legs)
             array.set(swY, n - 1, y)
+            array.set(ofLong, n - 1, na)
+            array.set(ofShort, n - 1, na)
         else
             lost := -1
     else
         array.push(swX, bar_index - legs)
         array.push(swY, y)
         array.push(swD, d)
+        array.push(ofLong, na)
+        array.push(ofShort, na)
         if n >= 100
             array.shift(swX)
             array.shift(swY)
             array.shift(swD)
+            array.shift(ofLong)
+            array.shift(ofShort)
     lost
 swingHigh = ta.pivothigh(high, legs, legs)
 swingLow = ta.pivotlow(low, legs, legs)
@@ -59,23 +69,32 @@ if not na(swingLow)
     turned := turned or lost >= 0
     moved := math.max(lost, moved)
 
-// Where a wave that ends at swing j may have begun: s is its way, and nothing within goes beyond its ends.
-starts(int j, int s, int least, int most) =>
+// Where a wave that ends at swing j may have begun, the nearest first: s is its way, and nothing within goes beyond its ends.
+find(int j, int s, int least, int most) =>
     out = array.new<int>()
     end = s * array.get(swY, j)
     deepest = 1e300
     i = j - 1
-    while i >= 0 and j - i <= most
+    stop = math.max(j - most, 0)
+    while i >= stop
         y = s * array.get(swY, i)
-        if (j - i) % 2 == 1
-            if y < deepest
-                deepest := y
-                if j - i >= least and array.get(swX, i) >= bar_index - range_
-                    array.push(out, i)
-        else if y > end
+        if y < deepest
+            deepest := y
+            if j - i >= least
+                array.push(out, j - i)
+        if i == 0 or s * array.get(swY, math.max(i - 1, 0)) > end // the swing before went beyond the end
             break
-        i -= 1
+        i -= 2
     out
+longWave(int j, int s) =>
+    if na(array.get(ofLong, j))
+        array.set(ofLong, j, Starts.new(find(j, s, five, 21)))
+    array.get(ofLong, j).back
+shortWave(int j, int s) =>
+    if na(array.get(ofShort, j))
+        array.set(ofShort, j, Starts.new(find(j, s, three, 13)))
+    array.get(ofShort, j).back
+int oldest = 0 // the first swing among the bars searched
 var backs = array.from(0.382, 0.5, 0.618, 0.786) // usual lengths of waves 2 and B, in wave 1 or A
 var shallow = array.from(0.236, 0.382, 0.5, 0.618) // of wave 4, in wave 3
 var thirds = array.from(1.0, 1.618, 2.618, 4.236) // of wave 3, in wave 1
@@ -93,15 +112,27 @@ fourWaves(int e4, int s, float top) =>
     int b2 = na
     int b3 = na
     y4 = s * array.get(swY, e4)
-    for e3 in starts(e4, -s, three, 13)
+    for toE3 in shortWave(e4, -s)
+        e3 = e4 - toE3
+        if e3 < oldest
+            break
         y3 = s * array.get(swY, e3)
         if na(top) or y3 < top
-            for e2 in starts(e3, s, five, 21)
+            for toE2 in longWave(e3, s)
+                e2 = e3 - toE2
+                if e2 < oldest
+                    break
                 y2 = s * array.get(swY, e2)
-                for e1 in starts(e2, -s, three, 13)
+                for toE1 in shortWave(e2, -s)
+                    e1 = e2 - toE1
+                    if e1 < oldest
+                        break
                     y1 = s * array.get(swY, e1)
                     if y1 < y4 and y1 < y3
-                        for e0 in starts(e1, s, five, 21)
+                        for toE0 in longWave(e1, s)
+                            e0 = e1 - toE0
+                            if e0 < oldest
+                                break
                             y0 = s * array.get(swY, e0)
                             w1 = y1 - y0, w3 = y3 - y2
                             if y2 > y0 and (na(top) or w3 >= w1 or w3 >= top - y4)
@@ -115,10 +146,16 @@ twoWaves(int b, int s, float end) =>
     int b0 = na
     int b1 = na
     yb = s * array.get(swY, b)
-    for a in starts(b, -s, three, 13)
+    for toA in shortWave(b, -s)
+        a = b - toA
+        if a < oldest
+            break
         ya = s * array.get(swY, a)
         if na(end) or ya < end
-            for o in starts(a, s, five, 21)
+            for toO in longWave(a, s)
+                o = a - toO
+                if o < oldest
+                    break
                 yo = s * array.get(swY, o)
                 if yb > yo
                     fit = off((ya - yb) / (ya - yo), backs) + (na(end) ? 0 : off((end - yb) / (ya - yo), lasts))
@@ -184,20 +221,28 @@ if turned
             erase(now)
             now := na
     e = array.size(swX) - 1
+    while oldest < e and array.get(swX, oldest) < bar_index - range_
+        oldest += 1
     s = array.last(swD)
     y = s * array.last(swY)
     // A pattern that is complete with the last swing.
     Count done = na
     if impulses
         best = 1e300
-        for e4 in starts(e, s, five, 21)
+        for toE4 in longWave(e, s)
+            e4 = e - toE4
+            if e4 < oldest
+                break
             [fit, e0, e1, e2, e3] = fourWaves(e4, s, y)
             if fit < best
                 best := fit
                 done := make(5, s, array.from(e0, e1, e2, e3, e4, e))
     if na(done) and zigzags
         best = 1e300
-        for b in starts(e, s, five, 21)
+        for toB in longWave(e, s)
+            b = e - toB
+            if b < oldest
+                break
             [fit, o, a] = twoWaves(b, s, y)
             if fit < best
                 best := fit

@@ -36,5 +36,6 @@ describe('formatting', () => {
         { name: 'RSI', visible: false },
       ]),
     ).toBe('ST · VWAP Stdev Ba… · RSI (off)');
+    expect(formatCompactNames([{ name: 'Exponential Moving Average', visible: true }])).toBe('Exponential Moving Average');
   });
 });

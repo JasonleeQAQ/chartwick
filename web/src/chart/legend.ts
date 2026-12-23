@@ -141,7 +141,7 @@ export class Legend {
 
   private symbolMenu(): MenuAbout {
     const { c } = this;
-    return { target: 'legend.symbol', chart: c, pane: MAIN, price: c.data.last?.close, title: shortSymbol(c.symbol) };
+    return { target: 'legend.symbol', chart: c, pane: MAIN, price: c.lastClose, title: shortSymbol(c.symbol) };
   }
 
   private rowMenu(row: LegendRow): MenuAbout {

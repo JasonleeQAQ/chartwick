@@ -2,21 +2,29 @@ import { commands } from '../../core/commands';
 import { t } from '../../core/i18n';
 import { debounce } from '../../core/scheduler';
 import { watchlists } from '../../panels/watchlist/service';
+import { menuTarget } from '../../ui/contextmenu';
 import { h, setText } from '../../ui/dom';
 import { icon } from '../../ui/icons';
 import { commandItem, compactItems, openMenu, type MenuItem } from '../../ui/menu';
 import { openPopover } from '../../ui/popover';
 import { openCandles } from './candle-menu';
-import { sectorName } from './format';
+import { groupName, sectorName } from './format';
+import { INDUSTRIES_ZH } from './industries';
+import { isTableOnly } from './tabs';
 import { colName, market, mt } from './market';
-import { INDICES, isFiltered, NUMBERS, parseNumber, presetIds, RANGES, setIds, shortNumber, withCondition, type Condition, type NumberId } from './model';
-import { recent, screens } from './screens';
+import { INDICES, isFiltered, NUMBERS, parseNumber, presetIds, RANGES, setIds, shortNumber, withCondition, type Condition, type NumberId, type Screen } from './model';
+import { openedAs, recent, screens } from './screens';
 import { screen } from './state';
+import { FUNDAMENTAL_SET_IDS, FUNDAMENTAL_SETS, isFundamental, type FundamentalId } from './fundamental';
+import { fundamentalAbout, familyName, periodChoices, periodName, reportEntries } from './fundamental-view';
 import { isTechnical } from './technical';
 import { conditionText, groupEntries } from './technical-view';
 
 /** Only what is computed from daily bars has them */
-const hasGroups = (): boolean => market.now.numbers.some(isTechnical);
+export const hasGroups = (): boolean => market.now.numbers.some(isTechnical);
+/** Those of the table itself, which have no part of the menu */
+export const isPlain = (id: string): boolean => !isTechnical(id) && !isFundamental(id);
+export const isReportSet = (set: string): boolean => set in FUNDAMENTAL_SETS;
 /** A choice in a menu that stays open */
 const choice = (label: string, checked: () => boolean, run: () => void): MenuItem => ({ label, checked: checked(), keepOpen: true, now: checked, run });
 
@@ -54,6 +62,42 @@ function openIndices(anchor: HTMLElement): void {
   );
 }
 
+function openVenues(anchor: HTMLElement): void {
+  openMenu(
+    anchor,
+    [
+      { label: 'mkt.venue.all', checked: screen.get().venues.length === 0, run: () => screen.set({ venues: [] }) },
+      'separator',
+      ...market.now.venues.map((v) =>
+        choice(`mkt.venue.${v}`, () => screen.get().venues.includes(v), () => {
+          const { venues } = screen.get();
+          screen.set({ venues: market.now.venues.filter((x) => (x === v ? !venues.includes(x) : venues.includes(x))) });
+        }),
+      ),
+    ],
+    { sheet: true, title: t('mkt.venue') },
+  );
+}
+
+function openIndustries(anchor: HTMLElement): void {
+  const { quotes } = market.now;
+  const all = quotes.length > 0 ? quotes.map((id) => ({ id, name: id })) : Object.keys(INDUSTRIES_ZH).map((id) => ({ id, name: groupName({ id }) })).sort((a, b) => a.name.localeCompare(b.name));
+  openMenu(
+    anchor,
+    [
+      { label: mt('mkt.industry.all'), checked: screen.get().industries.length === 0, run: () => screen.set({ industries: [] }) },
+      'separator',
+      ...all.map(({ id, name }) =>
+        choice(name, () => screen.get().industries.includes(id), () => {
+          const { industries } = screen.get();
+          screen.set({ industries: industries.includes(id) ? industries.filter((x) => x !== id) : [...industries, id] });
+        }),
+      ),
+    ],
+    { sheet: true, title: colName('industry') },
+  );
+}
+
 function openLists(anchor: HTMLElement): void {
   const now = screen.get().list;
   const entry = (id: string, name: string): MenuItem => ({ label: name || 'watch.unnamed', checked: id === now, run: () => screen.set({ list: id }) });
@@ -65,13 +109,29 @@ function openLists(anchor: HTMLElement): void {
 }
 
 /** Ready-made choices and two fields for one number. */
-export function openCondition(anchor: HTMLElement, col: NumberId): void {
-  if (NUMBERS[col] === 'candles') return openCandles(anchor, col);
+export function openCondition(anchor: HTMLElement, column: NumberId): void {
+  if (NUMBERS[column] === 'candles') return openCandles(anchor, column);
+  let col = column;
   const now: Condition = screen.get().where.find((w) => w.col === col) ?? { col };
   const put = (c: Condition): void => {
     pop?.close();
-    screen.set(withCondition(screen.get(), c));
+    // Of another period: it takes the place of the one that was opened.
+    const s = screen.get();
+    screen.set(withCondition(c.col === column ? s : { ...s, where: s.where.filter((w) => w.col !== c.col).map((w) => (w.col === column ? c : w)) }, c));
   };
+  const periods = periodChoices(column);
+  const about = h('div', { class: 'mk-hint' }, isFundamental(column) && fundamentalAbout(column));
+  const chips = periods.map(({ period, id }) =>
+    h('button', { type: 'button', class: `btn sm${id === col ? ' primary' : ''}`, 'aria-pressed': String(id === col), data: { period }, on: { click: () => {
+      col = id;
+      setText(about, fundamentalAbout(id));
+      chips.forEach((el) => {
+        const on = el.dataset.period === period;
+        el.classList.toggle('primary', on);
+        el.setAttribute('aria-pressed', String(on));
+      });
+    } } }, periodName(period)),
+  );
   const field = (label: string, v: number | undefined): HTMLInputElement =>
     h('input', { class: 'field', type: 'text', inputMode: 'text', autocomplete: 'off', 'aria-label': t(label), placeholder: t(label), value: v === undefined ? '' : shortNumber(v) });
   const from = field('mkt.from', now.from);
@@ -97,7 +157,9 @@ export function openCondition(anchor: HTMLElement, col: NumberId): void {
         },
       },
     },
-    h('div', { class: 'mk-cond-title' }, colName(col)),
+    h('div', { class: 'mk-cond-title' }, periods.length > 0 ? familyName(col) : colName(col)),
+    chips.length > 1 && h('div', { class: 'mk-choices mk-periods', role: 'group', 'aria-label': t('mkt.period') }, chips),
+    isFundamental(col) && about,
     h(
       'div',
       { class: 'mk-choices' },
@@ -122,12 +184,33 @@ export function openCondition(anchor: HTMLElement, col: NumberId): void {
 export function openAdd(anchor: HTMLElement): void {
   const has = screen.get().where.map((w) => w.col);
   const entry = (col: NumberId): MenuItem => ({ label: colName(col), checked: has.includes(col), run: () => openCondition(anchor, col) });
+  // One entry for all periods: which one is chosen with the range.
+  const figure = (col: FundamentalId): MenuItem => {
+    const all = [col, ...periodChoices(col).map((p) => p.id)];
+    return { label: familyName(col), checked: all.some((c) => has.includes(c)), run: () => openCondition(anchor, all.find((c) => has.includes(c)) ?? col) };
+  };
   openMenu(
     anchor,
-    [...market.now.numbers.filter((c) => !isTechnical(c)).map(entry), ...(hasGroups() ? groupEntries(entry) : [])],
+    [
+      ...(market.now.venues.length > 0 ? [{ label: 'mkt.venue', checked: screen.get().venues.length > 0, run: () => openVenues(anchor) }] : []),
+      ...(market.now.columns.includes('industry') ? [{ label: colName('industry'), checked: screen.get().industries.length > 0, run: () => openIndustries(anchor) }] : []),
+      ...market.now.numbers.filter(isPlain).map(entry),
+      ...(hasGroups() ? [...reportEntries(figure), ...groupEntries(entry)] : []),
+    ],
     { sheet: true, title: t('mkt.condition') },
   );
 }
+
+/** What can be done with the open screen, for the menu of its name; the right click has the same. */
+export const screenCommandIds = (): string[] => [
+  'markets.save',
+  'markets.saveScreen',
+  ...(openedAs().own ? ['markets.copyScreen', 'markets.renameScreen'] : []),
+  'markets.newScreen',
+  ...(screen.canUndo ? ['markets.undo'] : []),
+  ...(screen.canRedo ? ['markets.redo'] : []),
+  'markets.export',
+];
 
 export function openScreens(anchor: HTMLElement): void {
   const own = screens.list();
@@ -135,8 +218,7 @@ export function openScreens(anchor: HTMLElement): void {
   openMenu(
     anchor,
     compactItems([
-      commandItem('markets.newScreen'),
-      commandItem('markets.saveScreen'),
+      ...screenCommandIds().map((id) => commandItem(id)),
       'separator',
       last.length > 0 && { header: 'mkt.screens.recent' },
       ...last.map((x) => commandItem('markets.screen', { arg: x, label: 'preset' in x ? mt(`mkt.preset.${x.preset}`) : x.name, icon: 'clock' })),
@@ -157,13 +239,15 @@ export function openColumns(anchor: HTMLElement): void {
     const arg = { column };
     return commandItem('markets.column', { arg, label: colName(column), icon: undefined, keepOpen: true, now: () => commands.get('markets.column')?.checked?.(arg) }) as MenuItem;
   };
+  const setEntry = (set: string): ReturnType<typeof commandItem> => commandItem('markets.columnSet', { arg: { set }, label: `mkt.set.${set}` });
   openMenu(
     anchor,
     compactItems([
-      ...setIds(market.now).map((set) => commandItem('markets.columnSet', { arg: { set }, label: `mkt.set.${set}` })),
+      ...setIds(market.now).filter((set) => !isReportSet(set)).map(setEntry),
+      hasGroups() && { label: 'mkt.set.reports', submenu: FUNDAMENTAL_SET_IDS.map((set) => setEntry(set) as MenuItem) },
       'separator',
-      ...market.now.columns.filter((c) => !isTechnical(c)).map(entry),
-      ...(hasGroups() ? groupEntries(entry) : []),
+      ...market.now.columns.filter(isPlain).map(entry),
+      ...(hasGroups() ? [...reportEntries(entry), ...groupEntries(entry)] : []),
     ]),
     { sheet: true, title: t('mkt.columns'), align: 'end' },
   );
@@ -172,7 +256,7 @@ export function openColumns(anchor: HTMLElement): void {
 /** Search, conditions as small buttons, and what can be done with the result. */
 export function createBar(): { el: HTMLElement; draw(): void; destroy(): void } {
   const type = debounce((q: string) => screen.set({ q }), 250);
-  const search = h('input', { class: 'field mk-search', type: 'search', placeholder: t('mkt.search'), 'aria-label': t('mkt.search'), autocomplete: 'off', spellcheck: false, on: { input: () => type(search.value) } });
+  const search = h('input', { class: 'field mk-search', type: 'search', placeholder: mt('mkt.search'), 'aria-label': mt('mkt.search'), autocomplete: 'off', spellcheck: false, on: { input: () => type(search.value) } });
   const pill = (name: string, open: (el: HTMLElement) => void): { el: HTMLElement; set(value: string): void } => {
     const text = h('span', { class: 'mk-pill-text' });
     const el: HTMLButtonElement = h('button', { type: 'button', class: 'mk-pill', 'aria-haspopup': 'true', data: { pill: name }, on: { click: () => open(el) } }, text, icon('chevron-down'));
@@ -187,7 +271,9 @@ export function createBar(): { el: HTMLElement; draw(): void; destroy(): void } 
   const sectors = pill('sector', openSectors);
   const index = pill('index', openIndices);
   const list = pill('list', openLists);
-  const saved: HTMLButtonElement = h('button', { type: 'button', class: 'mk-pill', 'aria-haspopup': 'true', data: { pill: 'screens' }, on: { click: () => openScreens(saved) } }, icon('folder'), t('mkt.screens'), icon('chevron-down'));
+  const named = h('span', { class: 'mk-pill-text' });
+  const saved: HTMLButtonElement = h('button', { type: 'button', class: 'mk-pill', 'aria-haspopup': 'true', data: { pill: 'screens' }, on: { click: () => openScreens(saved) } }, icon('folder'), named, icon('chevron-down'));
+  menuTarget(saved, () => ({ target: 'markets.screen', title: named.textContent ?? '' }));
   const add: HTMLButtonElement = h('button', { type: 'button', class: 'mk-pill', 'aria-haspopup': 'true', data: { pill: 'add' }, on: { click: () => openAdd(add) } }, icon('plus'), t('mkt.condition'));
   const where = h('span', { class: 'mk-where' });
   const reset = h('button', { type: 'button', class: 'mk-pill', data: { command: 'markets.reset' }, on: { click: () => commands.run('markets.reset') } }, icon('x'), t('mkt.reset'));
@@ -200,8 +286,20 @@ export function createBar(): { el: HTMLElement; draw(): void; destroy(): void } 
     if (document.activeElement !== search && search.value !== s.q) search.value = s.q;
     sectors.set(s.sectors.length > 2 ? String(s.sectors.length) : s.sectors.map(sectorName).join(', '));
     index.set(s.index.map((i) => t(`mkt.index.${i}`)).join(', '));
+    const as = openedAs();
+    setText(named, as.preset ? mt(`mkt.preset.${as.preset}`) : (as.own?.data.name ?? t('mkt.screens')));
+    saved.classList.toggle('on', as.own !== undefined || as.preset !== undefined);
+    saved.classList.toggle('changed', as.changed);
+    saved.dataset.tip = as.changed ? t('mkt.screen.changed') : t('mkt.screens');
     list.set(s.list ? t(watchlists.get(s.list)?.name || 'watch.unnamed') : '');
+    const words = (name: string, text: string, open: (el: HTMLElement) => void, none: Partial<Screen>): HTMLElement => {
+      const el: HTMLButtonElement = h('button', { type: 'button', class: 'mk-pill-main', on: { click: () => open(el) } }, text);
+      return h('span', { class: 'mk-pill on', data: { cond: name } }, el, h('button', { type: 'button', class: 'mk-pill-x', tip: t('mkt.condition.remove'), on: { click: () => screen.set(none) } }, icon('x')));
+    };
+    const some = (list: string[]): string => (list.length > 2 ? String(list.length) : list.join(', '));
     where.replaceChildren(
+      ...(s.venues.length > 0 ? [words('venue', `${t('mkt.venue')}: ${some(s.venues.map((v) => t(`mkt.venue.${v}`)))}`, openVenues, { venues: [] })] : []),
+      ...(s.industries.length > 0 ? [words('industry', `${colName('industry')}: ${some(s.industries.map((id) => groupName({ id })))}`, openIndustries, { industries: [] })] : []),
       ...s.where.map((w) => {
         const el: HTMLButtonElement = h('button', { type: 'button', class: 'mk-pill-main', on: { click: () => openCondition(el, w.col) } }, `${colName(w.col)} ${conditionText(w)}`);
         return h(
@@ -217,7 +315,7 @@ export function createBar(): { el: HTMLElement; draw(): void; destroy(): void } 
   draw();
   screens.list();
   return {
-    el: h('div', { class: 'mk-bar', role: 'toolbar' }, search, saved, sectors.el, market.now.indices && index.el, market.id !== 'coins' && list.el, where, add, reset, h('span', { class: 'spacer' }), map, cols, file),
+    el: h('div', { class: 'mk-bar', role: 'toolbar' }, search, saved, sectors.el, market.now.indices && index.el, (market.now.indices || market.id === 'funds' || market.id === 'pairs') && list.el, where, add, reset, h('span', { class: 'spacer' }), !isTableOnly(market.id) && map, cols, file),
     draw: () => {
       if (screen.get().q === '' && search.value !== '' && document.activeElement !== search) type.cancel();
       draw();

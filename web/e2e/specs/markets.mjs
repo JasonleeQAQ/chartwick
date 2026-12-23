@@ -63,7 +63,7 @@ const marketChecks = {
   'markets.sort': plain(screenNow, { ...back }),
   'markets.column': plain(screenNow, { ...back }),
   'markets.columnMove': plain(screenNow, { ...back }),
-  'markets.columnSet': plain(screenNow, { ...back }),
+  'markets.columnSet': plain(screenNow, { ...back, radio: true }),
   'markets.condition': { after: async (page) => { await page.waitForSelector('.mk-cond'); await page.keyboard.press('Escape'); await page.waitForSelector('.mk-cond', { state: 'detached' }); } },
   'markets.export': downloads(/^stocks-.*\.csv$/, (file, t) => {
     const lines = file.toString('utf8').trim().split('\r\n');
@@ -91,6 +91,9 @@ export default async function (t) {
 
   await t.step('opens from the top bar, with the largest companies', async () => {
     await page.click('.topbar [data-command="markets.open"]');
+    // The first time it is the start page.
+    t.equal((await page.locator('.mk-top .tab').allTextContents()).filter((x) => x === '' || x.includes('mkt.')), [], 'tabs without a name');
+    await page.click('.mk-top [data-tab="screener"]');
     // The table fills while the page is looked at.
     await until(page, async () => (await (await fetch('/api/markets/stocks?limit=1')).json()).state === 'ok', undefined, { timeout: 40_000 });
     await page.waitForSelector('.mk-notice', { state: 'hidden' });
@@ -308,6 +311,7 @@ export default async function (t) {
     const b = await box();
     await page.mouse.move(b.x + 60, b.y + 80);
     await page.waitForSelector('.heat-card:not([hidden])');
+    await page.waitForSelector('.heat-card .mk-line');
     await t.shot(page, 'heat-card');
     const code = `US:${await page.textContent('.heat-card-code')}`;
     await page.mouse.click(b.x + 60, b.y + 80);
@@ -328,7 +332,7 @@ export default async function (t) {
     t.ok(first !== (await page.textContent('.heat-card-code')), 'arrow keys move on');
   });
   await t.step('every colour, size and palette is drawn', async () => {
-    for (const arg of [{ palette: 'safe' }, { palette: 'mono' }, { palette: 'classic', color: 'relVolume' }, { color: 'fromHigh' }, { color: 'gap' }, { color: 'pct', size: 'equal' }, { size: 'turnover', group: 'none' }, { size: 'cap', group: 'sector', set: '1000' }]) {
+    for (const arg of [{ palette: 'safe' }, { palette: 'mono' }, { palette: 'classic', color: 'relVolume' }, { color: 'fromHigh' }, { color: 'gap' }, { color: 'pct', layout: 'equal' }, { layout: 'area', color: 'perfM' }, { color: 'volatM', size: 'turnoverM' }, { color: 'pct', size: 'cap' }, { size: 'turnover', group: 'none' }, { size: 'cap', group: 'sector', set: '1000' }]) {
       await run(page, 'markets.heat', arg);
       await calmHeat(page);
       await t.shot(page, `heat-${Object.values(arg).join('-')}`);
@@ -340,8 +344,9 @@ export default async function (t) {
     await calmHeat(page);
   });
   await page.evaluate(() => window.__chartwick.workspace.setSymbol('TVC:SPX'));
-  const tile = async () => { const b = await box(); await page.mouse.click(b.x + 60, b.y + 80, { button: 'right' }); await page.waitForSelector('.menu-pop'); };
-  const heading = async () => { const b = await box(); await page.mouse.click(b.x + 30, b.y + 9, { button: 'right' }); await page.waitForSelector('.menu-pop'); };
+  // Back from another page: the picture is drawn when its rows are there.
+  const tile = async () => { await calmHeat(page); const b = await box(); await page.mouse.click(b.x + 60, b.y + 80, { button: 'right' }); await page.waitForSelector('.menu-pop'); };
+  const heading = async () => { await calmHeat(page); const b = await box(); await page.mouse.click(b.x + 30, b.y + 9, { button: 'right' }); await page.waitForSelector('.menu-pop'); };
   await t.step('a picture of the menu', async () => { await tile(); await t.shot(page, 'menu-tile'); await closeMenus(page); });
   await every('markets.stock, heatmap', page, tile);
   await every('markets.heat', page, heading);
@@ -367,7 +372,7 @@ export default async function (t) {
     const b = await zh.locator(selector).first().boundingBox();
     await longPress(zh, { x: b.x + Math.min(40, b.width / 2), y: b.y + b.height / 2 });
   };
-  const untranslated = async (open) => (await readMenu(zh, open)).map((x) => x.label).filter((x) => !/[\u4e00-\u9fff]/.test(x) && !/^[A-Z0-9:._ ()+×%-]+$/.test(x) && !/^(Watchlist|Second list)/.test(x));
+  const untranslated = async (open) => (await readMenu(zh, open)).map((x) => x.label).filter((x) => !/[\u4e00-\u9fff]/.test(x) && !/^[A-Z0-9:._/ ()+×%-]+$/.test(x) && !/^(Watchlist|Second list)/.test(x));
   await t.step('on a phone, in Chinese', async () => {
     await run(zh, 'markets.screener');
     await calm(zh);
@@ -390,6 +395,19 @@ export default async function (t) {
     await zh.touchscreen.tap(b.x + 50, b.y + 60);
     await zh.waitForSelector('.heat-card.pinned');
     await t.shot(zh, 'phone-card');
+    const card = () => zh.locator('.heat-card').evaluate((el) => (el.hidden ? '' : el.querySelector('.heat-card-code').textContent));
+    const held = await card();
+    // What a browser makes of a tap, or a mouse on its way to the button
+    await zh.locator('.heat-canvas').evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      el.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', clientX: r.left + 200, clientY: r.top + 40 }));
+      el.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }));
+    });
+    t.equal(await card(), held, 'the card stays');
+    await zh.touchscreen.tap(b.x + 50, b.y + 60);
+    await zh.waitForFunction(() => document.querySelector('.heat-card').hidden);
+    await zh.touchscreen.tap(b.x + 50, b.y + 60);
+    await zh.waitForSelector('.heat-card.pinned');
     await zh.tap('.heat-card .btn');
     await zh.waitForFunction(() => !document.querySelector('.mk-page'));
     await run(zh, 'markets.screener');
@@ -402,7 +420,7 @@ export default async function (t) {
   await every('markets.header, long press', zh, finger('.mk-head [data-col="pct"]'), {}, (x) => /^markets\.(sort|column|columnMove|columnSet|condition)$/.test(x.id) && !/技术指标|均线和通道|表现和波动/.test(x.parent ?? ''));
   await run(zh, 'markets.heatmap');
   await calmHeat(zh);
-  await every('markets.stock, long press on a tile', zh, async () => { const b = await zh.locator('.heat-canvas').boundingBox(); await longPress(zh, { x: b.x + 50, y: b.y + 60 }); }, {
+  await every('markets.stock, long press on a tile', zh, async () => { await calmHeat(zh); const b = await zh.locator('.heat-canvas').boundingBox(); await longPress(zh, { x: b.x + 50, y: b.y + 60 }); }, {
     'markets.heatCopy': { after: (p) => p.waitForSelector('.toast') },
   });
 

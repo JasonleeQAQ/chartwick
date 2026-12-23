@@ -76,7 +76,7 @@ export default async function (t) {
     'markets.sort': plain(prefs, back),
     'markets.column': plain(prefs, back),
     'markets.columnMove': plain(prefs, back),
-    'markets.columnSet': plain(prefs, back),
+    'markets.columnSet': plain(prefs, { ...back, radio: true }),
     'markets.heat': plain(prefs, back),
     'markets.condition': { after: async (p) => { await p.waitForSelector('.mk-cond'); await p.keyboard.press('Escape'); await p.waitForSelector('.mk-cond', { state: 'detached' }); } },
     'markets.export': downloads(/^(crypto|etfs)-.*\.csv$/, (file, tt) => {
@@ -100,6 +100,8 @@ export default async function (t) {
   await t.step('movers of the stocks', async () => {
     await run(page, 'markets.movers');
     await filled(page, 'stocks?limit=1');
+    // Two of the lists need the daily bars of all stocks.
+    await until(page, async () => { const r = await (await fetch('/api/markets/stocks?limit=1&cols=rsi')).json(); return r.technical.stocks > 1000 && !r.technical.left; }, undefined, { timeout: 240_000 });
     await page.click('.mk-top [data-tip="Load again"]');
     await calmMovers(page);
     const want = await api(page, 'lists?market=stocks&n=10');
@@ -133,6 +135,37 @@ export default async function (t) {
     await run(page, 'markets.view', { tab: 'movers' });
     await calmMovers(page);
   });
+
+  await t.step('movers of one exchange, industries, and what of them the screener shows', async () => {
+    await page.click('[data-pill="venue"]');
+    await page.click('.menu-item:has(.menu-label:text-is("NYSE"))');
+    const want = await api(page, 'lists?market=stocks&n=10&venue=NYSE&by=industry');
+    await page.waitForFunction((s) => document.querySelector('[data-list="gainers"] .mv-row')?.dataset.symbol === s, want.tops[0].rows[0].symbol);
+    t.ok(want.tops.some((x) => x.id === 'overbought' && x.rows.length > 0), 'overbought ones');
+    t.ok(await page.locator('[data-list="overbought"] .mv-row').count() > 0, 'are shown');
+    await page.click('.mv-groups [data-by="industry"]');
+    await page.waitForFunction((n) => document.querySelectorAll('[data-group]').length === n, want.groups.length);
+    await page.locator('.mv-groups-head').scrollIntoViewIfNeeded();
+    await t.shot(page, 'industries');
+    const one = want.groups.find((g) => g.id.includes(',')) ?? want.groups[1];
+    await page.click(`[data-group="${one.id}"]`);
+    await calm(page);
+    await page.waitForFunction((n) => document.querySelector('.mk-count').textContent.startsWith(`${n} `), one.count);
+    t.equal(await page.locator('[data-cond]').evaluateAll((els) => els.map((e) => e.dataset.cond)), ['venue', 'industry'], 'both conditions');
+    await t.shot(page, 'industry-screener');
+    await page.click('[data-cond="industry"] .mk-pill-main');
+    await page.waitForSelector('.menu-item:has-text("Copper")');
+    await t.shot(page, 'menu-industries');
+    await closeMenus(page);
+    await page.click('[data-cond="industry"] .mk-pill-x');
+    await page.waitForSelector('[data-cond="industry"]', { state: 'detached' });
+    await run(page, 'markets.view', { tab: 'movers' });
+    await calmMovers(page);
+  });
+  home = { market: 'stocks', tab: 'movers' };
+  await every('markets.group, an industry', page, right('[data-group]'));
+  await reset(page);
+  await calmMovers(page);
 
   await t.step('a click shows a stock beside the page, a double click opens it; a sector opens in the screener', async () => {
     const row = page.locator('[data-list="gainers"] .mv-row').nth(2);
@@ -251,7 +284,7 @@ export default async function (t) {
     await run(page, 'markets.heatmap');
     await calmHeat(page);
     await t.shot(page, 'coins-heatmap');
-    for (const arg of [{ set: 'noBitcoin' }, { set: 'noStable', color: 'pct7d' }, { set: '300', color: 'pct1y', group: 'sector' }, { set: 'all', size: 'equal', color: 'fromTop', group: 'none' }]) {
+    for (const arg of [{ set: 'noBitcoin' }, { set: 'noStable', color: 'pct7d' }, { set: '300', color: 'pct1y', group: 'sector' }, { set: 'defi', color: 'pct', group: 'none' }, { set: 'all', layout: 'equal', color: 'fromTop' }]) {
       await run(page, 'markets.heat', arg);
       await calmHeat(page);
       await t.shot(page, `coins-heat-${Object.values(arg).join('-')}`);
@@ -264,6 +297,11 @@ export default async function (t) {
   await run(page, 'markets.movers');
   await calmMovers(page);
   await t.shot(page, 'coins-movers');
+  await t.step('new coins', async () => {
+    const want = (await api(page, 'lists?market=coins&n=10&f=cap:100000000:')).tops.find((x) => x.id === 'newest');
+    t.equal(await page.locator('[data-list="newest"] .mv-row').evaluateAll((els) => els.map((e) => e.dataset.symbol)), want.rows.map((r) => r.symbol), 'as the server has them');
+    t.ok(want.rows.length > 0 && want.rows.every((r, i, all) => r.age < 90 && (i === 0 || r.age >= all[i - 1].age)), 'the newest first');
+  });
 
   await t.step('a source that refuses is named, and what was read before stays', async () => {
     const soon = Math.floor(Date.now() / 1000) + 3600;
@@ -302,7 +340,7 @@ export default async function (t) {
     const b = await el.boundingBox();
     await longPress(zh, { x: b.x + Math.min(40, b.width / 2), y: b.y + b.height / 2 });
   };
-  const untranslated = async (open) => (await readMenu(zh, open)).map((x) => x.label).filter((x) => !/[\u4e00-\u9fff]/.test(x) && !/^[A-Z0-9:._ ()+×%-]+$/.test(x) && !/^(Watchlist|Second list)/.test(x));
+  const untranslated = async (open) => (await readMenu(zh, open)).map((x) => x.label).filter((x) => !/[\u4e00-\u9fff]/.test(x) && !/^[A-Z0-9:._/ ()+×%-]+$/.test(x) && !/^(Watchlist|Second list)/.test(x));
   const fits = () => zh.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
   await t.step('on a phone, in Chinese', async () => {
     await run(zh, 'markets.movers');

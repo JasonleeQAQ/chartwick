@@ -1,7 +1,6 @@
-import { t } from '../../core/i18n';
-import { h, setText } from '../../ui/dom';
+import { h, setText, setTip } from '../../ui/dom';
 import type { ChartController } from '../controller';
-import { openConvertMenu, priceUnit } from '../convert/commands';
+import { openConvertMenu, priceUnit, unitTip } from '../convert/commands';
 import { MAIN } from '../panes';
 import type { ChartPlugin } from '../plugins';
 
@@ -10,7 +9,8 @@ export class CurrencyPlugin implements ChartPlugin {
   readonly id = 'currency';
 
   attach(c: ChartController): () => void {
-    const el: HTMLButtonElement = h('button', { type: 'button', class: 'currency-label', on: { click: () => openConvertMenu(c, el) } });
+    // Over the chart: the chart takes no press while the bars of another symbol are still there, and a tool takes every one.
+    const el: HTMLButtonElement = h('button', { type: 'button', class: 'currency-label', data: { overChart: '' }, on: { click: () => openConvertMenu(c, el) } });
     c.root.append(el);
     const draw = (): void => {
       const { currency, side } = c.settings.get().scales;
@@ -22,10 +22,14 @@ export class CurrencyPlugin implements ChartPlugin {
       el.dataset.show = currency;
       el.disabled = !choice;
       setText(el, text);
-      el.setAttribute('aria-label', choice ? t('convert.label', { unit: text }) : text);
+      const tip = unitTip(c);
+      setTip(el, tip);
+      el.setAttribute('aria-label', tip);
       if (!r) return;
-      const width = side === 'right' ? c.root.clientWidth - r.left - r.width : r.left;
-      Object.assign(el.style, { left: side === 'right' ? `${r.left + r.width + 1}px` : '0', width: `${Math.max(0, width - 1)}px` });
+      // Beside it stand further axes, each in a unit of its own.
+      const more = c.scales.widthOfFurther[side];
+      const width = (side === 'right' ? c.root.clientWidth - r.left - r.width : r.left) - (more && more + 1);
+      Object.assign(el.style, { left: side === 'right' ? `${r.left + r.width + 1}px` : `${more}px`, width: `${Math.max(0, width - 1)}px` });
     };
     const off = (['info', 'panes', 'settings', 'symbol', 'bars'] as const).map((k) => c.events.on(k, draw));
     draw();

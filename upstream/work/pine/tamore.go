@@ -47,29 +47,77 @@ func centerOfGravity(w []float64, _ float64) float64 {
 	return -num / sum
 }
 
-// rankCorrelation is Spearman's between the values and their order in
-// time, times 100: 1 - 6 Σd² / (n (n² - 1)), d how far a value's rank is
-// from its place. Equal values share the mean of their ranks.
-func rankCorrelation(w []float64, _ float64) float64 {
-	n := float64(len(w))
-	if n < 2 {
-		return nan
+// rci is Spearman's rank correlation between the last values and their
+// order in time, times 100: 1 - 6 Σd² / (n (n² - 1)), d how far a value's
+// rank is from its place. Equal values share the mean of their ranks.
+//
+// Σd² = Σrank² + Σplace² - 2 Σrank·place needs no ranks. Without equal values
+// both squares sum to n (n+1) (2n+1) / 6, each group of t equal ones taking
+// (t³ - t) / 12 from the first; and rank·place sums to n (n+1)² / 4 and half
+// of what the pairs give, a pair being as far apart as it is, for it when the
+// later value is the greater and against it when it is the less.
+//
+// A window that moves by a bar loses the pairs of its oldest value and gains
+// those of the new one: they are kept from bar to bar, as whole numbers, and
+// so exactly.
+func (c *compiler) rci(a []cx, x *callX) (cx, error) {
+	params := []string{"source", "length"}
+	if err := need(x, a, params, params...); err != nil {
+		return cx{}, err
 	}
-	d2 := 0.0
-	for i, v := range w {
-		less, same := 0, 0
-		for _, u := range w {
-			if u < v {
-				less++
-			} else if u == v {
-				same++
+	src, bars, b := c.operand(a[0]), c.span(a[1]), c.slot(seriesBuffer, false)
+	// What the pairs gave on the bar before, a third of t³ - t of the groups,
+	// and of how many values they are.
+	pairsOf, tiesOf, countOf := c.previousSlot(), c.previousSlot(), c.previousSlot()
+	return numX(func(m *Machine) float64 {
+		v := src.get(m)
+		m.buf[b][m.i] = v
+		n := bars.get(m)
+		w := win(m, b, n)
+		if w == nil || n < 2 || v != v {
+			return nan
+		}
+		pairs, ties := 0, 0
+		if m.i >= n && m.history(countOf, 1) == float64(n) {
+			pairs, ties = int(m.history(pairsOf, 1)), int(m.history(tiesOf, 1))
+			gone := m.buf[b][m.i-n]
+			apart, same := rankPairs(w[:n-1], gone, 1, 1)
+			pairs, ties = pairs+apart, ties-same*(same+1)
+			apart, same = rankPairs(w[:n-1], v, n-1, -1)
+			pairs, ties = pairs+apart, ties+same*(same+1)
+		} else if anyNaN(w) {
+			return nan
+		} else {
+			for j, v := range w {
+				apart, same := rankPairs(w[:j], v, j, -1)
+				pairs, ties = pairs+apart, ties+same*(same+1)
 			}
 		}
-		rank := float64(less) + float64(same+1)/2
-		d := rank - float64(i+1)
-		d2 += d * d
+		m.regs[pairsOf], m.regs[tiesOf], m.regs[countOf] = float64(pairs), float64(ties), float64(n)
+		full := n * (n*n - 1)
+		d2 := float64(2*full/3-ties-4*pairs) / 4
+		return 100 * (1 - 6*d2/float64(full))
+	}), nil
+}
+
+// rankPairs is what v gives with each of w, the first of which is far bars
+// from it and each next one step more: that many for each less than v,
+// against it for each greater. And how many are v's equals.
+func rankPairs(w []float64, v float64, far, step int) (sum, same int) {
+	differ := 0
+	for _, u := range w {
+		less, greater := 0, 0 // no jumps: there is no guessing these
+		if u < v {
+			less = 1
+		}
+		if u > v {
+			greater = 1
+		}
+		sum += (less - greater) * far
+		differ += less + greater
+		far += step
 	}
-	return 100 * (1 - 6*d2/(n*(n*n-1)))
+	return sum, len(w) - differ
 }
 
 type barView = market.Bar
@@ -196,7 +244,7 @@ func compilePivotLevels(c *compiler, a []cx, x *callX) (cx, error) {
 func init() {
 	src := []string{"source", "length"}
 	builtinFuncs["ta.cog"] = windowed(src, centerOfGravity)
-	builtinFuncs["ta.rci"] = windowed(src, rankCorrelation)
+	builtinFuncs["ta.rci"] = &bfn{params: src, compile: (*compiler).rci}
 	builtinFuncs["ta.mode"] = windowed(src, func(w []float64, _ float64) float64 { return modeOf(w) })
 	builtinFuncs["ta.percentile_linear_interpolation"] = windowed([]string{"source", "length", "percentage"}, percentile)
 	builtinFuncs["ta.percentile_nearest_rank"] = windowed([]string{"source", "length", "percentage"}, nearestRank)

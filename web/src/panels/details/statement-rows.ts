@@ -3,7 +3,7 @@ import { figureOf, type FigureKind } from '../../indicators/figures';
 import type { Statements } from './api';
 import type { Sheet } from './settings';
 
-export type Page = Exclude<Sheet, 'overview' | 'filings'>;
+export type Page = Exclude<Sheet, 'overview' | 'segments' | 'filings'>;
 
 /** The rows of each page; those in a list below another are its parts. */
 const PAGES: Record<Page, ReadonlyArray<string | readonly [string, ...string[]]>> = {
@@ -20,8 +20,9 @@ const PAGES: Record<Page, ReadonlyArray<string | readonly [string, ...string[]]>
     ['CASH_F_FINANCING_ACTIVITIES', 'TOTAL_CASH_DIVIDENDS_PAID', 'PURCHASE_OF_STOCK'], 'FREE_CASH_FLOW',
   ],
   ratios: [
-    'GROSS_MARGIN', 'OPERATING_MARGIN', 'EBITDA_MARGIN', 'NET_MARGIN', 'FREE_CASH_FLOW_MARGIN', 'RETURN_ON_EQUITY', 'RETURN_ON_ASSETS', 'REVENUE_ONE_YEAR_GROWTH', 'EARNINGS_PER_SHARE_DILUTED_ONE_YEAR_GROWTH',
-    'CURRENT_RATIO', 'QUICK_RATIO', 'DEBT_TO_EQUITY', 'DEBT_TO_ASSET', 'DEBT_TO_EBITDA', 'INTERST_COVER',
+    'GROSS_MARGIN', 'OPERATING_MARGIN', 'EBITDA_MARGIN', 'NET_MARGIN', 'FREE_CASH_FLOW_MARGIN', 'RETURN_ON_EQUITY', 'RETURN_ON_ASSETS', 'RETURN_ON_INVESTED_CAPITAL',
+    'REVENUE_ONE_YEAR_GROWTH', 'EBITDA_ONE_YEAR_GROWTH', 'NET_INCOME_ONE_YEAR_GROWTH', 'EARNINGS_PER_SHARE_DILUTED_ONE_YEAR_GROWTH', 'FREE_CASH_FLOW_ONE_YEAR_GROWTH',
+    'CURRENT_RATIO', 'QUICK_RATIO', 'DEBT_TO_EQUITY', 'DEBT_TO_ASSET', 'DEBT_TO_EBITDA', 'INTERST_COVER', 'DIVIDEND_PAYOUT_RATIO',
   ],
 };
 /** What a company has not told of in so many of the newest periods is left out. */

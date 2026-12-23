@@ -33,12 +33,21 @@ export function createTabs(opts: {
   let active = opts.active;
   const btns = new Map<string, HTMLButtonElement>();
 
+  /** On a phone there may be more of them than the screen is wide. */
+  const inView = (): void => {
+    const b = btns.get(active);
+    if (!b || el.scrollWidth <= el.clientWidth) return;
+    const [all, one] = [el.getBoundingClientRect(), b.getBoundingClientRect()];
+    if (one.left < all.left) el.scrollLeft -= all.left - one.left + 16;
+    else if (one.right > all.right) el.scrollLeft += one.right - all.right + 16;
+  };
   const sync = (): void => {
     for (const [id, b] of btns) {
       b.classList.toggle('active', id === active);
       b.setAttribute('aria-selected', String(id === active));
       b.tabIndex = id === active ? 0 : -1;
     }
+    if (!opts.vertical) requestAnimationFrame(inView);
   };
   const pick = (id: string): void => {
     active = id;

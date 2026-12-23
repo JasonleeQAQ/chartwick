@@ -38,7 +38,7 @@ function strategyMenu(x: MenuContext): MenuSection[] {
       order: 20,
       items: [cmd('strategy.settings', a), cmd('strategy.showProperties', a), cmd('strategy.optimize', a), { label: 'strategy.range', icon: 'calendar', submenu: RANGE_IDS.map((range) => cmd('strategy.range', { range }, { label: `strategy.range.${range}` })) }],
     },
-    { id: 'export', order: 30, items: [cmd('strategy.export', a), cmd('strategy.exportTrades', a)] },
+    { id: 'export', order: 30, items: [cmd('strategy.exportWorkbook', a), cmd('strategy.export', a), cmd('strategy.exportTrades', a)] },
     {
       id: 'strategies',
       order: 40,
@@ -115,7 +115,7 @@ function chartMenu(x: MenuContext): MenuSection[] {
     { id: 'unit', order: 20, items: equity ? both('unit', ['money', 'percent']) : [] },
     { id: 'axis', order: 30, items: equity ? both('axis', ['time', 'trade']) : [] },
     { id: 'image', order: 40, items: [cmd('strategy.image.copy', { image }), cmd('strategy.image.save', { image })] },
-    { id: 'export', order: 50, items: [cmd('strategy.export'), cmd('strategy.exportTrades')] },
+    { id: 'export', order: 50, items: [cmd('strategy.exportWorkbook'), cmd('strategy.export'), cmd('strategy.exportTrades')] },
   ];
 }
 
@@ -136,7 +136,7 @@ export function registerStrategyMenus(): () => void {
       const there = tester.subject() !== null;
       return [
         { id: 'strategy', order: 20, items: there ? [cmd('strategy.settings'), cmd('strategy.showProperties')] : [] },
-        { id: 'export', order: 30, items: there ? [cmd('strategy.export'), cmd('strategy.exportTrades')] : [] },
+        { id: 'export', order: 30, items: there ? [cmd('strategy.exportWorkbook'), cmd('strategy.export'), cmd('strategy.exportTrades')] : [] },
         { id: 'add', order: 40, items: [cmd('strategy.add')] },
       ];
     }),

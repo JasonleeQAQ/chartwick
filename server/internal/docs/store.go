@@ -40,6 +40,8 @@ var Kinds = map[string]Limit{
 	"note":               {64 << 10, 2000},
 	"screener":           {64 << 10, 200},
 	"misc":               {256 << 10, 200},
+	// The transactions of a portfolio, 10,000 at most.
+	"portfolio": {2_000_000 - Envelope, 100},
 }
 
 // DefaultMaxTotal caps all documents together.

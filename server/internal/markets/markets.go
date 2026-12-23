@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"candle/market"
+
+	"chartwick/internal/provider"
 )
 
 const (
@@ -39,6 +41,8 @@ const (
 type Quote struct {
 	market.StockQuote
 	Got int64 // Unix ms
+	// ExtBase is the regular price that was read together with ExtPrice.
+	ExtBase float64 `json:",omitempty"`
 }
 
 // Config configures a Store.
@@ -59,6 +63,11 @@ type Config struct {
 	// source that is neither the filings nor the quotes, and how many of the
 	// four are known; false when it does not answer. May be nil.
 	Reported func(ctx context.Context, symbol string) (sum float64, quarters int, ok bool)
+	// Reports are for the columns of what the companies report and pay; nil for
+	// a table without them.
+	Reports Reports
+	// Index has the days of the S&P 500 that are over, for beta. May be nil.
+	Index func(ctx context.Context) ([]provider.Bar, error)
 	// Pause is the time between two requests to a source, below 0 for none.
 	Pause time.Duration
 }
@@ -76,6 +85,7 @@ type Store struct {
 
 	perShare func(context.Context, string) (PerShare, bool)
 	reported func(context.Context, string) (float64, int, bool)
+	index    func(context.Context) ([]provider.Bar, error)
 
 	ctx  context.Context
 	stop context.CancelFunc
@@ -95,16 +105,18 @@ type Store struct {
 	filing   bool // the earnings and the numbers of shares are being read
 	counting bool // the second numbers of shares are
 
-	days *daily // nil when the source has none
+	days   *daily  // nil when the source has none
+	papers *papers // nil without Reports
 }
 
 // kept is what is on disk.
 type kept struct {
 	Quotes   map[string]Quote    `json:"quotes"`
-	Ranked   []string            `json:"ranked"`  // the table, the largest first
-	RankAt   int64               `json:"rankAt"`  // Unix ms, when all that are listed were last compared
-	SweptTo  int                 `json:"sweptTo"` // how many of them a comparison that did not end has read
-	Round    int64               `json:"round"`   // Unix ms, when the prices were last read from end to end
+	Ranked   []string            `json:"ranked"`             // the table, the largest first
+	RankAt   int64               `json:"rankAt"`             // Unix ms, when all that are listed were last compared
+	SweptTo  int                 `json:"sweptTo"`            // how many of them a comparison that did not end has read
+	Round    int64               `json:"round"`              // Unix ms, when the prices were last read from end to end
+	ExtRound int64               `json:"extRound,omitempty"` // the same of those outside the regular hours
 	Earned   map[int]Earned      `json:"earned"`
 	FiledAt  int64               `json:"earnedAt"` // Unix ms; filedAt was that of the net income alone
 	Shown    map[string]PerShare `json:"shown,omitempty"`
@@ -150,11 +162,12 @@ func Open(c Config) (*Store, error) {
 	ctx, stop := context.WithCancel(context.Background())
 	s := &Store{
 		src: c.Source, twin: c.Stocks, turn: turn, name: name, dir: c.Dir, now: c.Now, watch: c.Watchlist, pause: max(c.Pause, 0),
-		perShare: c.PerShare, reported: c.Reported,
+		perShare: c.PerShare, reported: c.Reported, index: c.Index,
 		ctx: ctx, stop: stop, kept: k, extra: map[string]Quote{}, step: make(chan struct{}), asking: make(chan struct{}, 1),
 	}
+	s.openDays(c.Source)
 	if s.twin == nil {
-		s.openDays(c.Source)
+		s.openSheets(c.Reports)
 	}
 	return s, nil
 }
@@ -208,13 +221,22 @@ func (s *Store) failed(what string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	o := s.kept.Down[what]
-	wait := min(rest<<min(o.Times, 8), restMost)
-	if none := new(url.Error); errors.As(err, &none) { // nobody refused: the way there failed
-		wait = min(retry<<min(o.Times, 8), rest)
-	}
+	wait := waitAfter(err, o.Times)
 	s.kept.Down[what] = Outage{Until: s.now().Add(wait).UnixMilli(), Times: o.Times + 1}
 	log.Printf("markets %s err=%v next=%s", what, err, wait)
 }
+
+// waitAfter is restAfter, but short when nobody refused: the way there failed.
+func waitAfter(err error, times int) time.Duration {
+	if none := new(url.Error); errors.As(err, &none) {
+		return min(retry<<min(max(times, 0), 8), rest)
+	}
+	return restAfter(times)
+}
+
+// restAfter is how long a source is left alone that has refused so many times
+// before. The number may come from a file: nothing below 0 is shifted by.
+func restAfter(times int) time.Duration { return min(rest<<min(max(times, 0), 8), restMost) }
 
 func (s *Store) works(what string) {
 	if s.twin != nil {
@@ -233,14 +255,18 @@ func (s *Store) told() {
 }
 
 // look starts a run when the table is old: someone wants to see it.
-func (s *Store) look() {
+func (s *Store) look() { s.lookFor(false) }
+
+// lookFor is look, with ext for the prices outside the regular hours too.
+func (s *Store) lookFor(ext bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
 	due := !fresh(s.kept.Round, now, openAge) || now.UnixMilli()-s.kept.RankAt > rankAge.Milliseconds()
-	if !s.busy && due && !s.down(quotesDown, now) && (s.listed != nil || !s.down(listDown, now)) && s.ctx.Err() == nil {
+	ext = ext && !due && s.kept.extDue(now)
+	if !s.busy && (due || ext) && !s.down(quotesDown, now) && (s.listed != nil || !s.down(listDown, now)) && s.ctx.Err() == nil {
 		s.busy = true
-		s.wg.Go(s.run)
+		s.wg.Go(func() { s.run(ext) })
 	}
 	if s.twin == nil {
 		s.file(now)
@@ -296,8 +322,8 @@ func (s *Store) readFilings(earnings, shares bool) error {
 	return nil
 }
 
-func (s *Store) run() {
-	err := s.refresh()
+func (s *Store) run(ext bool) {
+	err := s.refresh(ext)
 	if err != nil && !errors.Is(err, errResting) && !s.listFails() {
 		s.failed(quotesDown, err)
 	}
@@ -315,7 +341,9 @@ func (s *Store) listFails() bool {
 	return s.listed == nil
 }
 
-func (s *Store) refresh() error {
+// refresh reads the table's quotes, with ext only what they say of the hours
+// outside the regular ones.
+func (s *Store) refresh(ext bool) error {
 	if s.resting() {
 		return errResting
 	}
@@ -323,7 +351,7 @@ func (s *Store) refresh() error {
 		return err
 	}
 	s.mu.Lock()
-	compare := s.now().UnixMilli()-s.kept.RankAt > rankAge.Milliseconds()
+	compare := !ext && s.now().UnixMilli()-s.kept.RankAt > rankAge.Milliseconds()
 	symbols, from := s.wanted(s.kept.Ranked), 0
 	if compare {
 		symbols, from = s.wanted(s.order), s.kept.SweptTo
@@ -338,9 +366,12 @@ func (s *Store) refresh() error {
 		if err != nil {
 			return err
 		}
-		s.works(quotesDown)
 		s.mu.Lock()
-		s.take(got)
+		if ext {
+			s.takeExt(got)
+		} else {
+			s.take(got)
+		}
 		if compare {
 			s.kept.SweptTo = i + market.StockBatch
 			s.rank()
@@ -348,10 +379,15 @@ func (s *Store) refresh() error {
 		s.told()
 		s.mu.Unlock()
 	}
+	s.works(quotesDown) // not before: a source may answer once and refuse the next
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if compare {
 		s.kept.RankAt, s.kept.SweptTo = began, 0
+	}
+	s.kept.ExtRound = began
+	if ext {
+		return nil
 	}
 	s.kept.Round = began
 	s.drop()
@@ -466,7 +502,7 @@ func (s *Store) wanted(list []string) []string {
 func (s *Store) take(got []market.StockQuote) {
 	now := s.now().UnixMilli()
 	for _, q := range got {
-		s.kept.Quotes[q.Symbol] = Quote{StockQuote: q, Got: now}
+		s.kept.Quotes[q.Symbol] = Quote{StockQuote: q, Got: now, ExtBase: q.Price}
 	}
 }
 

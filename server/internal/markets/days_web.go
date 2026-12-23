@@ -23,6 +23,9 @@ type DaySource interface {
 	// taken out in proportion. The last may be of a session that still runs.
 	// The error is ErrNoDays when the source does not have the stock.
 	Days(ctx context.Context, stock Listed) ([]DayBar, error)
+	// Elsewhere are the days of a stock that Days does not have, from where the
+	// charts get them: more requests, and volumes as they were before a split.
+	Elsewhere(ctx context.Context, stock Listed) ([]DayBar, error)
 	// Others is what the charts had from the same source.
 	Others() provider.HostUse
 }
@@ -83,6 +86,39 @@ func (w *Web) Days(ctx context.Context, stock Listed) ([]DayBar, error) {
 		return nil, err
 	}
 	return parseDays(body, key)
+}
+
+// Elsewhere asks Sina, which has the days of a stock under one name whatever
+// exchange it is on.
+func (w *Web) Elsewhere(ctx context.Context, stock Listed) ([]DayBar, error) {
+	bars, err := w.backup.Klines(ctx, stock.Symbol, "1d", 0, DaysKept)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]DayBar, 0, len(bars))
+	for _, b := range bars {
+		d := DayBar{Day: newYorkDay(b.T), O: float32(b.O), H: float32(b.H), L: float32(b.L), C: float32(b.C), V: float32(b.V)}
+		if n := len(out); d.whole() && (n == 0 || d.Day > out[n-1].Day) {
+			out = append(out, d)
+		}
+	}
+	if out = sinceBreak(out); len(out) < 2 {
+		return nil, ErrNoDays
+	}
+	return out, nil
+}
+
+// sinceBreak are the days since the last long rest, or since prices last began
+// a day at a third less or half as much again: Sina does not take the worth of
+// a company that was split off out of the prices before, and figures over such
+// a step would say that the stock fell. After a crash they are only missing.
+func sinceBreak(days []DayBar) []DayBar {
+	for i := len(days) - 1; i > 0; i-- {
+		if by := days[i].O / days[i-1].C; by < 1/1.5 || by > 1.5 || days[i].Day-days[i-1].Day > longestRest {
+			return days[i:]
+		}
+	}
+	return days
 }
 
 func parseDays(body []byte, key string) ([]DayBar, error) {

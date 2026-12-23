@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
 	"net/url"
@@ -10,6 +11,7 @@ import (
 
 	"chartwick/internal/calendar"
 	"chartwick/internal/markets"
+	"chartwick/internal/yields"
 )
 
 func init() { register((*Server).routesCalendar) }
@@ -21,6 +23,7 @@ func (s *Server) routesCalendar() {
 	s.handle("GET /api/calendar/companies", s.handleCompanies)
 	s.handle("GET /api/yields", s.handleYields)
 	s.handle("GET /api/yields/spread", s.handleSpread)
+	s.handle("GET /api/yields/countries", s.handleYieldCountries)
 }
 
 // answerIf is JSON that is not kept, or 404 without the store that has it.
@@ -90,7 +93,7 @@ func (s *Server) handleDividends(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answerIf(w, r, s.deps.Calendar != nil, func() any {
-		all := s.deps.Calendar.Dividends(r.Context())
+		all := s.deps.Calendar.Dividends(r.Context(), from)
 		out := struct {
 			calendar.State
 			List []dividendRow `json:"list"`
@@ -144,6 +147,20 @@ func isDay(s string) bool {
 
 const mostDates = 5
 
+// yieldsOf is the store of the country in the query, that of the United States
+// without one. It is nil after an error was written.
+func (s *Server) yieldsOf(w http.ResponseWriter, r *http.Request) *yields.Store {
+	if s.deps.Yields == nil {
+		writeError(w, http.StatusNotFound, "not found")
+		return nil
+	}
+	of := s.deps.Yields.Of(cmp.Or(r.URL.Query().Get("country"), "US"))
+	if of == nil {
+		writeError(w, http.StatusBadRequest, "no yields of that country")
+	}
+	return of
+}
+
 func (s *Server) handleYields(w http.ResponseWriter, r *http.Request) {
 	dates := r.URL.Query()["date"]
 	for _, d := range dates {
@@ -152,19 +169,29 @@ func (s *Server) handleYields(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	answerIf(w, r, s.deps.Yields != nil, func() any { return s.deps.Yields.Curves(r.Context(), dates) })
+	if of := s.yieldsOf(w, r); of != nil {
+		answerIf(w, r, true, func() any { return of.Curves(r.Context(), dates) })
+	}
 }
 
 func (s *Server) handleSpread(w http.ResponseWriter, r *http.Request) {
 	a, b := r.URL.Query().Get("a"), r.URL.Query().Get("b")
-	if s.deps.Yields == nil {
-		writeError(w, http.StatusNotFound, "not found")
+	of := s.yieldsOf(w, r)
+	if of == nil {
 		return
 	}
-	out, ok := s.deps.Yields.Spread(a, b)
+	out, ok := of.Spread(a, b)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "unknown term")
 		return
 	}
 	answerIf(w, r, true, func() any { return out })
+}
+
+func (s *Server) handleYieldCountries(w http.ResponseWriter, r *http.Request) {
+	answerIf(w, r, s.deps.Yields != nil, func() any {
+		return struct {
+			Countries []yields.Market `json:"countries"`
+		}{yields.Markets}
+	})
 }

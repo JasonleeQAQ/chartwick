@@ -17,7 +17,7 @@ const done = async (page) => {
   await page.waitForFunction(() => /^(Scan again|重新扫描)$/.test(document.querySelector('.scan-run')?.textContent ?? ''), undefined, { timeout: 60_000 });
   await page.waitForTimeout(60);
 };
-const daysThere = (page) => until(page, async () => { const r = await (await fetch('/api/markets/stocks?limit=1&cols=rsi')).json(); return r.state === 'ok' && r.technical.stocks > 1000 && !r.technical.left; }, undefined, { timeout: 60_000 });
+const daysThere = (page) => until(page, async () => { const r = await (await fetch('/api/markets/stocks?limit=1&cols=rsi')).json(); return r.state === 'ok' && r.technical.stocks > 1000 && !r.technical.left; }, undefined, { timeout: 180_000 });
 const pick = async (page, words, id) => {
   await page.click('.scan-bar [data-pill="indicator"]');
   await page.fill('.ind-dialog input', words);

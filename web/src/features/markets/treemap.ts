@@ -68,12 +68,16 @@ export interface Group<T> {
 
 export const HEAD = 18;
 
-/** Items inside their groups, the largest group first. Items without a size are left out. */
-export function layoutGroups<T>(items: readonly T[], size: (x: T) => number, groupOf: ((x: T) => string) | null, box: Box): Group<T>[] {
+/**
+ * Items inside their groups, the largest group first. Items without a size are left out; with `alike`
+ * all are as large as one another, the size decides on their order, and those without come last.
+ */
+export function layoutGroups<T>(items: readonly T[], size: (x: T) => number, groupOf: ((x: T) => string) | null, box: Box, alike = false): Group<T>[] {
+  const known = (x: T): number => (size(x) > 0 && Number.isFinite(size(x)) ? size(x) : 0);
   const groups = new Map<string, { items: T[]; sum: number }>();
   for (const x of items) {
-    const v = size(x);
-    if (!(v > 0) || !Number.isFinite(v)) continue;
+    const v = alike ? 1 : known(x);
+    if (v === 0) continue;
     const id = groupOf?.(x) ?? '';
     const g = groups.get(id) ?? { items: [], sum: 0 };
     g.items.push(x);
@@ -85,8 +89,8 @@ export function layoutGroups<T>(items: readonly T[], size: (x: T) => number, gro
   return list.map(([id, g], i) => {
     const b = boxes[i];
     const head = groupOf && b.w > 46 && b.h > 60 ? HEAD : 0;
-    const own = g.items.sort((x, y) => size(y) - size(x));
-    const areas = squarify(own.map(size), { x: b.x, y: b.y + head, w: b.w, h: b.h - head });
+    const own = g.items.sort((x, y) => known(y) - known(x));
+    const areas = squarify(own.map(alike ? () => 1 : size), { x: b.x, y: b.y + head, w: b.w, h: b.h - head });
     return { id, box: b, head, tiles: own.map((item, k) => ({ item, box: areas[k] })) };
   });
 }

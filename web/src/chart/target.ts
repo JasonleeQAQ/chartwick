@@ -30,6 +30,12 @@ export function resolveTarget(c: ChartController, clientX: number, clientY: numb
   return { ...base, target: p.pane === MAIN ? 'chart.empty' : 'chart.pane' };
 }
 
+/** Is a price of this menu one of the chart's own symbol? A second or further scale has the numbers of something else. */
+export function onMainScale(x: MenuContext): boolean {
+  const { scale } = (x.target === 'chart.priceAxis' ? (x.data ?? {}) : {}) as { scale?: string };
+  return !scale || x.chart?.scales.paneOf(scale) === scale;
+}
+
 /** Right click, long press and the menu key on a chart. */
 export function attachChartMenu(c: ChartController): () => void {
   const off = [
@@ -39,7 +45,7 @@ export function attachChartMenu(c: ChartController): () => void {
         return resolveTarget(c, p.x, p.y, p.origin === 'touch');
       }
       // From the keyboard the menu is about the chart; the price is where the crosshair is, or the last one.
-      const price = c.crosshair?.price ?? c.data.last?.close;
+      const price = c.crosshair?.price ?? c.lastClose;
       return {
         target: 'chart.empty',
         chart: c,

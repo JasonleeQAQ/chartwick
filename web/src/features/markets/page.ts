@@ -11,7 +11,8 @@ import './page-messages';
 import { createScreener } from './screener';
 import { market, MARKET_IDS, type MarketId } from './market';
 import './movers-messages';
-import { TABS, type TabId } from './tabs';
+import './pairs-messages';
+import { isTableOnly, NAMED, nameFor, type TabId } from './tabs';
 import { Status } from './status';
 import { commands } from '../../core/commands';
 
@@ -22,16 +23,22 @@ export interface View {
   refresh(): void;
 }
 
-const ICONS: Record<TabId, string> = { screener: 'filter', heatmap: 'treemap', movers: 'sort', pine: 'indicators', list: 'table', calendar: 'calendar', yields: 'percent' };
+const ICONS: Record<TabId, string> = { start: 'house', world: 'globe', screener: 'filter', heatmap: 'treemap', movers: 'sort', pine: 'indicators', list: 'table', calendar: 'calendar', yields: 'percent', options: 'options', graphs: 'graphs', portfolio: 'portfolio', economy: 'globe' };
 
 /** All but the screener are loaded when they are opened. */
 const VIEWS: Record<Exclude<TabId, 'screener'>, () => Promise<(status: Status) => View>> = {
+  start: () => import('../world/start').then((m) => m.createStart),
+  world: () => import('../world/view').then((m) => m.createWorld),
   heatmap: () => import('./heatmap').then((m) => m.createHeatmap),
   movers: () => import('./movers').then((m) => m.createMovers),
   list: () => import('../watchtable/view').then((m) => m.createWatchTable),
   pine: () => import('./scan').then((m) => m.createScan),
   calendar: () => import('../calendar/view').then((m) => m.createCalendar),
   yields: () => import('../yields/view').then((m) => m.createYields),
+  options: () => import('../options/view').then((m) => m.createOptions),
+  graphs: () => import('../graphs/view').then((m) => m.createGraphs),
+  portfolio: () => import('../portfolio/view').then((m) => m.createPortfolio),
+  economy: () => import('../economy/view').then((m) => m.createEconomy),
 };
 
 /** Covers the charts and the drawing tools; the panels at the right stay, and follow the stock that is chosen. */
@@ -52,7 +59,7 @@ export class MarketsPage {
 
   constructor(host: HTMLElement, close: () => void) {
     this.tabs = createTabs({
-      items: TABS.map((id) => ({ id, title: `mkt.tab.${id}`, icon: ICONS[id] })),
+      items: NAMED.map((id) => ({ id, title: `mkt.tab.${id}`, icon: ICONS[id] })),
       active: 'screener',
       onSelect: (tab) => commands.run('markets.view', { tab }),
     });
@@ -85,9 +92,11 @@ export class MarketsPage {
     host.append(this.el);
   }
 
-  show(tab: TabId, of: MarketId = market.id): void {
-    this.tabs.select(tab);
-    this.tabs.el.querySelector(`[data-tab="${tab}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  show(tab: TabId, wanted: MarketId = market.id): void {
+    const several = tab === 'start' || tab === 'heatmap' || tab === 'movers';
+    const of = several && isTableOnly(wanted) ? 'coins' : wanted;
+    this.tabs.select(nameFor(tab));
+    this.tabs.el.querySelector(`[data-tab="${nameFor(tab)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (this.tab === tab && market.id === of) return;
     this.tab = tab;
     this.view?.destroy();
@@ -95,9 +104,10 @@ export class MarketsPage {
     this.body.replaceChildren();
     this.status.clear();
     market.set(of);
-    // A watchlist's table has what the list has, of whatever market, the Pine screener its own choice of stocks; calendars and yields are of none.
-    this.choice.hidden = tab === 'list' || tab === 'pine' || tab === 'calendar' || tab === 'yields';
+    // A watchlist's table has what the list has, of whatever market, the Pine screener its own choice of stocks; the other pages are of none.
+    this.choice.hidden = tab === 'list' || tab === 'world' || tab === 'pine' || tab === 'calendar' || tab === 'yields' || tab === 'options' || tab === 'graphs' || tab === 'portfolio' || tab === 'economy';
     this.markets.forEach((b) => {
+      b.hidden = several && isTableOnly(b.dataset.market as MarketId);
       b.classList.toggle('active', b.dataset.market === of);
       b.setAttribute('aria-pressed', String(b.dataset.market === of));
     });
@@ -114,7 +124,7 @@ export class MarketsPage {
   private mount(v: View): void {
     this.view = v;
     this.body.replaceChildren(v.el);
-    v.el.querySelector<HTMLElement>('.mk-grid, .wt-scroll')?.focus({ preventScroll: true });
+    v.el.querySelector<HTMLElement>('.mk-grid, .wt-scroll, .wd-scroll')?.focus({ preventScroll: true });
   }
 
   destroy(): void {

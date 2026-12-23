@@ -124,35 +124,6 @@ func Describe(ctx context.Context, prov Provider, sym, interval string, lookup b
 	return info, err
 }
 
-// onTop is the most that counts of what a source is found to be later than it
-// always is: after the close it can be hours, for the quote goes on.
-const onTop = 2
-
-// Late is how long after a price was paid the source that the bars of a
-// series come from now has it, of an expression the latest of its symbols. It
-// asks no one.
-func Late(prov Provider, sym, interval string) time.Duration {
-	if e := exprOf(sym); e != nil {
-		late := time.Duration(0)
-		for _, leg := range e.Legs {
-			late = max(late, Late(prov, leg, interval))
-		}
-		return late
-	}
-	info, err := StaticInfo(sym)
-	if err != nil {
-		return 0
-	}
-	late := info.Delay
-	if f, ok := prov.(FeedReporter); ok {
-		always := info
-		f.Feed(&always, "")
-		f.Feed(&info, interval)
-		late = min(info.Delay, max(always.Delay, 0)+onTop)
-	}
-	return time.Duration(max(late, 0)) * time.Minute
-}
-
 // Feed tells of the backup sources while Yahoo rests.
 func (p *Upstream) Feed(info *Info, interval string) {
 	if e := exprOf(info.Symbol); e != nil {
@@ -286,16 +257,7 @@ func StaticInfo(sym string) (Info, error) {
 		info.Months = []string{front, front + "2!"}
 	}
 	info.HasVolume = !in.FX && !market.IsNextFuture(sym) && sym != "CBOE:VIX" && sym != "TVC:DXY"
-	switch {
-	case market.IsNextFuture(sym):
-		info.Source = "Sina"
-	case market.IsEastmoney(sym):
-		info.Source = "Eastmoney"
-	case market.IsCnFuture(sym):
-		info.Source = "TqSdk"
-	default:
-		info.Source = "Yahoo Finance"
-	}
+	info.Source = sourceOf(sym)
 	switch {
 	case in.Delay > 0:
 		info.Delay = Delay(math.Ceil(in.Delay.Minutes()))

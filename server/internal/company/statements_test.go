@@ -189,3 +189,22 @@ func TestFiguresAreKnownFromTheFirstDay(t *testing.T) {
 		t.Errorf("%+v", shares)
 	}
 }
+
+// Alphabet's dividends came under another tag from the middle of 2026 on.
+func TestAFigureThatChangedItsTag(t *testing.T) {
+	at := func(start, end string, v float64, filed string) fact {
+		return fact{Start: start, End: end, Value: &v, Filed: filed}
+	}
+	old, now := "us-gaap:PaymentsOfDividends", "us-gaap:PaymentsOfOrdinaryDividends"
+	all := facts{
+		old: {"USD": {at("2025-01-01", "2025-06-30", 4977, "2025-07-24"), at("2026-01-01", "2026-03-31", 2542, "2026-04-30")}},
+		now: {"USD": {at("2025-01-01", "2025-06-30", 4977, "2026-07-23"), at("2026-01-01", "2026-06-30", 5231, "2026-07-23")}},
+	}
+	if q := all.series(moreTags["paidOut"], "USD", true, false).quarters["2026-06-30"]; q.v != 5231-2542 || !q.derived {
+		t.Errorf("%+v", q)
+	}
+	all[now]["USD"][0] = at("2025-01-01", "2025-06-30", 5000, "2026-07-23") // it is another figure
+	if q, ok := all.series(moreTags["paidOut"], "USD", true, false).quarters["2026-06-30"]; ok {
+		t.Errorf("%+v", q)
+	}
+}

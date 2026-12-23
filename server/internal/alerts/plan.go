@@ -186,7 +186,7 @@ func (m *Manager) rebuild() {
 		}
 		if at, ok := a.moment(); ok { // the clock looks after it
 			if at <= a.ArmedAt {
-				m.problems[a.ID] = &Problem{Code: ErrTimePassed, Message: "the time is in the past"}
+				m.problems[a.ID] = &Problem{Code: ErrTimePassed, Message: "the time is in the past", Zh: "时间已经过去"}
 			}
 			continue
 		}
@@ -292,7 +292,7 @@ func (m *Manager) enter(r *runner, jobs map[string]job) {
 	g.closes = g.closes || r.a.Trigger == TriggerBarClose
 	for _, c := range r.conds {
 		g.depth = max(g.depth, c.bars+plainBars)
-		g.closes = g.closes || c.left.Type == SrcAlert
+		g.closes = g.closes || c.left.Type == SrcAlert || c.left.Type == SrcOrder
 		for _, s := range []*source{c.right, c.right2} {
 			if s == nil || s.Drawing == nil || s.Drawing.fixed() {
 				continue
@@ -317,7 +317,7 @@ func (m *Manager) symbolsOf(a *Alert) ([]string, *Problem) {
 		list, ok = m.watchlist(a.Watchlist)
 	}
 	if !ok {
-		return nil, &Problem{Code: ErrNoWatchlist, Message: "the watchlist does not exist any more"}
+		return nil, &Problem{Code: ErrNoWatchlist, Message: "the watchlist does not exist any more", Zh: "自选列表已经不存在"}
 	}
 	var out []string
 	seen := map[string]bool{}
@@ -328,7 +328,7 @@ func (m *Manager) symbolsOf(a *Alert) ([]string, *Problem) {
 		}
 	}
 	if len(out) == 0 {
-		return nil, &Problem{Code: ErrEmptyList, Message: "the watchlist is empty"}
+		return nil, &Problem{Code: ErrEmptyList, Message: "the watchlist is empty", Zh: "自选列表是空的"}
 	}
 	return out, nil
 }

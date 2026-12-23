@@ -21,6 +21,8 @@ missed(string tf, bool on, color c) =>
     var bool touched = false
     var array<line> waiting = array.new_line()
     var array<float> prices = array.new_float()
+    var float above = na // the waiting pivots next to the price: between them none is touched
+    var float below = na
     fresh = timeframe.change(tf)
     if fresh
         if on and not na(pivot) and not touched and timeframe.in_seconds(tf) >= timeframe.in_seconds()
@@ -35,14 +37,21 @@ missed(string tf, bool on, color c) =>
         hi := math.max(hi, high)
         lo := math.min(lo, low)
     touched := touched or low <= pivot and pivot <= high
-    k = array.size(waiting) - 1
-    while k >= 0
-        line.set_x2(array.get(waiting, k), bar_index)
-        y = array.get(prices, k)
-        if low <= y and y <= high
-            array.remove(waiting, k)
-            array.remove(prices, k)
-        k -= 1
+    if fresh or high >= above or low <= below or barstate.islast
+        above := na
+        below := na
+        k = array.size(waiting) - 1
+        while k >= 0
+            line.set_x2(array.get(waiting, k), bar_index)
+            y = array.get(prices, k)
+            if low <= y and y <= high
+                array.remove(waiting, k)
+                array.remove(prices, k)
+            else if y > high
+                above := na(above) ? y : math.min(above, y)
+            else
+                below := na(below) ? y : math.max(below, y)
+            k -= 1
     array.size(waiting)
 d = missed("D", onD, #2962ff)
 w = missed("W", onW, #ff9800)

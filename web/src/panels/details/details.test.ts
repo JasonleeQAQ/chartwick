@@ -41,8 +41,8 @@ describe('details of a symbol', () => {
   });
 
   it('takes stored settings of any shape', () => {
-    expect(readDetails(undefined)).toEqual({ hidden: [], tf: '1D', votes: false, growth: false, open: [], sheet: 'overview', seasons: 'chart', years: [0, 1, 2, 3], reports: 'quarters', dividends: 'payments' });
-    expect(readDetails({ hidden: ['risk', 'x'], tf: '7m', votes: 1, seasons: 'table', years: [1, 99, 'a'] })).toMatchObject({ hidden: ['risk'], tf: '1D', votes: false, seasons: 'table', years: [1] });
+    expect(readDetails(undefined)).toEqual({ hidden: [], tf: '1D', votes: false, growth: false, open: [], sheet: 'overview', seasons: 'chart', years: [0, 1, 2, 3], reports: 'quarters', dividends: 'payments', axis: 'segment', measure: 'revenue', share: false });
+    expect(readDetails({ hidden: ['risk', 'x'], tf: '7m', votes: 1, seasons: 'table', years: [1, 99, 'a'], axis: 'planet', measure: 'profit' })).toMatchObject({ hidden: ['risk'], tf: '1D', votes: false, seasons: 'table', years: [1], axis: 'segment', measure: 'profit' });
   });
 
   it('writes percent with a sign', () => {

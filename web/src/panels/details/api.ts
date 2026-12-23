@@ -1,6 +1,9 @@
+import { coinOf, deribit } from '../../features/options/coins';
+import type { Overview } from '../../features/options/data';
 import { getEvents, type CorporateEvent } from '../../chart/events/source';
-import { ApiError, getSymbolInfo, request } from '../../net/api';
+import { ApiError, getBars, getSymbolInfo, request } from '../../net/api';
 import type { SymbolInfo } from '../../net/types';
+import { segmentsOffer } from './offer';
 
 /** Replies of /api/stats; docs/API.md, "Figures of a symbol". Dates are YYYY-MM-DD. */
 export interface Extreme {
@@ -123,6 +126,8 @@ export interface Statements {
   period: 'FQ' | 'FY' | 'TTM';
   /** False for a company that reports once a year */
   quarterly: boolean;
+  /** Why there is no period: the company reports once a year, has not filed for long enough, or a quarter between is not known */
+  why?: 'yearly' | 'few' | 'gap';
   ends: string[];
   /** When each was first filed */
   filed: string[];
@@ -140,6 +145,45 @@ export interface Filing {
   /** Numbers of what an 8-K tells of */
   items?: string[];
   url: string;
+}
+
+/** A part of the company over the periods of its view; null where no report tells */
+export interface SegmentRow {
+  /** Its axis and the company's own name: 'S:CloudMember'; with '#2' as it was before it was drawn anew */
+  id: string;
+  name: string;
+  /** Eliminations and what belongs to no part */
+  kind?: 'other';
+  values: Array<number | null>;
+}
+
+export interface SegmentView {
+  axis: 'segment' | 'product' | 'region';
+  measure: 'revenue' | 'operating' | 'pretax';
+  period: 'FQ' | 'FY';
+  ends: string[];
+  total: Array<number | null>;
+  rows: SegmentRow[];
+  /** The whole less the parts, where that is more than rounding */
+  rest?: Array<number | null>;
+  /** Between the period `at` and the one before it the company was divided anew. */
+  breaks?: Array<{ at: number; gone: string[]; new: string[] }>;
+  /** The filing each period is from; -1 where none divides it */
+  from: number[];
+  /** The year less its first nine months */
+  derived?: boolean[];
+}
+
+/** Reply of /api/company/segments. It grows while `left` files are still to be read. */
+export interface Segments {
+  currency: string;
+  left: number;
+  refused?: boolean;
+  unread?: number;
+  single?: boolean;
+  filings: Array<{ form: string; of: string; filed: string; url: string }>;
+  views: SegmentView[];
+  source: string;
 }
 
 /** Reply of /api/markets/facts; what is not known is missing. */
@@ -207,12 +251,16 @@ export interface Kinds {
   seasons: Seasons;
   rating: Rating;
   events: Corporate;
+  /** The last price of each year, splits taken into account, dividends not */
+  closes: Record<string, number>;
   profile: Known<Profile>;
   financials: Known<Financials>;
   statements: Known<Statements>;
   filings: Known<Filing[]>;
+  segments: Known<Segments>;
   market: MarketFacts;
   coin: Known<Coin>;
+  options: Known<Overview>;
   news: Known<Headline[]>;
 }
 
@@ -223,6 +271,7 @@ const MINUTE = 60_000;
 async function known<T>(path: string): Promise<Known<T>> {
   const r = await request<{ status: string; asOf: number; data?: T }>(path);
   if (r.status === 'unavailable') throw new Error('unavailable');
+  if (r.status === 'off') segmentsOffer.set(false);
   return { asOf: r.asOf, data: r.data ?? null };
 }
 
@@ -236,6 +285,17 @@ const marketFacts = async (symbol: string): Promise<MarketFacts> => {
   }
 };
 
+const yearCloses = async (symbol: string): Promise<Record<string, number>> => {
+  const { t, c } = await getBars(symbol, '12M', { limit: 60, adj: 'splits' });
+  return Object.fromEntries(t.map((at, i) => [new Date(at * 1000).getUTCFullYear(), c[i]]));
+};
+
+const optionsOf = async (symbol: string): Promise<Known<Overview>> => {
+  const coin = deribit.on() ? coinOf(symbol) : null;
+  const data = coin && (await (await import('../../features/options/data')).overview(coin));
+  return { asOf: data?.asOf ?? 0, data };
+};
+
 /** How each part is asked for, and after what time again while it is on screen. */
 export const PARTS: { [K in keyof Kinds]: { age: number | ((v: Kinds[K]) => number); load(symbol: string, arg: string): Promise<Kinds[K]> } } = {
   info: { age: 60 * MINUTE, load: (s) => getSymbolInfo(s) },
@@ -246,9 +306,13 @@ export const PARTS: { [K in keyof Kinds]: { age: number | ((v: Kinds[K]) => numb
   financials: { age: 60 * MINUTE, load: (s) => known(`/api/company/financials?symbol=${enc(s)}`) },
   statements: { age: 60 * MINUTE, load: (s, period) => known(`/api/company/statements?symbol=${enc(s)}&period=${enc(period)}`) },
   filings: { age: 60 * MINUTE, load: (s) => known(`/api/company/filings?symbol=${enc(s)}`) },
+  // Each question also says that somebody still looks: the reports are read for nobody else.
+  segments: { age: (v) => (v.data?.left ? 1200 : v.data?.refused ? 10 * MINUTE : 60 * MINUTE), load: (s, all) => known(`/api/company/segments?symbol=${enc(s)}${all && '&all=1'}`) },
   // The filings come in a minute after the server has started, and the ratio with them.
   market: { age: (v) => (v.pe === undefined && (v.peWhy ?? 'reading') === 'reading' ? MINUTE / 3 : 5 * MINUTE), load: marketFacts },
   coin: { age: 10 * MINUTE, load: (s) => known(`/api/company/coin?symbol=${enc(s)}`) },
+  options: { age: 10 * MINUTE, load: optionsOf },
   news: { age: 10 * MINUTE, load: (s, lang) => known(`/api/news?symbol=${enc(s)}&lang=${enc(lang)}`) },
+  closes: { age: 60 * MINUTE, load: yearCloses },
   events: { age: 60 * MINUTE, load: (s) => getEvents(s, new AbortController().signal) },
 };

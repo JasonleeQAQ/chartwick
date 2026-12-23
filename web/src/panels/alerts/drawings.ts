@@ -65,6 +65,16 @@ export function drawingSource(d: DrawingLike, docId?: string): AlertDrawing | nu
   };
 }
 
+/** When a drawing that ends before `now` ends, Unix seconds; null for one that still has a price. As `over` in server/internal/alerts/drawing.go. */
+export function endOf(d: AlertDrawing | undefined, now: number): number | null {
+  if (!d || d.points.length < 2 || d.shape === 'level' || d.shape === 'levels' || d.shape === 'time' || d.shape === 'plan') return null;
+  const [a, b] = d.points;
+  // A ray goes on beyond its second point, which may be the earlier one.
+  if (d.tool === 'ray' && b.t < a.t ? d.extendLeft : d.extendRight) return null;
+  const end = Math.max(a.t, b.t);
+  return end < now ? end : null;
+}
+
 /** A drawing on a chart that an alert can wait for, by its id: not a vertical line in the past. */
 export function findDrawing(c: ChartController | null, id: string): AlertDrawing | null {
   const m = c?.plugin<DrawingPlugin>('drawings');

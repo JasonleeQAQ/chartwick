@@ -162,3 +162,79 @@ func TestNewestAlertEvents(t *testing.T) {
 		t.Errorf("filled in to %d MB", len(s)>>20)
 	}
 }
+
+// A strategy that is calculated as bars close has not said anything on one
+// that goes on; one of every tick has, and so has an indicator.
+func TestAStrategyIsHeardAtTheClose(t *testing.T) {
+	bars := []market.Bar{bar(0, 100, 101, 99, 100), bar(1, 100, 103, 99, 102)}
+	for _, c := range []struct {
+		head string
+		want int
+	}{{`strategy("t")`, 0}, {`strategy("t", calc_on_every_tick = true)`, 1}, {`indicator("t")`, 1}} {
+		s, err := Compile("//@version=6\n" + c.head + "\nplot(close)\nif close > 101\n    alert(\"over\")\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		env := Env{IntervalMs: 3_600_000, Period: "60", Ticker: "AAA", Tick: 0.01, Broker: BrokerOptions{Wait: true}}
+		m := s.Run(nil, bars, nil, 0, env)
+		if got := len(m.AlertEvents(1)); got != c.want || m.Err != nil {
+			t.Errorf("%s: %d calls on the bar going on, want %d (%v)", c.head, got, c.want, m.Err)
+		}
+		env.LastClosed = true
+		if m = s.Run(m, bars, nil, 0, env); len(m.AlertEvents(1)) != 1 || m.Err != nil {
+			t.Errorf("%s: %d calls at the close (%v)", c.head, len(m.AlertEvents(1)), m.Err)
+		}
+	}
+}
+
+// For alerts the last bars were seen as they traded, complete or not.
+func TestBarsSeenLive(t *testing.T) {
+	s, err := Compile(`//@version=6
+indicator("t")
+plot(barstate.isrealtime ? 1 : 0)
+plot(barstate.ishistory ? 1 : 0)
+plot(barstate.islastconfirmedhistory ? 1 : 0)
+plot(barstate.isconfirmed ? 1 : 0)
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.AsksLive {
+		t.Error("it is not known that the script asks")
+	}
+	var bars []market.Bar
+	for i := range 4 {
+		bars = append(bars, bar(i, 100, 101, 99, 100))
+	}
+	for _, c := range []struct {
+		from   int // seen live from this bar on, -1 for none
+		closed bool
+		want   [4]string
+	}{
+		{-1, false, [4]string{"0001", "1110", "0010", "1110"}},
+		{-1, true, [4]string{"0000", "1111", "0001", "1111"}},
+		{2, false, [4]string{"0011", "1100", "0100", "1110"}},
+		{2, true, [4]string{"0011", "1100", "0100", "1111"}},
+	} {
+		env := Env{IntervalMs: 3_600_000, Period: "60", LastClosed: c.closed}
+		if c.from >= 0 {
+			env.LiveFrom = bars[c.from].T
+		}
+		m := s.Run(nil, bars, nil, 0, env)
+		if m.Err != nil {
+			t.Fatal(m.Err)
+		}
+		for i, want := range c.want {
+			got := ""
+			for _, v := range m.Plots[i] {
+				got += numText(v)
+			}
+			if got != want {
+				t.Errorf("live from %d, closed %v: plot %d is %s, want %s", c.from, c.closed, i, got, want)
+			}
+		}
+	}
+	if s, _ := Compile("//@version=6\nindicator(\"t\")\nplot(barstate.isconfirmed ? 1 : 0)\n"); s.AsksLive {
+		t.Error("isconfirmed is the same for all")
+	}
+}

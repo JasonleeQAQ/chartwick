@@ -341,14 +341,17 @@ const KindSpread = "spread"
 
 // Search also completes expressions: codes without an exchange in one are
 // looked up, and the last is taken as still being typed.
-func (p Spreads) Search(ctx context.Context, q string, limit int) ([]SearchResult, error) {
-	q = strings.TrimSpace(q)
+func (p Spreads) Search(ctx context.Context, query SearchQuery) ([]SearchResult, error) {
+	if query.Limited() { // an expression is of no single market
+		return p.Provider.Search(ctx, query)
+	}
+	q, limit := strings.TrimSpace(query.Text), query.Limit
 	if e := exprOf(q); e != nil {
 		if got, err := p.searchExpr(ctx, e, limit); len(got) > 0 || err != nil {
 			return got, err
 		}
 	}
-	got, err := p.Provider.Search(ctx, q, limit)
+	got, err := p.Provider.Search(ctx, query)
 	if err != nil || !strings.Contains(q, "-") || slices.ContainsFunc(got, func(r SearchResult) bool { return strings.EqualFold(r.Code, q) }) {
 		return got, err
 	}
@@ -376,7 +379,7 @@ func (p Spreads) searchExpr(ctx context.Context, e *symexpr.Expr, limit int) ([]
 		} else {
 			code = l
 		}
-		hits, err := p.Provider.Search(ctx, code, 12)
+		hits, err := p.Provider.Search(ctx, SearchQuery{Text: code, Limit: 12})
 		if err != nil {
 			return nil, err
 		}

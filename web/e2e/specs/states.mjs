@@ -56,6 +56,70 @@ export default async function (t) {
     await page.unroute('**/api/bars*');
   });
 
+  await t.step('another symbol whose bars take a while: nothing of the old one can be read or used as its price', async () => {
+    const chart = page.locator('.shell .chart-root');
+    const box = await chart.boundingBox();
+    const at = { x: box.x + box.width * 0.5, y: box.y + box.height * 0.4 };
+    const look = () => page.evaluate(() => {
+      const c = window.__chartwick.chart();
+      const seen = (q) => Array.from(c.root.querySelectorAll(q)).some((e) => e.offsetParent && getComputedStyle(e).visibility !== 'hidden' && e.textContent.trim());
+      return { symbol: c.symbol, bars: c.data.length, numbers: seen('.legend-values'), prices: seen('.paper-quick b'), cross: c.crosshair !== null, here: c.pointer.here()?.price ?? null, last: c.lastClose ?? null, axis: c.lwc.priceScale('right').width(), drawings: c.plugin('drawings').list().length };
+    });
+    let slow = 1500;
+    await page.route('**/api/bars*', async (r) => { await new Promise((ok) => setTimeout(ok, slow)); await r.continue().catch(() => undefined); });
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.move(at.x + 3, at.y + 3);
+    const before = await look();
+    t.ok(before.bars > 100 && before.numbers && before.here !== null && before.cross, JSON.stringify(before));
+    const orders = () => page.evaluate(async () => JSON.stringify(await (await fetch('/api/paper/accounts')).json()));
+    const had = await orders();
+    await page.evaluate(() => window.__chartwick.workspace.setSymbol('US:NVDA'));
+    // From the first moment it is no price to work with, on the screen it is gone after a fifth of a second.
+    const first = await look();
+    t.equal([first.symbol, first.cross, first.here, first.last], ['US:NVDA', false, null, null], 'at once');
+    await page.waitForSelector('.chart-root.stale');
+    await page.mouse.move(at.x + 40, at.y + 20);
+    const during = await look();
+    t.equal([during.bars, during.numbers, during.prices, during.cross, during.here, during.axis], [0, false, false, false, null, before.axis], 'while it loads');
+    await t.shot(page, 'other-symbol-loading');
+    await page.keyboard.press('Alt+h');
+    await page.locator('.paper-quick.buy').click({ timeout: 800 }).catch(() => undefined);
+    await page.mouse.click(at.x + 40, at.y + 20, { button: 'right' });
+    await page.waitForSelector('.context-menu');
+    t.ok(!/\d+\.\d\d/.test(await page.locator('.context-menu').innerText()), 'a price in the menu');
+    await page.keyboard.press('Escape');
+    t.equal([(await look()).drawings, await orders()], [first.drawings, had], 'a line or an order at a price of before');
+    await ready(page);
+    await page.waitForFunction(() => !document.querySelector('.chart-root.late, .chart-root.stale'));
+    const after = await look();
+    t.ok(after.bars > 100 && after.numbers && after.last !== null, JSON.stringify(after));
+    await t.shot(page, 'other-symbol-there');
+
+    // Another interval: the scale is right, so it stays; the old bars stand back.
+    await page.evaluate(() => window.__chartwick.workspace.setInterval('5m'));
+    await page.waitForSelector('.chart-root.late:not(.stale)');
+    await page.waitForTimeout(150);
+    const pane = () => page.evaluate(() => Number(getComputedStyle(document.querySelector('.shell .chart-root .tv-lightweight-charts td:nth-child(2)')).opacity));
+    const same = await look();
+    t.ok(same.bars > 100 && !same.numbers && same.last !== null && (await pane()) < 0.5, JSON.stringify(same));
+    await t.shot(page, 'other-interval-loading');
+    await ready(page);
+    await page.waitForFunction(() => !document.querySelector('.chart-root.late'));
+
+    // An answer that comes at once: nothing blinks in between.
+    slow = 0;
+    await page.evaluate(() => {
+      window.blinks = [];
+      new MutationObserver((l) => l.forEach((m) => window.blinks.push(m.target.className))).observe(window.__chartwick.chart().root, { attributes: true, attributeFilter: ['class'] });
+    });
+    await page.evaluate(() => window.__chartwick.workspace.setSymbol('US:TEST'));
+    await page.waitForFunction(() => window.__chartwick.chart().lastClose !== undefined);
+    t.ok((await page.evaluate(() => window.blinks)).every((x) => !/late|stale/.test(x)), 'it blinks');
+    await page.unroute('**/api/bars*');
+    await page.evaluate(() => window.__chartwick.workspace.setInterval('1m'));
+    await ready(page);
+  });
+
   await t.step('bars shorter than the source has: says so and offers the finest', async () => {
     await page.route('**/api/bars*tf=3m*', (r) => r.fulfill({ status: 400, contentType: 'application/json', body: '{"error":"no 3m bars, the finest are 5m","finest":"5m"}' }));
     await page.evaluate(() => window.__chartwick.workspace.setInterval('3m'));

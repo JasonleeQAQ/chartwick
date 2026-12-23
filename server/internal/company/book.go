@@ -56,7 +56,8 @@ func (s Statements) book(newest bool) book {
 				}
 			}
 		}
-		return to, slices.Sorted(maps.Keys(ends))
+		periods = slices.Sorted(maps.Keys(ends))
+		return to, periods[max(0, len(periods)-mostEnds):]
 	}
 	var b book
 	b.year, b.years = enter(s.Years)
@@ -89,8 +90,14 @@ func (s Statements) book(newest bool) book {
 func cents(v float64) float64 { return math.Round(v*1e4) / 1e4 }
 
 func (b book) values(id, period string) (out []Dated, ok bool) {
+	return b.last(id, period, math.MaxInt)
+}
+
+// last are the values of the last n periods, some of which may have none; a
+// growth needs those of a year before among them.
+func (b book) last(id, period string, n int) (out []Dated, ok bool) {
 	if of, ok := growths[id]; ok {
-		list, ok := b.values(of, period)
+		list, ok := b.last(of, period, n)
 		return grown(list), ok
 	}
 	f := formulas[id]
@@ -102,6 +109,9 @@ func (b book) values(id, period string) (out []Dated, ok bool) {
 		ends, period = b.years, "FY"
 	}
 	for i, end := range ends {
+		if i < len(ends)-n {
+			continue
+		}
 		sh := &sheet{year: func(name string) (Dated, bool) { return b.twelveMonths(name, i) }}
 		switch period {
 		case "FY":
@@ -112,11 +122,31 @@ func (b book) values(id, period string) (out []Dated, ok bool) {
 		case "TTM":
 			sh.of = sh.year
 		}
+		sh.ago = func(name string) (Dated, bool) {
+			from := b.quarter
+			if period == "FY" {
+				from = b.year
+			}
+			d, ok := from[name][yearBefore(ends, i)]
+			return d, ok
+		}
 		if v, ok := f(sh); ok && !math.IsNaN(v) && !math.IsInf(v, 0) {
 			out = append(out, Dated{End: end, Filed: sh.filed, V: v})
 		}
 	}
 	return out, true
+}
+
+// yearBefore is the end of the period a year before the one at i, "" for none.
+func yearBefore(ends []string, i int) string {
+	for _, end := range slices.Backward(ends[:i]) {
+		if days := daysBetween(end, ends[i]); isYear(days) {
+			return end
+		} else if days > 380 {
+			break
+		}
+	}
+	return ""
 }
 
 // grown are the changes of list in percent against a year before, where that

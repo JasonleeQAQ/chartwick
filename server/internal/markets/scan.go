@@ -70,7 +70,7 @@ func (s *Store) DayBars(symbol string) []provider.Bar {
 	s.mu.Lock()
 	q := s.kept.Quotes[symbol]
 	s.mu.Unlock()
-	kept, _, ok := d.withNow(symbol, note, q)
+	kept, _, ok := d.withNow(symbol, q)
 	if !ok {
 		return nil
 	}

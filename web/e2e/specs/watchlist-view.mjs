@@ -52,9 +52,38 @@ export default async function (t) {
     t.ok(fits, 'names are squeezed away');
   });
 
+  await t.step('figures of the company and indicators as columns', async () => {
+    await choose('watchlist.column', 'Market cap $');
+    await choose('watchlist.column', 'RSI');
+    await choose('watchlist.column', 'Rating');
+    const at = (symbol, i) => page.locator(`${row(symbol)} > .wl-fig`).nth(i);
+    // The daily bars are read one stock after another.
+    await page.waitForFunction(() => [...document.querySelectorAll('.wl-row')].filter((r) => /\d/.test(r.querySelectorAll('.wl-fig')[2]?.textContent ?? '')).length > 4, undefined, { timeout: 90_000 });
+    const [stock] = await page.evaluate(async () => (await (await fetch('/api/markets/stocks?q=AAPL&cols=rsi,rating')).json()).rows.filter((r) => r.symbol === 'US:AAPL'));
+    t.equal(await at('AAPL', 2).textContent(), stock.tech.rsi.toFixed(2), 'the RSI of the server');
+    t.ok(/buy|sell|neutral/i.test(await at('AAPL', 1).textContent()), 'the rating in words');
+    t.ok((await at('AAPL', 2).getAttribute('data-tip')).includes('daily bars'), 'of which day');
+    t.equal(await at('BITSTAMP:BTCUSD', 2).textContent(), '—', 'a coin has none');
+    t.ok((await at('BITSTAMP:BTCUSD', 2).getAttribute('data-tip')).includes('US stocks'), 'and the reason');
+    await page.click('.wl-order[data-order="rsi"]');
+    await drawn(page);
+    // Each section is in order by itself.
+    const shownNow = await page.locator('.wl-sec-header, .wl-row').evaluateAll((l) => l.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map((r) => (r.classList.contains('wl-row') ? Number(r.querySelectorAll('.wl-fig')[2].textContent) : null)));
+    const values = shownNow.filter((v) => v !== null && !Number.isNaN(v));
+    t.ok(values.length > 3 && shownNow.every((v, i) => i === 0 || !(v !== null && shownNow[i - 1] !== null && v > shownNow[i - 1])), `by RSI: ${shownNow}`);
+    await page.click('.wl-order[data-order="rsi"]');
+    await page.click('.wl-order[data-order="rsi"]');
+    await t.shot(page, 'figures');
+    for (const column of ['cap', 'rsi', 'rating']) await page.evaluate((c) => window.__chartwick.commands.run('watchlist.column', { column: c }), column);
+    t.equal(await page.locator('.wl-fig').count(), 0, 'gone');
+  });
+
   await t.step('an edge of a column is dragged, kept after a reload and set back', async () => {
     const width = () => page.locator('.wl-row > .wl-price').first().evaluate((e) => Math.round(e.getBoundingClientRect().width));
     const before = await width();
+    // A click on a far head has scrolled the list sideways: the edge would lie under the names, which stay.
+    await page.locator('.wl-scroll').evaluate((e) => (e.scrollLeft = 0));
+    await drawn(page);
     const g = await page.locator('.wl-grip[data-grip="last"]').boundingBox();
     await page.mouse.move(g.x + 4, g.y + 10);
     await page.mouse.down();
@@ -115,7 +144,7 @@ export default async function (t) {
     await undo();
   });
 
-  await t.step('groups by currency, type, exchange, none', async () => {
+  await t.step('groups by currency, type, industry, exchange, none', async () => {
     await choose('watchlist.group', 'Type');
     await page.waitForFunction(() => document.querySelectorAll('.wl-sec-header').length === 3 && !document.querySelector('.wl-panel .wl-sec-name')?.textContent.includes('Not known'));
     t.equal(await page.evaluate(headings), 'Crypto:1 Future:1 Stock:6', 'by type');
@@ -124,6 +153,9 @@ export default async function (t) {
     await drawn(page);
     t.equal(await page.locator('.wl-row').count(), 2, 'rows while stocks are closed');
     await page.locator('.wl-sec-toggle').last().click();
+    await choose('watchlist.group', 'Industry');
+    t.equal(await page.evaluate(headings), 'Automobile Manufacturers:1 Broadline Retail:1 Interactive Media & Services:1 Semiconductors:1 Systems Software:1 Technology Hardware, Storage & Peripherals:1 No industry:2', 'by industry');
+    await t.shot(page, 'industries');
     await choose('watchlist.group', 'Exchange');
     t.equal(await page.evaluate(headings), 'Bitstamp:1 CME Group:1 Nasdaq:6', 'by exchange');
     await choose('watchlist.group', 'Currency');
@@ -289,6 +321,35 @@ export default async function (t) {
     await page.waitForFunction(() => document.querySelector('.wl-name-text').textContent === 'Semis');
     const symbols = await page.evaluate(() => { const s = window.__chartwick.store.get(); return s.watchlists.find((w) => w.id === s.activeWatchlist).sections.map((x) => [x.name, ...x.symbols.map((y) => y.symbol)]); });
     t.equal(symbols, [['', 'US:AMD'], ['Nasdaq', 'US:SPY', 'CME:NQ']], 'the new list');
+  });
+
+  await t.step('a hot list is open as any other, follows the market and cannot be changed', async () => {
+    await run(page, 'watchlist.switch', { id: 'hot:stocks:gainers' });
+    await page.waitForSelector('.wl-row', { timeout: 60_000 });
+    const want = await page.evaluate(async () => (await (await fetch('/api/markets/lists?market=stocks&n=50')).json()).tops[0].rows.map((r) => r.symbol));
+    t.equal(await page.evaluate(() => window.__chartwick.store.get().prefs['watch.flagList']), 'hot:stocks:gainers', 'kept');
+    t.equal((await page.locator('.wl-row').evaluateAll((l) => l.map((r) => r.dataset.symbol))).slice(0, 10), want.slice(0, 10), 'the gainers of the server');
+    t.equal(await page.locator('.wl-name-text').textContent(), 'Top gainers', 'the name');
+    t.ok(!(await page.locator('.wl-header [data-command="watchlist.addSymbol"]').isVisible()), 'nothing to add with');
+    await t.shot(page, 'hot-list');
+    const first = `.wl-row[data-symbol="${want[0]}"]`;
+    const ids = (await readMenu(page, async () => { await page.click(first, { button: 'right' }); await page.waitForSelector('.menu-pop'); })).map((x) => x.id);
+    t.ok(!ids.some((id) => ['watchlist.remove', 'watchlist.label', 'watchlist.section.here', 'watchlist.sort', 'watchlist.shift', 'watchlist.addSymbol'].includes(id)), `what would change it: ${ids}`);
+    t.ok(ids.includes('watchlist.addTo') && ids.includes('watchlist.flag'), 'what goes');
+    await page.focus(first);
+    await page.keyboard.press('Delete');
+    await drawn(page);
+    t.equal(await page.locator(first).count(), 1, 'still there');
+    await page.click('.wl-name');
+    await page.hover('.menu-item:has-text("Hot lists")');
+    await t.shot(page, 'hot-menu');
+    await closeMenus(page);
+    await page.reload();
+    await ready(page);
+    await page.waitForSelector(first, { timeout: 60_000 });
+    await run(page, 'watchlist.switch', { id: 'l1' });
+    await drawn(page);
+    t.equal(await page.evaluate(() => window.__chartwick.store.get().prefs['watch.flagList'] ?? ''), '', 'the own list again');
   });
 
   await t.step('the search ticks what the list has and takes it out', async () => {

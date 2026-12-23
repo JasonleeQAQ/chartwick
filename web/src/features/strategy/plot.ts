@@ -17,6 +17,8 @@ export interface PlotSeries {
   slot?: [number, number];
   /** A dot at each value of a line */
   dots?: boolean;
+  /** Lengths of the strokes and the gaps of a line */
+  dash?: readonly number[];
 }
 
 export interface PlotPane {
@@ -25,6 +27,8 @@ export interface PlotPane {
   title?: string;
   series: PlotSeries[];
   format?(v: number): string;
+  /** Where the axis has its lines, for a scale that is not even */
+  ticks?(lo: number, hi: number, most: number): number[];
   /** The axis always has the zero in it */
   zero?: boolean;
   /** A line across, for instance the capital the test began with */
@@ -119,12 +123,15 @@ export function createPlot(o: { label: string; onPick?(i: number): void }): Plot
       boxes.push(box);
       const y = (v: number): number => box.top + ((hi - v) / (hi - lo)) * height;
       g.textAlign = 'left';
-      for (const v of niceTicks(lo, hi, Math.max(1, Math.floor(height / 34)))) {
+      // Lines begin after the title where they would go through it.
+      const named = p.title ? LEFT + 8 + g.measureText(p.title).width : LEFT;
+      const startAt = (py: number): number => (Math.abs(py - top - 7) < 8 ? named : LEFT);
+      for (const v of (p.ticks ?? niceTicks)(lo, hi, Math.max(1, Math.floor(height / 34)))) {
         const py = Math.round(y(v)) + 0.5;
         g.strokeStyle = ink('--border');
         g.lineWidth = 1;
         g.beginPath();
-        g.moveTo(LEFT, py);
+        g.moveTo(startAt(py), py);
         g.lineTo(w - RIGHT, py);
         g.stroke();
         g.fillStyle = ink('--text-muted');
@@ -132,10 +139,11 @@ export function createPlot(o: { label: string; onPick?(i: number): void }): Plot
       }
       const across = p.level ?? (lo < 0 && hi > 0 ? 0 : undefined);
       if (across !== undefined && across >= lo && across <= hi) {
+        const py = Math.round(y(across)) + 0.5;
         g.strokeStyle = ink('--border-strong');
         g.beginPath();
-        g.moveTo(LEFT, Math.round(y(across)) + 0.5);
-        g.lineTo(w - RIGHT, Math.round(y(across)) + 0.5);
+        g.moveTo(startAt(py), py);
+        g.lineTo(w - RIGHT, py);
         g.stroke();
       }
       g.save();
@@ -175,15 +183,17 @@ export function createPlot(o: { label: string; onPick?(i: number): void }): Plot
     g.fillStyle = color;
     g.textAlign = 'center';
     let free = -Infinity;
+    let said = '';
     const step = d.categories ? 1 : Math.max(1, Math.floor(d.n / Math.max(2, Math.floor(width() / 96))));
     for (let i = d.categories ? 0 : Math.floor(step / 2); i < d.n; i += step) {
       const text = d.label(i);
-      if (!text) continue;
+      if (!text || (!d.categories && text === said)) continue;
       const half = g.measureText(text).width / 2;
       const x = xOf(d, i);
       if (x - half < free || x - half < 0 || x + half > w) continue;
       g.fillText(text, x, hgt - FOOT / 2 + 1);
       free = x + half + 10;
+      said = text;
     }
   };
 
@@ -217,7 +227,9 @@ export function createPlot(o: { label: string; onPick?(i: number): void }): Plot
     g.strokeStyle = ink(s.color);
     g.lineWidth = 2;
     g.lineJoin = 'round';
+    g.setLineDash([...(s.dash ?? [])]);
     g.stroke();
+    g.setLineDash([]);
     if (s.dots) {
       // A ring of the background keeps dots of several lines apart.
       g.fillStyle = ink(s.color);

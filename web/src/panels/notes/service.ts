@@ -1,11 +1,32 @@
 import { docs } from '../../core/docs';
 import { Emitter } from '../../core/events';
+import { t } from '../../core/i18n';
+import './messages';
 
-/** Text about a symbol, a document of kind `note`. */
+/** The chart as it was, a document of kind `misc` like the pictures in drawings, so that a backup has it. */
+export interface NotePicture {
+  id: string;
+  /** Unix seconds */
+  at: number;
+  /** Interval and price of then */
+  tf: string;
+  price?: string;
+}
+
+/** Text about a symbol, and pictures of its chart: a document of kind `note`. */
 export interface Note {
   symbol: string;
   text: string;
+  pictures?: NotePicture[];
 }
+
+/** The store has room for 200 pictures of all kinds. */
+export const MOST_PICTURES = 8;
+const PICTURE = /^img-note-[a-z0-9-]{1,40}$/;
+const isPicture = (v: unknown): v is NotePicture => {
+  const p = v as NotePicture | null;
+  return typeof p?.id === 'string' && PICTURE.test(p.id) && Number.isFinite(p.at) && typeof p.tf === 'string';
+};
 
 /** Longest text; a document takes 64 KB. */
 export const MOST_CHARS = 15_000;
@@ -27,27 +48,30 @@ export function noteId(symbol: string): string {
   return id.length <= MOST_ID ? id : `${id.slice(0, MOST_ID - 18)}~~${hash(symbol, 0x811c9dc5)}${hash(symbol, 0x1234567)}`;
 }
 
+/** What is stored may come from another version. */
+const clean = (n: Note): Note => ({ symbol: n.symbol, text: n.text, pictures: Array.isArray(n.pictures) ? n.pictures.filter(isPicture).slice(0, MOST_PICTURES) : [] });
+const same = (a: readonly NotePicture[], b: readonly NotePicture[]): boolean => a.map((p) => p.id).join() === b.map((p) => p.id).join();
+
 const isNote = (v: unknown): v is Note => typeof (v as Note | null)?.text === 'string' && typeof (v as Note).symbol === 'string';
 
 class Notes {
   readonly events = new Emitter<{ changed: void }>();
   private map = new Map<string, Note & { updatedAt: number }>();
+  private reading: Promise<void> | null = null;
+  /** Whether the server's notes are here: before that nobody can say that a symbol has none. */
+  loaded = false;
 
   /** Reads all notes and keeps them current. */
   start(): () => void {
     const read = async (id: string): Promise<void> => {
       const d = await docs.get<Note>('note', id);
-      if (d && isNote(d.data)) this.map.set(id, { ...d.data, updatedAt: d.updatedAt });
+      if (d && isNote(d.data)) this.map.set(id, { ...clean(d.data), updatedAt: d.updatedAt });
       else this.map.delete(id);
       this.events.emit('changed', undefined);
     };
-    docs.list<Note>('note').then(
-      (l) => {
-        this.map = new Map(l.filter((d) => isNote(d.data)).map((d) => [d.id, { ...d.data, updatedAt: d.updatedAt }]));
-        this.events.emit('changed', undefined);
-      },
-      () => undefined,
-    );
+    this.reading = null;
+    this.loaded = false;
+    void this.load().catch(() => undefined);
     return docs.onChange('note', (id, rev, remote) => {
       if (!remote) return;
       if (rev > 0) return void read(id).catch(() => undefined);
@@ -56,21 +80,71 @@ class Notes {
     });
   }
 
+  /** Reads them once; again after a failure */
+  load(): Promise<void> {
+    if (this.reading) return this.reading;
+    const reading: Promise<void> = docs.list<Note>('note').then(
+      (l) => {
+        if (this.reading !== reading) return;
+        this.map = new Map(l.filter((d) => isNote(d.data)).map((d) => [d.id, { ...clean(d.data), updatedAt: d.updatedAt }]));
+        this.loaded = true;
+        this.events.emit('changed', undefined);
+      },
+      (err: unknown) => {
+        if (this.reading === reading) this.reading = null;
+        throw err;
+      },
+    );
+    return (this.reading = reading);
+  }
+
   get = (symbol: string): (Note & { updatedAt: number }) | undefined => this.map.get(noteId(symbol));
 
-  /** An empty text takes the note away. */
-  async write(symbol: string, text: string): Promise<void> {
+  /** Stores a picture (a data address) for a note and gives its id. */
+  async keep(url: string): Promise<string> {
+    const id = `img-note-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    await docs.put('misc', id, { type: 'picture', url });
+    return id;
+  }
+
+  /** The data address of a picture, null when it is gone. */
+  async picture(id: string): Promise<string | null> {
+    const url = (await docs.get<{ url?: unknown }>('misc', id).catch(() => null))?.data.url;
+    return typeof url === 'string' && /^data:image\/(png|jpeg|webp);base64,/.test(url) ? url : null;
+  }
+
+  /**
+   * Without text and pictures the note goes. `seen` is what the writer had before them, null for no note: when another
+   * one is stored by now, nothing is written over it.
+   */
+  async write(symbol: string, text: string, pictures?: readonly NotePicture[], seen?: Note | null): Promise<void> {
+    await this.load();
     const id = noteId(symbol);
-    const clean = text.trim();
-    if (clean === (this.map.get(id)?.text ?? '')) return;
-    if (clean) {
-      const d = await docs.put<Note>('note', id, { symbol, text: clean });
-      this.map.set(id, { symbol, text: clean, updatedAt: d.updatedAt });
+    const old = this.map.get(id);
+    const other = (): Error => new Error(t('note.changed'));
+    if (seen !== undefined && (seen?.text !== old?.text || !same(seen?.pictures ?? [], old?.pictures ?? []))) throw other();
+    const had = old?.pictures ?? [];
+    const now = [...(pictures ?? had)];
+    const trimmed = text.trim();
+    if (trimmed === (old?.text ?? '') && same(now, had)) return;
+    if (trimmed || now.length > 0) {
+      const note: Note = { symbol, text: trimmed, ...(now.length > 0 ? { pictures: now } : {}) };
+      const d = await docs.put<Note>('note', id, note, {
+        merge: () => {
+          // Somebody else's came unseen: what is here is old.
+          this.reading = null;
+          this.loaded = false;
+          throw other();
+        },
+      });
+      this.map.set(id, { ...note, updatedAt: d.updatedAt });
     } else {
       await docs.del('note', id);
       this.map.delete(id);
     }
     this.events.emit('changed', undefined);
+    // Nothing else shows them. One that stays behind does no harm.
+    for (const p of had) if (!now.some((x) => x.id === p.id)) void docs.del('misc', p.id).catch(() => undefined);
   }
 }
 

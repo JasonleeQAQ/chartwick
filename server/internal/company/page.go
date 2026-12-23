@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"math"
@@ -12,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"chartwick/internal/events"
 	"chartwick/internal/fetch"
 )
 
@@ -23,6 +25,10 @@ type Page struct {
 	// Quarterly is false for a company that reports once a year.
 	Quarterly bool     `json:"quarterly"`
 	Ends      []string `json:"ends"`
+	// Why says of what has no periods what is missing: "yearly" when the
+	// company reports once a year, "few" when it has not filed for as long yet,
+	// "gap" when a quarter between is not known.
+	Why string `json:"why,omitempty"`
 	// Filed is the first filing of each period.
 	Filed []string `json:"filed"`
 	// Rows are the figures by their ids in formulas; those nobody can tell of
@@ -41,20 +47,22 @@ func (s Statements) page(period string) (Page, bool) {
 	}
 	now, first := s.book(true), s.book(false)
 	out.Quarterly = len(now.quarters) > 0
-	filed := map[string]string{}
-	for _, id := range []string{"TOTAL_REVENUE", "NET_INCOME"} {
-		list, _ := first.values(id, period)
-		for _, d := range list {
-			if old, ok := filed[d.End]; !ok || d.Filed < old {
-				filed[d.End] = d.Filed
-			}
-		}
-	}
+	filed := first.filed(period, math.MaxInt)
 	out.Ends = slices.AppendSeq(out.Ends, maps.Keys(filed))
 	slices.Sort(out.Ends)
 	out.Ends = out.Ends[max(0, len(out.Ends)-mostEnds):]
 	for _, end := range out.Ends {
 		out.Filed = append(out.Filed, filed[end])
+	}
+	if len(out.Ends) == 0 {
+		switch {
+		case period == "FQ" && !out.Quarterly:
+			out.Why = "yearly"
+		case period == "TTM" && len(now.quarters) >= 4:
+			out.Why = "gap"
+		default:
+			out.Why = "few"
+		}
 	}
 	for _, ids := range [][]string{slices.Collect(maps.Keys(formulas)), slices.Collect(maps.Keys(growths))} {
 		for _, id := range ids {
@@ -76,6 +84,20 @@ func (s Statements) page(period string) (Page, bool) {
 		out.Splits = append(out.Splits, x.split)
 	}
 	return out, true
+}
+
+// filed are the periods of a page among the last n, with their first filing.
+func (b book) filed(period string, n int) map[string]string {
+	out := map[string]string{}
+	for _, id := range []string{"TOTAL_REVENUE", "NET_INCOME"} {
+		list, _ := b.last(id, period, n)
+		for _, d := range list {
+			if old, ok := out[d.End]; !ok || d.Filed < old {
+				out[d.End] = d.Filed
+			}
+		}
+	}
+	return out
 }
 
 // round leaves out what a division has made up.
@@ -113,6 +135,7 @@ type Filing struct {
 }
 
 const (
+	archives    = "https://www.sec.gov"
 	mostEnds    = 200 // of periods on a page: quarters of fifty years
 	keepFilings = 300
 	mostFilings = 100_000 // in an answer
@@ -133,13 +156,14 @@ var (
 	itemOf    = regexp.MustCompile(`^\d{1,2}(\.\d{2})?$`)
 )
 
-// readFilings takes the columns in use out of the SEC's list.
+// readFilings takes the columns in use out of the SEC's list; code is "" for a
+// company that has no symbol any more.
 func readFilings(r io.Reader, cik, code string) ([]Filing, error) {
 	columns := map[string][]string{"accessionNumber": nil, "filingDate": nil, "reportDate": nil, "form": nil, "items": nil, "primaryDocument": nil, "primaryDocDescription": nil}
 	dec := json.NewDecoder(r)
 	var skipped json.RawMessage
 	skip := func() error { skipped = skipped[:0]; return dec.Decode(&skipped) }
-	theirs := false
+	theirs := code == ""
 	err := object(dec, func(key string) error {
 		switch key {
 		case "tickers":
@@ -147,7 +171,7 @@ func readFilings(r io.Reader, cik, code string) ([]Filing, error) {
 				return err
 			}
 			list, err := fetch.List[string](skipped, mostTickers)
-			theirs = slices.ContainsFunc(list, func(t string) bool { return strings.ReplaceAll(t, ".", "-") == code })
+			theirs = theirs || slices.ContainsFunc(list, func(t string) bool { return strings.ReplaceAll(t, ".", "-") == code })
 			return err
 		case "filings":
 			err := object(dec, func(key string) error {
@@ -188,7 +212,7 @@ func readFilings(r io.Reader, cik, code string) ([]Filing, error) {
 		if !forms[strings.TrimSuffix(form, "/A")] || !accession.MatchString(number) || !isDate(filed) {
 			continue
 		}
-		f := Filing{Form: form, Filed: filed, URL: "https://www.sec.gov/Archives/edgar/data/" + strings.TrimLeft(cik, "0") + "/" + strings.ReplaceAll(number, "-", "") + "/"}
+		f := Filing{Form: form, Filed: filed, URL: archives + "/Archives/edgar/data/" + strings.TrimLeft(cik, "0") + "/" + strings.ReplaceAll(number, "-", "") + "/"}
 		if document.MatchString(doc) && !strings.Contains(doc, "..") {
 			f.URL += doc
 		} else {
@@ -220,6 +244,17 @@ func (w *Web) Filings(ctx context.Context, code string) (list []Filing, err erro
 		list, err = readFilings(r, cik, code)
 		return err
 	})
+	if old, changed := events.Before(code); err == nil && changed {
+		err = w.get(ctx, w.SEC, "/submissions/CIK"+fmt.Sprintf("%010s", old.CIK)+".json", maxFilings, func(r io.Reader) error {
+			before, err := readFilings(r, old.CIK, "")
+			for _, f := range before {
+				if f.Filed < old.Until && len(list) < keepFilings {
+					list = append(list, f)
+				}
+			}
+			return err
+		})
+	}
 	if err == nil && len(list) == 0 {
 		err = ErrNone
 	}

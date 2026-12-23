@@ -2,6 +2,7 @@ package calendar
 
 import (
 	"context"
+	"slices"
 	"time"
 )
 
@@ -39,8 +40,9 @@ type DividendsReply struct {
 }
 
 // Dividends are all that are announced and those of the last days, up to a
-// month of them.
-func (s *Service) Dividends(ctx context.Context) DividendsReply {
+// month of them. The first reading takes a while: until it is through, there
+// is what has come so far, once that has something of the day or later.
+func (s *Service) Dividends(ctx context.Context, day string) DividendsReply {
 	s.mu.Lock()
 	if s.paid == nil {
 		var p paid
@@ -55,7 +57,7 @@ func (s *Service) Dividends(ctx context.Context) DividendsReply {
 	have := s.paid != nil
 	s.mu.Unlock()
 	if done != nil && !have {
-		await(ctx, []chan struct{}{done})
+		s.awaitDay(ctx, done, day)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -63,15 +65,54 @@ func (s *Service) Dividends(ctx context.Context) DividendsReply {
 	out.More = s.busy[dividends] != nil
 	if s.paid != nil {
 		out.AsOf, out.List = s.paid.AsOf, s.paid.List
+	} else if len(s.part) > 0 {
+		out.AsOf, out.List = s.now().Unix(), s.part
 	}
 	return out
+}
+
+// awaitDay waits for a dividend of that day or a later one, or for the end of
+// the reading.
+func (s *Service) awaitDay(ctx context.Context, done chan struct{}, day string) {
+	limit := time.After(firstWait)
+	for {
+		s.mu.Lock()
+		there := len(s.part) > 0 && s.part[len(s.part)-1].Ex >= day
+		grown := s.grown
+		s.mu.Unlock()
+		if there {
+			return
+		}
+		select {
+		case <-grown:
+		case <-done:
+			return
+		case <-ctx.Done():
+			return
+		case <-limit:
+			return
+		}
+	}
+}
+
+// arrived notes what the reading that goes on has so far.
+func (s *Service) arrived(list []Dividend) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.part = slices.Clone(list)
+	close(s.grown)
+	s.grown = make(chan struct{})
 }
 
 func (s *Service) readDividends(ctx context.Context) error {
 	now := s.now().UTC()
 	from := now.AddDate(0, 0, -askedBack).Format(time.DateOnly)
-	got, err := s.src.Dividends(ctx, from)
+	got, err := s.src.Dividends(ctx, from, s.arrived)
 	if err != nil {
+		// The days that are missing would look like days without any.
+		s.mu.Lock()
+		s.part = nil
+		s.mu.Unlock()
 		return err
 	}
 	p := &paid{AsOf: now.Unix(), List: []Dividend{}}
@@ -84,7 +125,7 @@ func (s *Service) readDividends(ctx context.Context) error {
 		}
 	}
 	p.List = append(p.List, got...)
-	s.paid = p
+	s.paid, s.part = p, nil
 	s.mu.Unlock()
 	s.save(dividendFile, p)
 	return nil

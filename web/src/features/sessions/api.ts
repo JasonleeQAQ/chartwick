@@ -14,4 +14,6 @@ export interface SessionInfo {
 }
 
 export const getSessions = async (): Promise<SessionInfo[]> => (await request<{ sessions: SessionInfo[] }>('/api/sessions')).sessions;
+/** Every session but this one; tells how many there were. */
+export const endOthers = async (): Promise<number> => (await request<{ ended: number }>('/api/logout-others', { method: 'POST' })).ended;
 export const deleteSession = (id: string): Promise<unknown> => request(`/api/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' });

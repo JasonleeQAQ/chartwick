@@ -11,7 +11,7 @@ import { openMenu } from '../../ui/menu';
 import { getDividends, type CalendarState, type DividendRow } from './api';
 import { perShare } from './figures';
 import type { CompanyData } from './menus';
-import { ageOf, Again, counted, dayHead, groupBy, isoToday, none, nowSec, pause, pill, redraw, resetPill, trouble, weekNav, type Frame, type Sheet } from './parts';
+import { ageOf, Again, counted, dayHead, groupBy, isoToday, isSilent, none, nowSec, pause, pill, redraw, resetPill, trouble, weekNav, type Frame, type Sheet } from './parts';
 import { CAPS, view, zoneNow } from './state';
 import { addDays, dateAt, dateText, dayText } from './week';
 
@@ -97,10 +97,11 @@ export function createDividends(f: Frame): Sheet {
     if (!last) return redraw(el, [failed === '' && none(t('cal.loading'))]);
     const list = shown();
     f.say(trouble(last, last.list.length === 0));
+    if (isSilent(last, last.list)) return f.status.plain(''), redraw(el, []);
     f.status.plain(counted('cal.count', list.length, { source: getLang() === 'zh' ? '东方财富' : 'Eastmoney', time: ageOf(last.asOf) }) + (last.more ? ` · ${t('cal.reading')}` : ''));
     if (list.length === 0) {
       const old = nav.monday() < addDays(dateAt(nowSec(), zoneNow()), -31);
-      return redraw(el, [none(last.list.length === 0 && last.more ? t('cal.loading') : old ? t('cal.dividends.range') : t('cal.dividends.none'), !reset.hidden)]);
+      return redraw(el, [none(t(last.list.length > 0 ? 'cal.dividends.none' : last.more ? 'cal.loading' : old ? 'cal.dividends.range' : 'cal.dividends.none.week'), last.list.length > 0 && !reset.hidden)]);
     }
     redraw(el, [
       h('div', { class: 'cal-row div-row cal-head', role: 'row' }, h('span', { class: 'cal-cell who', role: 'columnheader' }, t('cal.col.company')), COLUMNS.slice(1).map((c) => h('span', { class: `cal-cell num ${c}`, role: 'columnheader' }, t(`cal.col.${c}`)))),

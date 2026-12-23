@@ -1327,7 +1327,9 @@ func (c *compiler) branches(t token, tests []cond, first func(m *Machine) int, b
 	}
 	n, refs := 0, []ref(nil)
 	var of ref
+	idle := make([]bool, len(all)) // there is nothing to run for the value
 	for i, v := range all {
+		idle[i] = isNaX(v) || v.k == kVoid && v.f == nil
 		if v.k == k {
 			switch k {
 			case kTuple:
@@ -1373,7 +1375,7 @@ func (c *compiler) branches(t token, tests []cond, first func(m *Machine) int, b
 	// unless that is only a variable or a constant to read.
 	last := make([]func(*Machine), len(all))
 	for i, v := range all {
-		if v.reg == 0 && !v.konst && (v.f != nil || v.s != nil || v.tu != nil) {
+		if !idle[i] && v.reg == 0 && !v.konst && (v.f != nil || v.s != nil || v.tu != nil) {
 			last[i] = v.effect()
 		}
 	}
@@ -1396,9 +1398,9 @@ func (c *compiler) branches(t token, tests []cond, first func(m *Machine) int, b
 		}
 	}
 	if len(tests) == 1 && len(els) == 0 && last[1] == nil { // most ifs
-		test, block, end := tests[0], blocks[0], last[0]
+		test, block, end := tests[0].test(), blocks[0], last[0]
 		do = func(m *Machine) {
-			if test.holds(m) {
+			if test(m) {
 				runBlock(m, block)
 				if end != nil {
 					end(m)
@@ -2435,6 +2437,11 @@ func (c *compiler) inline(f *funcS, x *callX, args []argv) (cx, error) {
 	}
 	// What comes after the call is of the statement it is in.
 	mine := !f.mod.prelude
+	line := int32(-1) // of f(x) => an expression, which has no block to run
+	bare := len(ss) == 1 && ss[0].f == nil && ss[0].give == nil
+	if bare {
+		line = ss[0].pos
+	}
 	setup := func(m *Machine) {
 		at := m.at
 		for i := range binds {
@@ -2444,7 +2451,14 @@ func (c *compiler) inline(f *funcS, x *callX, args []argv) (cx, error) {
 				m.regs[b.slot] = b.num.get(m)
 			}
 		}
-		runBlock(m, ss)
+		if bare && m.prof == nil {
+			if line >= 0 {
+				m.at = line
+			}
+			m.step()
+		} else {
+			runBlock(m, ss)
+		}
 		if mine {
 			m.at = at
 		}

@@ -1,6 +1,6 @@
 import { checks, plain, run, serverHelpers } from '../checks-panels.mjs';
 import { until } from '../lib.mjs';
-import { clickEvery, closeMenus, copies } from '../menus.mjs';
+import { clickEvery, clickItem, closeMenus, copies } from '../menus.mjs';
 
 export const serverArgs = ['-tick', '0'];
 
@@ -126,6 +126,89 @@ export default async function (t) {
         after: async (p) => { await run(p, 'compare.removeAll'); await run(p, 'markets.screener'); await calm(p); },
       }),
     }, seen));
+
+  const savedScreens = () => page.evaluate(async () => (await (await fetch('/api/docs/screener?full=1')).json()).docs.map((d) => [d.data.name, d.data.screen.where.map((w) => w.col).join()]).sort((a, b) => (a[0] < b[0] ? -1 : 1)));
+  const nameOf = () => page.locator('[data-pill="screens"] .mk-pill-text').textContent();
+  const key = async (k) => {
+    await page.focus('.mk-grid');
+    await page.keyboard.press(k);
+  };
+  const conditions = () => page.locator('.mk-bar [data-cond]').evaluateAll((l) => l.map((x) => x.dataset.cond));
+
+  await t.step('Ctrl+S saves the open screen, Ctrl+Z and Ctrl+Y go through the changes, Shift+H puts the bar away', async () => {
+    await run(page, 'markets.newScreen');
+    t.equal(await nameOf(), 'Screens', 'no name yet');
+    await run(page, 'markets.screen', { preset: 'nearHigh' });
+    await page.waitForFunction(() => document.querySelector('[data-pill="screens"]').textContent.includes('Near the 52-week high'));
+    // A ready-made one is not written over: it asks for a name.
+    await key('Control+s');
+    await page.fill('.dialog input', 'Ours');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('[data-pill="screens"] .mk-pill-text').textContent === 'Ours');
+    await run(page, 'markets.reset');
+    await page.waitForSelector('[data-pill="screens"].changed');
+    await t.shot(page, 'screen-changed');
+    await key('Control+z');
+    await page.waitForSelector('[data-cond="fromHigh"]');
+    t.equal(await page.locator('[data-pill="screens"].changed').count(), 0, 'as it was saved');
+    await key('Control+y');
+    await page.waitForSelector('[data-cond="fromHigh"]', { state: 'detached' });
+    await key('Control+Shift+z');
+    await key('Control+s');
+    await page.waitForSelector('.toast:has-text("“Ours” is saved")');
+    t.equal((await savedScreens()).find((x) => x[0] === 'Ours'), ['Ours', ''], 'without the condition');
+    // The chart behind the page is left alone, also when there is nothing to undo.
+    const chart = () => page.evaluate(() => JSON.stringify(window.__chartwick.workspace.snapshot().charts));
+    const before = await chart();
+    for (let i = 0; i < 60; i++) await key('Control+z');
+    t.equal(await chart(), before, 'the chart');
+    await key('Shift+H');
+    await page.waitForSelector('.mk-bar', { state: 'hidden' });
+    await key('Shift+H');
+    await page.waitForSelector('.mk-bar', { state: 'visible' });
+  });
+
+  await t.step('every entry: the name of the screen', async () => {
+    const own = async () => {
+      const id = await page.evaluate(async () => (await (await fetch('/api/docs/screener?full=1')).json()).docs.find((d) => d.data.name === 'Ours')?.id);
+      await run(page, 'markets.screen', { id });
+      await run(page, 'markets.sort', { column: 'price' });
+      await run(page, 'markets.sort', { column: 'pct' });
+      await run(page, 'markets.undo');
+      await page.waitForFunction(() => document.querySelector('[data-pill="screens"] .mk-pill-text').textContent === 'Ours');
+    };
+    const open = async () => {
+      await page.click('[data-pill="screens"]', { button: 'right' });
+      await page.waitForSelector('.menu-pop');
+    };
+    const typed = async (name) => {
+      await page.waitForSelector('.dialog input');
+      await page.fill('.dialog input', name);
+      await page.keyboard.press('Enter');
+      await page.waitForFunction((n) => document.querySelector('[data-pill="screens"] .mk-pill-text').textContent === n, name);
+    };
+    const again = { after: own };
+    await own();
+    await open();
+    await t.shot(page, 'menu-screen');
+    await closeMenus(page);
+    await clickEvery(t, page, 'markets.screen', open, {
+      ...checks,
+      'markets.save': { after: async (p) => { await p.waitForSelector('.toast:has-text("is saved")'); await own(); } },
+      'markets.saveScreen': { after: async () => { await typed('Another'); await own(); } },
+      'markets.copyScreen': { after: async (p) => { await p.waitForFunction(() => /^Ours \(\d\)$/.test(document.querySelector('[data-pill="screens"] .mk-pill-text').textContent)); await own(); } },
+      'markets.renameScreen': { after: async () => { await typed('Theirs'); await run(page, 'markets.renameScreen'); await typed('Ours'); await own(); } },
+      'markets.newScreen': { after: async (p) => { await p.waitForFunction(() => document.querySelector('[data-pill="screens"] .mk-pill-text').textContent === 'Screens'); await own(); } },
+      'markets.undo': plain(() => window.__chartwick.store.get().prefs['markets.screen'], again),
+      'markets.redo': plain(() => window.__chartwick.store.get().prefs['markets.screen'], again),
+      'markets.export': { click: async (p, open2, item) => { const [file] = await Promise.all([p.waitForEvent('download'), clickItem(p, open2, item)]); t.ok(/^stocks-.*\.csv$/.test(file.suggestedFilename()), 'the file'); } },
+      'markets.screen': plain(() => { const el = document.querySelector('[data-pill="screens"]'); return [el.textContent, el.classList.contains('changed')]; }, { radio: true, after: own }),
+      'markets.deleteScreen': { after: async (p) => { await p.click('.dialog .btn:not(.danger):not(.icon-btn)'); } },
+    }, seen);
+    await run(page, 'markets.newScreen');
+    await calm(page);
+    t.equal(await conditions(), [], 'conditions left');
+  });
 
   await t.step('how often it asks again', async () => {
     const button = '.mk-top [data-tip="Load again"]';

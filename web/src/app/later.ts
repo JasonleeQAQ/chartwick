@@ -1,4 +1,5 @@
 import { registerChartCommands } from '../chart/commands';
+import { AxesPlugin } from '../chart/axes';
 import { registerCompare } from '../chart/compare/commands';
 import { ComparePlugin } from '../chart/compare/manager';
 import { registerConvert } from '../chart/convert/commands';
@@ -40,7 +41,12 @@ import { registerReplay } from '../features/replay/commands';
 import { replay } from '../features/replay/service';
 import { ReplayPlugin } from '../features/replay/session';
 import { registerSessions } from '../features/sessions/commands';
+import { registerTwoStep } from '../features/twostep/commands';
 import { addStrategyPlugins, registerStrategy } from '../features/strategy';
+import { registerEconomy } from '../features/economy/commands';
+import { registerGraphs } from '../features/graphs/commands';
+import { registerOptions } from '../features/options/commands';
+import { addPortfolioPlugins, registerPortfolio } from '../features/portfolio/commands';
 import { registerYields } from '../features/yields/commands';
 import { registerIndicators } from '../indicators/commands';
 import { registerProfileMenus } from '../indicators/native/menus';
@@ -127,10 +133,15 @@ export function registerLater(): () => void {
     registerMarkets,
     registerCalendar,
     registerYields,
+    registerOptions,
+    registerGraphs,
+    registerPortfolio,
+    registerEconomy,
     // Before the backup, which may have something to say.
     registerNotices,
     registerBackup,
     registerSessions,
+    registerTwoStep,
     registerKeyNav,
     registerInstall,
     // Last: it tells what of the rest has failed.
@@ -153,6 +164,7 @@ export function addPlugins(): void {
   registerChartPlugin(() => new ReplayPlugin(replay));
   addPaperPlugins();
   addStrategyPlugins();
+  addPortfolioPlugins();
   registerChartPlugin(() => new DrawingManager());
   registerChartPlugin(() => new ComparePlugin(marketApi));
   registerChartPlugin(() => new PriceLabelsPlugin(marketApi));
@@ -163,6 +175,7 @@ export function addPlugins(): void {
   registerChartPlugin(() => new TooltipPlugin());
   registerChartPlugin(() => new EventMarksPlugin());
   registerChartPlugin(() => new CurrencyPlugin());
+  registerChartPlugin(() => new AxesPlugin());
   registerChartPlugin(() => new BaselineDragPlugin());
   registerChartPlugin(() => new AlertLinesPlugin());
   registerChartPlugin(() => new AlertTimesPlugin());

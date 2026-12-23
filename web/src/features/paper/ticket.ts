@@ -9,7 +9,7 @@ import { icon } from '../../ui/icons';
 import { openMenu } from '../../ui/menu';
 import { menuTarget } from '../../ui/contextmenu';
 import { replay } from '../replay/service';
-import { accountFor, failed } from './actions';
+import { accountFor, failed, seen } from './actions';
 import { createExits, type ExitsEditor } from './exits';
 import { accountName, decimalsOf, errorText, formatQty, money, orderText, priceText } from './format';
 import { clean, endOf, preview, QTY_STEP, QTY_UNITS, roundTo, signOf, tidyRequest, unitsFor, type QtyUnit } from './math';
@@ -380,6 +380,7 @@ class Ticket {
         return;
       }
       const done = await paper.place(this.account, r);
+      seen();
       // A refused order stays in the form, to be put right.
       if (done?.status === 'rejected') {
         say(errorText(new Error(done.reason ?? '')));

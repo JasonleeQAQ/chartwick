@@ -3,7 +3,10 @@ import { t } from './i18n';
 const DASH = '—';
 
 /** 'US:AAPL' → 'AAPL', 'US:AAPL/US:MSFT' → 'AAPL/MSFT' */
-export const shortSymbol = (sym: string): string => sym.replace(/[A-Za-z0-9_]+:(?=[^:])/g, '');
+export const shortSymbol = (sym: string): string => names.of?.(sym) ?? sym.replace(/[A-Za-z0-9_]+:(?=[^:])/g, '');
+
+/** Says better what an expression is that only shows prices in another currency: `AAPL · JPY`. Set by chart/convert, which is loaded later. */
+export const names: { of?(symbol: string): string | null } = {};
 
 /** Decimals that suit a price when the instrument's own precision is unknown. */
 export function guessDecimals(v: number): number {
@@ -56,14 +59,14 @@ export function formatVolume(v: number): string {
   return v.toFixed(v < 10 && v % 1 !== 0 ? 2 : 0);
 }
 
-/** One line of short names for phones: 'ST · VWAP Stdev Ba… · RSI (off)'. */
+/** One line of short names for phones: 'ST · VWAP Stdev Ba… · RSI (off)'. One alone has the room for all of its name. */
 export function formatCompactNames(
   items: ReadonlyArray<{ name: string; visible: boolean }>,
 ): string {
   return items
     .map(({ name, visible }) => {
       const raw = name.trim();
-      const label = raw.length > 14 ? `${raw.slice(0, 13)}…` : raw;
+      const label = items.length > 1 && raw.length > 14 ? `${raw.slice(0, 13)}…` : raw;
       return visible ? label : `${label} (${t('common.off')})`;
     })
     .join(' · ');

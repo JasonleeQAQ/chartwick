@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 	"slices"
@@ -80,7 +79,7 @@ func (h Hyperliquid) call(ctx context.Context, req, result any) error {
 		return err
 	}
 	defer res.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(res.Body, 16<<20))
+	raw, err := readMost(res.Body, 16<<20, mostListParts)
 	if err != nil {
 		return err
 	}
@@ -216,9 +215,13 @@ func hyperliquidCoin(dex, name string) string {
 	return dex + ":" + name
 }
 
+// hyperliquidDexes is how many are asked at most, each with a request of its
+// own at the same time; there were eleven in December 2026.
+const hyperliquidDexes = 50
+
 // perpDexs lists the first perp dex ("") and every builder-deployed dex.
 func (h Hyperliquid) perpDexs(ctx context.Context) ([]string, error) {
-	var rows []json.RawMessage
+	var rows rowsOf[json.RawMessage]
 	if err := h.call(ctx, map[string]any{"type": "perpDexs"}, &rows); err != nil {
 		return nil, err
 	}
@@ -229,6 +232,9 @@ func (h Hyperliquid) perpDexs(ctx context.Context) ([]string, error) {
 		}
 		if err := json.Unmarshal(row, &d); err != nil || d.Name == "" {
 			continue
+		}
+		if len(dexs) == hyperliquidDexes {
+			return nil, fmt.Errorf("hyperliquid: more than %d dexes", hyperliquidDexes)
 		}
 		if !slices.Contains(dexs, d.Name) {
 			dexs = append(dexs, d.Name)
@@ -275,7 +281,7 @@ func (h Hyperliquid) metaAndAssetCtxs(ctx context.Context, dex string) ([]hyperl
 	if dex != "" {
 		req["dex"] = dex
 	}
-	var pair []json.RawMessage
+	var pair rowsOf[json.RawMessage]
 	if err := h.call(ctx, req, &pair); err != nil {
 		return nil, nil, err
 	}
@@ -283,12 +289,12 @@ func (h Hyperliquid) metaAndAssetCtxs(ctx context.Context, dex string) ([]hyperl
 		return nil, nil, fmt.Errorf("hyperliquid meta: %d parts", len(pair))
 	}
 	var m struct {
-		Universe []hyperliquidInstrument `json:"universe"`
+		Universe rowsOf[hyperliquidInstrument] `json:"universe"`
 	}
 	if err := json.Unmarshal(pair[0], &m); err != nil {
 		return nil, nil, err
 	}
-	var ctxs []hyperliquidAssetCtx
+	var ctxs rowsOf[hyperliquidAssetCtx]
 	if err := json.Unmarshal(pair[1], &ctxs); err != nil {
 		return nil, nil, err
 	}

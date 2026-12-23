@@ -1,7 +1,6 @@
 package company
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -33,6 +32,8 @@ type record[T any] struct {
 type cache[T any] struct {
 	name, dir string
 	most      int
+	files     int   // on disk
+	bytes     int64 // of all of them, 0 for any
 	now       func() time.Time
 	ages      ages
 
@@ -47,7 +48,7 @@ func newCache[T any](name, dir string, most int, now func() time.Time, a ages) (
 			return nil, err
 		}
 	}
-	return &cache[T]{name: name, dir: dir, most: most, now: now, ages: a, m: map[string]record[T]{}, busy: map[string]chan struct{}{}}, nil
+	return &cache[T]{name: name, dir: dir, most: most, files: maxFiles, now: now, ages: a, m: map[string]record[T]{}, busy: map[string]chan struct{}{}}, nil
 }
 
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9-]`)
@@ -114,7 +115,9 @@ func (c *cache[T]) refresh(key string, old record[T], done chan struct{}, ask fu
 	if err != nil && !errors.Is(err, ErrNone) {
 		log.Printf("company %s of=%s err=%v", c.name, key, err)
 	}
-	c.write(key, rec)
+	if err := c.write(key, rec); err != nil && !errors.Is(err, os.ErrNotExist) {
+		log.Printf("warn write company %s err=%v", c.name, err)
+	}
 	c.mu.Lock()
 	c.put(key, rec)
 	delete(c.busy, key)
@@ -141,42 +144,38 @@ func (c *cache[T]) read(key string) (record[T], bool) {
 	return rec, true
 }
 
-func (c *cache[T]) write(key string, rec record[T]) {
+func (c *cache[T]) write(key string, rec record[T]) error {
 	if c.dir == "" {
-		return
+		return nil
 	}
 	data, err := json.Marshal(rec)
 	if err == nil {
 		err = fsutil.WriteFileAtomic(c.path(key), data)
 	}
-	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			log.Printf("warn write company %s err=%v", c.name, err)
-		}
-		return
+	if err == nil {
+		c.sweep()
 	}
-	c.sweep()
+	return err
 }
 
-// sweep removes the oldest files above the limit.
+// sweep removes the oldest files above the limits.
 func (c *cache[T]) sweep() {
 	list, err := os.ReadDir(c.dir)
-	if err != nil || len(list) <= maxFiles {
+	if err != nil || len(list) <= c.files && c.bytes == 0 {
 		return
 	}
-	type file struct {
-		name string
-		at   int64
-	}
-	var files []file
+	var files []os.FileInfo
 	for _, e := range list {
 		if in, err := e.Info(); err == nil {
-			files = append(files, file{e.Name(), in.ModTime().UnixNano()})
+			files = append(files, in)
 		}
 	}
-	slices.SortFunc(files, func(a, b file) int { return cmp.Compare(a.at, b.at) })
-	for _, f := range files[:max(0, len(files)-maxFiles)] {
-		_ = os.Remove(filepath.Join(c.dir, f.name))
+	slices.SortFunc(files, func(a, b os.FileInfo) int { return b.ModTime().Compare(a.ModTime()) })
+	all := int64(0)
+	for i, f := range files {
+		if all += f.Size(); i >= c.files || c.bytes > 0 && all > c.bytes {
+			_ = os.Remove(filepath.Join(c.dir, f.Name()))
+		}
 	}
 }
 

@@ -259,6 +259,41 @@ export default async function (t) {
     }
     await page.fill('.search-input', 's');
     await page.waitForFunction((n) => document.querySelectorAll('.search-row[data-symbol]').length === n, all.length);
+
+    // Limited to an exchange, and to a source.
+    const pick = async (name) => {
+      await page.click('.search-place');
+      await page.locator('.menu-pop .menu-item', { hasText: name }).first().click();
+      await page.waitForFunction((n) => document.querySelector('.search-place').innerText.trim() === n, name);
+    };
+    const only = (x) => page.waitForFunction((want) => Array.from(document.querySelectorAll('.search-row[data-symbol] .search-id'), (e) => e.textContent).every((e) => e === want) && document.querySelector('.search-row[data-symbol]'), x);
+    await page.click('.search-place');
+    await page.waitForSelector('.menu-pop [data-item="place.exchange"]');
+    await t.shot(page, 'search-places');
+    await page.keyboard.press('Escape');
+    await page.click('.search-kinds [data-kind="stock"]');
+    await pick('Bitstamp');
+    t.equal(await page.getAttribute('.search-kinds [data-kind="stock"]', 'aria-pressed'), 'false', 'a kind that this exchange does not have is let go');
+    await page.fill('.search-input', 'b');
+    await only('Bitstamp');
+    t.equal(await symbols(), ['BITSTAMP:BTCUSD'], 'on Bitstamp');
+    await page.fill('.search-input', '');
+    await page.waitForFunction(() => document.querySelector('.search-status')?.textContent.includes('Bitstamp') && !document.querySelector('.search-row[data-symbol]'));
+    await page.fill('.search-input', 'aapl');
+    await page.waitForFunction(() => document.querySelector('.search-status')?.textContent.startsWith('Nothing on Bitstamp'));
+    await page.click('.search-kinds [data-kind="stock"]');
+    await page.waitForSelector('.search-row[data-symbol="US:AAPL"]');
+    t.equal((await page.innerText('.search-place')).trim(), 'All exchanges', 'a kind lets the exchange go');
+    await page.click('.search-kinds [data-kind="stock"]');
+    await pick('Nasdaq');
+    await page.fill('.search-input', 's');
+    await only('Nasdaq');
+    await t.shot(page, 'search-nasdaq');
+    await pick('Yahoo Finance');
+    await page.waitForSelector('.search-row[data-symbol="TVC:SPX"]');
+    t.ok(!(await symbols()).some((s) => s.startsWith('BITSTAMP')), 'coins are not from Yahoo');
+    await pick('All exchanges');
+    await page.waitForFunction((n) => document.querySelectorAll('.search-row[data-symbol]').length === n, all.length);
     await page.click('.search-row[data-symbol="US:MSFT"]');
     await page.waitForFunction(() => window.__chartwick.chart().symbol === 'US:MSFT');
     await ready(page);

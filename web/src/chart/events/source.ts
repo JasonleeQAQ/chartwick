@@ -67,6 +67,8 @@ export interface CorporateEvent {
   forecast?: number;
   surprise?: number;
   yearEps?: number;
+  /** When the release was filed with the SEC, Unix seconds */
+  filedAt?: number;
   expected?: boolean;
   amount?: number;
   currency?: string;

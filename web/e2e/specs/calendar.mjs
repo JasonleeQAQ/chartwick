@@ -141,6 +141,8 @@ export default async function calendars(t) {
     const last = aapl.reports.filter((e) => !e.expected && e.date <= '2026-12-16').sort((x, y) => (x.date < y.date ? 1 : -1))[0];
     const row = page.locator(`.cal-row[data-id="US:AAPL ${last.date}"]`);
     t.equal(await row.locator('.eps').textContent(), perShare(last.eps), 'EPS of the last report');
+    const filed = page.locator('.cal-row[data-symbol="US:MSFT"] .filed').first();
+    t.equal([await filed.textContent(), await row.locator('.filed').count()], ['16:05', 0], 'when the results were filed, where the SEC was asked');
     const dates = await page.locator('.cal-row[data-id]').evaluateAll((l) => l.map((r) => r.dataset.id.split(' ')[1]));
     t.ok(dates.length > 20 && dates.every((d, i) => i === 0 || d <= dates[i - 1]), 'not the newest first');
     await t.shot(page, 'earnings');
@@ -331,6 +333,48 @@ export default async function calendars(t) {
   });
   console.log(`    ${seen.clicked.length} entries clicked`);
 
+  await t.step('the first reading of the dividends: each day as it arrives, in its place; one that breaks off shows none', async () => {
+    const p = await start();
+    let days = 0;
+    let asked = 0;
+    await p.route('**/api/calendar/dividends?*', async (route) => {
+      asked++;
+      const got = await route.fetch();
+      const all = await got.json();
+      const some = Array.from(new Set(all.list.map((d) => d.ex))).sort().slice(0, days);
+      const json = days < 0 ? { ...all, state: 'unavailable', next: clock + 600, asOf: undefined, list: [] } : { ...all, more: days < 9, list: days < 9 ? all.list.filter((d) => some.includes(d.ex)) : all.list };
+      await route.fulfill({ response: got, json });
+    });
+    await run(p, 'markets.calendar');
+    await p.waitForSelector('.cal-part[data-part="dividends"]');
+    await p.click('.cal-part[data-part="dividends"]');
+    await p.waitForFunction(() => document.querySelector('.cal-list').textContent.includes('Loading'));
+    const shown = () => p.evaluate(() => Array.from(document.querySelectorAll('.cal-day'), (d) => [d.dataset.day, Math.round(d.getBoundingClientRect().top)]));
+    const more = async (n) => {
+      days = n;
+      await run(p, 'markets.refresh');
+      await p.waitForFunction((k) => document.querySelectorAll('.cal-day').length === k, n);
+      return shown();
+    };
+    const first = await more(1);
+    t.ok((await p.locator('.mk-count').textContent()).includes('on its way'), await p.locator('.mk-count').textContent());
+    await t.shot(p, 'dividends-first-day');
+    const second = await more(2);
+    t.equal(second[0], first[0], 'the first day moved when the second came');
+    const before = asked;
+    days = 9;
+    // Nobody presses anything: it asks again by itself while there is more. The clock of the page stands, its timers do not.
+    await p.waitForFunction(() => !document.querySelector('.mk-count').textContent.includes('on its way'), null, { timeout: 15_000 });
+    t.ok(asked > before, 'it did not ask again');
+    t.equal((await shown()).slice(0, 2), second, 'the days that were there');
+    days = -1;
+    await run(p, 'markets.refresh');
+    await p.locator('.cal .mk-notice').waitFor();
+    t.equal([await p.locator('.cal-list').innerText(), await p.locator('.mk-count').textContent()], ['', ''], 'a reading that broke off is not a week without dividends');
+    await t.shot(p, 'dividends-broken-off');
+    await p.context().close();
+  });
+
   await t.step('a source that is silent: said, with the age of what is shown; the other source', async () => {
     const p = await start();
     let change = (r) => ({ ...r, state: 'unavailable', next: clock + 600 });
@@ -343,6 +387,7 @@ export default async function calendars(t) {
     change = (r) => ({ ...r, events: [], state: 'unavailable', next: clock + 600 });
     await run(p, 'markets.refresh');
     await p.locator('.cal .mk-notice', { hasText: `The next try is at ${clockOf(clock + 600)}` }).waitFor();
+    t.equal([await p.locator('.cal-list').innerText(), await p.locator('.mk-count').textContent()], ['', ''], 'nothing known is not a week without figures');
     await t.shot(p, 'silent');
     change = (r) => ({ ...r, source: 'ForexFactory', events: r.events.map(({ actual, ...e }) => e) });
     await run(p, 'markets.refresh');

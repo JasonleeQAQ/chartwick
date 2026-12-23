@@ -140,7 +140,7 @@ func (m *Manager) look(ctx context.Context, g *group, lock *seriesLock, closed i
 		}
 	}
 	v := &view{bars: list}
-	v.over(lock, g.series, closed, m.now().UnixMilli(), m.settled)
+	v.over(lock, g.series, closed, m.now().UnixMilli(), m.closes)
 	v.axis = newAxis(list, g.size())
 	if len(list) == 0 {
 		return v
@@ -151,15 +151,22 @@ func (m *Manager) look(ctx context.Context, g *group, lock *seriesLock, closed i
 
 func (g *group) size() int64 { return max(provider.IntervalMs(g.series.Interval), 1000) }
 
-// over sets whether v's newest bar is complete, and else when it will be. The
-// source of the bars may change meanwhile, and the later of the two counts.
-func (v *view) over(lock *seriesLock, series provider.Series, closed, now int64, settled settling) {
-	if len(v.bars) == 0 {
+// over sets which of v's bars are complete. The newest is some time after its
+// end, for its last prices are on their way: the source may change meanwhile,
+// and the later of the two counts. When the next one has begun the source has
+// passed on, but some go on changing the bar before for a while.
+func (v *view) over(lock *seriesLock, series provider.Series, closed, now int64, bars closer) {
+	n := len(v.bars)
+	v.last = n - 1
+	if n == 0 {
 		return
 	}
-	newest := v.bars[len(v.bars)-1].T
+	newest := v.bars[n-1].T
 	if lock.newest != newest {
 		lock.newest, lock.end, lock.due, lock.over = newest, BarEnd(series.Symbol, series.Interval, newest), 0, false
+		if lock.before = 0; n > 1 {
+			lock.before = BarEnd(series.Symbol, series.Interval, v.bars[n-2].T)
+		}
 	}
 	if !lock.over {
 		size, _ := provider.SplitInterval(series.Interval)
@@ -168,15 +175,31 @@ func (v *view) over(lock *seriesLock, series provider.Series, closed, now int64,
 			late = 60_000
 		}
 		// A script asks the same: at the close it must find the bar complete.
-		due, over := settled(series.Symbol, series.Interval, lock.end, now)
+		due, over := bars.Settled(series.Symbol, series.Interval, lock.end, now)
 		lock.due = max(lock.due, lock.end+late, due)
 		lock.over = closed >= newest || over && now >= lock.due
 	}
 	v.due, v.closed = lock.due, lock.over
+	if v.closed {
+		return
+	}
+	v.last = n - 2
+	if final := bars.Final(series.Symbol, series.Interval, lock.before); n > 1 && now < final {
+		v.last, v.due = n-3, min(v.due, final)
+	}
 }
 
-// settling is indicators.Engine.Settled.
-type settling func(symbol, interval string, end, now int64) (due int64, over bool)
+// A closer knows when bars have their last prices: indicators.Engine.
+type closer interface {
+	Settled(symbol, interval string, end, now int64) (due int64, over bool)
+	Final(symbol, interval string, end int64) int64
+}
+
+// onTime is a closer for whom they have them as they end.
+type onTime struct{}
+
+func (onTime) Settled(_, _ string, end, now int64) (int64, bool) { return end, now >= end }
+func (onTime) Final(_, _ string, end int64) int64                { return end }
 
 func (m *Manager) runAll(ctx context.Context, g *group, v *view) {
 	if m.ind == nil {

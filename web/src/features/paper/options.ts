@@ -28,6 +28,8 @@ const FLAGS = {
   buttons: true,
   /** Labels of lines move apart */
   spread: true,
+  /** Lines and arrows of positions, orders and fills are off all charts */
+  hide: false,
   toast: true,
   sound: false,
   system: false,

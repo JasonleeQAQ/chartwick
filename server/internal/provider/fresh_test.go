@@ -20,6 +20,8 @@ func TestOutdated(t *testing.T) {
 	}{
 		{"TVC:SPX", ny(22, 11, 16), ny(22, 11, 17), false},
 		{"TVC:SPX", ny(22, 10, 35), ny(22, 11, 13), true},
+		{"TVC:DJI", ny(21, 16, 37), ny(22, 11, 0), true},
+		{"TVC:UKX", ny(21, 11, 35), ny(22, 11, 0), false}, // its hours are not known here
 		{"US:AAPL", ny(21, 16, 0), ny(22, 11, 0), true},
 		{"US:AAPL", ny(21, 16, 0), ny(22, 8, 0), false},  // all night
 		{"US:AAPL", ny(21, 16, 0), ny(22, 9, 35), false}, // the source has not begun

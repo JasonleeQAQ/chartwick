@@ -52,7 +52,7 @@ func (f *fakeProvider) Watch(ctx context.Context, _ []string, _ func(provider.Ti
 	<-ctx.Done()
 	return ctx.Err()
 }
-func (f *fakeProvider) Search(_ context.Context, _ string, _ int) ([]provider.SearchResult, error) {
+func (f *fakeProvider) Search(_ context.Context, _ provider.SearchQuery) ([]provider.SearchResult, error) {
 	return nil, nil
 }
 func (f *fakeProvider) Group(string) string { return "fake" }

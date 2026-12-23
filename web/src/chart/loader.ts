@@ -34,6 +34,8 @@ const DEEPEST = 20;
 /** Loads more when fewer bars than this are left beyond the edge of the screen. */
 const EDGE = 60;
 const RETRY_MS = 5000;
+/** An answer that comes sooner changes the chart in one go; after this the old bars no longer stand there as if they were meant. */
+export const LATE_MS = 200;
 
 export const toBars = (r: BarsResponse): Bar[] =>
   r.t.map((time, i) => ({
@@ -82,15 +84,38 @@ export class BarLoader {
 
   destroy(): void {
     this.abort.abort();
+    clearTimeout(this.timer);
     this.off.dispose();
     this.api.unsubscribe(this.c.id);
   }
 
   /** The symbol whose bars are on the chart: another than was asked for until its own are there */
   private of = '';
-  private busy = false;
+  /** Others were asked for and are not there yet */
+  busy = false;
   get stale(): boolean {
     return this.of !== this.c.symbol;
+  }
+
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  /** The bars that were asked for take a while */
+  late = false;
+
+  /** Bars, axis and last price of another symbol would be read as those of the new one: they go. Those of another interval only stand back. */
+  private readonly wait = (): void => {
+    const { c } = this;
+    this.timer = undefined;
+    this.late = true;
+    if (this.stale && c.data.length > 0) c.blank();
+    c.events.emit('late', true);
+  };
+
+  private settle(): void {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    if (!this.late) return;
+    this.late = false;
+    this.c.events.emit('late', false);
   }
 
   private query(q: BarsQuery): Promise<BarsResponse> {
@@ -114,6 +139,9 @@ export class BarLoader {
     this.busy = true;
     const { symbol, tf, session, adj } = c;
     c.events.emit('status', { state: 'loading' });
+    // Somebody who goes on to the next symbol before the answer does not begin the wait anew.
+    if (this.late) this.wait();
+    else this.timer ??= setTimeout(this.wait, LATE_MS);
     if (c.replay) this.api.unsubscribe(c.id);
     else this.api.subscribe(c.id, symbol, tf, session, adj);
     this.loadInfo(symbol, abort);
@@ -132,6 +160,7 @@ export class BarLoader {
         if (!o.keepSpacing) c.showLatest();
         else c.lwc.timeScale().scrollToRealTime();
       });
+      this.settle();
       c.events.emit('status', { state: 'ready' });
       if (o.at) await this.goTo(o.at);
       if (o.range) await this.showRange(o.range.from, o.range.to);
@@ -141,6 +170,7 @@ export class BarLoader {
       this.of = c.symbol;
       this.busy = false;
       c.data.setAll([], { more: false });
+      this.settle();
       c.events.emit('status', { state: 'error', error });
     }
   }

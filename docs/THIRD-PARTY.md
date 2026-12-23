@@ -8,11 +8,13 @@ Chartwick is under the MIT License. What it is built on, with versions as of `go
 |---|---|---|
 | [OpenBar](https://github.com/margbug01/OpenBar) 0.20.0, changed | `upstream/`, see [UPSTREAM.md](UPSTREAM.md) | MIT, Copyright (c) 2026 margbug01 |
 | Wikipedia, [lists of the S&P 500](https://en.wikipedia.org/wiki/List_of_S%26P_500_companies), 400 and 600 companies, changed | `server/internal/markets/sectors.txt`, made by `scripts/us-sectors.py` | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), which the file keeps |
-| [Wikidata](https://www.wikidata.org) | `server/internal/company/articles.txt`, `server/internal/logos/marks.txt`, some numbers in `server/internal/events/ciks.txt` | CC0 1.0 |
+| Wikipedia, the same lists and [that of the Nasdaq-100](https://en.wikipedia.org/wiki/List_of_NASDAQ-100_companies), changed | `server/internal/markets/countries.txt` (partly from Wikidata) and `nasdaq100.txt`, made by `scripts/us-countries.py` | CC BY-SA 4.0, which the files keep |
+| [Natural Earth](https://www.naturalearthdata.com/about/terms-of-use/) 5.1.2, countries at 1:50m, made smaller | `web/src/features/economy/world.json` and `places.ts`, `server/internal/economy/countries.txt`, made by `scripts/world-map.py` | public domain |
+| [Wikidata](https://www.wikidata.org) | `server/internal/company/articles.txt`, `server/internal/logos/marks.txt`, the codes in `server/internal/markets/abroad.txt`, some numbers in `server/internal/events/ciks.txt` | CC0 1.0 |
 | US Securities and Exchange Commission, Treasury | the other numbers in `ciks.txt`; answers in `testdata` of `company`, `events`, `markets` and `yields` | public domain |
 | [circle-flags](https://github.com/HatScripts/circle-flags) 2.8.3 | `web/src/ui/logos/flags/` | MIT, Copyright (c) 2026 HatScripts |
 
-The bars, quotes and answers of all other sources in the tests are made up. The badges of indices, futures and raw materials are
+The bars, quotes and answers of all other sources in the tests are made up, and so are the markets in `docs/pictures`; `economy-light.png` there shows figures of the World Bank, World Development Indicators, CC BY 4.0. The badges of indices, futures and raw materials are
 drawings of this project.
 
 ## In the program, fetched by a build
@@ -38,6 +40,24 @@ Whoever passes on a built program has to pass on the texts of these licences wit
 [playwright-core](https://github.com/microsoft/playwright) (Apache-2.0), and what they need: `web/package-lock.json` names each with its
 licence (MIT, ISC, Apache-2.0, BSD-2-Clause, BSD-3-Clause). `server/go.sum` also has
 [github.com/xyproto/randomstring](https://github.com/xyproto/randomstring) (BSD-3-Clause), which only brotli's own tests use.
+
+## Figures of economies and yields, fetched by a running server
+
+None of them is in this repository. The page names the office below each picture. Terms as read on 2026-12-23; who runs the program keeps to them.
+
+| Office | Terms |
+|---|---|
+| [World Bank](https://data.worldbank.org), World Development Indicators | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Eurostat](https://ec.europa.eu/eurostat/help/copyright-notice) | CC BY 4.0; for non-commercial use only where the figures are of countries outside the EU, EFTA and the candidates |
+| [OECD](https://www.oecd.org/en/about/terms-conditions.html), Key short-term economic indicators | not checked: the page of the terms refused to be read |
+| [BIS](https://www.bis.org/terms_conditions.htm), policy rates of central banks | non-commercial use |
+| European Central Bank, yield curves | free; the ECB is named, and changes are stated |
+| Deutsche Bundesbank, yields | not checked: they point to terms for ESCB statistics that were not read |
+| [Bank of England](https://www.bankofengland.co.uk/legal), yield curves | Open Government Licence for its database; otherwise personal, non-commercial use |
+| Ministry of Finance, Japan, yields | not checked: the page of the terms was not found |
+| [Bank of Canada](https://www.bankofcanada.ca/terms/), yields | free; the bank is named, and its limits of requests are kept |
+
+The page draws from them: values are shown as they came, changes and indexed lines are worked out here.
 
 ## Logos, fetched by a running server
 

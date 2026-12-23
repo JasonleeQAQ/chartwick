@@ -11,7 +11,7 @@ import { recent } from './lists';
 import './later-messages';
 import { count, isBare } from './model';
 import { dropSection, dropSymbols, LIMITS, moveSection, moveSymbols, newSection, type Place } from './moves';
-import { COLOURS, FLAG_LIST, FLAGS, holds, isFlagList, labelOf, watchlists, type Colour, type Flags } from './service';
+import { COLOURS, FLAG_LIST, FLAGS, holds, isFlagList, isHotList, labelOf, watchlists, type Colour, type Flags } from './service';
 
 const LAST_COLOUR = 'watch.flagLast';
 /** The colour given last: what the key and a click on an empty flag give. */
@@ -63,6 +63,7 @@ function step(label: string, fn: (s: AppState) => void, offer?: string): void {
 
 /** Changes one list of the draft. That of a colour is made of the flags: what comes into it gets the colour, what goes loses it. */
 function change(s: AppState, id: string | undefined, fn: (w: Watchlist) => void): void {
+  if (isHotList(id)) return;
   if (!isFlagList(id)) {
     const w = s.watchlists.find((x) => x.id === id);
     if (w) fn(w);
@@ -101,7 +102,8 @@ function fits(w: Watchlist | undefined, n: number): boolean {
 
 /** Opens a list, a colour's or another. */
 function show(s: AppState, id: string): void {
-  if (isFlagList(id)) s.prefs[FLAG_LIST] = id.slice(5);
+  if (isHotList(id)) s.prefs[FLAG_LIST] = id;
+  else if (isFlagList(id)) s.prefs[FLAG_LIST] = id.slice(5);
   else {
     s.activeWatchlist = id;
     delete s.prefs[FLAG_LIST];
@@ -121,6 +123,7 @@ export const edits = {
 
   /** Changes one list, the open one by default. */
   list(label: string, fn: (w: Watchlist) => void, id = watchlists.active()?.id, offer?: string): void {
+    if (isHotList(id)) return void toast({ title: t('watch.hot.fixed') });
     step(label, (s) => change(s, id, fn), offer);
   },
 
@@ -150,7 +153,7 @@ export const edits = {
       if (s.watchlists.length < 2) return;
       s.watchlists = s.watchlists.filter((x) => x.id !== id);
       if (s.activeWatchlist !== id) return;
-      const next = recent.list().find((x) => x.id !== id && !isFlagList(x.id)) ?? s.watchlists[0];
+      const next = recent.list().find((x) => x.id !== id && !isFlagList(x.id) && !isHotList(x.id)) ?? s.watchlists[0];
       s.activeWatchlist = next.id;
     }, t('watch.done.delete', { name: gone }));
   },
@@ -165,6 +168,10 @@ export const edits = {
       .filter((x) => !holds(w, x.symbol) && !seen.has(x.symbol) && seen.add(x.symbol))
       .map((x) => ({ symbol: x.symbol, display: x.display || shortSymbol(x.symbol) }));
     if (fresh.length === 0) return 0;
+    if (isHotList(w.id)) {
+      toast({ title: t('watch.hot.fixed') });
+      return -1;
+    }
     if (!fits(w, fresh.length)) return -1;
     edits.list(
       'watch.undo.add',
@@ -181,7 +188,7 @@ export const edits = {
   /** Sections of a file into the open list: those of the same name are filled up, others come after the last. Says how many symbols are new. */
   join(sections: readonly WatchSection[]): number {
     const w = watchlists.active();
-    if (!w) return 0;
+    if (!w || isHotList(w.id)) return 0;
     const fresh = sections.map((s) => ({ ...s, symbols: s.symbols.filter((x) => !holds(w, x.symbol)) }));
     const n = count({ sections: fresh });
     if (!fits(w, n)) return -1;
@@ -231,6 +238,7 @@ export const edits = {
 
   /** A new section, at the end or before the one at `at`. */
   addSection(name: string, at?: number): boolean {
+    if (isHotList(watchlists.active()?.id)) return false;
     if ((watchlists.active()?.sections.length ?? 0) >= LIMITS.sections) return full('watch.full.sections', LIMITS.sections);
     edits.list('watch.undo.section', (w) => {
       if (w.sections.length === 1 && isBare(w, 0) && w.sections[0].symbols.length === 0) w.sections = [newSection(name)];
@@ -261,7 +269,7 @@ export const edits = {
   /** Closed sections are remembered with the list; no step to undo. */
   collapse(shut: boolean, sections?: readonly number[]): void {
     store.update((d) => {
-      const w = isFlagList(watchlists.active(d)?.id) ? undefined : watchlists.active(d);
+      const w = isFlagList(watchlists.active(d)?.id) || isHotList(watchlists.active(d)?.id) ? undefined : watchlists.active(d);
       w?.sections.forEach((s, i) => {
         if (isBare(w, i) || (sections && !sections.includes(i))) return;
         if (shut) s.collapsed = true;

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"chartwick/internal/events"
+	"chartwick/internal/large"
 )
 
 // A company's facts at data.sec.gov are every number of its reports, megabytes
@@ -136,28 +137,8 @@ func readFacts(r io.Reader, tables ...map[string][]string) (name string, out fac
 
 var errStop = errors.New("enough")
 
-// object calls each with every key; each reads the value.
-func object(dec *json.Decoder, each func(key string) error) error {
-	t, err := dec.Token()
-	if err != nil {
-		return err
-	}
-	if t != json.Delim('{') {
-		return fmt.Errorf("%v where an object should be", t)
-	}
-	for dec.More() {
-		key, err := dec.Token()
-		if err != nil {
-			return err
-		}
-		name, _ := key.(string)
-		if err := each(name); err != nil {
-			return err
-		}
-	}
-	_, err = dec.Token()
-	return err
-}
+// object calls each with every key of an object; each reads the value.
+func object(dec *json.Decoder, each func(key string) error) error { return large.Object(dec, each) }
 
 // head is the begin of a company's list of filings.
 type head struct {
@@ -229,7 +210,32 @@ func (w *Web) factsOf(ctx context.Context, code string, tables ...map[string][]s
 	if errors.Is(err, errNotFound) {
 		err = ErrNone
 	}
+	if old, changed := events.Before(code); err == nil && changed {
+		err = w.get(ctx, w.SEC, "/api/xbrl/companyfacts/CIK"+fmt.Sprintf("%010s", old.CIK)+".json", maxFacts, func(r io.Reader) error {
+			_, before, err := readFacts(r, tables...)
+			if err == nil {
+				all.goOn(before, old.Until)
+			}
+			return err
+		})
+	}
 	return name, all, err
+}
+
+// goOn adds what the same business filed under another number until a day.
+func (all facts) goOn(old facts, until string) {
+	for tag, units := range old {
+		if all[tag] == nil {
+			all[tag] = map[string][]fact{}
+		}
+		for unit, list := range units {
+			for _, x := range list {
+				if x.Filed < until {
+					all[tag][unit] = append(all[tag][unit], x)
+				}
+			}
+		}
+	}
 }
 
 func (w *Web) Financials(ctx context.Context, code string) (Financials, error) {
@@ -398,11 +404,57 @@ func (all facts) metric(name, unit string) series {
 
 func (all facts) series(tags []string, unit string, derive, asFiled bool) series {
 	var years, quarters, days []map[string]figure
-	for _, tag := range tags {
-		s := seriesOf(all[tag][unit], derive, asFiled)
+	for _, list := range all.lists(tags, unit) {
+		s := seriesOf(list, derive, asFiled)
 		years, quarters, days = append(years, s.years), append(quarters, s.quarters), append(days, s.days)
 	}
 	return series{join(years, asFiled), join(quarters, asFiled), join(days, asFiled)}
+}
+
+// lists are the facts of each tag. A company that writes the same figure under
+// another tag from one report to the next has one list: the quarter between is
+// the difference of the two.
+func (all facts) lists(tags []string, unit string) (out [][]fact) {
+	for _, tag := range tags {
+		list := all[tag][unit]
+		if len(list) == 0 {
+			continue
+		}
+		i := slices.IndexFunc(out, func(other []fact) bool { return sameFigure(other, list) })
+		if i < 0 {
+			out = append(out, list)
+		} else {
+			out[i] = slices.Concat(out[i], list)
+		}
+	}
+	return out
+}
+
+// sameFigure is whether two lists have periods in common and say the same of
+// each: any of the numbers filed, as both may have been corrected.
+func sameFigure(a, b []fact) bool {
+	said := map[span]map[float64]bool{}
+	for _, x := range a {
+		if usable(x) && *x.Value != 0 {
+			k := span{x.Start, x.End}
+			if said[k] == nil {
+				said[k] = map[float64]bool{}
+			}
+			said[k][*x.Value] = true
+		}
+	}
+	both, agree := map[span]bool{}, map[span]bool{}
+	for _, x := range b {
+		k := span{x.Start, x.End}
+		if !usable(x) || *x.Value == 0 || said[k] == nil {
+			continue
+		}
+		both[k] = true
+		if said[k][*x.Value] {
+			agree[k] = true
+		}
+	}
+	return len(both) > 0 && len(both) == len(agree)
 }
 
 // report puts the metrics next to each other.

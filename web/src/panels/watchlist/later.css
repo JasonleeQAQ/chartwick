@@ -20,6 +20,18 @@
   font-size: inherit;
 }
 
+@media (pointer: coarse) {
+  .wl-order {
+    position: relative;
+  }
+
+  .wl-order::after {
+    content: '';
+    position: absolute;
+    inset: -3px;
+  }
+}
+
 .wl-order > span {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -118,7 +130,7 @@
 }
 
 .wl-late {
-  color: var(--warn);
+  color: var(--warn-text);
   font-size: 9px;
   font-weight: 600;
   line-height: 1;
@@ -218,6 +230,20 @@
   font-size: 11px;
 }
 
+.wl-fixed [data-command='watchlist.addSymbol'],
+.wl-fixed [data-act='remove'] {
+  display: none;
+}
+
+.wl-row > .wl-fig {
+  overflow: hidden;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-cards .wl-fig.muted,
 .wl-cards .wl-ext.muted {
   display: none;
 }

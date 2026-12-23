@@ -29,7 +29,7 @@ func TestLimitedReplies(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	c := &http.Client{Transport: limitedReplies{http.DefaultTransport}}
+	c := &http.Client{Transport: Limited{Next: http.DefaultTransport}}
 	resp, err := c.Get(srv.URL)
 	if err != nil {
 		t.Fatal(err)

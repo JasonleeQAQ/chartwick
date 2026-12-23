@@ -72,7 +72,7 @@ func (s *Server) handlePutDoc(w http.ResponseWriter, r *http.Request) {
 		Rev  int64           `json:"rev"`
 		Data json.RawMessage `json:"data"`
 	}
-	if !readJSON(w, r, int64(lim.MaxBytes+docs.Envelope), &in, "invalid document JSON") {
+	if !readParts(w, r, int64(lim.MaxBytes+docs.Envelope), anyParts, &in, "invalid document JSON") {
 		return
 	}
 	d, err := s.deps.Docs.Put(kind, id, in.Rev, in.Data)

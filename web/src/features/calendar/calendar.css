@@ -315,6 +315,10 @@
   font-style: normal;
 }
 
+.cal-guess.filed {
+  border-style: solid;
+}
+
 /* Details below a row */
 .cal-detail {
   display: grid;

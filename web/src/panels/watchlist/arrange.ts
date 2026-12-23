@@ -1,7 +1,7 @@
 import type { Watchlist, WatchSymbol } from '../../net/types';
 import { flatten, type Item } from './model';
 
-export const GROUPS = ['section', 'none', 'currency', 'kind', 'exchange'] as const;
+export const GROUPS = ['section', 'none', 'currency', 'kind', 'industry', 'exchange'] as const;
 export type Group = (typeof GROUPS)[number];
 
 interface Arrangement {

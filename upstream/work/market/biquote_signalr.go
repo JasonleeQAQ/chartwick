@@ -269,7 +269,7 @@ func (h *bqHub) negotiate() (string, error) {
 		ConnectionID    string `json:"connectionId"`
 		ConnectionToken string `json:"connectionToken"`
 	}
-	if err := json.NewDecoder(res.Body).Decode(&r); err != nil {
+	if err := json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&r); err != nil {
 		return "", fmt.Errorf("biquote hub: %w", err)
 	}
 	if r.ConnectionToken != "" {

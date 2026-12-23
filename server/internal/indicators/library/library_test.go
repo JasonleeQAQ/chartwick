@@ -177,3 +177,30 @@ func TestFinancialsAreThoseOfThePage(t *testing.T) {
 		t.Errorf("the script has\n%q\nthe page\n%q", want, got)
 	}
 }
+
+// The page of the economies opens its figures on the chart by the names the script has.
+func TestTheEconomiesAreThoseOfThePage(t *testing.T) {
+	page, err := os.ReadFile("../../../../web/src/features/economy/chart.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, _ := Get("world_economy")
+	list := regexp.MustCompile(`"Figure", options = \[(.*?)\]`).FindStringSubmatch(e.Pine)
+	if list == nil {
+		t.Fatal("no options")
+	}
+	codes := map[string]string{"GDP": "gdp"}
+	for _, m := range regexp.MustCompile(`(?m)^    "([^"]+)" => "([^"]+)"$`).FindAllStringSubmatch(e.Pine, -1) {
+		codes[m[1]] = m[2]
+	}
+	want := strings.Split(strings.Trim(list[1], `"`), `", "`)
+	found := regexp.MustCompile(`(?m)^  '([a-z0-9-]+)': '([^']+)',$`).FindAllStringSubmatch(string(page), -1)
+	if len(found) != len(want) || len(want) < 30 {
+		t.Fatalf("the script has %d, the page %d", len(want), len(found))
+	}
+	for i, m := range found {
+		if m[2] != want[i] || codes[m[2]] != m[1] {
+			t.Errorf("%s is %q on the page; the script has %q for %q", m[1], m[2], want[i], codes[m[2]])
+		}
+	}
+}

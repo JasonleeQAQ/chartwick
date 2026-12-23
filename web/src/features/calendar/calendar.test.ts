@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setLang } from '../../core/i18n';
 import type { EconomicEvent } from './api';
 import { aboutFigure, officeOf } from './about';
-import { comingOf, pastOf } from './companies';
+import { comingOf, filedText, pastOf } from './companies';
 import { asBars, points } from './detail';
 import { yieldOf } from './dividends';
 import { passes } from './economic';
@@ -30,6 +30,16 @@ describe('what a list has', () => {
     expect(counted('cal.companies', 1, { source: '09:20' })).toBe('1 company · 09:20');
     setLang('zh');
     expect(counted('cal.count', 5, from)).toBe('5 笔股息 · Eastmoney · 09:20');
+  });
+});
+
+describe('when results were filed', () => {
+  it('is told in the time of New York, in winter and in summer', () => {
+    const at = (iso: string) => filedText(Date.parse(iso) / 1000);
+    expect(at('2026-11-02T21:30:23Z')).toEqual({ time: '16:30', when: 'after' });
+    expect(at('2026-07-14T10:30:38Z')).toEqual({ time: '06:30', when: 'before' });
+    expect(at('2026-07-14T13:30:00Z')).toEqual({ time: '09:30', when: 'during' });
+    expect(at('2026-07-14T20:00:00Z').when).toBe('after');
   });
 });
 

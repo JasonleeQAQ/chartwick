@@ -27,13 +27,18 @@ Ported to TypeScript, as algorithms: chart types (`charttypes.go` → `web/src/c
   statistics.
 - Wrong arguments get a warning or an error with line and column; messages are in English and Chinese.
 - Work on speed and on the memory that a run keeps.
+- `ta.percentrank`, `ta.bbw`, `ta.mfi` and `ta.hma` follow the definitions more closely and can give slightly other values than OpenBar's.
+- `barstate.isrealtime` and `ishistory` tell bars that were followed as they traded from those of the past.
 - `bands` in `libs/ta.pine` (Supertrend) was written anew.
 
 **`work/market`**
 - More sources stand in for one that refuses (`backup*.go`): Sina, Naver, Tencent and Eastmoney for US shares, indices, futures and currencies,
   with the session that runs, dividends and splits compared between sources, and a word on how late the data are.
 - For hours after the close Yahoo lists the day without its close; the close is then taken from the price above the table, if that is of the same day.
-- Order books of the crypto exchanges.
+- Order books of the crypto exchanges, the range of 24 hours in their lists, the change of many pairs in the last hours.
+- Lists and answers of the exchanges are read row by row and have limits; a redirect to another site is not followed.
+- Naver, Sina and Tencent stand in for the Dow, the Nasdaq Composite, the FTSE 100, the dollar index, the Ibovespa and the Sensex.
+- Quotes of many US shares have the last trade outside the regular hours; quotes of many shares of Hong Kong, China and Tokyo (`tencent_abroad.go`).
 - `tvscan.go`, which nothing used, is left out; so are tests on recorded answers of data sites, and the recordings.
 
 **`work/lang`** has the messages that belong to these changes. Where the engine speaks of the program, the name is Chartwick; one sentence about a tool server of the desktop program is gone.

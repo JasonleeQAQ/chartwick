@@ -115,6 +115,10 @@ type Headline struct {
 // again changes nothing.
 var ErrNone = errors.New("nothing of this symbol")
 
+// ErrRefused is that of a host that does not want to be asked, or that did not
+// a while ago.
+var ErrRefused = errors.New("refused")
+
 // Source asks the outside. With a value and an error it got only a part.
 type Source interface {
 	Profile(ctx context.Context, code string) (Profile, error)
@@ -143,6 +147,10 @@ type Service struct {
 	// answered with; may be nil.
 	Read func(symbol string, last Year)
 
+	// Filed is told of a company's statements, as they were at asOf, whenever
+	// they are answered with; may be nil.
+	Filed func(symbol string, asOf int64, s Statements)
+
 	src      Source
 	now      func() time.Time
 	profiles *cache[Profile]
@@ -151,6 +159,7 @@ type Service struct {
 	papers   *cache[[]Filing]
 	coins    *cache[[]Coin]
 	news     *cache[[]Headline]
+	desk     *desk // nil for a source without the files of the reports
 }
 
 // New keeps its files below dir; now is nil for the real clock.
@@ -177,12 +186,26 @@ func New(src Source, dir string, now func() time.Time) (*Service, error) {
 	if s.coins, err = newCache[[]Coin]("coins", filepath.Join(dir, "coins"), 1, now, ages{10 * time.Minute, 10 * time.Minute, 5 * time.Minute}); err != nil {
 		return nil, err
 	}
+	if s.desk, err = newDesk(src, filepath.Join(dir, "segments"), now); err != nil {
+		return nil, err
+	}
 	// Headlines are old by tomorrow: they stay in memory.
 	s.news, err = newCache[[]Headline]("news", "", 100, now, ages{10 * time.Minute, 10 * time.Minute, 5 * time.Minute})
 	return s, err
 }
 
+// Close ends the reading of reports.
+func (s *Service) Close() {
+	if s.desk != nil {
+		s.desk.close()
+	}
+}
+
 const day = 24 * time.Hour
+
+// Code is the code of a US stock or fund as the SEC's numbers are listed by,
+// "" for anything else.
+func Code(symbol string) string { return codeOf(symbol) }
 
 // codeOf is the code of a US stock or fund, "" for anything else.
 func codeOf(symbol string) string {

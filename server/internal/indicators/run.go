@@ -121,10 +121,7 @@ func (e *Engine) runSeries(ctx context.Context, series provider.Series, barList 
 	if tf, ok := calcTimeframe(script, req, series); ok {
 		return e.runHigher(ctx, series, tf, barList, req)
 	}
-	theme := "dark"
-	if strings.EqualFold(req.Theme, "light") {
-		theme = "light"
-	}
+	theme := themeOf(req)
 	inputFloats, inputTexts, inputSpecs := resolveInputs(script, req.Inputs)
 	meta := resultMeta{
 		id: dispID, title: dispTitle, short: dispShort,
@@ -148,6 +145,7 @@ func (e *Engine) runSeries(ctx context.Context, series provider.Series, barList 
 		limit:      limit,
 		from:       req.From,
 		replay:     req.To > 0,
+		alert:      script.AsksLive && req.live && isForAlert(ctx),
 	}
 	if req.live && e.refusedLately(key) {
 		return nil, nil, toRuntimeError(pine.ErrAllocLimit, nil), nil
@@ -166,6 +164,9 @@ func (e *Engine) runSeries(ctx context.Context, series provider.Series, barList 
 	env.Info = e.infoOf(series.Symbol, series.Interval)
 	env.InputText = inputTexts
 	env.Profile = req.Profile
+	if key.alert { // the bar before may get its last word only now
+		env.LiveFrom = barList[max(len(barList)-2, 0)].T
+	}
 	var visible [2]int64
 	if script.VisibleRange {
 		visible = req.visible(barList)
@@ -184,7 +185,7 @@ func (e *Engine) runSeries(ctx context.Context, series provider.Series, barList 
 	if entry.result != nil && !moved &&
 		entry.barCount == len(barList) &&
 		entry.firstT == firstT &&
-		entry.lastBar == lastBar &&
+		entry.lastBar == lastBar && entry.machine.RanBefore(barList) &&
 		entry.lastClosed == env.LastClosed &&
 		entry.visible == visible &&
 		slices.Equal(entry.sourceRevs, sourceRevs) {
@@ -333,4 +334,12 @@ func runScript(turn *turn, run func() *pine.Machine) (m *pine.Machine) {
 		}
 	}()
 	return run()
+}
+
+// themeOf is one of two: it is part of the key of what is kept.
+func themeOf(req RunRequest) string {
+	if strings.EqualFold(req.Theme, "light") {
+		return "light"
+	}
+	return "dark"
 }

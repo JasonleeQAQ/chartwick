@@ -137,6 +137,7 @@ type Known struct {
 	Quoted       float64 // the quote source's own ratio
 	Earned       Earned
 	Share        PerShare // of the company's own list of filings, in today's shares
+	Read         PerShare // the same as the table has read it, which may be before a split
 	Told         Told
 	US           bool // files by the US rules
 }
@@ -168,8 +169,10 @@ func priceEarnings(k Known) Ratio {
 		}
 	}
 	refs := append([]float64{quoted, second}, of...)
-	if k.Share.Income > 0 && k.Worth > 0 {
-		refs = append(refs, k.Worth/k.Share.Income) // may be of a newer quarter than the frames'
+	for _, x := range []PerShare{k.Share, k.Read} {
+		if x.Income > 0 && k.Worth > 0 {
+			refs = append(refs, k.Worth/x.Income) // may be of a newer quarter than the frames'
+		}
 	}
 	below := false
 	for _, x := range k.shares() {
@@ -239,6 +242,9 @@ func (k Known) shares() []PerShare {
 	var out []PerShare
 	if k.Price > 0 && k.Share.EPS != 0 {
 		out = append(out, k.Share)
+	}
+	if k.Price > 0 && k.Read.EPS != 0 {
+		out = append(out, k.Read)
 	}
 	if x := k.Earned.Share; k.Price > 0 && x != nil && x.EPS != 0 {
 		out = append(out, *x)

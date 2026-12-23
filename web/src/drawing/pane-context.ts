@@ -23,7 +23,8 @@ export function paneView(c: ChartController, pane: string, version = 0): ViewSta
   const rect = c.panes.rect(pane);
   const x0 = c.time.logicalToX(0);
   const x1 = c.time.logicalToX(1);
-  if (!rect || c.data.length === 0 || x0 === null || x1 === null) return null;
+  // On the scale of the symbol before they would lie at prices they do not have.
+  if (!rect || c.stale || c.data.length === 0 || x0 === null || x1 === null) return null;
   const probe = c.data.last?.close || 1;
   const y = (p: number): number => c.panes.priceToY(pane, p) ?? NaN;
   const { textColor, color } = c.settings.get().canvas;

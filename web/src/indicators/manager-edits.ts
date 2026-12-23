@@ -111,7 +111,7 @@ export abstract class IndicatorEdits {
 
   /** Back to what the script itself says: inputs, look and interval. */
   resetSettings(key: string): void {
-    this.patch(key, t('ind.reset'), { inputs: undefined, sources: undefined, styles: undefined, calcTf: undefined, waitClose: undefined, layer: undefined, scale: undefined });
+    this.patch(key, t('ind.reset'), { inputs: undefined, sources: undefined, styles: undefined, calcTf: undefined, waitClose: undefined, layer: undefined, scale: undefined, axis: undefined });
   }
 
   /** Changes options of a native indicator, as one step. */
@@ -123,8 +123,8 @@ export abstract class IndicatorEdits {
   /** The scale it uses: the user's choice, else the script's. */
   scaleOf = (key: string): IndicatorScale => this.get(key)?.scale ?? this.declaredScale(key);
 
-  setScale(key: string, scale: IndicatorScale): void {
-    this.patch(key, t('ind.pinScale'), { scale: scale === this.declaredScale(key) ? undefined : scale });
+  setScale(key: string, scale: IndicatorScale, axis?: string): void {
+    this.patch(key, t('ind.pinScale'), { scale: scale === this.declaredScale(key) && !axis ? undefined : scale, axis: axis || undefined });
   }
 
   /** Drawing order of a pane, from back to front; BARS is the main series. */

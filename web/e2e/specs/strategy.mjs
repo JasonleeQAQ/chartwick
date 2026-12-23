@@ -29,7 +29,7 @@ async function download(page, click) {
   const [file] = await Promise.all([page.waitForEvent('download'), click()]);
   const chunks = [];
   for await (const c of await file.createReadStream()) chunks.push(c);
-  return { name: file.suggestedFilename(), text: Buffer.concat(chunks).toString('utf8') };
+  return { name: file.suggestedFilename(), data: Buffer.concat(chunks), text: Buffer.concat(chunks).toString('utf8') };
 }
 
 /** A step that fails does not keep the ones after it from being looked at. */
@@ -243,7 +243,7 @@ async function desktop(t, { step }) {
   });
 
   await step('files', async () => {
-    const all = await download(page, () => page.click('[data-panel="tester"] [data-command="strategy.export"]'));
+    const all = await download(page, () => run(page, 'strategy.export'));
     t.ok(all.name.endsWith('.csv') && all.text.includes('Net profit') && all.text.includes('US:TEST'), `a poor report: ${all.name}`);
     const trades = await download(page, () => run(page, 'strategy.exportTrades'));
     const n = (await orders(page))[0].trades;
@@ -251,6 +251,14 @@ async function desktop(t, { step }) {
     t.ok(lines === n || lines === n + 1, `${lines} lines for ${n} trades`);
     t.save('trades.csv', trades.text);
     t.save('report.csv', all.text);
+    // The parts of the workbook are stored, not packed, so its text can be read as it is.
+    const book = await download(page, () => page.click('[data-panel="tester"] [data-command="strategy.exportWorkbook"]'));
+    t.save('report.xlsx', book.data);
+    t.ok(book.name.endsWith('.xlsx') && book.text.startsWith('PK'), `no workbook: ${book.name}`);
+    for (const name of ['Overview', 'Performance', 'Trades analysis', 'Ratios', 'List of trades', 'Properties']) t.ok(book.text.includes(`<sheet name="${name}"`), `no sheet ${name}`);
+    t.ok(book.text.includes('US:TEST') && book.text.includes('Net profit') && !/<f[ >]/.test(book.text), 'a poor workbook');
+    // The fifth sheet has a head and a row for each trade.
+    t.equal(book.text.split('<sheetData>')[5].split('</sheetData>')[0].match(/<row /g).length - 1, lines, 'trades in the workbook');
   });
 
   await step('the optimiser', async () => {

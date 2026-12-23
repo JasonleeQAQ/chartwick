@@ -136,7 +136,7 @@ export function createTable<R>(o: {
     byKey = next;
     const trs: HTMLTableRowElement[] = Array.from(next.values(), (x) => x.tr);
     if (list.length === 0) {
-      trs.push(h('tr', null, h('td', { class: 'empty', colSpan: o.columns.length }, o.empty ?? t('common.none'))));
+      trs.push(h('tr', null, h('td', { class: 'empty', colSpan: o.columns.length }, h('div', null, o.empty ?? t('common.none')))));
     }
     // Moving a row takes it out for a moment, so only when the order is another one.
     if (trs.length !== body.children.length || trs.some((tr, i) => body.children[i] !== tr)) body.replaceChildren(...trs);

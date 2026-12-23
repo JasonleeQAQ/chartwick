@@ -275,7 +275,8 @@ func TestBitgetPerpSymbolsAndFunding(t *testing.T) {
 
 func TestBitgetTickers(t *testing.T) {
 	body := `{"code":"00000","data":[
-		{"symbol":"BTCUSDT","open":"100","lastPr":"110","quoteVolume":"1000"},
+		{"symbol":"BTCUSDT","open":"100","lastPr":"110","quoteVolume":"1000","openUtc":"104","high24h":"111","low24h":"99"},
+		{"symbol":"RSPYUSDT","open":"731.04","lastPr":"726.78","quoteVolume":"23877385305.3069","openUtc":"0"},
 		{"symbol":"ZEROUSDT","open":"1","lastPr":"2","quoteVolume":"0"}
 	]}`
 	var asked []string
@@ -284,7 +285,8 @@ func TestBitgetTickers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].Symbol != "BITGET:BTCUSDT" || got[0].Open != 100 || got[0].Last != 110 || got[0].QuoteVolume != 1000 {
+	want := []Ticker{{Symbol: "BITGET:BTCUSDT", Open: 100, Last: 110, QuoteVolume: 1000, High: 111, Low: 99}, {Symbol: "BITGET:RSPYUSDT", Open: 731.04, Last: 726.78}}
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("tickers = %+v", got)
 	}
 }

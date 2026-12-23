@@ -35,12 +35,12 @@ func TestLiveDays(t *testing.T) {
 	b := market.NewBackup(&http.Client{Timeout: 30 * time.Second})
 	stocks := []Listed{
 		// These paid a dividend on 22 December 2026.
-		{"US:POR", "", "NYSE"}, {"US:BCPC", "", "NASDAQ"}, {"US:SEIC", "", "NASDAQ"}, {"US:OLP", "", "NYSE"},
+		{Symbol: "US:POR", Venue: "NYSE"}, {Symbol: "US:BCPC", Venue: "NASDAQ"}, {Symbol: "US:SEIC", Venue: "NASDAQ"}, {Symbol: "US:OLP", Venue: "NYSE"},
 		// Splits within the days kept, one of them ten into one.
-		{"US:AVGO", "", "NASDAQ"}, {"US:FAST", "", "NASDAQ"}, {"US:LCID", "", "NASDAQ"}, {"US:COST", "", "NASDAQ"},
-		{"US:AAPL", "", "NASDAQ"}, {"US:BRK-B", "", "NYSE"}, {"US:PFE", "", "NYSE"}, {"US:KO", "", "NYSE"}, {"US:XOM", "", "NYSE"},
-		{"US:JPM", "", "NYSE"}, {"US:NVDA", "", "NASDAQ"}, {"US:TSLA", "", "NASDAQ"}, {"US:MAIN", "", "NYSE"}, {"US:F", "", "NYSE"},
-		{"US:NVR", "", "NYSE"}, {"US:TSM", "", "NYSE"}, {"US:WMT", "", "NASDAQ"}, {"US:CSCO", "", "NASDAQ"}, {"US:GE", "", "NYSE"}, {"US:T", "", "NYSE"},
+		{Symbol: "US:AVGO", Venue: "NASDAQ"}, {Symbol: "US:FAST", Venue: "NASDAQ"}, {Symbol: "US:LCID", Venue: "NASDAQ"}, {Symbol: "US:COST", Venue: "NASDAQ"},
+		{Symbol: "US:AAPL", Venue: "NASDAQ"}, {Symbol: "US:BRK-B", Venue: "NYSE"}, {Symbol: "US:PFE", Venue: "NYSE"}, {Symbol: "US:KO", Venue: "NYSE"}, {Symbol: "US:XOM", Venue: "NYSE"},
+		{Symbol: "US:JPM", Venue: "NYSE"}, {Symbol: "US:NVDA", Venue: "NASDAQ"}, {Symbol: "US:TSLA", Venue: "NASDAQ"}, {Symbol: "US:MAIN", Venue: "NYSE"}, {Symbol: "US:F", Venue: "NYSE"},
+		{Symbol: "US:NVR", Venue: "NYSE"}, {Symbol: "US:TSM", Venue: "NYSE"}, {Symbol: "US:WMT", Venue: "NASDAQ"}, {Symbol: "US:CSCO", Venue: "NASDAQ"}, {Symbol: "US:GE", Venue: "NYSE"}, {Symbol: "US:T", Venue: "NYSE"},
 	}
 	type dump struct {
 		Bars    []DayBar
@@ -86,6 +86,21 @@ func TestLiveDays(t *testing.T) {
 			}
 		}
 		cancel()
+	}
+}
+
+// Stocks that went to another exchange, one of them after a company was split
+// off: their days are not under the new one.
+func TestLiveElsewhere(t *testing.T) {
+	w := NewWeb(t.TempDir())
+	for _, symbol := range []string{"US:HON", "US:CBOE", "US:CFR", "US:DDS"} {
+		days, err := w.Elsewhere(context.Background(), Listed{Symbol: symbol})
+		if err != nil || len(days) < 100 {
+			t.Errorf("%s: %d days, %v", symbol, len(days), err)
+			continue
+		}
+		f := stats.FiguresOf(ofDay(days), true)
+		t.Logf("%s: %d days from %s, last %+v; RSI %.2f, year %.2f %%", symbol, len(days), time.UnixMilli(int64(days[0].Day)*dayMs).UTC().Format(time.DateOnly), days[len(days)-1], f.RSI, f.Year)
 	}
 }
 

@@ -63,6 +63,13 @@ export default async function (t) {
     // A new one looks like the last one.
     await draw(page, r, 'rectangle', [0.6, 0.35, 0.7, 0.6]);
     t.equal((await style(page, 1)).width, 4, 'the last style is used again');
+    // A page over the charts covers the bars of the drawings as well.
+    await page.waitForSelector('.quickbar', { state: 'visible' });
+    await page.evaluate(() => window.__chartwick.commands.run('markets.open'));
+    await page.waitForSelector('.mk-page');
+    t.equal(await page.locator('.quickbar').isVisible(), false, 'the quick bar over a market page');
+    await page.evaluate(() => window.__chartwick.commands.run('markets.open'));
+    await page.waitForSelector('.quickbar', { state: 'visible' });
   });
 
   await t.step('settings: live preview, cancel, OK, one undo', async () => {

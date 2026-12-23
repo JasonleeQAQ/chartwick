@@ -1,0 +1,59 @@
+.twostep p {
+  margin: 0 0 4px;
+}
+
+.twostep-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* The browser has a blue of its own, too dark for the dark scheme. */
+.twostep a {
+  color: var(--accent-text);
+}
+
+/* White in the dark scheme too: a camera wants dark on light. */
+.twostep-qr {
+  align-self: center;
+  width: 200px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: #fff;
+}
+
+.twostep-qr svg {
+  display: block;
+}
+
+.twostep-secret {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-strong);
+}
+
+.twostep-secret code {
+  overflow-wrap: anywhere;
+}
+
+.twostep-others {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+
+.twostep-codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 4px 16px;
+  margin: 8px 0;
+  padding-left: 26px;
+  color: var(--text-strong);
+}

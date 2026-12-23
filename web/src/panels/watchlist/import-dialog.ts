@@ -5,7 +5,7 @@ import { toast } from '../../ui/toast';
 import { edits } from './edits';
 import { facts } from './facts';
 import './import-messages';
-import { watchlists } from './service';
+import { isHotList, watchlists } from './service';
 import { MOST_BYTES, readList, resolveList, type Imported } from './transfer';
 
 const failed = (title: string): void => void toast({ title, kind: 'error' });
@@ -24,6 +24,7 @@ export async function openImport(file: File): Promise<void> {
   };
   const [, asNew] = choice('new', t('watch.import.new'), true);
   const [join, asPart] = choice('join', t('watch.import.join', { name: watchlists.active()?.name || t('watch.unnamed') }), false);
+  join.disabled = isHotList(watchlists.active()?.id);
   const result = h('div', { class: 'wl-import-result', role: 'status' }, h('p', { class: 'muted' }, t('watch.import.checking')));
   const body = h('div', { class: 'dialog-body wl-import' }, result, h('fieldset', null, h('legend', null, t('watch.import.to')), asNew, name, asPart));
   body.addEventListener('change', () => (name.disabled = join.checked));

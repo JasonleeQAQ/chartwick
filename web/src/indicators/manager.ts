@@ -8,7 +8,7 @@ import { deepEqual } from '../core/equal';
 import { Disposer, Emitter, type Unsub } from '../core/events';
 import { getLang, t } from '../core/i18n';
 import { said } from '../core/said';
-import { debounce } from '../core/scheduler';
+import { debounce, whenIdle } from '../core/scheduler';
 import { isAbort } from '../net/api';
 import type { IndicatorRunRequest, IndicatorRunResult, InputSpec, WSIndicatorUpdateMsg } from '../net/types';
 import type { AnySeries } from '../chart/types/registry';
@@ -64,7 +64,9 @@ export class IndicatorManager extends IndicatorEdits implements ChartPlugin {
     this.off.add(
       c.panes.claim('indicators', { panes: () => this.entries.map((e) => e.pane) }),
       c.scales.claimSecond('indicators', () =>
-        this.entries.filter((e) => e.inst.visible && this.scaleOf(e.inst.key) === 'second').map((e) => ({ pane: e.pane, series: e.view?.anchor ?? null })),
+        this.entries
+          .filter((e) => e.inst.visible && this.offMain(e.inst))
+          .map((e) => ({ pane: e.pane, series: e.view?.anchor ?? null, axis: e.inst.scale === 'none' ? e.inst.axis : '', all: e.view?.valued(), name: e.name })),
       ),
       this.api.onUpdate((m) => this.onUpdate(m)),
       this.api.onError((m) => {
@@ -177,6 +179,9 @@ export class IndicatorManager extends IndicatorEdits implements ChartPlugin {
   problem = (key: string): string | undefined => this.find(key)?.error;
   nativeView = (key: string): NativeView | undefined => this.find(key)?.native?.view ?? undefined;
   source = (key: string): string | undefined => this.find(key)?.source;
+
+  /** On the second scale or a further one, whose axis has to be there */
+  private offMain = (i: IndicatorInstance): boolean => this.scaleOf(i.key) === 'second' || (i.scale === 'none' && Boolean(i.axis));
 
   protected declaredScale(key: string): IndicatorScale {
     const e = this.find(key);
@@ -333,9 +338,10 @@ export class IndicatorManager extends IndicatorEdits implements ChartPlugin {
     this.restack();
     this.refreshRows();
     // The names in Chinese are in the catalogue only, and those of the figures of reports.
-    if (this.entries.some((e) => (getLang() === 'zh' || e.inst.id === FINANCIALS) && !e.native && !catalog.get(e.inst.id))) {
-      this.readNames();
-    }
+    const unknown = this.entries.filter((e) => !e.native && !catalog.get(e.inst.id));
+    if (unknown.some((e) => getLang() === 'zh' || e.inst.id === FINANCIALS)) this.readNames();
+    // Their menus ask it what each one can do.
+    else if (unknown.length > 0) whenIdle(() => void catalog.load().catch(() => undefined));
     this.events.emit('changed', undefined);
     if (this.c.data.length > 0 && toRun.length > 0) {
       void Promise.all(toRun.map((e) => this.run(e, true))).then(() => this.subscribe());
@@ -568,7 +574,7 @@ export class IndicatorManager extends IndicatorEdits implements ChartPlugin {
     if (e.inst.key === this.selected) e.view.select(true);
     this.syncAnchors();
     this.prunePanes();
-    if (this.scaleOf(e.inst.key) === 'second') this.c.scales.apply();
+    if (this.offMain(e.inst)) this.c.scales.apply();
     this.restack();
     if (moved) {
       e.row.remove();

@@ -1,0 +1,37 @@
+# Companies that file under a new number since the day given, being the same business as the one that filed under the old number
+# until then. scripts/sec-predecessors.py finds candidates; each line was then checked by hand at data.sec.gov on 2026-12-23: the
+# new number registered as the successor of the old one on that day (form 8-K12B, or 8-A12B of a new parent), its reports go on
+# where those of the old one end, and both have the same balance sheet for the last day they have in common.
+#
+# Left out, as another business came in or went out with the change: ADEA (Xperi and TiVo), FUN (Cedar Fair and Six Flags),
+# INBX (a part of Inhibrx), PNFP (Synovus and Pinnacle), SUNC, VMRK (Equity Residential and AvalonBay), VTRS (Mylan and Upjohn).
+#
+# symbol, old number, day, source
+XOM 34088 2026-07-01 ExxonMobil Holdings Corp 2115436, 8-K12B filed 2026-07-01; Exxon Mobil Corp, 25-NSE filed 2026-07-02
+DIS 1001039 2019-03-20 Walt Disney Co 1744489, 8-K12B filed 2019-03-20; TWDC Enterprises 18 Corp., 15-12B filed 2019-04-01
+OVV 1157806 2020-01-24 Ovintiv Inc. 1792580, 8-K12B filed 2020-01-24; Encana Corp, 15-12B filed 2020-02-06
+XRX 108772 2019-07-31 Xerox Holdings Corp 1770450, 8-K12B filed 2019-07-31; Xerox Corp, 25-NSE filed 2019-08-01
+AAMI 1611702 2019-07-15 Acadian Asset Management Inc. 1748824, 8-K12B filed 2019-07-15; BrightSphere Investment Group plc, 25-NSE filed 2019-07-15
+APA 6769 2021-03-01 APA Corp 1841666, 8-K12B filed 2021-03-01; Apache Corp, 15-12B filed 2021-03-19
+PRG 706688 2020-10-16 PROG Holdings, Inc. 1808834, 8-K12B filed 2020-10-16; Aaron's Inc, 15-12B filed 2020-10-29
+TPL 97517 2021-01-11 Texas Pacific Land Corp 1811074, first report 2021-02-25; Texas Pacific Land Trust, 8-K filed 2021-01-11, 15-12B filed 2021-01-25
+DINO 48039 2022-03-14 HF Sinclair Corp 1915657, 8-K12B filed 2022-03-14; HollyFrontier Corp, 15-12B filed 2022-03-29
+MRVL 1058057 2021-04-20 Marvell Technology, Inc. 1835632, 8-K12B filed 2021-04-20; Marvell Technology Group Ltd, 15-12G filed 2021-04-21
+PDLB 1703489 2022-01-27 Ponce Financial Group, Inc. 1874071, 8-A12B filed 2022-01-27; PDL Community Bancorp, 25-NSE filed 2022-01-27
+NCNO 1566895 2022-01-10 nCino, Inc. 1902733, 8-K12B filed 2022-01-10; nCino OpCo, Inc., 15-12B filed 2022-03-08
+XERS 1346302 2021-10-05 Xeris Biopharma Holdings, Inc. 1867096, 8-K12B filed 2021-10-05; Xeris Pharmaceuticals Inc, 15-12B filed 2021-10-15
+DKNG 1772757 2022-05-05 DraftKings Inc. 1883685, 8-K12B filed 2022-05-05; DraftKings Holdings Inc., 15-12B filed 2022-05-16
+CLB 1000229 2023-05-01 Core Laboratories Inc. 1958086, 8-K12B filed 2023-05-01; Core Laboratories N.V., 25-NSE filed 2023-05-02
+ZYME 1403752 2022-10-13 Zymeworks Inc. 1937653, 8-K12B filed 2022-10-13; Zymeworks BC Inc., 15-12G filed 2022-10-24
+HHH 1498828 2023-08-11 Howard Hughes Holdings Inc. 1981792, 8-K12B filed 2023-08-11; Howard Hughes Corp, 15-12G filed 2023-08-25
+SBGI 912752 2023-06-01 Sinclair, Inc. 1971213, first report 2023-08-09; Sinclair Broadcast Group, LLC, 10-Q filed for March 2023
+TE 1844224 2024-01-02 T1 Energy Inc. 1992243, 8-K12B filed 2024-01-02; FREYR Battery, 15-12G filed 2024-01-12
+BLK 1364742 2024-10-01 BlackRock, Inc. 2012383, 8-K12B filed 2024-10-01; BlackRock Finance, Inc., 15-12G filed 2024-10-15
+CLMT 1340122 2024-07-10 Calumet, Inc. 2013745, 8-K12B filed 2024-07-10; Calumet Specialty Products Partners, L.P., 15-12G filed 2024-08-01
+SMC 1549922 2024-08-12 Summit Midstream Corp 2024218, 8-K12B filed 2024-08-01; Summit Midstream Partners, LP, last report 2024-08-09, 15-12G filed 2024-08-12
+KNDI 1316517 2024-04-17 Kandi Technologies Group, Inc. 1720250, first report 2025-04-28; Kandi Technologies Group, Inc. (Delaware), 15-12G filed 2024-04-17
+VNOM 1602065 2025-08-19 Viper Energy, Inc. 2074176, 8-K12B filed 2025-08-19; VNOM Sub, Inc., 15-12G filed 2025-10-16
+CAAS 1157762 2025-09-17 China Automotive Systems, Inc. 2037400, 8-A12B filed 2025-09-17; China Automotive Systems Inc, 15-12G filed 2025-09-17
+LSBK 1341318 2025-07-18 Lake Shore Bancorp, Inc. 2059653, 8-A12B filed 2025-07-18; Lake Shore Bancorp, Inc., 15-12G filed 2025-07-18
+NAVI 1593538 2026-10-29 Navient Holdings, Inc. 2152623, 8-K12B filed 2026-10-29; Navient LLC, 15-12G filed 2026-10-29
+XPRO 1575828 2026-07-13 Expro Ltd 2126198, 8-K12B filed 2026-07-13; Expro Group Holdings N.V., 15-12G filed 2026-07-24

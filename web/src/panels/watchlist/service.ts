@@ -10,7 +10,7 @@ export const holds = (w: Watchlist | undefined, symbol: string): boolean => w?.s
 
 /** Symbols by colour. The server reads it too: the symbols of a colour are the list `flag:<colour>`. */
 export const FLAGS = 'watch.flags';
-/** Colour whose list is open instead of `activeWatchlist` */
+/** Colour whose list is open instead of `activeWatchlist`, or the id of a hot list */
 export const FLAG_LIST = 'watch.flagList';
 export const COLOURS = ['red', 'blue', 'green', 'orange', 'purple', 'cyan', 'pink'] as const;
 export type Colour = (typeof COLOURS)[number];
@@ -20,6 +20,17 @@ export type Flags = Partial<Record<Colour, string[]>>;
 
 const colourOf = (id: string | undefined): Colour | undefined => COLOURS.find((c) => id === `flag:${c}`);
 export const isFlagList = (id: string | undefined): boolean => colourOf(id) !== undefined;
+
+/** Lists of what moves in a market, `hot:stocks:gainers`: they are open like that of a colour, and nobody can change them. */
+export const isHotList = (id: string | undefined): boolean => id?.startsWith('hot:') ?? false;
+const coming = new Map<string, Watchlist>();
+/** Who has them is loaded after the first picture. */
+export const hotLists: { of(id: string): Watchlist | undefined } = {
+  of(id) {
+    if (!coming.has(id)) coming.set(id, { id, name: '…', sections: [] });
+    return coming.get(id);
+  },
+};
 
 /** The same object as long as nothing changed, so that it can be compared. */
 const made = new Map<Colour, { of: string[] | undefined; lang: string; list: Watchlist }>();
@@ -41,12 +52,16 @@ export const watchlists = {
 
   get(id: string | undefined, s: AppState = store.get()): Watchlist | undefined {
     if (id === undefined) return watchlists.active(s);
+    if (isHotList(id)) return hotLists.of(id);
     const c = colourOf(id);
     return c ? flagList(c, s) : s.watchlists.find((w) => w.id === id);
   },
 
   active(s: AppState = store.get()): Watchlist | undefined {
-    const c = colourOf(`flag:${String(s.prefs[FLAG_LIST])}`);
+    const other = String(s.prefs[FLAG_LIST]);
+    const hot = isHotList(other) && hotLists.of(other);
+    if (hot) return hot;
+    const c = colourOf(`flag:${other}`);
     return c ? flagList(c, s) : (s.watchlists.find((w) => w.id === s.activeWatchlist) ?? s.watchlists[0]);
   },
 

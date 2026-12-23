@@ -1,10 +1,11 @@
 import { prefs } from '../../core/store';
 
 /** All blocks below the price, in the order they are shown. */
-export const BLOCKS = ['ranges', 'facts', 'coin', 'news', 'performance', 'rating', 'earnings', 'financials', 'dividends', 'seasons', 'risk', 'profile'] as const;
+export const BLOCKS = ['ranges', 'facts', 'coin', 'options', 'news', 'performance', 'rating', 'earnings', 'financials', 'segments', 'dividends', 'seasons', 'risk', 'profile'] as const;
 export type BlockId = (typeof BLOCKS)[number];
-export const SHEETS = ['overview', 'income', 'balance', 'cash', 'ratios', 'filings'] as const;
+export const SHEETS = ['overview', 'income', 'balance', 'cash', 'ratios', 'segments', 'filings'] as const;
 export type Sheet = (typeof SHEETS)[number];
+export const SEGMENT_AXES = ['segment', 'product', 'region'] as const;
 export const RATING_TFS = ['1m', '5m', '15m', '30m', '1h', '2h', '4h', '1D', '1W', '1M'] as const;
 
 export interface DetailSettings {
@@ -24,7 +25,12 @@ export interface DetailSettings {
   growth: boolean;
   /** Rows of the statements whose parts are shown */
   open: string[];
-  dividends: 'payments' | 'years';
+  dividends: 'payments' | 'years' | 'yield';
+  /** By what the revenue is divided */
+  axis: (typeof SEGMENT_AXES)[number];
+  measure: 'revenue' | 'profit';
+  /** The parts in percent of the whole */
+  share: boolean;
 }
 
 const KEY = 'details.view';
@@ -43,7 +49,10 @@ export function readDetails(raw: unknown): DetailSettings {
     sheet: SHEETS.find((s) => s === o.sheet) ?? 'overview',
     growth: o.growth === true,
     open: Array.isArray(open) ? open.filter((x): x is string => typeof x === 'string').slice(0, 40) : [],
-    dividends: o.dividends === 'years' ? 'years' : 'payments',
+    dividends: o.dividends === 'years' || o.dividends === 'yield' ? o.dividends : 'payments',
+    axis: SEGMENT_AXES.find((a) => a === o.axis) ?? 'segment',
+    measure: o.measure === 'profit' ? 'profit' : 'revenue',
+    share: o.share === true,
   };
 }
 

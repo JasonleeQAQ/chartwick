@@ -1,6 +1,6 @@
-// Package yields keeps the yields of US Treasury securities by day, as the
-// Treasury publishes them since 1990. A year is one file there and one here;
-// those that are over are read once.
+// Package yields keeps the yields of government bonds by day, as the treasury or
+// the central bank of a country publishes them, those of the United States since
+// 1990. A year is one file here; those that are over are read once.
 package yields
 
 import (
@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -20,27 +21,27 @@ import (
 	"chartwick/internal/fsutil"
 )
 
-// Terms are the lengths of the loans, the shortest first.
+// Terms are the lengths of the loans to the United States, the shortest first.
 var Terms = []string{"1M", "1.5M", "2M", "3M", "4M", "6M", "1Y", "2Y", "3Y", "5Y", "7Y", "10Y", "20Y", "30Y"}
 
-// Day is the yields of a day in percent, by Terms; nil where there was none.
+// Day is the yields of a day in percent, by the terms of its market; nil where there was none.
 type Day struct {
 	Date   string     `json:"date"`
 	Values []*float64 `json:"values"`
 }
 
-// Source reads the days of a year, in any order.
+// Source reads the days of a year, in any order. It may give more than was asked
+// for: whole years that lie in the same file. After is the last day of the year
+// that is known, "" for none; what comes before need not be given again.
 type Source interface {
-	Year(ctx context.Context, year int) ([]Day, error)
+	Year(ctx context.Context, year int, after string) ([]Day, error)
 }
 
 const (
 	// FirstYear is the first the Treasury has.
 	FirstYear = 1990
-	again     = 15 * time.Minute // after a failure
 	firstWait = 15 * time.Second
-	askFor    = 2 * time.Minute
-	hourly    = time.Hour // while the day's are awaited
+	askFor    = 4 * time.Minute
 )
 
 type year struct {
@@ -52,6 +53,7 @@ type year struct {
 // Store answers from memory and disk and reads what is missing when somebody
 // looks.
 type Store struct {
+	m    Market
 	src  Source
 	dir  string
 	now  func() time.Time
@@ -61,15 +63,15 @@ type Store struct {
 	stop context.CancelFunc
 	wg   sync.WaitGroup
 
-	mu    sync.Mutex
-	years map[int]*year
-	gone  map[int]bool  // not on the disk
-	busy  chan struct{} // closed when the year that is being read is there
-	retry time.Time
+	mu      sync.Mutex
+	years   map[int]*year // one is never changed once it is there
+	looked  map[int]bool  // on the disk
+	busy    chan struct{} // closed when the year that is being read is there
+	resting fetch.Rests   // of the office, and of single years
 }
 
-// Open keeps its files in dir; now is nil for the real clock.
-func Open(src Source, dir string, now func() time.Time) (*Store, error) {
+// open keeps its files in dir; now is nil for the real clock.
+func open(m Market, src Source, dir string, now func() time.Time) (*Store, error) {
 	if now == nil {
 		now = time.Now
 	}
@@ -77,7 +79,7 @@ func Open(src Source, dir string, now func() time.Time) (*Store, error) {
 		return nil, err
 	}
 	ctx, stop := context.WithCancel(context.Background())
-	return &Store{src: src, dir: dir, now: now, wait: firstWait, ctx: ctx, stop: stop, years: map[int]*year{}, gone: map[int]bool{}}, nil
+	return &Store{m: m, src: src, dir: dir, now: now, wait: firstWait, ctx: ctx, stop: stop, years: map[int]*year{}, looked: map[int]bool{}}, nil
 }
 
 // Close ends what is running.
@@ -88,108 +90,168 @@ func (s *Store) Close() {
 
 func (s *Store) path(y int) string { return filepath.Join(s.dir, fmt.Sprintf("%d.json", y)) }
 
-// year is what is known of one. The caller holds s.mu.
-func (s *Store) year(y int) *year {
-	if s.years[y] == nil && !s.gone[y] {
-		var got year
-		data, err := os.ReadFile(s.path(y))
-		if err == nil {
-			err = json.Unmarshal(data, &got)
+// load brings those that are only on the disk into memory, without the lock
+// while it reads. Whoever asks for a year has loaded it before.
+func (s *Store) load(list []int) {
+	for _, y := range list {
+		s.mu.Lock()
+		done := s.looked[y]
+		s.mu.Unlock()
+		if done {
+			continue
 		}
-		if err == nil && slices.ContainsFunc(got.Days, func(d Day) bool { return len(d.Values) != len(Terms) }) {
-			err = errors.New("not the terms of now")
+		got := s.fromDisk(y)
+		s.mu.Lock()
+		s.looked[y] = true
+		if got != nil && s.years[y] == nil {
+			s.years[y] = got
 		}
-		if err != nil || got.Year != y {
-			if err != nil && !errors.Is(err, os.ErrNotExist) {
-				log.Printf("warn read yields %d err=%v: begins anew", y, err)
-			}
-			s.gone[y] = true
-			return nil
-		}
-		s.years[y] = &got
+		s.mu.Unlock()
 	}
-	return s.years[y]
 }
 
-var newYork = func() *time.Location {
-	loc, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		panic(err)
+func (s *Store) fromDisk(y int) *year {
+	var got year
+	data, err := os.ReadFile(s.path(y))
+	if err == nil {
+		err = json.Unmarshal(data, &got)
 	}
-	return loc
-}()
+	if err == nil && slices.ContainsFunc(got.Days, func(d Day) bool { return len(d.Values) != len(s.m.Terms) }) {
+		err = errors.New("not the terms of now")
+	}
+	if err != nil || got.Year != y {
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			log.Printf("warn read yields %d err=%v: begins anew", y, err)
+		}
+		return nil
+	}
+	got.Days = slices.DeleteFunc(got.Days, s.early)
+	return &got
+}
 
-// due is whether the days of y may be more than what is known. They come after
-// 15:30 in New York on working days.
+// early is whether a day has not come yet in the country.
+func (s *Store) early(d Day) bool { return d.Date > s.now().In(s.m.loc).Format(time.DateOnly) }
+
+// due is whether the days of y may be more than what is known. The caller holds
+// s.mu, as for all that follow.
 func (s *Store) due(y int) bool {
-	have := s.year(y)
+	have := s.years[y]
 	if have == nil {
 		return true
 	}
-	now := s.now().In(newYork)
-	read := time.Unix(have.AsOf, 0).In(newYork)
-	if read.Year() > y && read.YearDay() > 7 {
+	now := s.now()
+	read := time.Unix(have.AsOf, 0)
+	if at := read.In(s.m.loc); at.Year() > y && at.YearDay() > 10 {
 		return false
 	}
-	at := time.Date(now.Year(), now.Month(), now.Day(), 15, 30, 0, 0, newYork)
-	if now.Before(at) {
-		at = at.AddDate(0, 0, -1)
-	}
-	for at.Weekday() == time.Saturday || at.Weekday() == time.Sunday {
-		at = at.AddDate(0, 0, -1)
-	}
-	if read.Before(at) {
+	day, out := s.m.newest(now)
+	if read.Before(out) {
 		return true
 	}
-	last := ""
-	if n := len(have.Days); n > 0 {
-		last = have.Days[n-1].Date
-	}
 	// Not there yet, or a holiday: looked for until the next morning.
-	return y == at.Year() && last < at.Format(time.DateOnly) && now.Sub(at) < 18*time.Hour && now.Sub(read) >= hourly
+	return day[:4] == fmt.Sprint(y) && have.last() < day && now.Sub(out) < 18*time.Hour && now.Sub(read) >= s.m.patience
 }
+
+// closed is until when y is not asked for.
+func (s *Store) closed(y int) time.Time { return s.resting.Until(s.m.Code, strconv.Itoa(y)) }
+
+func (y *year) last() string {
+	if n := len(y.Days); n > 0 {
+		return y.Days[n-1].Date
+	}
+	return ""
+}
+
+// this is the year it is in the country.
+func (s *Store) this() int { return s.now().In(s.m.loc).Year() }
 
 // look reads one year in the background when it is due. The caller holds s.mu.
 func (s *Store) look(y int) {
-	if s.busy != nil || s.now().Before(s.retry) || s.ctx.Err() != nil || !s.due(y) {
+	if s.busy != nil || s.ctx.Err() != nil || !s.due(y) || s.now().Before(s.closed(y)) {
 		return
 	}
 	done := make(chan struct{})
 	s.busy = done
+	after := ""
+	if have := s.years[y]; have != nil {
+		after = have.last()
+	}
 	s.wg.Go(func() {
 		ctx, cancel := context.WithTimeout(s.ctx, askFor)
 		defer cancel()
-		days, err := s.src.Year(ctx, y)
-		if errors.Is(err, fetch.ErrNotFound) && y == s.now().In(newYork).Year() {
+		days, err := s.src.Year(ctx, y, after)
+		if errors.Is(err, fetch.ErrNotFound) && y == s.this() {
 			days, err = nil, nil // the first days of January
 		}
+		var fresh []*year
 		if err == nil {
-			slices.SortFunc(days, func(a, b Day) int { return cmp.Compare(a.Date, b.Date) })
-			days = slices.CompactFunc(days, func(a, b Day) bool { return a.Date == b.Date })
-			days = slices.DeleteFunc(days, func(d Day) bool { return len(d.Values) != len(Terms) || d.Date[:4] != fmt.Sprint(y) })
-			if len(days) == 0 && y < s.now().In(newYork).Year() {
-				err = errors.New("no days")
-			}
+			fresh, err = s.take(y, days)
+		}
+		// Before another year is begun, so that no older file is written over a newer.
+		for _, one := range fresh {
+			s.keep(one)
 		}
 		s.mu.Lock()
-		if err != nil {
-			if s.ctx.Err() == nil {
-				s.retry = s.now().Add(again)
-				log.Printf("yields %d err=%v", y, err)
-			}
-		} else {
-			got := &year{Year: y, AsOf: s.now().Unix(), Days: days}
-			s.years[y], s.retry = got, time.Time{}
-			if data, err := json.Marshal(got); err == nil {
-				if err = fsutil.WriteFileAtomic(s.path(y), data); err != nil {
-					log.Printf("warn write yields err=%v", err)
-				}
-			}
+		defer s.mu.Unlock()
+		if err == nil {
+			s.resting.Worked(s.now(), s.m.Code, strconv.Itoa(y))
+		} else if s.ctx.Err() == nil {
+			s.resting.Fail(s.now(), s.m.Code, strconv.Itoa(y), err)
+			log.Printf("yields %s %d err=%v", s.m.Code, y, err)
 		}
 		s.busy = nil
 		close(done)
-		s.mu.Unlock()
 	})
+}
+
+// take puts the days of y, and other years that came with them and are over,
+// into memory. It gives what is to be written. The caller does not hold s.mu.
+func (s *Store) take(y int, days []Day) ([]*year, error) {
+	by := map[int][]Day{}
+	for _, d := range days {
+		if at, err := time.Parse(time.DateOnly, d.Date); err == nil && s.m.sound(d) && !s.early(d) {
+			by[at.Year()] = append(by[at.Year()], d)
+		}
+	}
+	this := s.this()
+	var others []int
+	for of := range by {
+		if of != y && (of >= this || of < s.m.First) {
+			delete(by, of)
+		} else if of != y {
+			others = append(others, of)
+		}
+	}
+	s.load(others)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if have := s.years[y]; have != nil { // a new value stands for the old one of a day
+		by[y] = append(by[y], have.Days...)
+	} else if len(by[y]) == 0 && y < this {
+		return nil, fetch.Broken("no days")
+	}
+	if by[y] == nil {
+		by[y] = []Day{}
+	}
+	var out []*year
+	for of, list := range by {
+		if of != y && s.years[of] != nil {
+			continue
+		}
+		slices.SortStableFunc(list, func(a, b Day) int { return cmp.Compare(a.Date, b.Date) })
+		one := &year{Year: of, AsOf: s.now().Unix(), Days: slices.CompactFunc(list, func(a, b Day) bool { return a.Date == b.Date })}
+		s.years[of] = one
+		out = append(out, one)
+	}
+	return out, nil
+}
+
+func (s *Store) keep(got *year) {
+	if data, err := json.Marshal(got); err == nil {
+		if err = fsutil.WriteFileAtomic(s.path(got.Year), data); err != nil {
+			log.Printf("warn write yields err=%v", err)
+		}
+	}
 }
 
 // State is how it stands with the source.
@@ -209,32 +271,39 @@ type Curve struct {
 // CurvesReply is a curve for each day that was asked for and is known.
 type CurvesReply struct {
 	State
-	Terms  []string `json:"terms"`
-	Latest string   `json:"latest,omitempty"` // the newest day there is
-	Curves []Curve  `json:"curves"`
+	Country string   `json:"country"`
+	Terms   []string `json:"terms"`
+	Latest  string   `json:"latest,omitempty"` // the newest day there is
+	Curves  []Curve  `json:"curves"`
 }
 
 // Curves are those of today and of the days asked for.
 func (s *Store) Curves(ctx context.Context, dates []string) CurvesReply {
-	today := s.now().In(newYork)
+	today := s.now().In(s.m.loc)
 	years := []int{today.Year(), today.Year() - 1}
 	for _, d := range dates {
-		if t, err := time.Parse(time.DateOnly, d); err == nil && t.Year() >= FirstYear && t.Year() <= today.Year() {
+		if t, err := time.Parse(time.DateOnly, d); err == nil && t.Year() >= s.m.First && t.Year() <= today.Year() {
 			years = append(years, t.Year())
-			if t.YearDay() < 7 && t.Year() > FirstYear { // the first days may be holidays
+			if t.YearDay() < 7 && t.Year() > s.m.First { // the first days may be holidays
 				years = append(years, t.Year()-1)
 			}
 		}
 	}
 	slices.SortFunc(years, func(a, b int) int { return b - a })
 	years = slices.Compact(years)
+	s.load(years)
+	for _, d := range dates { // the last day before one may lie in the year before
+		if t, err := time.Parse(time.DateOnly, d); err == nil && slices.Contains(years, t.Year()) && t.YearDay() <= 10 {
+			s.load([]int{t.Year() - 1})
+		}
+	}
 	limit := time.After(s.wait)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	over := false
 	for _, y := range years {
 		s.look(y)
-		for !over && s.year(y) == nil && s.busy != nil { // another may be read just now
+		for !over && s.years[y] == nil && s.busy != nil { // another may be read just now
 			done := s.busy
 			s.mu.Unlock()
 			select {
@@ -248,7 +317,7 @@ func (s *Store) Curves(ctx context.Context, dates []string) CurvesReply {
 			s.look(y)
 		}
 	}
-	out := CurvesReply{State: s.state(), Terms: Terms, Curves: []Curve{}}
+	out := CurvesReply{State: s.state(years), Country: s.m.Code, Terms: s.m.Terms, Curves: []Curve{}}
 	for _, d := range append([]string{today.Format(time.DateOnly)}, dates...) {
 		if day := s.upTo(d); day != nil {
 			out.Curves = append(out.Curves, Curve{Asked: d, Day: *day})
@@ -267,7 +336,7 @@ func (s *Store) upTo(date string) *Day {
 		return nil
 	}
 	for _, y := range []int{t.Year(), t.Year() - 1} {
-		have := s.year(y)
+		have := s.years[y]
 		if have == nil {
 			continue
 		}
@@ -283,13 +352,15 @@ func (s *Store) upTo(date string) *Day {
 	return nil
 }
 
-// state is the caller's under s.mu.
-func (s *Store) state() State {
+// state is how it stands with these years, the newest first. The caller holds s.mu.
+func (s *Store) state(years []int) State {
 	out := State{State: "ok", More: s.busy != nil}
-	if s.now().Before(s.retry) {
-		out.State, out.Next = "unavailable", s.retry.Unix()
+	for _, y := range years {
+		if until := s.closed(y); s.now().Before(until) && s.due(y) && (out.Next == 0 || until.Unix() < out.Next) {
+			out.State, out.Next = "unavailable", until.Unix()
+		}
 	}
-	if y := s.year(s.now().In(newYork).Year()); y != nil {
+	if y := s.years[years[0]]; y != nil {
 		out.AsOf = y.AsOf
 	}
 	return out
@@ -299,6 +370,7 @@ func (s *Store) state() State {
 // first.
 type SpreadReply struct {
 	State
+	Country string    `json:"country"`
 	Of      [2]string `json:"of"`
 	Dates   []string  `json:"dates"`
 	A       []float64 `json:"a"`
@@ -309,22 +381,26 @@ type SpreadReply struct {
 // Spread is all that is known of two terms. Years that are missing are read
 // one at a time, the newest first, while it is asked for.
 func (s *Store) Spread(a, b string) (SpreadReply, bool) {
-	i, j := slices.Index(Terms, a), slices.Index(Terms, b)
+	i, j := slices.Index(s.m.Terms, a), slices.Index(s.m.Terms, b)
 	if i < 0 || j < 0 {
 		return SpreadReply{}, false
 	}
-	out := SpreadReply{Of: [2]string{a, b}, Dates: []string{}, A: []float64{}, B: []float64{}}
+	out := SpreadReply{Country: s.m.Code, Of: [2]string{a, b}, Dates: []string{}, A: []float64{}, B: []float64{}}
+	var years []int
+	for y := s.this(); y >= s.m.First; y-- {
+		years = append(years, y)
+	}
+	s.load(years)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	this := s.now().In(newYork).Year()
-	for y := this; y >= FirstYear; y-- {
+	for _, y := range years {
 		s.look(y)
-		if s.year(y) == nil {
+		if s.years[y] == nil {
 			out.Missing++
 		}
 	}
-	for y := FirstYear; y <= this; y++ {
-		have := s.year(y)
+	for _, y := range slices.Backward(years) {
+		have := s.years[y]
 		if have == nil {
 			continue
 		}
@@ -334,6 +410,8 @@ func (s *Store) Spread(a, b string) (SpreadReply, bool) {
 			}
 		}
 	}
-	out.State = s.state()
+	if out.State = s.state(years); out.More { // one that rests does not stop the others
+		out.State.State, out.Next = "ok", 0
+	}
 	return out, true
 }

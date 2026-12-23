@@ -6,14 +6,21 @@ import "net/http"
 // symbol lists, are a few MB.
 const maxReply = 32 << 20
 
-// limitedReplies gives no more than maxReply of an answer: upstream reads
-// them whole, and one without end would take all memory.
-type limitedReplies struct{ next http.RoundTripper }
+// Limited gives no more than Most bytes of an answer, 0 for maxReply: upstream
+// reads some whole, and one without end would take all memory.
+type Limited struct {
+	Next http.RoundTripper
+	Most int64
+}
 
-func (l limitedReplies) RoundTrip(req *http.Request) (*http.Response, error) {
-	resp, err := l.next.RoundTrip(req)
+func (l Limited) RoundTrip(req *http.Request) (*http.Response, error) {
+	most := l.Most
+	if most == 0 {
+		most = maxReply
+	}
+	resp, err := l.Next.RoundTrip(req)
 	if err == nil && resp.StatusCode != http.StatusSwitchingProtocols { // a WebSocket is written to as well
-		resp.Body = http.MaxBytesReader(nil, resp.Body, maxReply)
+		resp.Body = http.MaxBytesReader(nil, resp.Body, most)
 	}
 	return resp, err
 }

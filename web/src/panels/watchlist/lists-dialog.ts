@@ -7,11 +7,12 @@ import { button, openDialog } from '../../ui/dialog';
 import { h } from '../../ui/dom';
 import { icon } from '../../ui/icons';
 import './display-messages';
+import { HOT, HOT_MARKETS, hotId } from './hot';
 import './icons';
 import './later-messages';
 import { favorites, recent } from './lists';
 import { count } from './model';
-import { COLOUR, isFlagList, watchlists, type Colour } from './service';
+import { COLOUR, isFlagList, isHotList, watchlists, type Colour } from './service';
 
 /** All lists: to search, open, mark as favourites, and to rename, copy or delete without opening them. */
 export function openListsDialog(): void {
@@ -52,16 +53,17 @@ export function openListsDialog(): void {
     );
   const row = (w: Watchlist): HTMLElement => {
     const star = favorites.has(w.id);
-    const own = !isFlagList(w.id);
+    const hot = isHotList(w.id);
+    const own = !isFlagList(w.id) && !hot;
     const current = w.id === watchlists.active()?.id;
     const el = h(
       'div',
       { class: `wl-list${current ? ' current' : ''}${star ? ' starred' : ''}`, role: 'option', 'aria-selected': String(current), data: { list: w.id } },
       act('watchlist.favorite', star ? 'star-full' : 'star', star ? 'watch.favorite.off' : 'watch.favorite', w),
       h('span', { class: 'wl-list-name' }, w.name || t('watch.unnamed')),
-      !own && h('span', { class: 'wl-list-colour', style: { background: COLOUR[w.id.slice(5) as Colour] } }),
+      !own && !hot && h('span', { class: 'wl-list-colour', style: { background: COLOUR[w.id.slice(5) as Colour] } }),
       current && icon('check'),
-      h('span', { class: 'wl-list-count muted' }, count(w) === 1 ? t('watch.dialog.one') : t('watch.dialog.count', { n: count(w) })),
+      !hot && h('span', { class: 'wl-list-count muted' }, count(w) === 1 ? t('watch.dialog.one') : t('watch.dialog.count', { n: count(w) })),
       h('span', { class: 'wl-list-acts' }, own && act('watchlist.rename', 'pencil', 'watch.rename', w), act('watchlist.copy', 'copy', 'watch.copy', w), own && act('watchlist.delete', 'trash', 'watch.delete', w)),
     );
     el.addEventListener('click', () => open(w));
@@ -76,7 +78,8 @@ export function openListsDialog(): void {
     const place = (w: Watchlist): number => (used.includes(w) ? used.indexOf(w) : used.length);
     const others = watchlists.all().filter((w) => !favorites.has(w.id) && fits(w)).sort((a, b) => place(a) - place(b));
     const flagged = watchlists.flagged().filter((w) => !favorites.has(w.id) && fits(w));
-    shown = [...stars, ...others, ...flagged];
+    const hots = HOT_MARKETS.flatMap((m) => HOT[m].flatMap((top) => watchlists.get(hotId(m, top)) ?? [])).filter((w) => !favorites.has(w.id) && fits(w));
+    shown = [...stars, ...others, ...flagged, ...hots];
     list.replaceChildren(
       ...(stars.length > 0 ? [h('div', { class: 'menu-header' }, t('watch.favorites'))] : []),
       ...stars.map(row),
@@ -84,6 +87,8 @@ export function openListsDialog(): void {
       ...others.map(row),
       ...(flagged.length > 0 ? [h('div', { class: 'menu-header' }, t('watch.flags'))] : []),
       ...flagged.map(row),
+      ...(hots.length > 0 ? [h('div', { class: 'menu-header' }, t('watch.hot'))] : []),
+      ...hots.map(row),
       ...(shown.length === 0 ? [h('div', { class: 'empty' }, t('watch.dialog.none'))] : []),
     );
     mark(at);

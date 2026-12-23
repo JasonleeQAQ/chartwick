@@ -40,8 +40,9 @@ func TestCompanyRoutes(t *testing.T) {
 		"/api/company/coin?symbol=BITSTAMP:BTCUSD": "BITSTAMP:BTCUSD ok Bitcoin ", "/api/company/coin?symbol=US:MU": "US:MU none  ",
 		"/api/company/statements?symbol=US:MU&period=TTM": "US:MU ok  USD", "/api/company/statements?symbol=US:MU&period=FH": "US:MU none  ",
 		"/api/company/profile?symbol=BITSTAMP:BTCUSD": "BITSTAMP:BTCUSD none  ",
+		"/api/company/segments?symbol=US:MU&all=1":    "US:MU off  ", "/api/company/segments": " off  ",
 	} {
-		got.Data.Name, got.Data.Currency = "", ""
+		got.Symbol, got.Status, got.Data.Name, got.Data.Currency = "", "", "", ""
 		if s := env.call(t, cookie, "GET", path, "", &got); s != 200 || got.Symbol+" "+got.Status+" "+got.Data.Name+" "+got.Data.Currency != want {
 			t.Errorf("%s = %d %+v", path, s, got)
 		}
@@ -50,7 +51,7 @@ func TestCompanyRoutes(t *testing.T) {
 	if s := env.call(t, cookie, "GET", "/api/news?symbol=BITSTAMP:BTCUSD&lang=zh", "", &news); s != 200 || len(news.Data) != 1 || news.Data[0].Title != "比特币" {
 		t.Errorf("%d %+v", s, news)
 	}
-	for _, p := range []string{"/api/company/profile", "/api/company/financials", "/api/company/statements", "/api/company/filings", "/api/company/coin", "/api/news"} {
+	for _, p := range []string{"/api/company/profile", "/api/company/financials", "/api/company/statements", "/api/company/filings", "/api/company/segments", "/api/company/coin", "/api/news"} {
 		if s := env.call(t, cookie, "GET", p+"?symbol=../x", "", nil); s != 400 {
 			t.Errorf("%s = %d", p, s)
 		}

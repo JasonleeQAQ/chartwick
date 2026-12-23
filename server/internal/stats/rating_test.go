@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/csv"
 	"math"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -143,5 +144,31 @@ func TestRatingOfFewBars(t *testing.T) {
 		if r.Rating < -1 || r.Rating > 1 || math.IsNaN(r.Rating) {
 			t.Fatalf("%d bars: %v", n, r.Rating)
 		}
+	}
+}
+
+// Without a move the RSI neither rises nor falls, whatever its last bit does.
+func TestRSIStaysWithoutAMove(t *testing.T) {
+	rnd := rand.New(rand.NewPCG(1, 2))
+	seen := 0
+	for range 200 {
+		var bars []provider.Bar
+		c := 100.0
+		for i := range 60 {
+			if i < 59 {
+				c = math.Round((c+rnd.Float64()*2-1.6)*100) / 100
+			}
+			bars = append(bars, provider.Bar{T: int64(i) * 86_400_000, O: c, H: c + 1, L: c - 1, C: c, V: 1})
+		}
+		rsi := Rate(bars).Votes.Oscillators[0]
+		if *rsi.Value >= 30 {
+			continue
+		}
+		if seen++; rsi.Vote != 0 {
+			t.Fatalf("RSI %v of a day without a move votes %d", *rsi.Value, rsi.Vote)
+		}
+	}
+	if seen < 50 {
+		t.Errorf("only %d under 30", seen)
 	}
 }

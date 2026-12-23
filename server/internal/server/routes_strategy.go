@@ -48,7 +48,7 @@ func (h *strategyRoutes) report(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req indicators.RunRequest
-	if !readJSON(w, r, indicators.MaxSourceBytes+64*1024, &req, "invalid strategy request JSON") {
+	if !readParts(w, r, indicators.MaxSourceBytes+64*1024, runParts, &req, "invalid strategy request JSON") {
 		return
 	}
 	d, serr, err := h.s.deps.Indicators.StrategyDetail(r.Context(), req)
@@ -67,7 +67,7 @@ func (h *strategyRoutes) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req indicators.StrategyJobRequest
-	if !readJSON(w, r, indicators.MaxSourceBytes+64*1024, &req, "invalid strategy job JSON") {
+	if !readParts(w, r, indicators.MaxSourceBytes+64*1024, runParts, &req, "invalid strategy job JSON") {
 		return
 	}
 	job, serr, err := h.jobs.Start(req)

@@ -50,6 +50,21 @@ export interface SearchResult {
   code: string;
   name: string;
   kind: string;
+  /** Where it is traded; missing for an expression */
+  exchange?: string;
+}
+
+/** What a search is limited to; the server does it, before it cuts the list. */
+export interface SearchLimits {
+  kind?: string;
+  exchange?: string;
+  source?: string;
+}
+
+/** `GET /api/search/places`; `kind` is of all its symbols, "" where they differ. */
+export interface SearchPlaces {
+  exchanges: Array<{ name: string; kind: string }>;
+  sources: Array<{ name: string; kind: string }>;
 }
 
 /** `GET /api/symbol`. Everything but the symbol may be missing. */
@@ -74,6 +89,8 @@ export interface SymbolInfo {
   hasSeconds?: boolean;
   /** With the prefix of its exchange, for lists other programs read */
   ticker?: string;
+  /** Of a US company, in English; with many symbols at once only */
+  industry?: string;
   /** No exchange known to the server has it */
   unlisted?: boolean;
   /** Continuous contracts of the same future, the front month first */
@@ -130,7 +147,8 @@ export type DocKind =
   | 'chart_template'
   | 'note'
   | 'screener'
-  | 'misc';
+  | 'misc'
+  | 'portfolio';
 
 export interface Doc<T> {
   id: string;

@@ -104,11 +104,15 @@ export class Cell {
       attachChartMenu(c),
       pluginEvents.on('add', (make) => c.useOrLeave(make())),
       c.events.on('status', (s) => {
-        c.root.classList.toggle('stale', s.state === 'loading' && c.stale);
         if (s.state === 'loading') this.loading();
         else if (s.state === 'error') this.failed(s.error);
         else if (c.data.length === 0) this.failed(null);
         else this.notice.hidden = true;
+      }),
+      // Not at once: bars that come from memory would make the numbers blink.
+      c.events.on('late', (on) => {
+        c.root.classList.toggle('late', on);
+        c.root.classList.toggle('stale', on && c.stale);
       }),
     ];
     c.legend.onSymbol = () => commands.run('symbol.search', { chart: c });

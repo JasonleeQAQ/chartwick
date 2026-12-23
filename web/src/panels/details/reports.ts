@@ -7,7 +7,9 @@ import { columns, legend, quarterText, yearText } from './columns';
 import { choice } from './choice';
 import { filingsPage } from './filings';
 import { plotsOf } from './plots';
-import { detailSettings, SHEETS } from './settings';
+import { segmentsPage } from './segments';
+import { sheets } from './offer';
+import { detailSettings } from './settings';
 import { statementsPage } from './statements';
 
 /** Axis: 120B rather than 120.00B */
@@ -72,18 +74,20 @@ function overview(c: Ctx): ReturnType<Block['draw']> {
 
 export const financialsBlock = (redraw: () => void): Block => {
   const page = statementsPage(redraw);
+  const parts = segmentsPage(redraw);
   return {
     id: 'financials',
     draw(c) {
       if (!c.symbol.startsWith('US:')) return null;
       if (!c.large) return overview(c);
-      const { sheet } = detailSettings.get();
-      const got = sheet === 'overview' ? overview(c) : sheet === 'filings' ? filingsPage(c, redraw) : page(c, sheet);
+      const all = sheets();
+      const sheet = all.find((s) => s === detailSettings.get().sheet) ?? 'overview';
+      const got = sheet === 'overview' ? overview(c) : sheet === 'filings' ? filingsPage(c, redraw) : sheet === 'segments' ? parts(c) : page(c, sheet);
       if (got === null) return null;
       // The way to the other pages stays, whatever became of this one.
       const text = got === 'wait' ? t('det.wait') : got === 'failed' ? t('det.failed') : null;
       const drawn = typeof got === 'string' ? null : got;
-      return { ...drawn, body: [choice('sheet', SHEETS, sheet), text === null ? drawn?.body : h('div', { class: 'dt-wait' }, text)] };
+      return { ...drawn, body: [choice('sheet', all, sheet), text === null ? drawn?.body : h('div', { class: 'dt-wait' }, text)] };
     },
   };
 };

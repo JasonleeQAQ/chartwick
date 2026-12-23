@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
@@ -261,6 +262,39 @@ func (m *Manager) EndSession(id string) (hash string, err error) {
 		}
 	}
 	return "", nil
+}
+
+// EndOtherSessions ends every session but the one with this id, and returns
+// the ids of those that did, by their hashes. Without that one nothing ends, as then nobody
+// would be left to have asked for it.
+func (m *Manager) EndOtherSessions(id string) (ended map[string]string, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	kept := false
+	others := map[string]sessionRecord{}
+	for h, s := range m.sessions {
+		if id != "" && s.ID == id {
+			kept = true
+		} else {
+			others[h] = s
+		}
+	}
+	if !kept {
+		return nil, ErrNoSession
+	}
+	ended = map[string]string{}
+	for h, s := range others {
+		delete(m.sessions, h)
+		ended[h] = s.ID
+	}
+	if len(ended) == 0 {
+		return ended, nil
+	}
+	if err := m.saveSessionsLocked(); err != nil {
+		maps.Copy(m.sessions, others)
+		return nil, err
+	}
+	return ended, nil
 }
 
 func newSessionID() string {

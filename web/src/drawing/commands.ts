@@ -132,6 +132,10 @@ const toolCommands = (): Command[] =>
 
 const indicatorsShown = (m: DrawingManager | undefined): boolean => (m && indicatorsOf(m.c)?.list().some((i) => i.visible)) ?? false;
 
+/** Positions and orders on the charts, where there is paper trading */
+const TRADING = 'paper.hide';
+const tradingShown = (): boolean => commands.enabled(TRADING) && !commands.get(TRADING)?.checked?.();
+
 const modeCommands: Command[] = [
   plain('cursor', 'dr.cursor', () => session.setTool(null), { icon: 'draw-cursor', on: () => session.tool === null }),
   plain('eraser', 'dr.eraser', () => start('eraser'), { icon: 'draw-eraser', on: () => session.tool === 'eraser' }),
@@ -146,11 +150,12 @@ const modeCommands: Command[] = [
   plain('lockAll', 'dr.lockAll', () => (session.lockAll = !session.lockAll), { icon: 'lock', on: () => session.lockAll }),
   plain('hideAll', 'dr.hideAll', () => (session.hideAll = !session.hideAll), { icon: 'eye-off', keys: ['Mod+Alt+H'], on: () => session.hideAll }),
   plain('hideBoth', 'dr.hide.both', (m) => {
-    // Both end up the same, also when only one of them was hidden before.
-    const hide = !session.hideAll || indicatorsShown(m);
+    // All end up the same, also when only some of them were hidden before.
+    const hide = !session.hideAll || indicatorsShown(m) || tradingShown();
     if (indicatorsShown(m) === hide && commands.enabled('indicator.hideAll', { chart: m.c })) commands.run('indicator.hideAll', { chart: m.c });
+    if (commands.enabled(TRADING) && tradingShown() === hide) commands.run(TRADING);
     session.hideAll = hide;
-  }, { icon: 'eye-off', on: (arg) => session.hideAll && !indicatorsShown(managerOf(arg)) }),
+  }, { icon: 'eye-off', on: (arg) => session.hideAll && !indicatorsShown(managerOf(arg)) && !tradingShown() }),
   plain('favorite', 'dr.favorite.add', (_m, { tool: id }) => id && session.toggleFavorite(id), { icon: 'star', hidden: true, on: ({ tool: id }) => Boolean(id && session.isFavorite(id)) }),
   plain('favbar', 'dr.favbar.show', () => prefs.set('drawing.favbar', !prefs.get('drawing.favbar', true)), {
     icon: 'star',

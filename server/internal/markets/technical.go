@@ -1,6 +1,8 @@
 package markets
 
 import (
+	"cmp"
+	"context"
 	"math"
 	"slices"
 	"time"
@@ -31,6 +33,7 @@ var technicals = map[string]func(f *stats.Figures) *float64{
 	"volatW": func(f *stats.Figures) *float64 { return &f.WeekSwing }, "volatM": func(f *stats.Figures) *float64 { return &f.MonthSwing },
 	"volatY":  func(f *stats.Figures) *float64 { return &f.YearSwing },
 	"newHigh": func(f *stats.Figures) *float64 { return &f.NewHigh }, "newLow": func(f *stats.Figures) *float64 { return &f.NewLow },
+	"beta":  func(f *stats.Figures) *float64 { return &f.Beta },
 	candles: func(f *stats.Figures) *float64 { return &f.Lean },
 }
 
@@ -51,7 +54,7 @@ func init() {
 }
 
 // IsTechnical is whether a column is worked out of daily bars.
-func IsTechnical(id string) bool { return technicals[id] != nil }
+func IsTechnical(id string) bool { return technicals[id] != nil || IsLine(id) }
 
 // Technical is what a reply says of the columns that come from daily bars.
 type Technical struct {
@@ -63,20 +66,29 @@ type Technical struct {
 	Next   int64  `json:"next,omitempty"` // when a source that refused is asked again
 }
 
-// of says what day the figures are of, if any are.
-func (x *Technical) of(day int32, live bool) *Technical {
-	if x != nil && day > 0 {
+// of says what day the figures are of, if any are, and that left stocks still
+// have none.
+func (x *Technical) of(day int32, live bool, left int, now time.Time) *Technical {
+	if day > 0 {
 		x.Day, x.Live = dateText(day), live
+	}
+	if left > 0 {
+		x.Stocks, x.Left = max(x.Stocks-left, 0), x.Left+left
+		if x.Until == 0 {
+			x.Until = now.Add(figuresFirst).Unix()
+		}
 	}
 	return x
 }
 
 // technical is whether q asks for a column of daily bars.
-func (q Query) technical() bool { return q.judges() || slices.ContainsFunc(q.Cols, IsTechnical) }
+func (q Query) technical() bool {
+	return q.judges() || slices.ContainsFunc(q.Cols, IsTechnical)
+}
 
 // judges is whether q needs such columns of all stocks, to choose or to sort.
 func (q Query) judges() bool {
-	return IsTechnical(q.Sort) || slices.ContainsFunc(q.Where, func(w Between) bool { return IsTechnical(w.Column) })
+	return slices.ContainsFunc(q.asks(), IsTechnical) || slices.ContainsFunc(q.Compare, Compare.crosses)
 }
 
 // meets is whether a row is in the range; known is false when it has no value.
@@ -87,7 +99,7 @@ func (w Between) meets(r *Row) (in, known bool) {
 		}
 		return slices.ContainsFunc(patternsOf(r.figures), func(code float64) bool { return code >= w.Min && code <= w.Max }), true
 	}
-	v := numbers[w.Column](r)
+	v := numberOf(w.Column)(r)
 	return v != nil && *v >= w.Min && *v <= w.Max, v != nil
 }
 
@@ -104,19 +116,37 @@ func patternsOf(f *stats.Figures) []float64 {
 
 // figured are the figures of a stock, the file and the quote they are of.
 type figured struct {
-	of      *stats.Figures // nil when there are none
+	of      *stats.Figures       // nil when there are none
+	lines   map[string][]float64 // those that were asked for; never changed
 	version int
 	got     int64
 	day     int32 // of the last bar
+	indexed int   // of the index's days, for beta
 	live    bool
 }
 
+const (
+	// ownMost is how many stocks an answer works out by itself: a page of them.
+	ownMost = 100
+	// figuresWait is how long a whole table waits for figures of its newest
+	// quotes while it has those of the quotes before.
+	figuresWait = time.Second
+	// figuresFirst is how long it waits when some have none at all, as after a
+	// start. The answer then says how many are still to come.
+	figuresFirst = 5 * time.Second
+	// figuresOld is how much older those quotes may be: about two rounds.
+	figuresOld = 15 * time.Minute
+)
+
 // addFigures gives the rows their figures, working out those that are not of
-// the present quotes, and says of which day the newest are and whether it runs.
-func (s *Store) addFigures(rows []Row) (day int32, live bool) {
+// the present quotes, and says of which day the newest are, whether it runs, and
+// how many of the rows get none yet although their days are there; the lines are
+// those that are needed besides. Many stocks are worked out by one worker for
+// all who ask; no lock is held meanwhile.
+func (s *Store) addFigures(ctx context.Context, rows []Row, lines []string) (day int32, live bool, left int) {
 	d := s.days
 	if d == nil {
-		return 0, false
+		return 0, false, 0
 	}
 	now := s.now()
 	over := lastOver(now)
@@ -126,16 +156,152 @@ func (s *Store) addFigures(rows []Row) (day int32, live bool) {
 		quotes[i] = s.kept.Quotes[rows[i].Symbol]
 	}
 	s.mu.Unlock()
-	d.work.Lock()
-	defer d.work.Unlock()
+	d.asksFor(lines, now)
+	began := time.Now()
+	// Once for what another has begun and once for the rest; days may change meanwhile.
+	for range 3 {
+		due, none := d.due(rows, quotes, lines, now, over)
+		if len(due) <= ownMost {
+			for _, j := range due {
+				d.figure(j)
+			}
+			break
+		}
+		most := figuresWait
+		if none {
+			most = figuresFirst
+		}
+		select {
+		case <-s.workOut(due):
+			continue
+		case <-time.After(most - time.Since(began)):
+		case <-ctx.Done():
+		case <-s.ctx.Done():
+		}
+		break
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	for i := range rows {
-		f := d.figure(rows[i].Symbol, quotes[i], now, over)
-		rows[i].figures = f.of
+		note, noted := d.notes[rows[i].Symbol]
+		f, ok := d.figures[rows[i].Symbol]
+		if !ok || !f.serves(note, quotes[i]) || !f.has(lines) {
+			left += b2i(noted && note.usable(now, over))
+			continue
+		}
+		rows[i].figures, rows[i].lines = f.of, f.lines
 		if f.of != nil && (f.day > day || f.day == day && !f.live) {
 			day, live = f.day, f.live
 		}
 	}
-	return day, live
+	return day, live, left
+}
+
+// serves is whether f can be shown for q: it is of q, or of the same days and a
+// quote not long before it.
+func (f figured) serves(note dayNote, q Quote) bool {
+	return f.got >= q.Got || f.version == note.version && q.Got-f.got <= figuresOld.Milliseconds()
+}
+
+// has is whether the lines are there, or cannot be.
+func (f figured) has(lines []string) bool {
+	return f.of == nil || !slices.ContainsFunc(lines, func(id string) bool { return f.lines[id] == nil })
+}
+
+// asksFor keeps in mind which lines are looked at, to have them for the next
+// quotes too.
+func (d *daily) asksFor(lines []string, now time.Time) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, id := range lines {
+		d.asked[id] = now
+	}
+	for len(d.asked) > linesKept {
+		oldest := ""
+		for id, at := range d.asked {
+			if oldest == "" || at.Before(d.asked[oldest]) {
+				oldest = id
+			}
+		}
+		delete(d.asked, oldest)
+	}
+}
+
+// A job is a stock whose figures are to be worked out.
+type job struct {
+	symbol string
+	note   dayNote
+	quote  Quote
+	lines  []string
+}
+
+// due are the stocks whose figures are not of the present days and quotes; none
+// is whether one of them has nothing that could be shown meanwhile.
+func (d *daily) due(rows []Row, quotes []Quote, lines []string, now time.Time, over usDay) (due []job, none bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	all := slices.Clone(lines)
+	for id, at := range d.asked {
+		if now.Sub(at) < figuresOld && !slices.Contains(all, id) {
+			all = append(all, id)
+		}
+	}
+	for i := range rows {
+		symbol, q := rows[i].Symbol, quotes[i]
+		note, ok := d.notes[symbol]
+		if !ok || !note.usable(now, over) {
+			delete(d.figures, symbol)
+			continue
+		}
+		have, ok := d.figures[symbol]
+		if ok && have.version == note.version && have.indexed == d.indexed && have.got >= q.Got && have.has(lines) {
+			continue
+		}
+		due = append(due, job{symbol, note, q, all})
+		none = none || !ok || !have.serves(note, q) || !have.has(lines)
+	}
+	return due, none
+}
+
+// workOut has the one worker do the jobs and gives what is closed when it ends.
+// When it is at work already, that is the end of what it does.
+func (s *Store) workOut(due []job) <-chan struct{} {
+	d := s.days
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.working != nil || s.ctx.Err() != nil {
+		return d.working
+	}
+	done := make(chan struct{})
+	d.working = done
+	s.wg.Go(func() {
+		for _, j := range due {
+			if s.ctx.Err() != nil {
+				break
+			}
+			d.figure(j)
+		}
+		d.mu.Lock()
+		d.working = nil
+		d.mu.Unlock()
+		close(done)
+	})
+	return done
+}
+
+// workAhead has the figures of all stocks worked out that are not of their
+// present days and quotes, so that nobody has to wait for them.
+func (s *Store) workAhead() {
+	now := s.now()
+	s.mu.Lock()
+	rows, quotes := make([]Row, 0, len(s.kept.Quotes)), make([]Quote, 0, len(s.kept.Quotes))
+	for sym, q := range s.kept.Quotes {
+		rows, quotes = append(rows, Row{Symbol: sym}), append(quotes, q)
+	}
+	s.mu.Unlock()
+	if due, _ := s.days.due(rows, quotes, nil, now, lastOver(now)); len(due) > 0 {
+		s.workOut(due)
+	}
 }
 
 // technicalOf says how many of the rows have days to work figures out of, and
@@ -148,7 +314,6 @@ func (s *Store) technicalOf(rows []Row) *Technical {
 	now := s.now()
 	over := lastOver(now)
 	out, newest := &Technical{}, int32(0)
-	d.work.Lock()
 	d.mu.Lock()
 	for i := range rows {
 		n, ok := d.notes[rows[i].Symbol]
@@ -163,7 +328,6 @@ func (s *Store) technicalOf(rows []Row) *Technical {
 	}
 	until := d.state.Until
 	d.mu.Unlock()
-	d.work.Unlock()
 	if newest > 0 {
 		out.Day = dateText(newest)
 	}
@@ -178,39 +342,62 @@ func (s *Store) technicalOf(rows []Row) *Technical {
 	return out
 }
 
-// figure works out one stock's figures, or has them. The caller holds d.work.
-func (d *daily) figure(symbol string, q Quote, now time.Time, over usDay) figured {
+// figure works out one stock's figures. The caller holds no lock: a file is read.
+func (d *daily) figure(j job) {
 	d.mu.Lock()
-	note, ok := d.notes[symbol]
+	index := d.index
+	out := figured{version: j.note.version, got: j.quote.Got, indexed: d.indexed, lines: map[string][]float64{}}
+	have := d.figures[j.symbol]
 	d.mu.Unlock()
-	if !ok || !note.usable(now, over) {
-		delete(d.figures, symbol)
-		return figured{}
+	same := have.of != nil && have.indexed == out.indexed && have.version == out.version && have.got == out.got
+	if kept, live, ok := d.withNow(j.symbol, j.quote); ok {
+		bars := ofDay(kept.bars)
+		out.day, out.live = kept.last().Day, live
+		if same { // only a line is missing
+			out.of = have.of
+			for _, id := range j.lines { // not all it has: each question may name others
+				if line := have.lines[id]; line != nil {
+					out.lines[id] = line
+				}
+			}
+		} else {
+			f := stats.FiguresOf(bars, !live)
+			f.Beta = stats.YearBeta(bars, index, !live)
+			out.of = &f
+		}
+		for _, id := range j.lines {
+			if out.lines[id] == nil {
+				line, n, chosen := lineOf(id)
+				if !chosen {
+					line, n = id, 14 // the RSI's; the others have no number
+				}
+				out.lines[id] = stats.Line(bars, line, n, crossBars+1)
+			}
+		}
 	}
-	if have, ok := d.figures[symbol]; ok && have.version == note.version && have.got == q.Got {
-		return have
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	// Another may have worked it out of something newer meanwhile.
+	if have, ok := d.figures[j.symbol]; !ok || cmp.Or(cmp.Compare(have.version, out.version), cmp.Compare(have.indexed, out.indexed), cmp.Compare(have.got, out.got)) <= 0 {
+		d.figures[j.symbol] = out
 	}
-	out := figured{version: note.version, got: q.Got}
-	if kept, live, ok := d.withNow(symbol, note, q); ok {
-		f := stats.FiguresOf(ofDay(kept.bars), !live)
-		out.of, out.day, out.live = &f, kept.last().Day, live
-	}
-	d.figures[symbol] = out
-	return out
 }
 
 // withNow are the days of a stock, and after them the one of its quote if that
 // is a later one; live is whether it still runs. Without ok they cannot be
 // used: what has happened is known when they are read again, which a file that
-// is damaged asks for here. The caller does not hold d.mu.
-func (d *daily) withNow(symbol string, note dayNote, q Quote) (kept *stockDays, live, ok bool) {
+// is damaged asks for here. The caller holds no lock.
+func (d *daily) withNow(symbol string, q Quote) (kept *stockDays, live, ok bool) {
 	kept, err := readDays(d.dir, symbol)
 	if err != nil {
 		d.forget(symbol)
 		return nil, false, false
 	}
-	session := sessionAfter(note.upTo)
-	if q.Price > 0 && newYorkDay(q.At) >= session.day {
+	session := sessionAfter(kept.upTo) // of the file: a day may have been added just now
+	// The source empties its quotes twenty minutes before the open and gives them
+	// the new date: until the first trade there is no day to add.
+	began := q.Open > 0 || q.High > 0 || q.Low > 0 || q.Volume > 0
+	if q.Price > 0 && began && newYorkDay(q.At) >= session.day {
 		b, scale, fit := dayFrom(q, session, kept.last())
 		if fit != fits {
 			return nil, false, false
@@ -232,9 +419,9 @@ func (q Query) columns(rows []Row) {
 		for _, id := range q.Cols {
 			if id == candles {
 				rows[i].Tech[id] = float64(f.Candles)
-			} else if of := technicals[id]; of != nil {
-				if v := known(math.Round(*of(f)*1e4) / 1e4); v != nil {
-					rows[i].Tech[id] = *v
+			} else if IsTechnical(id) {
+				if v := numberOf(id)(&rows[i]); v != nil {
+					rows[i].Tech[id] = math.Round(*v*1e4) / 1e4
 				}
 			}
 		}

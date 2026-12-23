@@ -65,12 +65,15 @@ not the arithmetic. So:
 - **Registers** (`layout.go`). What is known as a bar begins is in `Machine.regs`: constants and settings, which every bar starts with (`Machine.blank`, copied), the
   vars of the bar before, and the bar's open, high, low, close, volume, `bar_index` … A compiled value (`cx`) says in `reg` when a register has it.
 - **Operators by place** (`ops.go`). `num` is a number to read, from a register or from a closure, and each operator has a closure for each of the four cases. `cx.test`
-  is a condition without the way over 1 and 0; `a and b and c` is one list.
+  is a condition without the way over 1 and 0; `a and b and c` is `a and (b and c)`, each of the two by place too, so that what stops at `a` is one closure.
 - **Closures hold little.** One that uses a `cx` keeps all of it alive, a large struct at another place in memory: take what it needs out first
   (`x := c.operand(v)`, `f := v.f`, `n := c.span(length)`).
 - **Whoever wraps `cx.f` drops the other ways** to the value: `v.with(f)`, never `v.f = f` on a value that came from elsewhere.
 - **Things are changed where they are.** Arrays and drawings are found by id without a map lookup when they are the ones used last, and the setters of a drawing
   write into it (`kept.edit`). `kept.set` works on a copy: for functions that run code of the script on the way.
+- **A window that moves by a bar keeps what holds.** The highest value of the bar before is still it unless it leaves (`extreme`, `window.go`), and the pairs that make
+  up `ta.rci` are whole numbers, to which a bar adds some and from which it takes some (`tamore.go`). Only what stays exact is kept so: a sum taken along from bar to bar
+  would drift from the sum of the window, and results must not change. What is kept goes with the length it is of, and is na after a bar without the call.
 - **What is the same on every bar is read once.** A run keeps the first sessions and time zones it was given (`Machine.session`, `Machine.zone`), and the date and
   time of the bar it is on (`Machine.date`).
 - **The order stays.** The left operand is read before the right one is worked out, a step is counted for each statement, also one with nothing left to do, and

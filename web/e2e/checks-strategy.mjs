@@ -32,6 +32,7 @@ export const strategyChecks = {
   'strategy.toTrade': plain(() => document.querySelectorAll('.st-row.selected').length, { before: (page) => openTab(page, 'overview'), want: (_i, _b, now) => now === 1 }),
   'strategy.range': plain(() => [document.querySelector('.st-dates').textContent, document.querySelector('[data-note="deep"]') !== null], { radio: true, after: async (page) => { await run(page, 'strategy.range', { range: 'chart' }); await report(page); } }),
   'strategy.export': files,
+  'strategy.exportWorkbook': files,
   'strategy.exportTrades': files,
   'strategy.trials.export': files,
   'strategy.image.save': files,

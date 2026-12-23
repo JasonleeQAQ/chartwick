@@ -8,6 +8,7 @@ import { browserLang, getLang, isLang, t } from '../core/i18n';
 import { asStartError } from '../core/start';
 import { prefs, store } from '../core/store';
 import { onTheme } from '../core/theme';
+import { unsent } from '../core/unsent';
 import { readTab } from '../features/replay/tab';
 import { panels } from '../panels/registry';
 import { mayLeave } from '../layout/leave';
@@ -96,7 +97,12 @@ export async function mountApp(root: HTMLElement): Promise<() => void> {
   off.add(
     onTheme(() => applyTheme(workspace.theme())),
     prefs.on('lang', (v) => {
-      if (isLang(v) && v !== getLang()) void mayLeave().then((ok) => (ok ? session.remount() : undefined));
+      if (isLang(v) && v !== getLang()) void mayLeave().then(async (ok) => {
+        if (!ok) return;
+        // Built anew, the page has only what the server has. The language then comes with the next start.
+        if ((await Promise.all([settle(), store.saved()]))[0]) await session.remount();
+        else toast({ title: t('app.unsaved'), kind: 'error' });
+      });
     }),
     socket.events.on('state', (m) => {
       if (m.clientId !== CLIENT_ID) store.receive(m.state);
@@ -105,6 +111,12 @@ export async function mountApp(root: HTMLElement): Promise<() => void> {
     socket.events.on('revoked', () => void session.lost()),
     socket.events.on('resumed', () => void getState().then((s) => store.receive(s), () => undefined)),
   );
+  /** Layouts, drawings and all other documents, before the workspace goes; false when some are not stored */
+  const settle = (): Promise<boolean> => {
+    workspace.flush();
+    return docs.saved();
+  };
+  off.add(unsent.register(settle));
   const flush = (): void => {
     workspace.flush();
     store.flush();

@@ -48,7 +48,7 @@ func (m backupMarket) withSession(days []Bar, q sessionQuote) ([]Bar, bool) {
 }
 
 // newYork is whether m trades in the regular hours of New York's exchanges.
-func (m backupMarket) newYork() bool { return m.kind == backupUS || m.id == "TVC:SPX" }
+func (m backupMarket) newYork() bool { return m.kind == backupUS || IsUSIndex(m.id) }
 
 // lacking are the days, as midnights, with a session begun by now that days
 // does not have at its end: at most those of the last week and a half, for a
@@ -169,7 +169,7 @@ func sameBasis(bars []Bar, q sessionQuote, factors []sinaQfqFactor) {
 	}
 }
 
-// indexDays are the S&P 500's and the VIX's days up to now.
+// indexDays are an index's days up to now.
 func (b Backup) indexDays(ctx context.Context, m backupMarket) ([]Bar, error) {
 	source := "Naver"
 	raw, err := kept(b, "days "+m.id, histAge, func() ([]Bar, error) {
@@ -179,7 +179,7 @@ func (b Backup) indexDays(ctx context.Context, m backupMarket) ([]Bar, error) {
 		}
 		return got, err
 	})
-	if err != nil && ctx.Err() == nil {
+	if err != nil && ctx.Err() == nil && (m.newYork() || m.id == "CBOE:VIX") {
 		raw, err = kept(b, "other days "+m.id, daysAge, func() ([]Bar, error) {
 			if m.id == "CBOE:VIX" {
 				return b.cboeDays(ctx, m)
@@ -199,6 +199,9 @@ func (b Backup) indexDays(ctx context.Context, m backupMarket) ([]Bar, error) {
 	at := int64(0)
 	q, qerr := b.session(ctx, m)
 	if qerr == nil {
+		if source == "Sina" && otherVolume(m.id) {
+			q.v = 0
+		}
 		var ok bool
 		if days, ok = m.withSession(days, q); ok {
 			at = q.At
@@ -207,10 +210,7 @@ func (b Backup) indexDays(ctx context.Context, m backupMarket) ([]Bar, error) {
 	missing := false
 	if m.newYork() {
 		if want := lacking(days, b.time()); len(want) > 0 {
-			if mins, _, err := b.spxMinutes(ctx, m); err == nil {
-				for i := range mins {
-					mins[i].V = math.Floor(mins[i].V / 1000)
-				}
+			if mins, err := b.minutesForDays(ctx, m); err == nil {
 				days = append(days, daysOf(mins, want, newYork)...)
 			}
 			missing = len(lacking(days, b.time())) > 0

@@ -19,6 +19,15 @@ function covered(): HTMLElement[] {
   return [...over, ...document.querySelectorAll<HTMLElement>(docks)];
 }
 
+/** Bars with buttons under the charts, `data-lift`: how much higher the messages go for them */
+function lift(stack: HTMLElement): number {
+  const own = stack.getBoundingClientRect();
+  const tops = Array.from(document.querySelectorAll('[data-lift]'), (el) => el.getBoundingClientRect())
+    .filter((r) => r.height > 0 && overlap(own, r))
+    .map((r) => r.top);
+  return tops.length > 0 ? Math.ceil(own.bottom - Math.min(...tops)) + 2 * GAP : 0;
+}
+
 /**
  * Keeps the messages off dialogs, sheets and panels that ask to be kept clear: in the first corner
  * where they cover none, and where there is none, at the top, and the dialog gets shorter (`--toast-room`).
@@ -38,7 +47,9 @@ export function keepClear(stack: HTMLElement): () => void {
     root.style.removeProperty('--toast-room');
     stack.classList.remove(TIGHT);
     stack.dataset.at = '';
+    stack.style.removeProperty('--lift');
     if (!stack.isConnected || stack.children.length === 0) return;
+    stack.style.setProperty('--lift', `${lift(stack)}px`);
     const boxes = over.map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
     const spots = isPhone() ? PHONE_SPOTS : SPOTS;
     const fits = (): boolean =>
@@ -57,7 +68,7 @@ export function keepClear(stack: HTMLElement): () => void {
   const others = new ResizeObserver(soon);
   const watch = (): void => {
     others.disconnect();
-    for (const el of [...covered(), ...document.querySelectorAll('.dock')]) others.observe(el);
+    for (const el of [...covered(), ...document.querySelectorAll('.dock, [data-lift]')]) others.observe(el);
     soon();
   };
   overlayWatch.add(watch);

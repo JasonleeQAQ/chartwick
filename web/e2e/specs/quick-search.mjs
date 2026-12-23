@@ -1,6 +1,6 @@
 import { start } from '../chart.mjs';
-import { ready, until } from '../lib.mjs';
-import { rightClick, spot } from '../menus.mjs';
+import { PHONE, ready, until } from '../lib.mjs';
+import { clickItem, longPress, readMenu, rightClick, spot } from '../menus.mjs';
 
 export const serverArgs = ['-tick', '0'];
 
@@ -101,6 +101,7 @@ export default async function (t) {
     const text = await page.inputValue('.note-dialog textarea');
     t.ok(/\d{4}.*\d+\.\d+: gap above the average$/.test(text), `date and price: ${text}`);
     await t.shot(page, 'note');
+    t.ok((await page.locator('.note-dialog textarea').boundingBox()).height > 100, 'one line for a note of nine');
     await page.keyboard.press('Control+Enter');
     await page.waitForSelector('.note-dialog', { state: 'detached' });
     await until(page, async () => (await (await fetch('/api/docs/note')).json()).docs?.length === 1);
@@ -110,7 +111,69 @@ export default async function (t) {
     await rightClick(page, await spot(page, 'chart.empty'));
     await page.click('.menu-item[data-item="note.edit"]:has-text("Edit note")');
     t.equal(await page.inputValue('.note-dialog textarea'), text, 'the note after a reload');
+    // With the chart as it is now: kept with the note, there after a reload, gone with it.
+    const pictures = () => page.evaluate(async () => (await (await fetch('/api/docs/misc')).json()).docs?.filter((d) => d.id.startsWith('img-note-')).length ?? 0);
+    await page.click('.note-dialog .btn:has-text("Add picture of the chart")');
+    await page.waitForFunction(() => document.querySelector('.note-shot img')?.naturalWidth > 300);
+    t.equal(await pictures(), 0, 'stored before it is saved');
+    await t.shot(page, 'note-picture');
+    await page.click('.note-dialog .btn.primary');
+    await page.waitForSelector('.note-dialog', { state: 'detached' });
+    t.equal(await pictures(), 1, 'stored');
+    await page.reload();
+    await ready(page);
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('Alt+n');
+    await page.waitForFunction(() => document.querySelector('.note-shot img')?.naturalWidth > 300);
+    t.equal(await page.inputValue('.note-dialog textarea'), text, 'the text beside it');
+    await page.click('.note-shot-open');
+    await page.waitForSelector('.picture-dialog img');
+    await t.shot(page, 'note-picture-large');
+    const large = await readMenu(page, async () => { await page.click('.picture-view', { button: 'right' }); await page.waitForSelector('.context-menu'); });
+    t.equal(large.map((x) => x.id), ['note.picture.copy', 'note.picture.save'], 'menu of the large picture');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.picture-dialog', { state: 'detached' });
+
+    // Every entry of its menu
+    const menu = async () => { await page.click('.note-shot img', { button: 'right' }); await page.waitForSelector('.context-menu'); };
+    const [open, copy, save, remove] = await readMenu(page, menu);
+    t.equal([open, copy, save, remove].map((x) => x?.label), ['Show the picture large', 'Copy the picture', 'Save the picture', 'Remove the picture'], 'menu of a picture');
+    await clickItem(page, menu, open);
+    await page.waitForSelector('.picture-dialog img');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.picture-dialog', { state: 'detached' });
+    await page.evaluate(() => navigator.clipboard.writeText('nothing'));
+    await clickItem(page, menu, copy);
+    await page.waitForSelector('.toast:has-text("Picture copied")');
+    const copied = await page.evaluate(async () => { const [x] = await navigator.clipboard.read(); const b = await createImageBitmap(await x.getType('image/png')); return b.width; });
+    t.ok(copied > 300, `the copy is ${copied} wide`);
+    const [file] = await Promise.all([page.waitForEvent('download'), clickItem(page, menu, save)]);
+    t.ok(/^TEST-1h-\d{4}-.*\.png$/.test(file.suggestedFilename()), file.suggestedFilename());
+    await clickItem(page, menu, remove);
+    t.equal([await page.locator('.note-shot').count(), await pictures()], [0, 1], 'gone from the note, on the server until it is saved');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.note-dialog', { state: 'detached' });
+
+    // The same note on a phone, light and in Chinese
+    const phone = await t.open({ viewport: PHONE, touch: true, lang: 'zh-CN', theme: 'light' });
+    await start(phone, 'US:TEST', '1h');
+    await phone.evaluate(() => window.__chartwick.commands.run('note.edit'));
+    await phone.waitForFunction(() => document.querySelector('.note-shot img')?.naturalWidth > 300);
+    await t.shot(phone, 'note-phone');
+    const fits = await phone.evaluate(() => [document.querySelector('.note-dialog textarea').offsetHeight > 100, ...Array.from(document.querySelectorAll('.note-dialog .dialog-foot .btn'), (b) => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })]);
+    t.equal(fits, [true, true, true, true, true], 'the height of the text, and buttons inside the screen');
+    const at = await phone.locator('.note-shot img').boundingBox();
+    const press = () => longPress(phone, { x: at.x + at.width / 2, y: at.y + at.height / 2 });
+    t.equal((await readMenu(phone, press)).map((x) => x.label), ['放大查看', '复制图片', '保存图片', '移除这张图'], 'by long press');
+    await press();
+    await t.shot(phone, 'note-phone-menu');
+    t.equal(await phone.evaluate(() => String(getSelection())), '', 'the long press marked a text');
+    await phone.context().close();
+
+    await page.keyboard.press('Alt+n');
+    await page.waitForSelector('.note-shot');
     await page.click('.note-dialog .btn.danger');
     await until(page, async () => ((await (await fetch('/api/docs/note')).json()).docs?.length ?? 0) === 0);
+    await until(page, async () => ((await (await fetch('/api/docs/misc')).json()).docs ?? []).every((d) => !d.id.startsWith('img-note-')));
   });
 }

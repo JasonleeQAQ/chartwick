@@ -1,15 +1,21 @@
 const TAB = 'chartwick.markets.tab';
-export const TABS = ['screener', 'heatmap', 'movers', 'pine', 'list', 'calendar', 'yields'] as const;
+export const TABS = ['start', 'world', 'screener', 'heatmap', 'movers', 'pine', 'list', 'calendar', 'yields', 'options', 'graphs', 'portfolio', 'economy'] as const;
 export type TabId = (typeof TABS)[number];
-export type MarketId = 'stocks' | 'funds' | 'coins';
+/** The names in the bar: the economies are a page of "World". */
+export const NAMED = TABS.filter((id) => id !== 'economy');
+export const nameFor = (id: TabId): TabId => (id === 'economy' ? 'world' : id);
+export type MarketId = 'stocks' | 'funds' | 'coins' | 'pairs' | 'pools';
+/** Those that are only a table: they have no heatmap, movers or overview. */
+export type TableOnly = 'pairs' | 'pools';
+export const isTableOnly = (id: MarketId): id is TableOnly => id === 'pairs' || id === 'pools';
 
 /** The page this device showed last */
 export const lastTab = {
   get(): TabId {
     try {
-      return TABS.find((x) => x === localStorage.getItem(TAB)) ?? 'screener';
+      return TABS.find((x) => x === localStorage.getItem(TAB)) ?? 'start';
     } catch {
-      return 'screener';
+      return 'start';
     }
   },
   set(id: TabId): void {

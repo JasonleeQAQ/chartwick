@@ -131,7 +131,7 @@ func (p *planner) carryOut(open func() (io.ReadCloser, error), res *Result) {
 		}
 		var err error
 		switch e.Part {
-		case Layouts, Templates, Notes:
+		case Layouts, Templates, Notes, Portfolios:
 			var rev int64
 			if rev, err = k.Docs.Delete(e.Kind, e.ID); err == nil {
 				res.Docs = append(res.Docs, DocChange{Kind: e.Kind, ID: e.ID, Rev: rev, Deleted: true})

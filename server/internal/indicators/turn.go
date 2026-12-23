@@ -31,6 +31,8 @@ type forAlert struct{}
 // scripts of charts.
 func ForAlert(ctx context.Context) context.Context { return context.WithValue(ctx, forAlert{}, true) }
 
+func isForAlert(ctx context.Context) bool { return ctx.Value(forAlert{}) != nil }
+
 // A turn is the place of one run.
 type turn struct {
 	p     *places
@@ -45,7 +47,7 @@ type turn struct {
 
 // take waits for a place, until ctx ends.
 func (p *places) take(ctx context.Context) (*turn, error) {
-	t := &turn{p: p, ctx: ctx, alert: ctx.Value(forAlert{}) != nil}
+	t := &turn{p: p, ctx: ctx, alert: isForAlert(ctx)}
 	return t, t.take()
 }
 

@@ -37,15 +37,15 @@ func TestLiveTable(t *testing.T) {
 		}
 		v, from := s.worth(q)
 		froms[from]++
-		if v, filed := s.pe(q, c, v); v > 0 && filed {
+		if r := s.pe(q, c, v); r.PE > 0 && r.From != peQuoted {
 			pe++
-		} else if v > 0 {
+		} else if r.PE > 0 {
 			quoted++
 		}
 	}
 	last := s.kept.Quotes[s.kept.Ranked[len(s.kept.Ranked)-1]]
 	t.Logf("%d listed, %d ranked in %s, the smallest %s %.2g; sector %d, P/E of filings %d, of the quote %d; %d companies filed",
-		len(s.order), len(s.kept.Ranked), time.Since(began).Round(time.Second), last.Symbol, last.Cap, sector, pe, quoted, len(s.kept.Income))
+		len(s.order), len(s.kept.Ranked), time.Since(began).Round(time.Second), last.Symbol, last.Cap, sector, pe, quoted, len(s.kept.Earned))
 	for _, sym := range []string{"US:AAPL", "US:BRK-B", "US:XOM", "US:TSM", "US:JPM", "US:SPY", "US:DIA"} {
 		f, ok := s.Facts(context.Background(), sym)
 		t.Logf("%v %+v", ok, f)

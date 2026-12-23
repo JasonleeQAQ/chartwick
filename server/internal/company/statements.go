@@ -54,6 +54,7 @@ var moreTags = map[string][]string{
 	"basic":    {"us-gaap:EarningsPerShareBasic", "us-gaap:EarningsPerShareBasicAndDiluted", "ifrs-full:BasicEarningsLossPerShare"},
 	"invested": { // in property and equipment
 		"us-gaap:PaymentsToAcquirePropertyPlantAndEquipment", "us-gaap:PaymentsToAcquireProductiveAssets",
+		"us-gaap:PaymentsToAcquireOtherPropertyPlantAndEquipment", "us-gaap:PaymentsToAcquireOtherProductiveAssets",
 		"ifrs-full:PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",
 	},
 	"investing": {"us-gaap:NetCashProvidedByUsedInInvestingActivities", "ifrs-full:CashFlowsFromUsedInInvestingActivities"},
@@ -64,15 +65,15 @@ var moreTags = map[string][]string{
 	},
 	"boughtBack":    {"us-gaap:PaymentsForRepurchaseOfCommonStock", "ifrs-full:PaymentsToAcquireOrRedeemEntitysShares"},
 	"money":         {"us-gaap:CashAndCashEquivalentsAtCarryingValue", "ifrs-full:CashAndCashEquivalents"},
-	"paper":         {"us-gaap:MarketableSecuritiesCurrent", "us-gaap:ShortTermInvestments", "us-gaap:AvailableForSaleSecuritiesDebtSecuritiesCurrent"},
+	"paper":         {"us-gaap:MarketableSecuritiesCurrent", "us-gaap:ShortTermInvestments", "us-gaap:AvailableForSaleSecuritiesDebtSecuritiesCurrent", "us-gaap:DebtSecuritiesCurrent"},
 	"currentAssets": {"us-gaap:AssetsCurrent", "ifrs-full:CurrentAssets"},
 	"currentDebts":  {"us-gaap:LiabilitiesCurrent", "ifrs-full:CurrentLiabilities"},
 	"receivable":    {"us-gaap:AccountsReceivableNetCurrent", "us-gaap:ReceivablesNetCurrent", "ifrs-full:TradeAndOtherCurrentReceivables"},
 	"inventory":     {"us-gaap:InventoryNet", "ifrs-full:Inventories"},
 	"goodwill":      {"us-gaap:Goodwill", "ifrs-full:Goodwill"},
-	"longDebt":      {"us-gaap:LongTermDebtNoncurrent", "us-gaap:LongTermDebtAndCapitalLeaseObligations"},
-	"dueDebt":       {"us-gaap:LongTermDebtCurrent", "us-gaap:LongTermDebtAndCapitalLeaseObligationsCurrent"},
-	"allLong":       {"us-gaap:LongTermDebt"},
+	"longDebt":      {"us-gaap:LongTermDebtNoncurrent", "us-gaap:LongTermDebtAndCapitalLeaseObligations", "us-gaap:LongTermNotesAndLoans", "us-gaap:ConvertibleDebtNoncurrent"},
+	"dueDebt":       {"us-gaap:LongTermDebtCurrent", "us-gaap:LongTermDebtAndCapitalLeaseObligationsCurrent", "us-gaap:NotesPayableCurrent", "us-gaap:ConvertibleDebtCurrent"},
+	"allLong":       {"us-gaap:LongTermDebt", "us-gaap:LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities"},
 	"nowDebt":       {"us-gaap:DebtCurrent"},
 	"allEquity": { // with that of others in daughters of the company
 		"us-gaap:StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", "us-gaap:StockholdersEquity", "ifrs-full:Equity",
@@ -278,10 +279,11 @@ func (s *Service) Statements(ctx context.Context, symbol string) Reply[Statement
 	divided := s.divided(ctx, symbol)
 	r := s.filings.get(ctx, symbol, func(ctx context.Context) (Statements, error) { return s.src.Statements(ctx, code) })
 	if r.Data != nil {
-		list, known := divided()
-		out := *r.Data // which stays as it was filed
-		out.splits, out.SplitsUnknown = stepsOf(list, out.Restated), !known
+		out := r.Data.in(divided())
 		r.Data = &out
+		if s.Filed != nil {
+			s.Filed(symbol, r.AsOf, out)
+		}
 	}
 	return r
 }

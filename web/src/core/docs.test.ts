@@ -142,4 +142,39 @@ describe('document store client', () => {
     await vi.runAllTimersAsync();
     expect(server.puts).toBe(1);
   });
+
+  it('before the page goes, sends also what was changed while the last write was on its way', async () => {
+    let open!: () => void;
+    server.gate = new Promise((r) => (open = r));
+    void store.put('layout', 'a', { n: 1 });
+    await vi.advanceTimersByTimeAsync(1);
+    void store.put('layout', 'a', { n: 2 }, { debounceMs: 5000 });
+    const saved = store.saved().then((ok) => (store.reset(), ok)); // as the page does
+    await vi.advanceTimersByTimeAsync(100);
+    server.gate = null;
+    open();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(await saved).toBe(true);
+    expect(server.docs.get('layout/a')?.data).toEqual({ n: 2 });
+  });
+
+  it('says when something did not reach the server, until it has', async () => {
+    const { put } = server;
+    server.put = () => Promise.reject(new TypeError('no connection'));
+    for (const kind of ['drawings', 'note'] as const) void store.put(kind, 'a', { n: 1 }).catch(() => undefined);
+    const lost = store.saved();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await lost).toBe(false);
+    server.put = put;
+    void store.put('drawings', 'a', { n: 1 });
+    const saved = store.saved();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await saved).toBe(true); // the note is still on screen, where its writer was told
+
+    server.gate = new Promise(() => undefined);
+    void store.put('layout', 'b', { n: 1 });
+    const hangs = store.saved();
+    await vi.advanceTimersByTimeAsync(3100);
+    expect(await hangs).toBe(false);
+  });
 });

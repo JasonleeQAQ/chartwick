@@ -16,29 +16,29 @@ import (
 // searcher finds symbols the way OpenBar desktop's search does, without its
 // UI: the local tables (CME futures, indices, currency pairs, popular US
 // stocks), Nasdaq's full list of US stocks and ETFs (downloaded once a week),
-// the crypto exchanges' pairs (Binance and Bitstamp, refreshed daily) and
+// the crypto exchanges' pairs (Binance and Bitstamp, others when only theirs
+// are asked for, refreshed daily) and
 // Yahoo's search for names.
 type searcher struct {
 	p        *Upstream
 	cacheDir string
 
-	mu         sync.Mutex
-	local      []market.Instrument
-	us         []market.Instrument
-	usLoading  bool
-	usTried    time.Time
-	crypto     []market.Ticker
-	venues     map[string]string // by symbol, where a US security is listed
-	cryptoAt   time.Time
-	cryptoBusy bool
-	yahoo      map[string][]market.Instrument // per query, small
+	mu        sync.Mutex
+	local     []market.Instrument
+	us        []market.Instrument
+	usLoading bool
+	usTried   time.Time
+	crypto    map[string]*pairList           // by the exchange's name, ".P" added for perpetuals
+	venues    map[string]string              // by symbol, where a US security is listed
+	yahoo     map[string][]market.Instrument // per query, small
 }
 
 func newSearcher(p *Upstream, cacheDir string) *searcher {
 	return &searcher{
 		p:        p,
 		cacheDir: cacheDir,
-		local:    slices.Concat(market.Futures, market.NextFutures, market.Indices, market.Forex, market.PopularOnly()),
+		local:    localInstruments(),
+		crypto:   map[string]*pairList{},
 		yahoo:    map[string][]market.Instrument{},
 	}
 }
@@ -95,41 +95,6 @@ func (s *searcher) loadUS() {
 	}()
 }
 
-// loadCrypto fetches the exchanges' pair lists in the background, daily.
-func (s *searcher) loadCrypto() {
-	s.mu.Lock()
-	if s.cryptoBusy || time.Since(s.cryptoAt) < 24*time.Hour && s.crypto != nil || time.Since(s.cryptoAt) < 5*time.Minute {
-		s.mu.Unlock()
-		return
-	}
-	s.cryptoBusy = true
-	s.mu.Unlock()
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		var all []market.Ticker
-		var wg sync.WaitGroup
-		var mu sync.Mutex
-		for _, c := range []market.Crypto{market.Binance{HTTP: s.p.HTTP}, market.Bitstamp{HTTP: s.p.HTTP}} {
-			wg.Go(func() {
-				got, err := c.Tickers(ctx)
-				if err == nil {
-					mu.Lock()
-					all = append(all, got...)
-					mu.Unlock()
-				}
-			})
-		}
-		wg.Wait()
-		s.mu.Lock()
-		s.cryptoBusy, s.cryptoAt = false, time.Now()
-		if len(all) > 0 {
-			s.crypto = all
-		}
-		s.mu.Unlock()
-	}()
-}
-
 func (s *searcher) yahooSearch(ctx context.Context, q string) []market.Instrument {
 	key := strings.ToUpper(q)
 	s.mu.Lock()
@@ -160,24 +125,32 @@ type hit struct {
 	pop  int
 }
 
-func (s *searcher) find(ctx context.Context, q string, limit int) ([]SearchResult, error) {
-	q = strings.TrimSpace(q)
+func (s *searcher) find(ctx context.Context, query SearchQuery) ([]SearchResult, error) {
+	q := strings.TrimSpace(query.Text)
 	if q == "" {
 		return []SearchResult{}, nil
 	}
 	s.loadUS()
-	s.loadCrypto()
-	// Yahoo's search runs meanwhile, for names the lists do not hold.
+	// Yahoo's search runs meanwhile, for names the lists do not hold. It has US stocks only.
 	yc := make(chan []market.Instrument, 1)
-	go func() { yc <- s.yahooSearch(ctx, q) }()
+	if query.usStocks() {
+		go func() { yc <- s.yahooSearch(ctx, q) }()
+	} else {
+		yc <- nil
+	}
+	crypto := s.cryptoFor(ctx, query)
 
 	s.mu.Lock()
-	local, us, crypto := s.local, s.us, s.crypto
+	local, us, venues := s.local, s.us, s.venues
 	s.mu.Unlock()
 
 	seen := map[string]int{}
 	var hits []hit
 	add := func(h hit) {
+		exchange, source := placeOf(h.r.Symbol)
+		if h.r.Exchange = cmp.Or(venues[h.r.Symbol], exchange); !query.fits(h.r.Kind, h.r.Exchange, source) {
+			return
+		}
 		if i, ok := seen[h.r.Symbol]; ok {
 			if h.rank < hits[i].rank {
 				hits[i].rank = h.rank
@@ -206,7 +179,7 @@ func (s *searcher) find(ctx context.Context, q string, limit int) ([]SearchResul
 			if market.IsPerp(t.Symbol) {
 				code += ".P"
 			}
-			add(hit{r: SearchResult{Symbol: t.Symbol, Code: code, Name: exchangeName(t.Symbol), Kind: "crypto"}, rank: r + 1, vol: t.QuoteVolume})
+			add(hit{r: SearchResult{Symbol: t.Symbol, Code: code, Name: exchangeName(t.Symbol), Kind: "crypto"}, rank: r + 1, vol: dollars(market.Code(t.Symbol), t.QuoteVolume)})
 		}
 	}
 	select {
@@ -240,6 +213,7 @@ func (s *searcher) find(ctx context.Context, q string, limit int) ([]SearchResul
 		}
 		return cmp.Compare(len(a.r.Code), len(b.r.Code))
 	})
+	limit := query.Limit
 	if limit <= 0 || limit > 50 {
 		limit = 30
 	}
@@ -248,6 +222,17 @@ func (s *searcher) find(ctx context.Context, q string, limit int) ([]SearchResul
 		out = append(out, h.r)
 	}
 	return out, nil
+}
+
+// dollars is what a pair traded, if it is counted in dollars. A trillion
+// rupiah would come before every other pair.
+func dollars(code string, volume float64) float64 {
+	for _, q := range []string{"USDT", "USDC", "USD"} {
+		if strings.HasSuffix(code, q) {
+			return volume
+		}
+	}
+	return 0
 }
 
 func exchangeName(id string) string {

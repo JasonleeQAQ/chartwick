@@ -113,6 +113,10 @@ func (s *ScriptStore) PutBack(x SavedScript) error {
 		s.mu.Unlock()
 		return ErrTooManyScripts
 	}
+	if !s.roomLocked(x.ID, x.Source) {
+		s.mu.Unlock()
+		return ErrTooMuchSource
+	}
 	if err = errors.Join(s.keepLocked(us), s.saveLocked(us)); err == nil {
 		s.scripts[x.ID] = us
 		s.gen++

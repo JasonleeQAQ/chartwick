@@ -1,5 +1,6 @@
 import { charts } from '../../chart/host';
 import { MAIN } from '../../chart/panes';
+import { onMainScale } from '../../chart/target';
 import { contextMenus, type ContextEntry, type MenuContext, type MenuSection } from '../../core/contextmenu';
 import { drawingsOf } from '../../drawing/manager';
 import { positionFacts, type PositionStyle } from '../../drawing/tools/position';
@@ -10,6 +11,7 @@ import { atVars, classOf, lastPrice, orderAt } from './actions';
 import { subject, type FromPosition } from './commands';
 import { accountName, fillText, orderText, pnlText, positionText, priceText, signedMoney } from './format';
 import { ALIGN, type PaperLineData } from './items';
+import { priced } from './market';
 import { clean, QTY_STEP } from './math';
 import { options, type PnlUnit } from './options';
 import { paper } from './service';
@@ -25,7 +27,7 @@ export const setColumns = (fn: (t: TableId) => Column[]): void => void (columnsO
 function fromDrawing(x: MenuContext): ContextEntry | null {
   const c = x.chart;
   const [d, ...more] = drawingsOf(c)?.many(x.ids ?? []) ?? [];
-  if (!c || !d || more.length > 0 || (d.tool !== 'long' && d.tool !== 'short') || d.pane !== MAIN) return null;
+  if (!c || !d || more.length > 0 || (d.tool !== 'long' && d.tool !== 'short') || d.pane !== MAIN || !priced(c)) return null;
   const f = positionFacts(d);
   const step = QTY_STEP[classOf(c)];
   const units = f.quantity * styleOf<PositionStyle>(d).lot;
@@ -34,9 +36,9 @@ function fromDrawing(x: MenuContext): ContextEntry | null {
 }
 
 /** Buy and sell at a price, each as the kind of order that would wait there. */
-function atPrice(x: MenuContext): Array<ContextEntry | null> {
+function atPrice(x: MenuContext): Array<ContextEntry | null | false> {
   const c = x.chart;
-  if (!c || x.price === undefined || (x.pane && x.pane !== MAIN) || lastPrice(c) === undefined) return [];
+  if (!c || x.price === undefined || !onMainScale(x) || (x.pane && x.pane !== MAIN) || lastPrice(c) === undefined) return [];
   const { price } = x;
   const keys = options.flag('hotkeys');
   const one = (side: Side): ContextEntry | null => {
@@ -52,7 +54,7 @@ function atPrice(x: MenuContext): Array<ContextEntry | null> {
       }
     );
   };
-  return [one('buy'), one('sell'), { command: 'paper.order', arg: { chart: c, price }, label: 'paper.ticketAt', vars: { price: c.formatPrice(price) } }];
+  return [one('buy'), one('sell'), priced(c) && { command: 'paper.order', arg: { chart: c, price }, label: 'paper.ticketAt', vars: { price: c.formatPrice(price) } }];
 }
 
 const look = (x: MenuContext): ContextEntry => ({
@@ -65,6 +67,7 @@ const look = (x: MenuContext): ContextEntry => ({
     { command: 'paper.marks', arg: { chart: x.chart } },
     { command: 'paper.reverseButton', arg: { chart: x.chart } },
     { command: 'paper.spread' },
+    { command: 'paper.hide' },
     alignMenu(x),
     unitMenu(),
     'separator',
@@ -118,7 +121,7 @@ function positionMenu(x: MenuContext): MenuSection[] {
         { command: 'paper.locate', arg: { data: { account: a.id, symbol } } },
       ],
     },
-    { id: 'look', order: 60, items: [unitMenu(), alignMenu(x), { command: 'paper.spread' }, { command: 'panel.paper' }] },
+    { id: 'look', order: 60, items: [unitMenu(), alignMenu(x), { command: 'paper.spread' }, { command: 'paper.hide' }, { command: 'panel.paper' }] },
   ];
 }
 
@@ -153,7 +156,7 @@ function orderMenu(x: MenuContext): MenuSection[] {
         { command: 'paper.locate', arg: { data: { account: a.id, symbol } } },
       ],
     },
-    { id: 'look', order: 60, items: [unitMenu(), alignMenu(x), { command: 'paper.spread' }, { command: 'panel.paper' }] },
+    { id: 'look', order: 60, items: [unitMenu(), alignMenu(x), { command: 'paper.spread' }, { command: 'paper.hide' }, { command: 'panel.paper' }] },
   ];
 }
 
@@ -164,7 +167,7 @@ function executionMenu(x: MenuContext): MenuSection[] {
   return [
     summary(`${fillText(a, fill)}${pnl}`),
     { id: 'fill', order: 10, items: [{ command: 'paper.fill.details', arg: { chart: x.chart, data: x.data } }, { command: 'price.copy', arg: { chart: x.chart, price: fill.price }, label: 'menu.copyPrice', vars: { price: priceText(a?.facts[fill.symbol], fill.price) } }] },
-    { id: 'look', order: 60, items: [{ command: 'paper.marks', arg: { chart: x.chart } }, { command: 'panel.paper' }] },
+    { id: 'look', order: 60, items: [{ command: 'paper.marks', arg: { chart: x.chart } }, { command: 'paper.hide' }, { command: 'panel.paper' }] },
   ];
 }
 

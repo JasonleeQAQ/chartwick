@@ -6,6 +6,7 @@ import { t } from '../../core/i18n';
 import { panelEntry } from '../../panels/registry';
 import { ask, atVars, attempt, classOf, lastPrice, orderAt, quick } from '../paper/actions';
 import { positionText } from '../paper/format';
+import { priced } from '../paper/market';
 import { options } from '../paper/options';
 import { paper } from '../paper/service';
 import type { Side } from '../paper/types';
@@ -53,7 +54,7 @@ function rowMenu(x: MenuContext): MenuSection[] {
   };
   const at = { price: c.formatPrice(price) };
   return [
-    { id: 'trade', order: 10, items: [one('buy'), one('sell'), { command: 'paper.order', arg: { chart: c, price }, label: 'paper.ticketAt', vars: at }] },
+    { id: 'trade', order: 10, items: [one('buy'), one('sell'), priced(c) && { command: 'paper.order', arg: { chart: c, price }, label: 'paper.ticketAt', vars: at }] },
     { id: 'own', order: 20, items: [orders.length > 0 && { command: 'depth.cancelAt', arg: { orders }, vars: at }, mine().orders + Number(mine().position) > 0 && { command: 'depth.flat', danger: true }] },
     { id: 'price', order: 30, items: [{ command: 'alert.create', arg: { symbol: c.symbol, price }, label: 'paper.alertAt', vars: at }, { command: 'price.copy', arg: { chart: c, price }, label: 'menu.copyPrice', vars: at }] },
     look(),

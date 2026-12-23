@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 	"time"
 
 	announced "chartwick/internal/calendar"
@@ -77,7 +78,7 @@ func (s CalendarSource) Economic(_ context.Context, from, to time.Time) ([]annou
 
 func (s CalendarSource) ThisWeek(context.Context) ([]announced.Event, error) { return nil, nil }
 
-func (s CalendarSource) Dividends(_ context.Context, from string) ([]announced.Dividend, error) {
+func (s CalendarSource) Dividends(_ context.Context, from string, _ func([]announced.Dividend)) ([]announced.Dividend, error) {
 	day := func(n int) string { return s.P.Now().UTC().AddDate(0, 0, n).Format(time.DateOnly) }
 	var out []announced.Dividend
 	for i, x := range []struct {
@@ -97,24 +98,36 @@ func (s CalendarSource) Dividends(_ context.Context, from string) ([]announced.D
 	return out, nil
 }
 
-// Year is a curve that was upside down from 2022 to 2024.
-func (s CalendarSource) Year(_ context.Context, y int) ([]yields.Day, error) {
+// Yields are the curves of a country.
+func (s CalendarSource) Yields(m yields.Market) yields.Source { return curves{s, m} }
+
+type curves struct {
+	CalendarSource
+	m yields.Market
+}
+
+// Year is a curve that was upside down from 2022 to 2024. Other countries have
+// theirs further down and turned over at another time, and other terms.
+func (s curves) Year(_ context.Context, y int, _ string) ([]yields.Day, error) {
 	now := s.P.Now()
-	lengths := []float64{1. / 12, 1.5 / 12, 2. / 12, .25, 4. / 12, .5, 1, 2, 3, 5, 7, 10, 20, 30}
+	lower := map[string]float64{"EA": 1.2, "DE": 1.4, "GB": -0.4, "JP": 2.6, "CA": 0.7}[s.m.Code]
 	var out []yields.Day
 	for d := time.Date(y, 1, 2, 21, 0, 0, 0, time.UTC); d.Year() == y && !d.After(now); d = d.AddDate(0, 0, 1) {
 		if d.Weekday() == time.Saturday || d.Weekday() == time.Sunday {
 			continue
 		}
 		t := float64(d.Unix()) / (365.25 * 86_400)
-		slope := 0.35 + 0.45*math.Sin(t/1.6+0.55)
-		row := yields.Day{Date: d.Format(time.DateOnly), Values: make([]*float64, len(lengths))}
-		for i, years := range lengths {
-			if i == 1 && y < 2025 {
+		slope := 0.35 + 0.45*math.Sin(t/1.6+0.55-lower/2)
+		row := yields.Day{Date: d.Format(time.DateOnly), Values: make([]*float64, len(s.m.Terms))}
+		for i, term := range s.m.Terms {
+			if term == "1.5M" && y < 2025 {
 				continue
 			}
-			v := math.Round((3.6+0.6*math.Sin(t/2.3)+slope*math.Log(years+1)+0.03*math.Sin(t*40+years))*100) / 100
-			row.Values[i] = &v
+			years, _ := strconv.ParseFloat(term[:len(term)-1], 64)
+			if strings.HasSuffix(term, "M") {
+				years /= 12
+			}
+			row.Values[i] = new(math.Round((3.6-lower+0.6*math.Sin(t/2.3)+slope*math.Log(years+1)+0.03*math.Sin(t*40+years))*100) / 100)
 		}
 		out = append(out, row)
 	}

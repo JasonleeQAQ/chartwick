@@ -4,7 +4,8 @@ import { button, openDialog } from '../../ui/dialog';
 import { h } from '../../ui/dom';
 import { toast } from '../../ui/toast';
 import { errorText, orderText } from './format';
-import { autoType, roundTo } from './math';
+import { kindOf, marketOf, ownText, symbolsOn, toMarket } from './market';
+import { autoType } from './math';
 import { options } from './options';
 import { paper } from './service';
 import { ensureReplayAccount } from './replay';
@@ -60,22 +61,25 @@ export function ask(message: string, o: { danger?: boolean; confirm?: string; al
 const classes = new Map<string, AssetClass>();
 
 /** What kind of symbol it is, as well as it can be told without asking the server. */
-export function classOf(c: ChartController | null | undefined, symbol = c?.symbol ?? ''): AssetClass {
+export function classOf(c: ChartController | null | undefined, symbol = c ? marketOf(c).symbol : ''): AssetClass {
   const known = paper.forChart(c)?.facts[symbol]?.class ?? classes.get(symbol);
   if (known) return known;
-  const kind = c?.symbol === symbol ? (c.info?.kind ?? '') : '';
+  const kind = c?.symbol === symbol ? (c.info?.kind ?? '') : kindOf(symbol);
   const cls: AssetClass = /crypto/.test(kind) ? 'crypto' : /fut/.test(kind) ? 'future' : /fx|forex|curr/.test(kind) ? 'fx' : /ind/.test(kind) ? 'index' : 'stock';
   if (kind) classes.set(symbol, cls);
   return cls;
 }
 
-/** The order that waits at a price, and what kind it is. */
-export function orderAt(c: ChartController, side: Side, price: number): OrderRequest | null {
-  const last = lastPrice(c);
-  if (last === undefined) return null;
+/** The order that waits at a price of the chart, and what kind it is; at a price of its own for a market that is not on the chart. */
+export function orderAt(c: ChartController, side: Side, price: number, symbol = marketOf(c).symbol): OrderRequest | null {
+  const last = lastOf(c, symbol);
+  const at = toMarket(c, symbol, price);
+  if (last === undefined || at === null) return null;
   const type = autoType(side, price, last);
-  return { symbol: c.symbol, side, type, qty: options.qty(classOf(c)), [type]: roundTo(price, c.tick()), tif: 'gtc' };
+  return { symbol, side, type, qty: options.qty(classOf(c, symbol)), [type]: at, tif: 'gtc' };
 }
+
+export const marketOrder = (c: ChartController, side: Side): OrderRequest => ({ symbol: marketOf(c).symbol, side, type: 'market', qty: options.qty(classOf(c)) });
 
 /** In a replay the last bar shown, also before there is an account for it: never the live price. */
 export function lastPrice(c: ChartController): number | undefined {
@@ -83,16 +87,26 @@ export function lastPrice(c: ChartController): number | undefined {
   return c.replay ? shown : (paper.price(paper.forChart(c), c.symbol) ?? shown);
 }
 
+/** The last price of a market as the chart shows it, or in its own money when it is not on the chart. */
+export const lastOf = (c: ChartController, symbol: string): number | undefined => (symbolsOn(c).includes(symbol) ? lastPrice(c) : paper.price(paper.forChart(c), symbol));
+
+/** Says why nothing opens at a price of a chart whose rate is not known yet. */
+export const noRate = (): void => void toast({ title: t('paper.error.noRate') });
+
 /** Places an order from a menu, a button or a key. */
 export async function quick(c: ChartController, r: OrderRequest): Promise<void> {
   const a = await accountFor(c).catch(() => null);
   if (!a || !(await ask(orderText(a, r), { confirm: t(`paper.${r.side}`), danger: r.side === 'sell' }))) return;
-  await attempt(paper.place(a, r));
+  if (await attempt(paper.place(a, r))) seen();
 }
 
-/** Text of a menu entry for an order at a price. */
+/** What was just ordered is not to stay out of sight. */
+export const seen = (): void => void (options.flag('hide') && options.setFlag('hide', false));
+
+/** Text of a menu entry for an order at a price; on a converted chart in the money of the market. */
 export function atVars(c: ChartController, r: OrderRequest): Record<string, string> {
   const type = t(`paper.type.${r.type}`);
-  return { side: t(`paper.${r.side}`), type: type.charAt(0).toLowerCase() + type.slice(1), qty: String(r.qty), price: c.formatPrice(r.limit ?? r.stop ?? 0) };
+  const at = r.limit ?? r.stop ?? 0;
+  return { side: t(`paper.${r.side}`), type: type.charAt(0).toLowerCase() + type.slice(1), qty: String(r.qty), price: r.symbol === c.symbol ? c.formatPrice(at) : ownText(paper.forChart(c), r.symbol, at) };
 }
 

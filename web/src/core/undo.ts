@@ -37,6 +37,11 @@ export class UndoStack {
     return this.past.at(-1);
   }
 
+  /** What `redo` would do again */
+  get next(): UndoEntry | undefined {
+    return this.future.at(-1);
+  }
+
   get undoLabel(): string {
     return this.past.at(-1)?.label ?? '';
   }

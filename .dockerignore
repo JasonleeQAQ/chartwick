@@ -1,0 +1,18 @@
+# Only what the build needs. Above all never data/, with the password hash and the keys.
+*
+!Makefile
+!LICENSE
+!NOTICE
+!seed/
+!server/
+!upstream/
+!web/
+**/node_modules
+**/__pycache__
+**/.env
+**/*.log
+server/data/
+server/web-dist/
+server/ind-dist/
+web/dist/
+web/e2e/

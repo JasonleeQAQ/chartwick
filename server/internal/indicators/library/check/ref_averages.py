@@ -28,6 +28,9 @@ def _(b, i):
 
 @ref("hma", {"Length": 55}, {"Length": 14})
 def _(b, i):
+    # Alan Hull, alanhull.com/hull-moving-average: "Integer(SquareRoot(Period)) WMA
+    # [2 x Integer(Period/2) WMA(Price) - Period WMA(Price)]". 55 tells a half of 27
+    # from one of 28, 14 a root of 3 from one of 4.
     n, x = i("Length", 9), src(b, i)
     raw = each(lambda p, q: 2 * p - q, wma(x, n // 2), wma(x, n))
     return {"HMA": wma(raw, math.isqrt(n))}

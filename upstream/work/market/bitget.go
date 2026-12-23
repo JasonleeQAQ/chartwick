@@ -312,6 +312,9 @@ type bitgetTicker struct {
 	Open24h     string `json:"open24h"` // the futures' tickers have no "open"
 	Last        string `json:"lastPr"`
 	QuoteVolume string `json:"quoteVolume"`
+	High        string `json:"high24h"`
+	Low         string `json:"low24h"`
+	OpenUTC     string `json:"openUtc"`
 	Mark        string `json:"markPrice"`
 	Rate        string `json:"fundingRate"`
 	Next        string `json:"nextUpdate"` // the current-fund-rate endpoint's
@@ -332,7 +335,7 @@ func (b Bitget) Tickers(ctx context.Context) ([]Ticker, error) {
 	if b.perp() {
 		path, q = "/mix/market/tickers", url.Values{"productType": {b.Market}}
 	}
-	var list []bitgetTicker
+	var list rowsOf[bitgetTicker]
 	if err := b.call(ctx, path, q, &list); err != nil {
 		return nil, fmt.Errorf("bitget tickers: %w", err)
 	}
@@ -345,9 +348,15 @@ func (b Bitget) Tickers(ctx context.Context) ([]Ticker, error) {
 		if err != nil {
 			return nil, err
 		}
-		if t.QuoteVolume > 0 {
-			out = append(out, t)
+		if t.QuoteVolume == 0 {
+			continue
 		}
+		// Its 3,100 tokens of US stocks have no opening price of the day, and
+		// for a volume what the stock itself traded: RSPYUSDT 24 billion dollars.
+		if !b.perp() && x.OpenUTC == "0" {
+			t.QuoteVolume = 0
+		}
+		out = append(out, t.between(x.High, x.Low))
 	}
 	return out, nil
 }
@@ -361,7 +370,7 @@ func (b Bitget) Funding(ctx context.Context, symbol string) (Funding, error) {
 	code := b.code(symbol)
 	// The tickers endpoint ignores symbol and answers with them all: find
 	// ours here rather than trusting the query.
-	var ticks []bitgetTicker
+	var ticks rowsOf[bitgetTicker]
 	if err := b.call(ctx, "/mix/market/tickers", url.Values{"productType": {b.Market}}, &ticks); err != nil {
 		return Funding{}, fmt.Errorf("bitget funding: %w", err)
 	}
@@ -369,7 +378,7 @@ func (b Bitget) Funding(ctx context.Context, symbol string) (Funding, error) {
 	if i < 0 {
 		return Funding{}, fmt.Errorf("bitget funding: no %s", symbol)
 	}
-	var rates []bitgetTicker
+	var rates rowsOf[bitgetTicker]
 	q := url.Values{"productType": {b.Market}, "symbol": {code}}
 	if err := b.call(ctx, "/mix/market/current-fund-rate", q, &rates); err != nil {
 		return Funding{}, fmt.Errorf("bitget funding rate: %w", err)

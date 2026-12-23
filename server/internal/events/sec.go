@@ -4,12 +4,17 @@ import (
 	"cmp"
 	"context"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"chartwick/internal/fetch"
+	"chartwick/internal/large"
 )
 
 // The filings of a company at the SEC's data.sec.gov say when it reported: an
@@ -40,6 +45,11 @@ var cikOf = sync.OnceValue(func() map[string]string {
 // "" where it is not known.
 func CIK(code string) string { return cikOf()[code] }
 
+const (
+	mostFilings = 100_000 // in an answer
+	mostTickers = 1000
+)
+
 var errNotFiled = errors.New("sec: no quarterly reports of this symbol")
 
 type submissions struct {
@@ -50,8 +60,46 @@ type submissions struct {
 			Filed  []string `json:"filingDate"`
 			Report []string `json:"reportDate"`
 			Items  []string `json:"items"`
+			// Accepted is when the SEC took them in, UTC. It may be missing.
+			Accepted []string `json:"acceptanceDateTime"`
 		} `json:"recent"`
 	} `json:"filings"`
+}
+
+// read takes what is in use out of the list: the whole of it is megabytes for
+// a bank and, decoded at once, many times as much.
+func (s *submissions) read(r io.Reader) error {
+	dec := json.NewDecoder(r)
+	var skipped json.RawMessage
+	skip := func() error { skipped = skipped[:0]; return dec.Decode(&skipped) }
+	column := func(to *[]string, most int) error {
+		err := skip()
+		if err == nil {
+			*to, err = fetch.List[string](skipped, most)
+		}
+		return err
+	}
+	recent := &s.Filings.Recent
+	columns := map[string]*[]string{"form": &recent.Form, "filingDate": &recent.Filed, "reportDate": &recent.Report, "items": &recent.Items, "acceptanceDateTime": &recent.Accepted}
+	return large.Object(dec, func(key string) error {
+		switch key {
+		case "tickers":
+			return column(&s.Tickers, mostTickers)
+		case "filings":
+			return large.Object(dec, func(key string) error {
+				if key != "recent" {
+					return skip()
+				}
+				return large.Object(dec, func(name string) error {
+					if to := columns[name]; to != nil {
+						return column(to, mostFilings)
+					}
+					return skip()
+				})
+			})
+		}
+		return skip()
+	})
 }
 
 type concept struct {
@@ -76,6 +124,16 @@ func (w *Web) secEarnings(ctx context.Context, code string) ([]Event, error) {
 	if !slices.ContainsFunc(s.Tickers, func(t string) bool { return strings.ReplaceAll(t, ".", "-") == code }) {
 		return nil, fmt.Errorf("sec: CIK %s is not %s", cik, code)
 	}
+	ciks := []string{cik}
+	old, changed := Before(code)
+	if changed {
+		var before submissions
+		if err := w.get(ctx, w.SEC+"/submissions/CIK"+fmt.Sprintf("%010s", old.CIK)+".json", &before); err != nil {
+			return nil, err
+		}
+		s.goOn(before, old.Until)
+		ciks = append(ciks, old.CIK)
+	}
 	list := s.reports()
 	if len(list) == 0 {
 		return nil, errNotFiled
@@ -83,26 +141,82 @@ func (w *Web) secEarnings(ctx context.Context, code string) ([]Event, error) {
 	eps := concept{}
 	for _, tag := range []string{"EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted"} {
 		var c concept
-		err := w.get(ctx, w.SEC+"/api/xbrl/companyconcept/CIK"+fmt.Sprintf("%010s", cik)+"/us-gaap/"+tag+".json", &c)
-		if err != nil && !errors.Is(err, errNotFound) {
-			return nil, err
+		found := false
+		for _, number := range ciks {
+			var x concept
+			err := w.get(ctx, w.SEC+"/api/xbrl/companyconcept/CIK"+fmt.Sprintf("%010s", number)+"/us-gaap/"+tag+".json", &x)
+			if err != nil && !errors.Is(err, errNotFound) {
+				return nil, err
+			}
+			if err == nil {
+				c, found = c.and(x), true
+			}
 		}
-		if err == nil && c.newest() >= eps.newest() {
+		if found && c.newest() >= eps.newest() {
 			eps = c
 		}
 		if eps.newest() >= list[0].end {
 			break
 		}
 	}
-	out := make([]Event, 0, len(list))
+	out, at := make([]Event, 0, len(list)), s.releasedAt()
 	for _, r := range list {
-		e := Event{Kind: Earnings, Date: r.date, Period: monthOf(r.end), Source: "SEC"}
+		e := Event{Kind: Earnings, Date: r.date, Period: monthOf(r.end), Source: "SEC", FiledAt: at[r.date]}
 		if r.end != "" {
 			e.EPS, e.YearEPS, e.filed = eps.at(r.end)
 		}
 		out = append(out, e)
 	}
 	return out, nil
+}
+
+// goOn puts what old filed until a day after the filings of s.
+func (s *submissions) goOn(old submissions, until string) {
+	a, b := &s.Filings.Recent, old.Filings.Recent
+	n := min(len(a.Form), len(a.Filed), len(a.Report), len(a.Items))
+	a.Form, a.Filed, a.Report, a.Items = a.Form[:n], a.Filed[:n], a.Report[:n], a.Items[:n]
+	a.Accepted = append(a.Accepted, make([]string, max(n-len(a.Accepted), 0))...)[:n]
+	for i := range min(len(b.Form), len(b.Filed), len(b.Report), len(b.Items)) {
+		if b.Filed[i] < until {
+			a.Form, a.Filed, a.Report, a.Items = append(a.Form, b.Form[i]), append(a.Filed, b.Filed[i]), append(a.Report, b.Report[i]), append(a.Items, b.Items[i])
+			accepted := ""
+			if i < len(b.Accepted) {
+				accepted = b.Accepted[i]
+			}
+			a.Accepted = append(a.Accepted, accepted)
+		}
+	}
+}
+
+// and is c with the figures of x: the same company under another number.
+func (c concept) and(x concept) concept {
+	if len(c.Units) == 0 {
+		return x
+	}
+	for unit, list := range x.Units {
+		c.Units[unit] = append(c.Units[unit], list...)
+	}
+	return c
+}
+
+// releasedAt says when the releases of results were filed, Unix seconds by the
+// day in New York, the first of a day. One that was filed on a later day than
+// that of the results says nothing about them, and its day is not among those
+// of reports.
+func (s *submissions) releasedAt() map[string]int64 {
+	r, out := s.Filings.Recent, map[string]int64{}
+	for i := range min(len(r.Form), len(r.Items), len(r.Accepted)) {
+		if r.Form[i] != "8-K" || !slices.Contains(strings.Split(r.Items[i], ","), "2.02") {
+			continue
+		}
+		if at, err := time.Parse(time.RFC3339, r.Accepted[i]); err == nil {
+			day := at.In(newYork).Format(time.DateOnly)
+			if had, ok := out[day]; !ok || at.Unix() < had {
+				out[day] = at.Unix()
+			}
+		}
+	}
+	return out
 }
 
 type report struct{ date, end string }
@@ -132,11 +246,10 @@ func (s *submissions) reports() []report {
 		end := r.Report[i]
 		seen[end] = true
 		date := r.Filed[i] // without a release the report itself is the news
-		for _, d := range releases {
-			if d <= r.Filed[i] && d > end {
-				date = d
-				break
-			}
+		// The work must not grow with the square of the filings an answer has.
+		at, _ := slices.BinarySearchFunc(releases, r.Filed[i], func(d, filed string) int { return cmp.Compare(filed, d) })
+		if at < len(releases) && releases[at] > end {
+			date = releases[at]
 		}
 		out = append(out, report{date, end})
 	}
@@ -148,7 +261,7 @@ func (s *submissions) reports() []report {
 			out = slices.Insert(out, 0, report{releases[0], end.AddDate(0, 0, 91).Format(time.DateOnly)})
 		}
 	}
-	return out
+	return out[:min(len(out), mostEvents)]
 }
 
 func (c *concept) newest() string {

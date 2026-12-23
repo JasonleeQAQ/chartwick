@@ -31,4 +31,8 @@ func (f StockSource) Days(_ context.Context, stock markets.Listed) ([]markets.Da
 }
 
 // Others is nothing: no chart asks the network for anything here.
+func (StockSource) Elsewhere(context.Context, markets.Listed) ([]markets.DayBar, error) {
+	return nil, markets.ErrNoDays
+}
+
 func (StockSource) Others() provider.HostUse { return provider.HostUse{} }

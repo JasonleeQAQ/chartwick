@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: A security hole
+    url: https://github.com/mjykxz17/chartwick/security/advisories/new
+    about: Please report it privately, not as an issue.

@@ -6,6 +6,7 @@ package derivs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -17,6 +18,8 @@ import (
 
 	"candle/market"
 	"candle/pine"
+
+	"chartwick/internal/fetch"
 )
 
 var (
@@ -80,21 +83,21 @@ type Source struct {
 
 	mu     sync.Mutex
 	series map[key]*series
-	next   time.Time // when the next request may go out
 
 	forced forced
+	turns  *fetch.Turns
 }
 
 // New is a Source on the public addresses.
 func New() *Source {
-	s := &Source{HTTP: &http.Client{Timeout: 10 * time.Second}, Futures: "https://fapi.binance.com", CFTC: "https://publicreporting.cftc.gov", Now: time.Now}
+	s := &Source{HTTP: &http.Client{Timeout: 10 * time.Second, CheckRedirect: fetch.SameHost}, Futures: "https://fapi.binance.com", CFTC: "https://publicreporting.cftc.gov", Now: time.Now}
 	s.Orders = market.Perp{HTTP: s.HTTP}.StreamForceOrders
 	s.init()
 	return s
 }
 
 func (s *Source) init() {
-	s.series = map[key]*series{}
+	s.series, s.turns = map[key]*series{}, fetch.NewTurns()
 	s.feeds = s.kinds()
 }
 
@@ -162,7 +165,7 @@ func (s *Source) load(ctx context.Context, k key, f feed, from, to int64) ([]mar
 		return window(se.bars, from, to), se.lastErr
 	}
 	fail := func(err error) ([]market.Bar, error) {
-		if ctx.Err() == nil {
+		if ctx.Err() == nil && !errors.Is(err, fetch.ErrBusy) {
 			se.failed, se.lastErr = now, err
 		}
 		return window(se.bars, from, to), err
@@ -226,19 +229,8 @@ func (s *Source) at(k key) *series {
 
 // get asks for one page, not more often than requestsEvery.
 func (s *Source) get(ctx context.Context, k key, f feed, end int64) ([]market.Bar, error) {
-	s.mu.Lock()
-	now := time.Now()
-	wait := s.next.Sub(now)
-	s.next = now.Add(max(wait, 0) + requestsEvery)
-	s.mu.Unlock()
-	if wait > 0 {
-		t := time.NewTimer(wait)
-		defer t.Stop()
-		select {
-		case <-t.C:
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
+	if err := s.turns.Wait(ctx, requestsEvery); err != nil {
+		return nil, err
 	}
 	got, err := f.page(ctx, k.symbol, k.period, end)
 	if err != nil {

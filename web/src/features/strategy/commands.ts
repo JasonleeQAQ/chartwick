@@ -9,7 +9,7 @@ import { panels } from '../../panels/registry';
 import { saveFile } from '../../ui/download';
 import { toast } from '../../ui/toast';
 import { HIDEABLE } from './columns';
-import { reportCsv, tradeHead, tradeLine, tradesCsv } from './csv';
+import { reportCsv, reportSheets, tradeHead, tradeLine, tradesCsv } from './csv';
 import { keepDefaultProps } from './defaults';
 import { orderLines, orderName } from './marks';
 import type { TestRange } from './range';
@@ -133,6 +133,12 @@ export const list: Command[] = [
   about('strategy.export', 'strategy.export', 'download', async (s) => {
     const d = await reportOf(s);
     if (d) saveFile(fileName(s, t('strategy.file.report'), 'csv'), new Blob([reportCsv(d)], { type: 'text/csv;charset=utf-8' }));
+  }),
+  about('strategy.exportWorkbook', 'strategy.exportWorkbook', 'download', async (s) => {
+    const d = await reportOf(s);
+    if (!d) return;
+    const { toXlsx, XLSX_TYPE } = await import('../../core/xlsx');
+    saveFile(fileName(s, t('strategy.file.report'), 'xlsx'), new Blob([toXlsx(reportSheets(d))], { type: XLSX_TYPE }));
   }),
   about('strategy.exportTrades', 'strategy.exportTrades', 'table', async (s) => {
     const d = await reportOf(s);

@@ -98,10 +98,15 @@ export async function everyEntry(t, page, { name, setUp, open, shot, done = new 
     }
     // The editor is fetched first; it must not open while the next drawing is made.
     if (e.path[0] === 'Open as a Pine script') await page.waitForFunction(() => window.__chartwick.pine()?.script.source.includes('anchor = input.time('));
-    if (e.path[0] === 'Create an order from this…') await page.waitForSelector('.paper-ticket');
-    await page.waitForTimeout(60);
-    const after = await fingerprint(page);
-    t.ok((after !== before && after !== opened) || e.on || idle.has(e.path.at(-1)), `"${e.path.join(' › ')}" of ${name} does something`);
+    // A window may be loaded first: its entry has until then. What changes nothing gets a moment to do so all the same.
+    const nothing = e.on || idle.has(e.path.at(-1));
+    const end = Date.now() + (nothing ? 60 : 8000);
+    let after = await fingerprint(page);
+    while ((after === before || after === opened) && Date.now() < end) {
+      await page.waitForTimeout(20);
+      after = await fingerprint(page);
+    }
+    t.ok((after !== before && after !== opened) || nothing, `"${e.path.join(' › ')}" of ${name} does something`);
   }
   await closeAll(page);
   return names;

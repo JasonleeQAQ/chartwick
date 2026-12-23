@@ -16,7 +16,8 @@ Commands:
   status       Show container status
   logs [args]  Follow container logs (e.g. ./chartwick.sh logs app)
   update       Rebuild chartwick:local from ./chartwick and restart app only
-  reset-auth   Reset password/sessions/known-device secrets and print a new setup code
+  reset-auth   Reset password/sessions/known-device secrets/two-step sign-in and print a new setup code
+  2fa-off      Turn the two-step sign-in off (password and sessions stay)
 EOF
 }
 
@@ -87,6 +88,13 @@ case "$cmd" in
     docker compose run --rm --no-deps --entrypoint /chartwick app -data /data -reset-auth
     docker compose restart app
     echo "Setup code file on host: $SCRIPT_DIR/data/setup-code"
+    ;;
+  2fa-off)
+    require_docker
+    require_env
+    ensure_dirs
+    docker compose run --rm --no-deps --entrypoint /chartwick app -data /data -second-factor-off
+    docker compose restart app
     ;;
   -h|--help|help)
     usage

@@ -162,6 +162,13 @@ def _(b, i):
     return {"Value": [([NA] + [v for d, v in known if d.date() <= at.date()])[-1] for at in b.at]}
 
 
+@ref("world_economy", {"Figure": "Inflation, by month"}, {"Figure": "Population", "@": "synth"})
+def _(b, i):
+    i("Country", "CN")
+    known = economy(b, {"GDP": "gdp", "Inflation, by month": "inflation-m", "Population": "population"}[i("Figure", "GDP")])
+    return {"Value": [([NA] + [v for d, v in known if d.date() <= at.date()])[-1] for at in b.at]}
+
+
 @ref("price_target", {"Bars to the right": 7, "@": "aapl"})
 def _(b, i):
     ahead, goals = i("Bars to the right", 40), [300.0, 250.5, 180.25] if b.name == "stock_1d" else []

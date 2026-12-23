@@ -172,7 +172,7 @@ export function openLayouts(anchor: HTMLElement): void {
   };
   const draw = (): void => {
     acts.replaceChildren(
-      h('div', { class: 'menu-header' }, `${workspace.name} — ${t(workspace.loose ? 'layout.loose' : workspace.autosave ? 'layout.saved' : workspace.unsaved ? 'layout.unsaved' : 'layout.stands')}`),
+      h('div', { class: 'menu-header as-is' }, `${workspace.name} — ${t(workspace.loose ? 'layout.loose' : workspace.autosave ? 'layout.saved' : workspace.unsaved ? 'layout.unsaved' : 'layout.stands')}`),
       ...(workspace.loose ? [] : [auto(), act('layout.save', 'layout.save', 'save')]),
       act('layout.saveAs', 'layout.saveAs', 'save'),
       act('layout.rename', 'layout.rename', 'pencil'),

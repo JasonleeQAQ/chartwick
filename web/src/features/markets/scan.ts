@@ -11,6 +11,7 @@ import { h, isPhone, setText } from '../../ui/dom';
 import { icon } from '../../ui/icons';
 import { PAGE } from './data';
 import { rowCode } from './format';
+import { rowLogo } from './logo';
 import { Grid } from './grid';
 import type { View } from './page';
 import { createScanBar, setupName, visibleColumns } from './scan-bar';
@@ -21,8 +22,8 @@ import { asRow, choose, columnName, valueOf, valueText, type ScanLook, type Scan
 import { scanner, scanSetup } from './scan-state';
 import type { StockReply, StockRow } from './types';
 
-const FIRST = 230;
-const FIRST_PHONE = 122;
+const FIRST = 244;
+const FIRST_PHONE = 140;
 const WIDTH = 92;
 const widthsOf = (cols: readonly string[]): number[] => [isPhone() ? FIRST_PHONE : FIRST, ...cols.map(() => WIDTH)];
 const template = (cols: readonly string[]): string => widthsOf(cols).map((w, i) => `minmax(${w}px, ${i === 0 ? 2 : 1}fr)`).join(' ');
@@ -73,7 +74,7 @@ export function createScan(): View {
     h(
       'div',
       { class: 'mk-row', role: 'row', data: { symbol: r.symbol }, style: { gridTemplateColumns: template(cols) } },
-      h('div', { class: 'mk-cell mk-first', role: 'rowheader' }, h('span', { class: 'mk-code' }, rowCode(r)), h('span', { class: 'mk-name' }, r.name)),
+      h('div', { class: 'mk-cell mk-first', role: 'rowheader' }, rowLogo(r), h('span', { class: 'mk-code' }, rowCode(r)), h('span', { class: 'mk-name' }, r.name)),
       cols.map((c) => cell(c, (r as ScannedRow).scan)),
     );
 

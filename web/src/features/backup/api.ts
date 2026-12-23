@@ -3,7 +3,7 @@ import { store } from '../../core/store';
 import { workspace } from '../../layout/workspace';
 import { ApiError, CLIENT_ID, isAbort, request } from '../../net/api';
 
-export const PARTS = ['settings', 'watchlists', 'layouts', 'alerts', 'scripts', 'templates', 'notes'] as const;
+export const PARTS = ['settings', 'watchlists', 'layouts', 'alerts', 'scripts', 'templates', 'notes', 'portfolios'] as const;
 export type Part = (typeof PARTS)[number];
 
 export type Do = 'add' | 'replace' | 'remove' | 'refuse';
@@ -56,7 +56,7 @@ const post = <T>(url: string, body: unknown): Promise<T> => request<T>(url, { me
 /** Sends what still waits in this page, so that a file has it and an import comes after it. */
 export async function settle(): Promise<void> {
   workspace.flush();
-  await Promise.all([store.saved(), docs.flush()]);
+  await Promise.all([store.saved(), docs.saved()]);
 }
 
 async function file(url: string): Promise<Blob> {

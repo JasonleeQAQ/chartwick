@@ -774,9 +774,9 @@ type yahooMeta struct {
 func parseMeta(body []byte) (yahooMeta, error) {
 	var r struct {
 		Chart struct {
-			Result []struct {
+			Result few[struct {
 				Meta yahooMeta `json:"meta"`
-			} `json:"result"`
+			}] `json:"result"`
 			Error *struct{ Code, Description string } `json:"error"`
 		} `json:"chart"`
 	}
@@ -1092,7 +1092,7 @@ type Chart struct {
 
 type chartResponse struct {
 	Chart struct {
-		Result []struct {
+		Result few[struct {
 			Meta struct {
 				Timezone    string  `json:"exchangeTimezoneName"`
 				Type        string  `json:"instrumentType"` // FUTURE for the CME's
@@ -1107,18 +1107,18 @@ type chartResponse struct {
 				Splits map[string]json.RawMessage `json:"splits"`
 			} `json:"events"`
 			Indicators struct {
-				Quote []struct {
+				Quote few[struct {
 					Open   []*float64 `json:"open"`
 					High   []*float64 `json:"high"`
 					Low    []*float64 `json:"low"`
 					Close  []*float64 `json:"close"`
 					Volume []*float64 `json:"volume"`
-				} `json:"quote"`
-				Adjusted []struct {
+				}] `json:"quote"`
+				Adjusted few[struct {
 					AdjClose []*float64 `json:"adjclose"`
-				} `json:"adjclose"`
+				}] `json:"adjclose"`
 			} `json:"indicators"`
-		} `json:"result"`
+		}] `json:"result"`
 		Error *struct {
 			Code        string `json:"code"`
 			Description string `json:"description"`

@@ -64,6 +64,8 @@ export default async function alertsOnDrawings(t) {
       if (tool === 'fib') await t.shot(page, 'menu');
       await item('alert.create').click();
       await page.waitForSelector('.alert-dialog');
+      // Lines and boxes drawn in the past are over: the editor says so before the alert is made.
+      t.equal(await page.locator('.alert-dialog [data-hint="ended"]').count(), ['line', 'box', 'channel'].includes(shape) ? 1 : 0, 'says that the drawing is over');
       if (tool === 'fib') {
         const shown = (await field('c0.right.level').locator('option').evaluateAll((l) => l.map((o) => Number(o.value)))).sort((a, b) => a - b);
         t.equal(shown, [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.618, 2.618, 3.618, 4.236], 'the levels the drawing shows');

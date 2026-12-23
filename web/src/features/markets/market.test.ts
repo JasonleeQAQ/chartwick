@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
+import { isFundamental } from './fundamental';
 import { addMessages } from '../../core/i18n';
-import { isCoinNumber } from './coins';
-import { numberText } from './format';
+import { hasChart, isCoinNumber } from './coins';
+import { groupName, numberText, rowCode, sectorName } from './format';
+import { isPoolNumber, poolOf, poolPage } from './pools';
 import { market, MARKET_IDS, MARKETS, mt } from './market';
 import { presetIds, presetScreen, readScreen, setIds } from './model';
 import './movers-messages';
+import './pairs-messages';
 import './page-messages';
-import { heatParts, heatQuery, readHeat, recentIds } from './state';
+import { floors, heatParts, heatQuery, readHeat, recentIds } from './state';
 import { isTechnical } from './technical';
 import './technical-messages';
 
@@ -24,6 +27,7 @@ describe('the markets', () => {
       }
     }
     expect(MARKETS.stocks.numbers.some(isCoinNumber)).toBe(false);
+    expect([MARKETS.stocks, MARKETS.funds, MARKETS.coins, MARKETS.pairs].some((m) => m.numbers.some(isPoolNumber))).toBe(false);
     expect(MARKETS.funds.numbers.some(isTechnical) || MARKETS.coins.numbers.some(isTechnical)).toBe(false);
   });
 
@@ -32,13 +36,31 @@ describe('the markets', () => {
     expect(s).toMatchObject({ sectors: ['stable'], index: [], where: [{ col: 'rank', to: 100 }], sort: 'cap', cols: ['rank'] });
   });
 
+  it('keep what pairs are priced in and where they are traded', () => {
+    const s = readScreen({ sectors: ['perp', 'tech'], venues: ['Bybit', 'NYSE'], industries: ['TRY', 'Copper'], where: [{ col: 'liquidity', from: 1 }], sort: 'liquidity' }, MARKETS.pairs);
+    expect(s).toMatchObject({ sectors: ['perp'], venues: ['Bybit'], industries: ['TRY'], where: [], sort: 'turnover', cols: MARKETS.pairs.empty.cols });
+    expect(readScreen({ industries: ['TRY'] }, MARKETS.coins).industries).toEqual([]);
+  });
+
+  it('without a heatmap have the choices of the coins there', () => {
+    market.set('coins');
+    const want = [heatParts(), floors()];
+    market.set('pools');
+    expect([heatParts(), floors()]).toEqual(want);
+    expect(sectorName('other')).toBe('Other network');
+    market.set('pairs');
+    expect(groupName({ id: 'TRY' })).toBe('TRY');
+    market.set('stocks');
+  });
+
   it('have words of their own', () => {
     for (const id of MARKET_IDS) {
       market.set(id);
       const keys = [
-        ...MARKETS[id].columns.map((c) => `mkt.col.${c}`),
+        ...MARKETS[id].columns.filter((c) => !isFundamental(c)).map((c) => `mkt.col.${c}`),
         ...MARKETS[id].kinds.map((k) => `mkt.sector.${k}`),
         ...setIds(MARKETS[id]).map((s) => `mkt.set.${s}`),
+        ...MARKETS[id].venues.map((v) => `mkt.venue.${v}`),
         ...presetIds(MARKETS[id]).map((p) => `mkt.preset.${p}`),
         ...Object.entries(heatParts()).flatMap(([part, values]) => values.map((v) => `heat.${part}.${v}`)),
       ];
@@ -55,10 +77,13 @@ describe('the markets', () => {
   it('have a heatmap each', () => {
     market.set('coins');
     expect(readHeat({ set: '500', color: 'gap', only: 'tech' })).toMatchObject({ set: '100', color: 'pct', group: 'none', only: '' });
-    expect(heatQuery('noBitcoin')).toContain('&f=rank:2:');
+    expect(heatQuery({ ...readHeat({}), set: 'noBitcoin' })).toContain('&f=rank:2:');
+    expect(heatQuery({ ...readHeat({}), set: 'defi' })).toContain('&limit=2000&index=defi');
     market.set('stocks');
     expect(readHeat({ set: 'noStable' }).set).toBe('500');
-    expect(heatQuery('500')).toBe('sort=cap&dir=desc&offset=0&classes=one&limit=2000&index=500');
+    expect(heatQuery(readHeat({}))).toBe('sort=cap&dir=desc&offset=0&classes=one&limit=2000&index=500');
+    expect(heatQuery(readHeat({ size: 'turnoverM', color: 'perfM' }))).toMatch(/&cols=turnoverM,perfM$/);
+    expect(readHeat({ size: 'equal' })).toMatchObject({ size: 'cap', layout: 'equal' });
   });
 });
 
@@ -68,11 +93,31 @@ it('shows four digits of a price of millionths', () => {
   expect(numberText('price', 0)).toBe('0.00');
 });
 
+it('names sectors, industries and what is of none', () => {
+  expect(['tech', 'Copper', 'other'].map((id) => groupName({ id }))).toEqual(['Technology', 'Copper', 'Not classified']);
+});
+
 describe('the screens opened last', () => {
   it('are five, each once, the newest first', () => {
     for (const p of ['gainers', 'losers', 'active', 'gainers', 'gapUp', 'gapDown', 'volatile']) recentIds.add(`preset:${p}`);
     expect(recentIds.get()).toEqual(['volatile', 'gapDown', 'gapUp', 'gainers', 'active'].map((p) => `preset:${p}`));
     recentIds.clear();
     expect(recentIds.get()).toEqual([]);
+  });
+});
+
+describe('pairs and pools', () => {
+  it('are called as people write them', () => {
+    expect(rowCode({ symbol: 'BYBIT:BTCUSDT.P', code: 'BTCUSDT', quote: 'USDT' })).toBe('BTC/USDT');
+    expect(rowCode({ symbol: 'MEXC:ODD', code: 'ODD' })).toBe('ODD');
+    expect(rowCode({ symbol: 'US:AAPL' })).toBe('AAPL');
+  });
+
+  it('lead to their page, and only pairs to a chart', () => {
+    const symbol = 'POOL:ton:EQCGScrZe1xbyWqWDvdI6mzP-GAcAWFv6ZXuaJOuSqemxku4';
+    expect([symbol, 'COIN:tether', 'BYBIT:BTCUSDT.P'].map(hasChart)).toEqual([false, false, true]);
+    expect(poolOf(symbol)).toEqual({ network: 'ton', address: 'EQCGScrZe1xbyWqWDvdI6mzP-GAcAWFv6ZXuaJOuSqemxku4' });
+    expect(poolPage('POOL:sui-network:0x1/../a')).toBe('https://www.geckoterminal.com/sui-network/pools/0x1%2F..%2Fa');
+    expect(poolPage('BTCUSDT')).toBeUndefined();
   });
 });

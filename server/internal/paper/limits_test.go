@@ -306,7 +306,7 @@ func TestLongFeed(t *testing.T) {
 	for r.s.a.room() > 9 {
 		r.place(Request{Side: Buy, Type: Limit, Limit: 90, Qty: 1, Levels: []Level{{TP: 200, SL: 50, Percent: 50}, {TP: 201, Trail: &Trail{60, "price"}, Percent: 50}}})
 	}
-	bars := make([]Bar, maxFeed)
+	bars := make([]Bar, MaxFeed)
 	for i := range bars {
 		p := 100 + float64(i%7)
 		if i == 5 {
@@ -333,7 +333,7 @@ func TestLongFeed(t *testing.T) {
 		case err := <-done:
 			took := time.Since(at)
 			t.Logf("%d bars with %d orders in %v, a quote waited %v", len(bars), len(r.s.a.Orders), took, longest)
-			if err != nil || len(r.s.a.Orders) < 100 || r.s.a.Checked[sym] != bars[maxFeed-1].T+60 {
+			if err != nil || len(r.s.a.Orders) < 100 || r.s.a.Checked[sym] != bars[MaxFeed-1].T+60 {
 				t.Errorf("%v, %d orders", err, len(r.s.a.Orders))
 			}
 			if took > time.Second && longest > took/2 {

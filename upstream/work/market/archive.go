@@ -50,7 +50,7 @@ func dayTrades(ctx context.Context, c *http.Client, dir, sym string, day int64, 
 	}
 	name := sym + "-aggTrades-" + time.UnixMilli(day).UTC().Format(time.DateOnly)
 	// The client's own timeout is for API calls, far shorter than a download.
-	hc := &http.Client{Timeout: archiveTimeout}
+	hc := &http.Client{Timeout: archiveTimeout, CheckRedirect: OwnRedirect}
 	if c != nil {
 		*hc = *c
 		hc.Timeout = archiveTimeout

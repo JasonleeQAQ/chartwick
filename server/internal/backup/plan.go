@@ -79,11 +79,12 @@ type planner struct {
 	o    Options
 	plan Plan
 
-	seen    map[string]bool // part, kind and id
-	count   map[string]int  // documents by kind, as they would be
-	total   int64           // of all documents
-	scripts map[string]bool // that will be there
-	alerts  int
+	seen       map[string]bool // part, kind and id
+	count      map[string]int  // documents by kind, as they would be
+	total      int64           // of all documents
+	scripts    map[string]bool // that will be there
+	scriptText int             // by how much the sources grow
+	alerts     int
 
 	prefs  state.Prefs // to be set
 	lists  *lists
@@ -321,6 +322,15 @@ func (p *planner) script(x indicators.SavedScript) error {
 		e.Do = Replace
 	case err == nil && p.scriptsAfter() >= indicators.MaxUserScripts:
 		err = indicators.ErrTooManyScripts
+	}
+	if err == nil && !same {
+		was, _ := p.k.Scripts.Get(x.ID)
+		grows := len(x.Source) - len(was.Source)
+		if grows > 0 && p.k.Scripts.Size()+p.scriptText+grows > indicators.MaxAllSources {
+			err = indicators.ErrTooMuchSource
+		} else {
+			p.scriptText += grows
+		}
 	}
 	if err == nil {
 		p.scripts[x.ID] = true

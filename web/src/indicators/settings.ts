@@ -15,6 +15,7 @@ import { lowerNote } from './lower';
 import { indicatorsOf } from './manager';
 import { declaredScale } from './manager-parts';
 import { isNative } from './native/registry';
+import { pinChoices, pinValue, readPin } from '../chart/axes/menu';
 import { optionName } from './option-names';
 import { openNativeSettings } from './native/settings';
 import { pickOnChart } from './pick';
@@ -23,7 +24,7 @@ import { readStyles, styleSpecs, styleValues } from './style-tab';
 import { isPoint } from './sources';
 import './settings-messages';
 
-const lookSpecs = (c: ChartController): OptionSpec[] => [
+const lookSpecs = (c: ChartController, pane: string, now: string | undefined): OptionSpec[] => [
   { key: 'visible', label: 'ind.visible', kind: 'bool', group: 'ind.group.display' },
   {
     key: 'layer',
@@ -41,6 +42,7 @@ const lookSpecs = (c: ChartController): OptionSpec[] => [
     choices: [
       { value: 'pane', label: 'ind.pin.pane' },
       { value: 'second', label: `scale.second.${c.scales.secondSide()}` },
+      ...pinChoices(c, pane, now),
       { value: 'none', label: 'ind.pin.none' },
     ],
   },
@@ -88,10 +90,11 @@ export function openIndicatorSettings(c: ChartController, key: string, tab?: str
     spans: spanValues(i),
     visible: i.visible,
     layer: i.layer ?? 1,
-    scale: i.scale ?? declared,
+    scale: pinValue(i.scale ?? declared, i.axis),
   });
   const start = valuesOf(inst);
   const build = (v: Values): IndicatorInstance => {
+    const { scale, axis } = readPin<IndicatorScale>(v.scale);
     const spansSame = deepEqual(v.spans, start.spans);
     const next: IndicatorInstance = {
       ...inst,
@@ -104,7 +107,8 @@ export function openIndicatorSettings(c: ChartController, key: string, tab?: str
       intervals: spansSame ? inst.intervals : undefined,
       spans: spansSame ? inst.spans : readSpans(v.spans as Values),
       layer: v.layer === -1 ? -1 : undefined,
-      scale: v.scale === declared ? undefined : (v.scale as IndicatorScale),
+      scale: scale === declared && !axis ? undefined : scale,
+      axis: axis || undefined,
     };
     return Object.fromEntries(Object.entries(next).filter(([, x]) => x !== undefined)) as unknown as IndicatorInstance;
   };
@@ -131,7 +135,7 @@ export function openIndicatorSettings(c: ChartController, key: string, tab?: str
   const inputs = specs.flatMap((s, i) => (s.quiet && s.kind === 'string' && !s.title ? [] : [inputOption(s, i, help, specs[i - 1])]));
   const tabs: SettingsTab[] = [
     { id: 'inputs', title: 'ind.inputs', specs: [...inputs, ...(strategy ? [] : calcSpecs(c, raw?.scriptTf))] },
-    { id: 'style', title: 'ind.style', specs: [...(raw ? styleSpecs(raw) : []), ...lookSpecs(c)] },
+    { id: 'style', title: 'ind.style', specs: [...(raw ? styleSpecs(raw) : []), ...lookSpecs(c, m.paneOf(key), inst.axis)] },
     { id: 'visibility', title: 'ind.visibility', specs: spanSpecs() },
   ];
   settingsDialog({

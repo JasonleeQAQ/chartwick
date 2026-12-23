@@ -1,0 +1,55 @@
+//@id world_economy
+//@name.en World Economy
+//@name.zh 各国经济数据
+//@short World economy
+//@category other
+//@aliases GDP growth inflation unemployment debt interest rate population country macro economic 国内生产总值 增速 通胀 失业率 债务 利率 人口 国家 宏观 经济
+//@desc.en A figure of the economy of a country as a step line, from the time such figures are usually out.
+//@desc.zh 以阶梯线显示一个国家的一项经济数据，从这类数据通常公布的时间起算。
+//@formula the last value that was out before the bar ended: a year from July after it, a quarter two months, a month one month after its end
+//@source World Bank, OECD, Eurostat, BIS
+//@needs economy
+//@version=6
+indicator("World Economy", "World economy", format = format.volume)
+country = input.string("CN", "Country", tooltip = "Two letters as in ISO 3166: DE, JP, BR. 1W is the world, EU the European Union, EA the euro area.")
+item = input.string("GDP", "Figure", options = ["GDP", "Real GDP growth", "Real GDP growth, by quarter", "GDP per head", "GDP at purchasing power", "GDP per head at purchasing power", "Industrial output, by month", "Retail sales, by month", "Investment", "Savings", "Research and development", "Inflation", "Inflation, by month", "Policy rate", "Overnight rate", "Three-month rate", "Ten-year government yield", "Unemployment", "Unemployment, by month", "Labour force participation", "Central government debt", "Government budget balance", "Tax revenue", "Military spending", "Current account", "Exports", "Imports", "Foreign direct investment", "Reserves with gold", "Value of listed companies", "Population", "Population growth", "People aged 65 and over", "Births per woman", "Life expectancy", "People in cities", "Inequality of incomes (Gini)"])
+code = switch item
+    "Real GDP growth" => "growth"
+    "Real GDP growth, by quarter" => "growth-q"
+    "GDP per head" => "gdp-head"
+    "GDP at purchasing power" => "gdp-ppp"
+    "GDP per head at purchasing power" => "gdp-head-ppp"
+    "Industrial output, by month" => "industry-m"
+    "Retail sales, by month" => "retail-m"
+    "Investment" => "investment"
+    "Savings" => "savings"
+    "Research and development" => "research"
+    "Inflation" => "inflation"
+    "Inflation, by month" => "inflation-m"
+    "Policy rate" => "policy"
+    "Overnight rate" => "overnight"
+    "Three-month rate" => "rate-3m"
+    "Ten-year government yield" => "rate-10y"
+    "Unemployment" => "unemployment"
+    "Unemployment, by month" => "unemployment-m"
+    "Labour force participation" => "participation"
+    "Central government debt" => "debt"
+    "Government budget balance" => "budget"
+    "Tax revenue" => "taxes"
+    "Military spending" => "military"
+    "Current account" => "account"
+    "Exports" => "exports"
+    "Imports" => "imports"
+    "Foreign direct investment" => "fdi"
+    "Reserves with gold" => "reserves"
+    "Value of listed companies" => "market-cap"
+    "Population" => "population"
+    "Population growth" => "population-growth"
+    "People aged 65 and over" => "old"
+    "Births per woman" => "births"
+    "Life expectancy" => "life"
+    "People in cities" => "urban"
+    "Inequality of incomes (Gini)" => "gini"
+    => "gdp"
+value = request.economic(str.upper(country), code, ignore_invalid_symbol = true)
+plot(value, "Value", color = #2962ff, linewidth = 2, style = plot.style_stepline)

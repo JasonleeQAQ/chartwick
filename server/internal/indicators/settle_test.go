@@ -4,12 +4,14 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"chartwick/internal/provider"
 )
 
 func TestWhenABarIsComplete(t *testing.T) {
 	end := time.Date(2026, 12, 16, 15, 35, 0, 0, time.UTC).UnixMilli()
 	late := time.Duration(0)
-	e := NewEngine(nil, nil, nil, Config{Late: func(string, string) time.Duration { return late }})
+	e := NewEngine(nil, nil, nil, Config{Late: func(string, string) provider.Lateness { return provider.Lateness{Source: late} }})
 	step := func(what string, end int64, after time.Duration, over bool) {
 		t.Helper()
 		if _, got := e.Settled("CME:NQ", "5m", end, end+after.Milliseconds()); got != over {

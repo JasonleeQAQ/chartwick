@@ -33,9 +33,13 @@ function close(): void {
 export function registerMarkets(): () => void {
   const off = commands.register([
     { id: 'markets.open', title: 'mkt.title', category: 'view', icon: 'globe', hidden: true, checked: () => page !== null, run: () => (page ? close() : open(lastTab.get())) },
+    { id: 'markets.start', title: 'mkt.start', category: 'view', icon: 'house', run: () => open('start') },
+    { id: 'markets.world', title: 'mkt.world', category: 'view', icon: 'globe', run: () => open('world') },
     { id: 'markets.screener', title: 'mkt.screener', category: 'view', icon: 'filter', run: () => open('screener', 'stocks') },
     { id: 'markets.funds', title: 'mkt.funds', category: 'view', icon: 'filter', run: () => open('screener', 'funds') },
     { id: 'markets.coins', title: 'mkt.coins', category: 'view', icon: 'filter', run: () => open('screener', 'coins') },
+    { id: 'markets.pairs', title: 'mkt.pairs', category: 'view', icon: 'filter', run: () => open('screener', 'pairs') },
+    { id: 'markets.pools', title: 'mkt.pools', category: 'view', icon: 'filter', run: () => open('screener', 'pools') },
     { id: 'markets.heatmap', title: 'mkt.heatmap', category: 'view', icon: 'treemap', run: () => open('heatmap') },
     { id: 'markets.movers', title: 'mkt.movers', category: 'view', icon: 'sort', run: () => open('movers') },
     { id: 'markets.pine', title: 'scan.title', category: 'view', icon: 'indicators', run: () => open('pine') },

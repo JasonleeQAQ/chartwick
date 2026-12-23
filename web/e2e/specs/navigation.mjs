@@ -136,12 +136,22 @@ export default async function (t) {
 
   await t.step('cursors', async () => {
     const p = await spot(page, 'chart.empty');
-    for (const kind of ['dot', 'arrow', 'demo', 'cross']) {
+    for (const kind of ['dot', 'arrow', 'demo', 'magic', 'cross']) {
       await run(page, 'chart.cursor', { kind });
       await page.mouse.move(p.x + 4, p.y);
       await page.mouse.move(p.x, p.y);
       const css = await page.evaluate(() => window.__chartwick.chart().root.style.getPropertyValue('--cursor'));
-      t.ok({ dot: /^url/, demo: /^url/, arrow: /^default/, cross: /^crosshair/ }[kind].test(css), `${kind}: ${css}`);
+      t.ok({ dot: /^url/, demo: /^url/, magic: /^url/, arrow: /^default/, cross: /^crosshair/ }[kind].test(css), `${kind}: ${css}`);
+      const sparks = (some) => page.waitForFunction((want) => { const el = document.querySelector('.sparks'); if (!el) return false; const { data } = el.getContext('2d').getImageData(0, 0, el.width, el.height); return data.some((v) => v > 0) === want; }, some);
+      if (kind === 'magic') {
+        await page.waitForSelector('.sparks', { state: 'attached' });
+        await page.mouse.move(p.x + 90, p.y + 50, { steps: 12 });
+        await t.shot(page, 'magic');
+        await sparks(true);
+        // At rest nothing is left, and nothing is drawn.
+        await sparks(false);
+        await page.mouse.move(p.x, p.y);
+      }
       if (kind !== 'demo') continue;
       await page.keyboard.down('Alt');
       await page.mouse.down();

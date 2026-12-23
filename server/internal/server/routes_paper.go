@@ -192,7 +192,7 @@ func (s *Server) handlePaperProtect(m *paper.Manager, w http.ResponseWriter, r *
 
 func (s *Server) handlePaperBars(m *paper.Manager, w http.ResponseWriter, r *http.Request) {
 	var in paper.Feed
-	if !readJSON(w, r, 1<<20, &in, "invalid bars JSON") {
+	if !readParts(w, r, 1<<20, paper.MaxFeed*10, &in, "invalid bars JSON") {
 		return
 	}
 	raw, events, err := m.Replay(r.Context(), r.PathValue("id"), in)

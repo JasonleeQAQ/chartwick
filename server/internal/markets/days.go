@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -43,6 +44,13 @@ func (s *stockDays) last() DayBar {
 		return DayBar{}
 	}
 	return s.bars[len(s.bars)-1]
+}
+
+// keep takes the bars of a source, but not the day that runs: it is not one yet.
+func (s *stockDays) keep(bars []DayBar, over usDay) {
+	bars = slices.DeleteFunc(bars, func(b DayBar) bool { return b.Day > over.day })
+	s.bars = bars[max(len(bars)-DaysKept, 0):]
+	s.upTo = s.last().Day
 }
 
 // append puts a day after the others, which are multiplied by scale first: 1,
@@ -86,6 +94,9 @@ const (
 	daysMagic = "OBD1"
 	daysHead  = 16
 	dayBytes  = 22
+	// A file without days and without this mark is from when one source only
+	// was asked for them.
+	askedBoth = 1
 )
 
 func daysPath(dir, symbol string) string { return filepath.Join(dir, codeOf(symbol)+".days") }
@@ -99,6 +110,7 @@ func writeDays(dir, symbol string, s *stockDays) error {
 	if s.gap {
 		buf[10] = 1
 	}
+	buf[11] = askedBoth
 	for _, d := range s.bars {
 		buf = binary.LittleEndian.AppendUint16(buf, uint16(d.Day))
 		for _, v := range [5]float32{d.O, d.H, d.L, d.C, d.V} {
@@ -119,7 +131,7 @@ func readDays(dir, symbol string) (*stockDays, error) {
 		return nil, errDaysFile
 	}
 	n := int(binary.LittleEndian.Uint16(buf[4:]))
-	if n > DaysKept || len(buf) != daysHead+n*dayBytes {
+	if n > DaysKept || len(buf) != daysHead+n*dayBytes || n == 0 && buf[11] < askedBoth {
 		return nil, errDaysFile
 	}
 	s := &stockDays{upTo: int32(binary.LittleEndian.Uint16(buf[6:])), read: int32(binary.LittleEndian.Uint16(buf[8:])), gap: buf[10] == 1, bars: make([]DayBar, n)}

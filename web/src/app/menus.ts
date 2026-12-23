@@ -90,6 +90,7 @@ const accountItems = (): Array<MenuItem | null> => [
   commandItem('backup.open'),
   commandItem('account.sessions'),
   commandItem('account.password'),
+  commandItem('account.twostep'),
   commandItem('account.logout'),
   commandItem('account.logoutAll', { danger: true }),
 ];

@@ -7,6 +7,9 @@ const pref = (key) => ({ read: new Function('', `return window.__chartwick.store
 const shown = (key) => ({ read: new Function('', `return window.__chartwick.chart().settings.get().trading.${key}`) });
 
 export const tradeChecks = {
+  // The form of a new entry, or that of the first portfolio
+  'portfolio.add': dialog('', async (page) => page.waitForSelector('.pf-dialog, .pf-settings')),
+  'portfolio.marks': { read: () => window.__chartwick.store.get().prefs['portfolio.marks'] ?? false, undo: false, after: again },
   'paper.at': dialog('', async (page, item) => {
     const text = await page.locator('.dialog').innerText();
     const price = item.label.split('@')[1].trim();
@@ -15,6 +18,7 @@ export const tradeChecks = {
   'paper.order': dialog('.paper-ticket'),
   'paper.buttons': { ...pref('buttons'), after: again },
   'paper.spread': { ...pref('spread'), after: again },
+  'paper.hide': { ...pref('hide'), after: again },
   'paper.confirm': { ...pref('confirm'), after: again },
   'paper.hotkeys': { ...pref('hotkeys'), after: again },
   'paper.unit': { ...pref('unit'), radio: true },

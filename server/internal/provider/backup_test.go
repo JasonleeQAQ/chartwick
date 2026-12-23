@@ -55,6 +55,8 @@ func TestBackupBarsKeepTheSessionGrid(t *testing.T) {
 		{"US:AAPL", "4h", []string{"09:30", "13:30"}},
 		{"US:AAPL", "30m", []string{"09:30", "10:00", "10:30", "11:00", "11:30", "12:00", "12:30", "13:00", "13:30", "14:00", "14:30", "15:00", "15:30"}},
 		{"US:AAPL", "4h+eth", []string{"08:00", "12:00"}},
+		{"TVC:DJI", "1h", []string{"09:30", "10:30", "11:30", "12:30", "13:30", "14:30", "15:30"}},
+		{"TVC:IXIC", "4h", []string{"09:30", "13:30"}},
 		{"CME:NQ", "4h", []string{"02:00", "06:00", "10:00", "14:00", "18:00", "22:00"}},
 		{"CME:NQ", "2h+rth", []string{"09:30", "11:30", "13:30", "15:30"}},
 	} {
@@ -91,7 +93,7 @@ func TestLateIsTheSourceInUse(t *testing.T) {
 	want := func(when string, all map[string]time.Duration) {
 		t.Helper()
 		for symbol, late := range all {
-			if got := Late(p, symbol, "5m"); got != late {
+			if got := LatenessOf(p, symbol, "5m").Source; got != late {
 				t.Errorf("%s: %s is %s late, want %s", when, symbol, got, late)
 			}
 		}
@@ -124,7 +126,7 @@ func TestLateIsNotForHours(t *testing.T) {
 		{0, 37, 2 * time.Minute}, {15, 52, 17 * time.Minute}, {0, 1, time.Minute}, {15, 15, 15 * time.Minute}, {0, 0, 0},
 		{DelayUnknown, DelayUnknown, 0}, {DelayUnknown, 37, 2 * time.Minute},
 	} {
-		if got := Late(toldLate{quote: c.quote, bars: c.bars}, "TVC:SPX", "5m"); got != c.want {
+		if got := LatenessOf(toldLate{quote: c.quote, bars: c.bars}, "TVC:SPX", "5m").Source; got != c.want {
 			t.Errorf("a source %d late, its bars %d: %s, want %s", c.quote, c.bars, got, c.want)
 		}
 	}

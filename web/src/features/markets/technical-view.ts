@@ -3,6 +3,7 @@ import { NUMBERS, rangeText, type Condition } from './model';
 import { CANDLE_SIDES, CANDLES, candlesIn, gradeOf, TECHNICAL_GROUP_IDS, TECHNICAL_GROUPS, type CandleSide, type TechnicalId } from './technical';
 import './technical-messages';
 import type { StockReply, StockRow } from './types';
+import { dayText, whenText } from './when';
 
 /** An entry for each technical column, in parts: `entry` makes one. */
 export const groupEntries = <T>(entry: (id: TechnicalId) => T): Array<{ label: string; icon: string; submenu: T[] }> =>
@@ -32,8 +33,6 @@ export function conditionText(c: Condition): string {
   return rangeText(c, kind);
 }
 
-const dayText = (day: string): string => new Date(`${day}T12:00:00`).toLocaleDateString([], { month: 'short', day: 'numeric' });
-
 /** How many stocks have the technical columns, and of which day they are. */
 export function technicalText(r: StockReply): string {
   const x = r.technical;
@@ -60,11 +59,4 @@ export function technicalNotice(r: StockReply): string {
   const vars = { n: x.stocks.toLocaleString('en-US'), left: x.left.toLocaleString('en-US') };
   if (x.next) return t('mkt.tech.refused', { ...vars, time: whenText(x.next) });
   return x.until ? t('mkt.tech.reading', { ...vars, time: whenText(x.until) }) : '';
-}
-
-/** A time of today, or of another day with the day */
-function whenText(seconds: number): string {
-  const at = new Date(seconds * 1000);
-  const time = at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  return at.toDateString() === new Date().toDateString() ? time : `${at.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${time}`;
 }

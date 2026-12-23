@@ -39,6 +39,52 @@ func TestFilesOfDays(t *testing.T) {
 	}
 }
 
+// An empty file of before there was a second source is as good as none.
+func TestEmptyFilesOfOneSource(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeDays(dir, "US:X", &stockDays{read: 20_440}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := readDays(dir, "US:X"); err != nil || got.read != 20_440 {
+		t.Errorf("%+v, %v", got, err)
+	}
+	path := filepath.Join(dir, "X.days")
+	data, _ := os.ReadFile(path)
+	data[11] = 0
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readDays(dir, "US:X"); !errors.Is(err, errDaysFile) {
+		t.Errorf("%v", err)
+	}
+}
+
+func TestDaysSinceABreak(t *testing.T) {
+	days := func(closes ...float32) (out []DayBar) {
+		for i, c := range closes {
+			out = append(out, DayBar{Day: 20_000 + int32(i), O: c, H: c, L: c, C: c})
+		}
+		return out
+	}
+	rest := days(10, 10, 10, 10)
+	rest[2].Day, rest[3].Day = 20_100, 20_101
+	for _, c := range []struct {
+		name string
+		in   []DayBar
+		left int
+	}{
+		{"steps as there are", days(10, 14, 10, 7, 9), 5},
+		{"a company split off, and a step before", days(5, 10, 10, 5.2, 5.3), 2},
+		{"put together without the prices before", days(10, 10, 20), 1},
+		{"a long rest", rest, 2},
+		{"none", nil, 0},
+	} {
+		if got := sinceBreak(c.in); len(got) != c.left || c.left > 0 && got[len(got)-1] != c.in[len(c.in)-1] {
+			t.Errorf("%s: %d days left, want %d", c.name, len(got), c.left)
+		}
+	}
+}
+
 func TestPricesAreThoseOfTheSource(t *testing.T) {
 	for _, want := range []float64{0.0123, 0.07, 1.005, 16.05, 44.39, 387.5601, 999.99, 1000.01, 8123.45, 40_123.37} {
 		if got := price(float32(want)); got != want {
@@ -113,7 +159,7 @@ func BenchmarkFiguresOfTheTable(b *testing.B) {
 			s.kept.Quotes[rows[i].Symbol] = Quote{Price: float64(d.C), Open: float64(d.O), High: float64(d.H), Low: float64(d.L), Volume: float64(d.V), Prev: f.price(rows[i].Symbol, over.day), At: now, Got: now}
 		}
 		s.mu.Unlock()
-		if _, live := s.addFigures(rows); !live || s.technicalOf(rows).Stocks != len(rows) {
+		if _, live, _ := s.addFigures(b.Context(), rows, nil); !live || s.technicalOf(rows).Stocks != len(rows) {
 			b.Fatalf("%+v", s.technicalOf(rows))
 		}
 	}

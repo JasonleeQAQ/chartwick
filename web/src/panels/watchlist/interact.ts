@@ -51,8 +51,12 @@ export function interactive(v: WatchView): Unsub {
   let ahead: string | undefined;
 
   v.onClick = (row, ev) => {
+    const before = last;
     last = row.symbol;
     if (ev.shiftKey) {
+      // The press has given the keyboard to this row already: the range begins at the one lit up.
+      const all = rowsOf(v).map((r) => r.symbol);
+      picked.anchor ??= [charts.active()?.symbol, before].find((s) => s !== undefined && all.includes(s)) ?? null;
       extend(row.symbol);
       return true;
     }

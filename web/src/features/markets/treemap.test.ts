@@ -37,5 +37,8 @@ it('puts items into their groups, largest first, and leaves out what has no size
     for (const t of g.tiles) expect(t.box.y).toBeGreaterThanOrEqual(g.box.y + HEAD - 1e-6);
   }
   expect(layoutGroups(items, (x) => x.v, null, box)).toHaveLength(1);
+  const [alike] = layoutGroups(items, (x) => x.v, null, box, true);
+  expect(alike.tiles.map((t) => t.item.v)).toEqual([30, 10, 9, 1, 0, NaN]);
+  for (const t of alike.tiles) expect(t.box.w * t.box.h).toBeCloseTo((box.w * box.h) / 6, 3);
   expect(within(box, 10, 20) && !within(box, 610, 20)).toBe(true);
 });

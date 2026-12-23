@@ -3,11 +3,14 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
+
+	"chartwick/internal/jsonparts"
 )
 
 type client struct {
@@ -205,9 +208,9 @@ func (h *Hub) ServeConn(ctx context.Context, conn *websocket.Conn, sessionHash s
 		tokens -= 1.0
 		consecutiveViolations = 0
 
-		var msg ClientMsg
-		if err := json.Unmarshal(data, &msg); err != nil {
-			c.enqueueJSON(map[string]string{"type": "error", "message": "invalid json"})
+		msg, err := readMessage(data)
+		if err != nil {
+			c.fail("", err.Error())
 			continue
 		}
 		h.handleMessage(c, msg)
@@ -215,6 +218,18 @@ func (h *Hub) ServeConn(ctx context.Context, conn *websocket.Conn, sessionHash s
 	connCancel()
 	<-doneWrite
 	<-doneCheck
+}
+
+func readMessage(data []byte) (msg ClientMsg, err error) {
+	parts := jsonparts.Count(data, maxMsgParts)
+	if parts > maxMsgParts {
+		return msg, errors.New("too many entries in the message")
+	}
+	if json.Unmarshal(data, &msg) != nil {
+		return msg, errors.New("invalid json")
+	}
+	msg.size = weight{len(data), parts}
+	return msg, nil
 }
 
 func (c *client) kick(code websocket.StatusCode, reason string) {

@@ -9,6 +9,8 @@ import { debounce } from '../../core/scheduler';
 import { h } from '../../ui/dom';
 import { openDialog } from '../../ui/dialog';
 import { fillText, money, priceText, reasonText, signedMoney, tone } from './format';
+import { symbolsOn } from './market';
+import { options } from './options';
 import { paper } from './service';
 import type { Fill, PaperAccount } from './types';
 
@@ -60,8 +62,8 @@ export class FillMarksPlugin implements ChartPlugin {
     let key = '';
     const load = debounce(() => {
       const a = paper.forChart(c);
-      const on = c.settings.get().trading.executions && a && a.fillSeq > 0;
-      const next = on ? `${a.id}:${a.resetAt}:${a.fillSeq}:${c.symbol}` : '';
+      const on = c.settings.get().trading.executions && !options.flag('hide') && a && a.fillSeq > 0;
+      const next = on ? `${a.id}:${a.resetAt}:${a.fillSeq}:${symbolsOn(c)}` : '';
       if (next === key) return;
       key = next;
       if (!on) {
@@ -72,7 +74,7 @@ export class FillMarksPlugin implements ChartPlugin {
       void paper.history(a).then(
         (x) => {
           if (key !== next) return;
-          this.fills = x.fills.filter((f) => f.symbol === c.symbol);
+          this.fills = x.fills.filter((f) => symbolsOn(c).includes(f.symbol));
           this.repaint?.();
         },
         () => (key = ''),
@@ -135,6 +137,7 @@ export class FillMarksPlugin implements ChartPlugin {
         load();
       }),
       c.events.on('settings', load),
+      options.onFlag('hide', load),
       c.addHitTester({
         order: HIT.line + 1,
         test: (p) => {

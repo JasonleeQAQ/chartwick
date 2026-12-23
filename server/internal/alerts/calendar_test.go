@@ -65,8 +65,8 @@ func TestABarOfALateSourceIsNotOverByTheClock(t *testing.T) {
 	}
 }
 
-func lateBy(late func() time.Duration) settling {
-	return indicators.NewEngine(nil, nil, nil, indicators.Config{Late: func(string, string) time.Duration { return late() }}).Settled
+func lateBy(late func() time.Duration) closer {
+	return indicators.NewEngine(nil, nil, nil, indicators.Config{Late: func(string, string) provider.Lateness { return provider.Lateness{Source: late()} }})
 }
 
 // Another source takes over while a bar goes on: the later of the two counts,
@@ -127,14 +127,14 @@ alert("said " + str.tostring(close), alert.freq_once_per_bar_close)
 	b.bar(1, 101, 101, 101, 101)
 	look(61*time.Second, "over 100, said 100")
 	look(2*time.Minute+6*time.Second, "over 101, said 101")
-	b.late = 10 * time.Minute
+	b.late.Source = 10 * time.Minute
 	look(3*time.Minute, "")
 	b.bar(2, 102, 102, 102, 102)
 	look(4*time.Minute, "")
 	b.bar(2, 102, 103, 102, 103)
-	b.late = 0
+	b.late.Source = 0
 	look(12*time.Minute, "")
 	look(13*time.Minute, "over 103, said 103")
-	b.late = 10 * time.Minute
+	b.late.Source = 10 * time.Minute
 	look(14*time.Minute, "")
 }

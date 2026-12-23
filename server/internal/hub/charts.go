@@ -23,6 +23,7 @@ import (
 type clientChart struct {
 	series provider.Series // zero while it follows none
 	subs   []*indicatorSub
+	size   weight // of the message with the indicators
 }
 
 type indicatorSub struct {
@@ -78,7 +79,7 @@ func (h *Hub) handleMessage(c *client, msg ClientMsg) {
 		}
 		h.mu.Unlock()
 	case "sub_indicators":
-		h.subIndicators(c, msg.Chart, msg.Indicators)
+		h.subIndicators(c, msg.Chart, msg.Indicators, msg.size)
 	case "sub_quotes":
 		var normalized []string
 		seen := map[string]bool{}
@@ -193,8 +194,8 @@ func (h *Hub) detachLocked(c *client, id string, ch *clientChart) {
 
 // subIndicators replaces the indicators of c's chart id. Those the page has no
 // current result of get one at once, not with the next live bar.
-func (h *Hub) subIndicators(c *client, id string, subs []IndicatorSub) {
-	series := setIndicators(c, id, subs)
+func (h *Hub) subIndicators(c *client, id string, subs []IndicatorSub, size weight) {
+	series := setIndicators(c, id, subs, size)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if cf := h.charts[series]; cf != nil {
@@ -212,7 +213,7 @@ func (cf *chartFeed) wake() {
 }
 
 // setIndicators returns the series the chart shows.
-func setIndicators(c *client, id string, subs []IndicatorSub) (series provider.Series) {
+func setIndicators(c *client, id string, subs []IndicatorSub, size weight) (series provider.Series) {
 	tooMany := len(subs) > maxChartIndicators
 	if tooMany {
 		subs = subs[:maxChartIndicators]
@@ -220,6 +221,22 @@ func setIndicators(c *client, id string, subs []IndicatorSub) (series provider.S
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	ch := c.charts[id]
+	if len(subs) == 0 {
+		size = weight{}
+	}
+	all := size
+	for other, o := range c.charts {
+		if other != id {
+			all.text, all.parts = all.text+o.size.text, all.parts+o.size.parts
+		}
+	}
+	if all.text > maxClientText || all.parts > maxClientParts { // those it had stay
+		c.fail(id, "the indicators of this page are too large together")
+		if ch != nil {
+			series = ch.series
+		}
+		return series
+	}
 	if ch == nil {
 		if len(subs) == 0 || c.charts == nil {
 			return series
@@ -235,7 +252,7 @@ func setIndicators(c *client, id string, subs []IndicatorSub) (series provider.S
 	for _, s := range ch.subs {
 		had[s.Key] = s
 	}
-	ch.subs = nil
+	ch.subs, ch.size = nil, size
 	for _, s := range subs {
 		if s.Key == "" || s.ID == "" && s.Source == "" {
 			continue

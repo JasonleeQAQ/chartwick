@@ -36,7 +36,11 @@ func TestPageOfStatements(t *testing.T) {
 		}
 	}
 	near("operating expenses", at("OPERATING_EXPENSES"), at("GROSS_PROFIT")-at("OPER_INCOME"))
-	near("return on equity", at("RETURN_ON_EQUITY"), at("NET_INCOME")/at("TOTAL_EQUITY")*100)
+	mean := func(id string) float64 { return (at(id) + *p.Rows[id][last-1]) / 2 }
+	near("return on equity", at("RETURN_ON_EQUITY"), at("NET_INCOME")/mean("TOTAL_EQUITY")*100)
+	near("as others have it", math.Round(at("RETURN_ON_EQUITY")*100)/100, 142.26)
+	near("return on assets", math.Round(at("RETURN_ON_ASSETS")*100)/100, 34.61)
+	near("return on invested capital", at("RETURN_ON_INVESTED_CAPITAL"), at("NET_INCOME")/(mean("TOTAL_EQUITY")+mean("TOTAL_DEBT"))*100)
 	near("current ratio", at("CURRENT_RATIO"), at("TOTAL_CURRENT_ASSETS")/at("TOTAL_CURRENT_LIABILITIES"))
 	near("net debt", at("NET_DEBT"), at("TOTAL_DEBT")-at("CASH_N_SHORT_TERM_INVEST"))
 	near("growth", at("REVENUE_ONE_YEAR_GROWTH"), (at("TOTAL_REVENUE") / *p.Rows["TOTAL_REVENUE"][last-1] - 1)*100)

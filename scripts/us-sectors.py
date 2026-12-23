@@ -70,4 +70,5 @@ def main():
         print("|".join((code, *out[code])))
 
 
-main()
+if __name__ == "__main__":
+    main()

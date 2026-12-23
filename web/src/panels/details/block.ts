@@ -1,10 +1,11 @@
-import type { MenuContext } from '../../core/contextmenu';
+import type { ContextEntry, MenuContext } from '../../core/contextmenu';
 import { t } from '../../core/i18n';
 import type { QuoteItem, SymbolInfo } from '../../net/types';
 import { menuTarget } from '../../ui/contextmenu';
 import { h, type Child } from '../../ui/dom';
 import type { Kinds } from './api';
 import type { BlockId } from './settings';
+import type { Table } from './tables';
 
 /** An indicator of the library with inputs of its own, and what it draws. */
 export interface Plot {
@@ -26,6 +27,14 @@ export interface Item {
   url?: string;
   /** Scripts that draw it on the chart */
   plots?: Plot[];
+  /** What of its reports a company can be compared by, where there is nothing to draw */
+  compare?: Plot[];
+  /** The report it is from */
+  filing?: { form: string; filed: string; url: string };
+  /** The table it stands in */
+  table?: Table;
+  /** More that can be done with it, on top of the menu */
+  first?: ContextEntry[];
 }
 
 /** `data` of a menu context of the target `details.block`. */

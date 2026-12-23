@@ -2,20 +2,26 @@ import { request } from '../../net/api';
 import { refreshes } from './refreshes';
 import { queryOf, type Screen } from './model';
 import { market } from './market';
-import type { ListsReply, StockReply } from './types';
+import type { ListsReply, StockReply, StockRow } from './types';
 
 /** Rows in one request */
 export const PAGE = 100;
 
+const beside = (row: StockRow): void => void Object.assign(row, row.tech, row.fund);
+
 /** Rows of the market that is shown */
 export async function askRows(query: string, signal?: AbortSignal): Promise<StockReply> {
   const r = await request<StockReply>(`/api/markets/${market.id}?${query}`, { signal });
-  for (const row of r.rows) Object.assign(row, row.tech);
+  r.rows.forEach(beside);
   return r;
 }
 export const askPage = (s: Screen, offset: number, signal?: AbortSignal, limit = PAGE): Promise<StockReply> => askRows(queryOf(s, { offset, limit }), signal);
 
-export const askLists = (query: string, signal?: AbortSignal): Promise<ListsReply> => request(`/api/markets/lists?market=${market.id}&${query}`, { signal });
+export async function askLists(query: string, signal?: AbortSignal, of = market.id): Promise<ListsReply> {
+  const r = await request<ListsReply>(`/api/markets/lists?market=${of}&${query}`, { signal });
+  for (const top of r.tops) top.rows.forEach(beside);
+  return r;
+}
 
 const FILLING = 5_000;
 

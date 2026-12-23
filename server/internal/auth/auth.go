@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -47,6 +48,7 @@ var (
 	ErrWeakPassword  = errors.New("password must be at least 12 characters, not a common password, and use varied characters")
 	ErrBadCredential = errors.New("invalid password")
 	ErrRateLimited   = errors.New("too many login attempts; please try again later")
+	ErrNoSession     = errors.New("no such session")
 )
 
 // Config configures the auth manager.
@@ -79,6 +81,8 @@ type Manager struct {
 	setupCodePath    string
 	sessionsPath     string
 	deviceSecretPath string
+	secondPath       string
+	devicesPath      string
 	trustedNets      []netip.Prefix
 	publicOrigins    map[string]struct{} // normalized "scheme://host" (lowercase)
 	publicHosts      map[string]struct{} // normalized "host" (lowercase)
@@ -105,6 +109,9 @@ type Manager struct {
 	globalFails      []failAttempt
 	setupIPFails     map[string][]failAttempt
 	setupGlobalFails []failAttempt
+	second           *secondFactor // nil while it is off
+	pending          *pendingSecond
+	deviceTries      map[string][]int64 // times of wrong passwords by known device
 	lastXFFWarn      time.Time
 }
 
@@ -133,6 +140,8 @@ func New(cfg Config) (*Manager, error) {
 		setupCodePath:    filepath.Join(cfg.DataDir, "setup-code"),
 		sessionsPath:     filepath.Join(cfg.DataDir, "sessions.json"),
 		deviceSecretPath: filepath.Join(cfg.DataDir, "device-secret"),
+		secondPath:       filepath.Join(cfg.DataDir, secondFile),
+		devicesPath:      filepath.Join(cfg.DataDir, devicesFile),
 		trustedNets:      proxies,
 		publicOrigins:    pubOrigins,
 		publicHosts:      pubHosts,
@@ -192,6 +201,8 @@ func New(cfg Config) (*Manager, error) {
 	if err := m.loadSessions(); err != nil {
 		return nil, err
 	}
+	m.loadSecond()
+	m.loadDeviceTries()
 	if m.pass == nil {
 		// After a reset the server that ran meanwhile has written its sessions
 		// once more: they do not outlive the password.
@@ -208,13 +219,13 @@ func New(cfg Config) (*Manager, error) {
 	return m, nil
 }
 
-// Reset removes the password hash, all sessions, and known-device secrets from
-// dataDir, then writes a fresh one-time setup code to dataDir/setup-code (0600).
+// Reset removes the password hash, all sessions, known-device secrets and the
+// second factor from dataDir, then writes a fresh one-time setup code to dataDir/setup-code (0600).
 func Reset(dataDir string) (code string, codePath string, err error) {
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return "", "", fmt.Errorf("auth reset mkdir: %w", err)
 	}
-	for _, name := range []string{"auth.json", "sessions.json", "device-secret", "setup-code"} {
+	for _, name := range []string{"auth.json", "sessions.json", "device-secret", "setup-code", secondFile, devicesFile} {
 		if rmErr := os.Remove(filepath.Join(dataDir, name)); rmErr != nil && !os.IsNotExist(rmErr) {
 			return "", "", fmt.Errorf("remove %s: %w", name, rmErr)
 		}
@@ -329,14 +340,19 @@ func (m *Manager) Setup(ip, code, password string) (string, error) {
 	m.setupCode = ""
 	delete(m.setupIPFails, key)
 
+	go debug.FreeOSMemory()
 	return m.createSessionLocked()
 }
 
 // Login verifies the password (with Argon2 behind a global concurrency
 // semaphore, pre-counted failure attempts, per-IP /64 rate limiting, global
-// delay without hard lockout, and known-device bypass) and returns a new
-// session token on success.
-func (m *Manager) Login(ip, password string, knownDevice bool) (string, error) {
+// delay without hard lockout) and returns a new session token on success.
+// device is what KnownDevice says of the browser: one that has signed in before
+// is limited by itself, not with the strangers. With the second factor on, code
+// is one of the authenticator app or a recovery code: ErrNeedCode when it is
+// missing. The password comes first, so nobody without it learns whether there
+// is one.
+func (m *Manager) Login(ip, password, code, device string) (string, error) {
 	if len(password) > MaxPasswordBytes {
 		return "", ErrBadCredential
 	}
@@ -358,7 +374,15 @@ func (m *Manager) Login(ip, password string, knownDevice bool) (string, error) {
 	}
 	var attemptID uint64
 	var ipCount, globCount int
-	if !knownDevice {
+	var triedAt int64
+	if device != "" {
+		var err error
+		if triedAt, err = m.tryDeviceLocked(device); err != nil {
+			m.mu.Unlock()
+			<-m.argonSem
+			return "", err
+		}
+	} else {
 		if err := m.checkIPRateLimitLocked(m.ipFails, key); err != nil {
 			m.mu.Unlock()
 			<-m.argonSem
@@ -379,7 +403,8 @@ func (m *Manager) Login(ip, password string, knownDevice bool) (string, error) {
 	m.mu.Lock()
 	if !ok {
 		var delay time.Duration
-		if knownDevice {
+		if device != "" {
+			m.wrongDeviceLocked(device)
 			delay = 250 * time.Millisecond
 		} else {
 			delay = m.failureDelay(ipCount, globCount)
@@ -391,19 +416,37 @@ func (m *Manager) Login(ip, password string, knownDevice bool) (string, error) {
 		return "", ErrBadCredential
 	}
 
+	if device != "" {
+		m.rightDeviceLocked(device, triedAt)
+	}
 	if attemptID != 0 {
 		m.globalFails = removeAttempt(m.globalFails, attemptID)
 	}
 	delete(m.ipFails, key)
+	if m.second != nil {
+		if err := m.takeCodeLocked(code, device != ""); err != nil {
+			m.mu.Unlock()
+			if errors.Is(err, ErrBadCode) {
+				m.sleep(time.Second)
+			}
+			return "", err
+		}
+	}
 	token, err := m.createSessionLocked()
 	m.mu.Unlock()
+	// The 64 MB of the hash would stay until the next collection, which a quiet
+	// server has minutes later. Only here: a stranger's attempts, which fail,
+	// cannot have the whole process collected.
+	go debug.FreeOSMemory()
 	return token, err
 }
 
-// ChangePassword verifies currentPassword, enforces password strength on
-// newPassword, updates auth.json, invalidates all existing sessions, and
-// returns a fresh session token for the caller.
-func (m *Manager) ChangePassword(currentPassword, newPassword string) (string, error) {
+// ChangePassword puts newPassword in the place of currentPassword for somebody
+// who is signed in, ends all sessions and returns a new one. Wrong passwords
+// count for the session as they do for the second factor, and with that on it
+// takes a code too: a session somebody else got hold of is not enough to find
+// out the password, nor to shut out the others with it.
+func (m *Manager) ChangePassword(session, currentPassword, newPassword, code string) (string, error) {
 	if len(currentPassword) > MaxPasswordBytes {
 		return "", ErrBadCredential
 	}
@@ -416,32 +459,26 @@ func (m *Manager) ChangePassword(currentPassword, newPassword string) (string, e
 	default:
 		return "", ErrRateLimited
 	}
-
-	m.mu.Lock()
-	if m.pass == nil {
-		m.mu.Unlock()
-		<-m.argonSem
-		return "", ErrNotSetup
+	err := m.tryPassword(session, currentPassword)
+	var newPF *passwordFile
+	if err == nil {
+		newPF, err = m.hashPassword(newPassword)
 	}
-	pf := *m.pass
-	m.mu.Unlock()
-
-	if !verifyPassword(&pf, currentPassword) {
-		<-m.argonSem
-		return "", ErrBadCredential
-	}
-
-	newPF, err := m.hashPassword(newPassword)
 	<-m.argonSem
+	if err != nil {
+		return "", err
+	}
+	data, err := json.MarshalIndent(newPF, "", "  ")
 	if err != nil {
 		return "", err
 	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	data, err := json.MarshalIndent(newPF, "", "  ")
-	if err != nil {
-		return "", err
+	if m.second != nil {
+		if err := m.takeCodeLocked(code, true); err != nil {
+			return "", err
+		}
 	}
 	if err := fsutil.WriteFileAtomic(m.authPath, data); err != nil {
 		return "", fmt.Errorf("write auth.json: %w", err)

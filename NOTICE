@@ -15,7 +15,12 @@ logo with a link on the chart, is shown and has to stay.
 
 server/internal/markets/sectors.txt is taken for the most part from Wikipedia's lists of the S&P 500, 400 and 600 companies
 (https://en.wikipedia.org/wiki/List_of_S%26P_500_companies and the two like it), changed: Creative Commons
-Attribution-ShareAlike 4.0, https://creativecommons.org/licenses/by-sa/4.0/. The file stays under that licence.
+Attribution-ShareAlike 4.0, https://creativecommons.org/licenses/by-sa/4.0/. The file stays under that licence, and so do
+server/internal/markets/countries.txt (from the same lists and Wikidata) and server/internal/markets/nasdaq100.txt (from
+https://en.wikipedia.org/wiki/List_of_NASDAQ-100_companies).
+
+The map of the world (web/src/features/economy/world.json) and the places on it are made with Natural Earth,
+https://www.naturalearthdata.com, which is in the public domain.
 
 web/src/ui/logos/flags/ is from circle-flags 2.8.3, Copyright (c) 2026 HatScripts, MIT License
 (web/src/ui/logos/LICENSE.txt).

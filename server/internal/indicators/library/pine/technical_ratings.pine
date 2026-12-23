@@ -12,7 +12,7 @@
 indicator("Technical Ratings", "Tech Rating", format = format.price, precision = 2)
 uses = input.string("Both", "Rating is based on", options = ["Both", "Moving averages", "Oscillators"])
 vote(bool buy, bool sell) => buy ? 1 : sell ? -1 : 0
-against(float m) => na(m) ? 0 : vote(m < close, m > close)
+against(float m) => m < close ? 1 : m > close ? -1 : 0
 mid(n) => (ta.highest(high, n) + ta.lowest(low, n)) / 2
 hull = ta.wma(2 * ta.wma(close, 4) - ta.wma(close, 9), 3)
 conversion = mid(9)

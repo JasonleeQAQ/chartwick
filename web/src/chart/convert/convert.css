@@ -1,0 +1,13 @@
+.convert-note {
+  max-width: 260px;
+  margin: 5px 0 0;
+  padding: 7px 12px 6px;
+  border-top: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.sheet .convert-note {
+  max-width: none;
+}

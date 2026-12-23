@@ -96,7 +96,7 @@ export class PointerRouter {
       on(
         type,
         (ev) => {
-          if (!this.active) return;
+          if (!this.active && !(this.c.stale && this.onCanvas(ev))) return;
           ev.stopPropagation();
           if (ev.cancelable) ev.preventDefault();
         },
@@ -186,10 +186,18 @@ export class PointerRouter {
     return !(ev.target as Element).closest?.('[data-over-chart]');
   }
 
+  /** While the bars of another symbol are still there the chart takes nothing: what one points at is not what the title says. */
+  private foreign(ev: Event): boolean {
+    if (!this.c.stale) return false;
+    this.cancel();
+    ev.stopPropagation();
+    return true;
+  }
+
   private onDown(ev: PointerEvent): void {
     this.rect = null;
     this.tap = null;
-    if (!this.onCanvas(ev)) return;
+    if (!this.onCanvas(ev) || this.foreign(ev)) return;
     if (ev.pointerType === 'touch' && ev.isPrimary) this.tap = { id: ev.pointerId, at: ev.timeStamp };
     // On a busy page the next press can come before the timer that ends the last gesture.
     if (this.active?.over) this.active = null;
@@ -216,6 +224,7 @@ export class PointerRouter {
 
   private onMove(ev: PointerEvent): void {
     this.at = ev.pointerType === 'mouse' && this.onCanvas(ev) ? { x: ev.clientX, y: ev.clientY } : null;
+    if (this.onCanvas(ev) && this.foreign(ev)) return this.hover(null);
     if (this.active && !this.active.over) {
       if (ev.pointerId !== this.active.id) return;
       ev.stopPropagation();
@@ -273,7 +282,7 @@ export class PointerRouter {
   }
 
   private onClick(ev: MouseEvent, type: 'click' | 'dblclick'): void {
-    if (!this.onCanvas(ev)) return;
+    if (!this.onCanvas(ev) || this.foreign(ev)) return;
     if (this.active) {
       ev.stopPropagation();
       if (!this.active.handler.clicks) return;

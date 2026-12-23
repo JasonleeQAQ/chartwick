@@ -54,7 +54,7 @@ type scripted struct {
 	until string // the last day there is
 }
 
-func (s *scripted) Year(_ context.Context, y int) ([]Day, error) {
+func (s *scripted) Year(_ context.Context, y int, _ string) ([]Day, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.asked = append(s.asked, y)
@@ -88,7 +88,7 @@ func (s *scripted) took() []int {
 
 func TestYearsAreReadOnceAndTheDayWhenItIsOut(t *testing.T) {
 	ny := func(day, clock string) time.Time {
-		at, err := time.ParseInLocation("2006-01-02 15:04", day+" "+clock, newYork)
+		at, err := time.ParseInLocation("2006-01-02 15:04", day+" "+clock, Markets[0].loc)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -98,7 +98,7 @@ func TestYearsAreReadOnceAndTheDayWhenItIsOut(t *testing.T) {
 	src := &scripted{until: "2026-12-15"}
 	dir := t.TempDir()
 	open := func() *Store {
-		s, err := Open(src, dir, func() time.Time { return now })
+		s, err := openStore(src, dir, func() time.Time { return now })
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -175,7 +175,7 @@ func TestYearsAreReadOnceAndTheDayWhenItIsOut(t *testing.T) {
 	s.wg.Wait()
 	src.took()
 	got = s.Curves(ctx, nil)
-	if s.wg.Wait(); got.State.State != "unavailable" || got.Next != now.Add(again).Unix() || len(src.took()) != 0 {
+	if s.wg.Wait(); got.State.State != "unavailable" || got.Next != now.Add(time.Hour).Unix() || len(src.took()) != 0 {
 		t.Errorf("%+v", got)
 	}
 }
@@ -183,7 +183,7 @@ func TestYearsAreReadOnceAndTheDayWhenItIsOut(t *testing.T) {
 // silent never answers.
 type silent struct{}
 
-func (silent) Year(ctx context.Context, _ int) ([]Day, error) {
+func (silent) Year(ctx context.Context, _ int, _ string) ([]Day, error) {
 	<-ctx.Done()
 	return nil, ctx.Err()
 }
@@ -191,7 +191,7 @@ func (silent) Year(ctx context.Context, _ int) ([]Day, error) {
 // The page is told what there is after one wait, however many years it needs:
 // the server ends an answer that takes longer than 30 seconds.
 func TestOneWaitForAllYears(t *testing.T) {
-	s, err := Open(silent{}, t.TempDir(), nil)
+	s, err := openStore(silent{}, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestADamagedYearIsReadAnew(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := &scripted{until: "2026-12-15"}
-	s, err := Open(src, dir, func() time.Time { return now })
+	s, err := openStore(src, dir, func() time.Time { return now })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,4 +221,9 @@ func TestADamagedYearIsReadAnew(t *testing.T) {
 	if got, _ := s.Spread("10Y", "2Y"); len(got.Dates) == 0 {
 		t.Errorf("%+v", got)
 	}
+}
+
+// openStore is that of the United States.
+func openStore(src Source, dir string, now func() time.Time) (*Store, error) {
+	return open(Markets[0], src, dir, now)
 }

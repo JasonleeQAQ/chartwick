@@ -39,7 +39,7 @@ func (b alignedBackup) Klines(ctx context.Context, symbol, interval string, end 
 	start := DayStart(symbol, interval+"+"+b.session)
 	regularOnly := b.session == SessionRTH && in.Future
 	size := iv.Ms()
-	if market.IsUSStock(symbol) || symbol == "TVC:SPX" {
+	if market.IsUSStock(symbol) || market.IsUSIndex(symbol) {
 		return b.usKlines(ctx, symbol, size, start, end, limit)
 	}
 	base := backupBase(size, start, 0)
@@ -72,7 +72,7 @@ func (b alignedBackup) Klines(ctx context.Context, symbol, interval string, end 
 	return out[max(len(out)-limit, 0):], nil
 }
 
-// usKlines are the bars of a US stock or the S&P 500, whose hours open at 9:30
+// usKlines are the bars of a US stock or index, whose hours open at 9:30
 // at the source too: an hour's reach back twice as far as half hours do.
 func (b alignedBackup) usKlines(ctx context.Context, symbol string, size int64, start func(int64) int64, end int64, limit int) ([]Bar, error) {
 	base := backupBase(size, start, 30)

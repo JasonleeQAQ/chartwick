@@ -172,7 +172,7 @@ func TestMexcREST(t *testing.T) {
 		t.Fatal("an unknown pair found")
 	}
 	tk, err := m.Tickers(ctx)
-	if err != nil || len(tk) != 1 || tk[0] != (Ticker{Symbol: "MEXC:ETHUSDT", Open: 1653.67, Last: 1688.76, QuoteVolume: 308554797.3}) {
+	if err != nil || len(tk) != 1 || tk[0] != (Ticker{Symbol: "MEXC:ETHUSDT", Open: 1653.67, Last: 1688.76, QuoteVolume: 308554797.3, High: 1729.14, Low: 1610}) {
 		t.Fatalf("tickers %+v, %v", tk, err)
 	}
 }

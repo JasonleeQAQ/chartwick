@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"chartwick/internal/fetch"
 )
 
 const (
@@ -36,7 +38,7 @@ type Web struct {
 }
 
 func NewWeb() *Web {
-	return &Web{Address: "https://api.bls.gov", HTTP: &http.Client{Timeout: 30 * time.Second}}
+	return &Web{Address: "https://api.bls.gov", HTTP: &http.Client{Timeout: 30 * time.Second, CheckRedirect: fetch.SameHost}}
 }
 
 func (w *Web) Months(ctx context.Context, ids []string, fromYear, toYear int) (map[string]map[string]float64, error) {

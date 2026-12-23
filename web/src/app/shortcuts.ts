@@ -39,6 +39,7 @@ export function openShortcuts(): void {
       h('div', { class: 'keys-head' }, input, h('p', { class: 'muted' }, t('app.keys.typing')), none),
       sections,
       h('p', { class: 'muted' }, 'TradingView Lightweight Charts™ Copyright (c) 2025 TradingView, Inc. ', h('a', { href: 'https://www.tradingview.com/', target: '_blank', rel: 'noopener noreferrer' }, 'https://www.tradingview.com/')),
+      h('p', { class: 'muted' }, 'TradingView Lightweight Charts™ Copyright (c) 2025 TradingView, Inc. ', h('a', { href: 'https://www.tradingview.com/', target: '_blank', rel: 'noopener noreferrer' }, 'https://www.tradingview.com/')),
     ),
   });
   input.focus();

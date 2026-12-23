@@ -189,6 +189,8 @@ type bybitTicker struct {
 	Last     string `json:"lastPrice"`
 	Prev     string `json:"prevPrice24h"`
 	Turnover string `json:"turnover24h"`
+	High     string `json:"highPrice24h"`
+	Low      string `json:"lowPrice24h"`
 	// The perpetuals'.
 	Mark string `json:"markPrice"`
 	Rate string `json:"fundingRate"`
@@ -199,7 +201,7 @@ type bybitTicker struct {
 // the linear contracts, the USDT perpetuals.
 func (b Bybit) Tickers(ctx context.Context) ([]Ticker, error) {
 	var r struct {
-		List []bybitTicker `json:"list"`
+		List rowsOf[bybitTicker] `json:"list"`
 	}
 	if err := b.call(ctx, "/v5/market/tickers", url.Values{}, &r); err != nil {
 		return nil, fmt.Errorf("bybit tickers: %w", err)
@@ -219,7 +221,7 @@ func (b Bybit) tickers(list []bybitTicker) ([]Ticker, error) {
 			return nil, err
 		}
 		if t.QuoteVolume > 0 {
-			out = append(out, t)
+			out = append(out, t.between(x.High, x.Low))
 		}
 	}
 	return out, nil
@@ -231,7 +233,7 @@ func (b Bybit) Funding(ctx context.Context, symbol string) (Funding, error) {
 		return Funding{}, fmt.Errorf("bybit: %s is no perpetual", symbol)
 	}
 	var r struct {
-		List []bybitTicker `json:"list"`
+		List rowsOf[bybitTicker] `json:"list"`
 	}
 	if err := b.call(ctx, "/v5/market/tickers", url.Values{"symbol": {Code(symbol)}}, &r); err != nil {
 		return Funding{}, fmt.Errorf("bybit funding: %w", err)

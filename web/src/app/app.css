@@ -39,10 +39,12 @@
   white-space: nowrap;
 }
 
-.bar-btn:hover,
-.tf-btn:hover,
-.status-btn:hover {
-  background: var(--hover);
+@media (hover: hover) {
+  .bar-btn:hover,
+  .tf-btn:hover,
+  .status-btn:hover {
+    background: var(--hover);
+  }
 }
 
 .bar-btn .icon {
@@ -830,6 +832,18 @@ kbd {
   font: inherit;
   font-size: 12px;
   cursor: pointer;
+}
+
+.chip.search-place {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 6px;
+}
+
+.search-place .icon {
+  width: 12px;
+  height: 12px;
 }
 
 .chip:hover {

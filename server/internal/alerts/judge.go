@@ -13,7 +13,8 @@ import (
 type view struct {
 	bars   []provider.Bar
 	closed bool  // the newest bar is complete
-	due    int64 // when it will be, Unix ms
+	last   int   // the newest one that has its last prices, -1 for none
+	due    int64 // when the next one will have them, Unix ms
 	axis   axis
 	runs   map[string]*indicators.RunResult
 	errs   map[string]*Problem // of the runs that failed
@@ -280,10 +281,7 @@ func (r *runner) judge(v *view, now int64) []hit {
 	}
 
 	if r.a.Trigger == TriggerBarClose {
-		last := n - 1
-		if !v.closed {
-			last--
-		}
+		last := v.last
 		if last < 0 {
 			return nil
 		}
@@ -373,14 +371,14 @@ func (r *runner) trouble(v *view) *Problem {
 				return p
 			}
 			if s.Drawing != nil && s.Drawing.over(newest) {
-				return &Problem{Code: ErrDrawingEnded, Message: "the drawing ends before now"}
+				return &Problem{Code: ErrDrawingEnded, Message: "the drawing ends before now: extend it to the right or move its end", Zh: "画线在现在之前就结束了：请向右延长，或移动它的终点"}
 			}
 			res := v.runs[s.run]
 			if s.run == "" {
 				continue
 			}
 			if res == nil {
-				return &Problem{Code: ErrNoData, Message: "no bars"}
+				return &Problem{Code: ErrNoData, Message: "no bars", Zh: "没有 K 线"}
 			}
 			if s.Type == SrcPlot && findPlot(res, s.Operand) == nil || s.Type == SrcCondition && findCond(res, s.Operand) < 0 {
 				return &Problem{Code: ErrNoPlot, Message: fmt.Sprintf("the script has no %q any more", s.PlotTitle)}
@@ -418,20 +416,25 @@ func (r *runner) calls(v *view, now int64) []hit {
 	count := map[said]int{}
 	for i := range list {
 		c := &list[i]
-		if c.T < st.SaidT || c.CloseOnly && c.T == newest.T && !v.closed {
+		if c.T < st.SaidT {
 			continue
 		}
 		k := said{T: c.T, Key: fmt.Sprintf("line %d", c.Line)}
 		count[k]++
 		k.Key += fmt.Sprintf("|%d", count[k])
-		if known := slices.Contains(st.Said, k); !known {
-			st.Said = append(st.Said, k)
-		} else if !c.Always || c.T != newest.T || !again {
-			continue
-		}
 		at := lastAt(v.bars, c.T)
-		if first || at < 0 {
-			continue // made before the alert was
+		before := first && (at < n-1 || v.closed) || at >= 0 && r.early(v.bars[at])
+		if slices.Contains(st.Said, k) {
+			if !c.Always || at < n-1 || !again {
+				continue
+			}
+		} else if !before && at > v.last && (c.CloseOnly || at < n-1) {
+			continue // the bar may still change its mind
+		} else {
+			st.Said = append(st.Said, k)
+		}
+		if at < 0 || before {
+			continue // the bar was over when the alert began
 		}
 		h := hit{bar: v.bars[at], value: math.NaN(), level: math.NaN(), text: &c.Message}
 		r.addPlots(&h, v)
@@ -478,11 +481,11 @@ func (r *runner) orders(v *view) []hit {
 		same := fmt.Sprintf("%d|%s", f.T, key)
 		count[same]++
 		k := said{T: f.T, Key: fmt.Sprintf("%s|%d", key, count[same])}
-		if slices.Contains(st.Said, k) {
-			continue
+		at := lastAt(v.bars, f.T)
+		if slices.Contains(st.Said, k) || !first && v.last < n-2 && at > v.last {
+			continue // told already, or ordered at a close that may still change
 		}
 		st.Said = append(st.Said, k)
-		at := lastAt(v.bars, f.T)
 		if first || at < 0 {
 			continue
 		}

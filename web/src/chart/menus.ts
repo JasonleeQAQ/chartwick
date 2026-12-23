@@ -45,7 +45,7 @@ const scaleMenu = (x: MenuContext): Array<ContextEntry | 'separator'> => {
     ...(['left', 'right'] as const)
       .filter((side) => x.chart?.settings.get().scales.side !== side)
       .map((side) => cmd(`chart.scale.${side}`, a)),
-    ...(x.chart?.scales.hasSecond() ? (['left', 'right'] as const).map((side) => cmd('scale.merge', { ...a, side }, { label: `scale.merge.${side}` })) : []),
+    ...(x.chart?.scales.several() ? (['left', 'right'] as const).map((side) => cmd('scale.merge', { ...a, side }, { label: `scale.merge.${side}` })) : []),
   ];
 };
 

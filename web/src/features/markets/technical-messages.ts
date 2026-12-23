@@ -43,6 +43,7 @@ export default defineMessages({
     'mkt.col.volatW': 'Volat week',
     'mkt.col.volatM': 'Volat month',
     'mkt.col.volatY': 'Volat year',
+    'mkt.col.beta': 'Beta',
     'mkt.col.newHigh': 'New high',
     'mkt.col.newLow': 'New low',
 
@@ -79,6 +80,7 @@ export default defineMessages({
     'mkt.about.perfY': 'The change since the same date a year ago',
     'mkt.about.volatW': 'Mean true range of 5 days in percent of the close before',
     'mkt.about.volatM': 'Mean true range of 21 days in percent of the close before',
+    'mkt.about.beta': 'How far the stock moves with the S&P 500: the covariance of the daily returns of both, divided by the variance of the index’s, over one year up to the last finished day. Empty for stocks listed for less than a year.',
     'mkt.about.volatY': 'Standard deviation of the daily changes of a year, made annual',
     'mkt.about.newHigh': 'The high of the last day is the highest of so many trading days',
     'mkt.about.newLow': 'The low of the last day is the lowest of so many trading days',
@@ -201,6 +203,7 @@ export default defineMessages({
     'mkt.col.volatW': '周波动率',
     'mkt.col.volatM': '月波动率',
     'mkt.col.volatY': '年波动率',
+    'mkt.col.beta': '贝塔 (Beta)',
     'mkt.col.newHigh': '创新高',
     'mkt.col.newLow': '创新低',
 
@@ -237,6 +240,7 @@ export default defineMessages({
     'mkt.about.perfY': '和一年前同一日期相比的涨跌',
     'mkt.about.volatW': '5 天平均真实波幅，占前一天收盘价的百分比',
     'mkt.about.volatM': '21 天平均真实波幅，占前一天收盘价的百分比',
+    'mkt.about.beta': '股价随标普 500 波动的幅度：两者每日涨跌的协方差除以指数的方差，按到上一个完整交易日为止的一年计算。上市不满一年的留空。',
     'mkt.about.volatY': '一年里每日涨跌的标准差，折算成全年',
     'mkt.about.newHigh': '最后一天的最高价，是多少个交易日以来最高的',
     'mkt.about.newLow': '最后一天的最低价，是多少个交易日以来最低的',

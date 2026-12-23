@@ -13,10 +13,15 @@ import (
 	"time"
 )
 
-// spxMinutes are the S&P 500's minutes of the newest session, volumes in
-// shares: Naver's, or Tencent's, which has the same closes.
+// spxMinutes are the minutes of the S&P 500 or another index of New York's of
+// the newest session, volumes in shares: Naver's, or Tencent's, which has the
+// same closes.
 func (b Backup) spxMinutes(ctx context.Context, m backupMarket) ([]Bar, string, error) {
-	mins, err := b.naverMinutes(ctx, m)
+	var mins []Bar
+	var err error
+	if !otherVolume(m.id) {
+		mins, err = b.naverMinutes(ctx, m)
+	}
 	if err == nil && len(mins) > 0 {
 		mins = slices.Clone(mins)
 		for i := range mins {
@@ -85,7 +90,7 @@ func (b Backup) tencentUSMinutes(ctx context.Context, m backupMarket) ([]Bar, er
 	return bars, nil
 }
 
-// spxBars are the S&P 500's bars of ms (5 minutes to an hour): Sina's, which go
+// spxBars are the bars of the S&P 500 or another index of New York's of ms (5 minutes to an hour): Sina's, which go
 // back for months but end half an hour ago and more, with the newest session
 // from the minutes. Both count the same prices of the end of each minute.
 func (b Backup) spxBars(ctx context.Context, m backupMarket, minutes int) ([]Bar, error) {

@@ -17,7 +17,13 @@ func (s *Server) routesAuth() {
 	s.handlePublic("POST /api/login", s.handleLogin)
 	s.handle("POST /api/logout", s.handleLogout)
 	s.handle("POST /api/logout-all", s.handleLogoutAll)
+	s.handle("POST /api/logout-others", s.handleLogoutOthers)
 	s.handle("POST /api/password", s.handleChangePassword)
+	s.handle("GET /api/2fa", s.handleSecond)
+	s.handle("POST /api/2fa/start", s.handleSecondStart)
+	s.handle("POST /api/2fa/confirm", s.handleSecondConfirm)
+	s.handle("POST /api/2fa/recovery", s.handleSecondRecovery)
+	s.handle("POST /api/2fa/off", s.handleSecondOff)
 	s.handle("GET /api/sessions", s.handleListSessions)
 	s.handle("DELETE /api/sessions/{id}", s.handleEndSession)
 }
@@ -73,13 +79,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	var req struct {
 		Password string `json:"password"`
+		Code     string `json:"code"`
 	}
 	if !readJSON(w, r, 16*1024, &req, "invalid request body") {
 		return
 	}
 	ip := s.deps.Auth.ClientIP(r)
-	known := s.deps.Auth.IsKnownDevice(r)
-	token, err := s.deps.Auth.Login(ip, req.Password, known)
+	token, err := s.deps.Auth.Login(ip, req.Password, req.Code, s.deps.Auth.KnownDevice(r))
 	if err != nil {
 		switch {
 		case errors.Is(err, auth.ErrNotSetup):
@@ -88,6 +94,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusTooManyRequests, err.Error())
 		case errors.Is(err, auth.ErrBadCredential):
 			writeError(w, http.StatusUnauthorized, err.Error())
+		case secondError(w, r, err):
 		default:
 			log.Printf("login error: %v", err)
 			writeError(w, http.StatusInternalServerError, "login failed")
@@ -125,6 +132,28 @@ func (s *Server) handleLogoutAll(w http.ResponseWriter, r *http.Request) {
 	s.keepPush("", "")
 	s.deps.Auth.ClearSessionCookie(w)
 	writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})
+}
+
+// handleLogoutOthers leaves this device signed in, and what it has running.
+func (s *Server) handleLogoutOthers(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	ended, err := s.deps.Auth.EndOtherSessions(s.deps.Auth.SessionID(r))
+	if errors.Is(err, auth.ErrNoSession) {
+		writeError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	if err != nil {
+		log.Printf("logout-others error: %v", err)
+		writeError(w, http.StatusInternalServerError, "failed to end the sessions")
+		return
+	}
+	for hash, id := range ended {
+		s.endPush(id)
+		if s.deps.Hub != nil {
+			s.deps.Hub.CloseSession(hash)
+		}
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"ended": len(ended)})
 }
 
 func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {
@@ -170,12 +199,13 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		CurrentPassword string `json:"currentPassword"`
 		NewPassword     string `json:"newPassword"`
+		Code            string `json:"code"`
 	}
 	if !readJSON(w, r, 16*1024, &req, "invalid request body") {
 		return
 	}
 	session := s.deps.Auth.SessionID(r)
-	newToken, err := s.deps.Auth.ChangePassword(req.CurrentPassword, req.NewPassword)
+	newToken, err := s.deps.Auth.ChangePassword(session, req.CurrentPassword, req.NewPassword, req.Code)
 	if err != nil {
 		switch {
 		case errors.Is(err, auth.ErrRateLimited):
@@ -186,6 +216,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err.Error())
 		case errors.Is(err, auth.ErrNotSetup):
 			writeError(w, http.StatusConflict, err.Error())
+		case secondError(w, r, err):
 		default:
 			log.Printf("change-password error: %v", err)
 			writeError(w, http.StatusInternalServerError, "password change failed")

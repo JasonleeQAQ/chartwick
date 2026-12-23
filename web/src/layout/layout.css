@@ -65,10 +65,19 @@
   font-size: 12px;
 }
 
-/* The numbers of the symbol before would stand beside the name of the new one. They keep their place: nothing jumps. */
-.chart-root.stale .legend-values,
+/* The numbers of the symbol or the interval before would stand beside the name of the new one. They keep their place: nothing jumps. */
+.chart-root.late .legend-values,
 .chart-root.stale .paper-quick b {
   visibility: hidden;
+}
+
+/* Bars of the interval before, until those of the new one are there: the prices of the scale are right, so they stay. */
+.chart-root .tv-lightweight-charts td:nth-child(2) {
+  transition: opacity 0.1s;
+}
+
+.chart-root.late .tv-lightweight-charts td:nth-child(2) {
+  opacity: 0.35;
 }
 
 .chart-error-card {

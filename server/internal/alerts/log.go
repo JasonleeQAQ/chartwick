@@ -2,11 +2,13 @@ package alerts
 
 import (
 	"encoding/csv"
+	"fmt"
 	"io"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // LogEntry is one firing.
@@ -79,6 +81,8 @@ type LogQuery struct {
 	Webhook       string // pending, ok, failed
 }
 
+// match is without the text, whose words are looked for apart: they take
+// longer than all else.
 func (q LogQuery) match(e *LogEntry) bool {
 	switch {
 	case q.AlertID != "" && e.AlertID != q.AlertID,
@@ -90,35 +94,70 @@ func (q LogQuery) match(e *LogEntry) bool {
 		q.Webhook != "" && (e.Webhook == nil || e.Webhook.Status != q.Webhook):
 		return false
 	}
-	return containsText(q.Text, e.Name, e.Message, e.Symbol)
+	return true
 }
 
-// containsText is whether every word of text is in one of fields.
-func containsText(text string, fields ...string) bool {
-	for word := range strings.FieldsSeq(strings.ToLower(text)) {
-		if !slices.ContainsFunc(fields, func(f string) bool { return strings.Contains(strings.ToLower(f), word) }) {
+const (
+	maxSearch      = 200 // characters
+	maxSearchWords = 10
+)
+
+// CheckSearch refuses a text that is too long to look for.
+func CheckSearch(text string) error {
+	if utf8.RuneCountInString(text) > maxSearch || len(strings.Fields(text)) > maxSearchWords {
+		return fmt.Errorf("%w: search for at most %d words of %d characters together", ErrInvalidAlert, maxSearchWords, maxSearch)
+	}
+	return nil
+}
+
+// words are those of a text to look for.
+type words []string
+
+func wordsOf(text string) words {
+	all := strings.Fields(strings.ToLower(text))
+	return all[:min(len(all), maxSearchWords)]
+}
+
+// in is whether every word is in one of fields.
+func (w words) in(fields ...string) bool {
+	if len(w) == 0 {
+		return true
+	}
+	for i, f := range fields {
+		fields[i] = strings.ToLower(f)
+	}
+	for _, word := range w {
+		if !slices.ContainsFunc(fields, func(f string) bool { return strings.Contains(f, word) }) {
 			return false
 		}
 	}
 	return true
 }
 
+// picked are copies of the entries q picks. The text is looked for without the
+// lock: prices wait for that.
+func (m *Manager) picked(q LogQuery) []LogEntry {
+	m.mu.Lock()
+	out := make([]LogEntry, 0, len(m.log))
+	for i := range m.log {
+		if q.match(&m.log[i]) {
+			out = append(out, m.log[i])
+		}
+	}
+	m.mu.Unlock()
+	w := wordsOf(q.Text)
+	return slices.DeleteFunc(out, func(e LogEntry) bool { return !w.in(e.Name, e.Message, e.Symbol) })
+}
+
 // Search returns the entries q picks, the newest first, and how many there
 // are beyond its limit.
 func (m *Manager) Search(q LogQuery) (entries []LogEntry, total int) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	entries = []LogEntry{}
-	for i := range m.log {
-		if !q.match(&m.log[i]) {
-			continue
-		}
-		total++
-		if total > q.Offset && (q.Limit <= 0 || len(entries) < q.Limit) {
-			entries = append(entries, m.log[i])
-		}
+	all := m.picked(q)
+	entries = all[min(max(q.Offset, 0), len(all)):]
+	if q.Limit > 0 {
+		entries = entries[:min(len(entries), q.Limit)]
 	}
-	return entries, total
+	return slices.Clip(entries), len(all)
 }
 
 // Log returns the newest entries, all for limit 0.
@@ -130,12 +169,22 @@ func (m *Manager) Log(limit int) []LogEntry {
 // DeleteLog removes the entries with the given ids, or those q picks if ids is
 // nil, and returns how many.
 func (m *Manager) DeleteLog(ids []string, q LogQuery) (int, error) {
+	gone := map[string]bool{}
+	for _, id := range ids {
+		gone[id] = true
+	}
+	if ids == nil && q.Text != "" { // of those there are now
+		ids = []string{}
+		for _, e := range m.picked(q) {
+			gone[e.ID] = true
+		}
+	}
 	m.ioMu.Lock()
 	m.mu.Lock()
 	kept := make([]LogEntry, 0, len(m.log))
 	for i := range m.log {
 		e := &m.log[i]
-		if ids == nil && q.match(e) || ids != nil && slices.Contains(ids, e.ID) {
+		if ids == nil && q.match(e) || e.ID != "" && gone[e.ID] {
 			continue
 		}
 		kept = append(kept, *e)

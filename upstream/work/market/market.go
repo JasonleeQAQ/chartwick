@@ -4,7 +4,6 @@ package market
 import (
 	"context"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -61,7 +60,7 @@ func get(ctx context.Context, c *http.Client, u string) ([]byte, error) {
 		return nil, err
 	}
 	defer res.Body.Close()
-	body, err := io.ReadAll(res.Body)
+	body, err := readAnswer(res.Body, u)
 	if err != nil {
 		return nil, err
 	}

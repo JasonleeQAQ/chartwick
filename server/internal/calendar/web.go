@@ -180,7 +180,7 @@ func parseWeek(body []byte) ([]Event, error) {
 	return out, nil
 }
 
-func (w *Web) Dividends(ctx context.Context, from string) ([]Dividend, error) {
+func (w *Web) Dividends(ctx context.Context, from string, part func([]Dividend)) ([]Dividend, error) {
 	var out []Dividend
 	for page := 1; page <= mostPages; page++ {
 		q := url.Values{
@@ -200,6 +200,7 @@ func (w *Web) Dividends(ctx context.Context, from string) ([]Dividend, error) {
 		if page >= pages {
 			return out, nil
 		}
+		part(out)
 	}
 	return nil, fmt.Errorf("%s: more than %d pages of dividends", w.dividends.Name(), mostPages)
 }

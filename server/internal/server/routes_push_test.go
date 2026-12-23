@@ -108,6 +108,10 @@ func TestPushFollowsTheSessions(t *testing.T) {
 	b.must(t, 200, "PUT", "/api/push", subscription(t, "b", false))
 	a.must(t, 200, "POST", "/api/password", `{"currentPassword":"`+password+`","newPassword":"`+password+`4"}`)
 	left(a, "Desk")
+	b.must(t, 200, "POST", "/api/login", `{"password":"`+password+`4"}`)
+	b.must(t, 200, "PUT", "/api/push", subscription(t, "b", false))
+	a.must(t, 200, "POST", "/api/logout-others", "")
+	left(a, "Desk")
 	id := a.devices(t).Devices[0].ID
 	a.must(t, 200, "DELETE", "/api/push/"+id, "")
 	a.must(t, 404, "DELETE", "/api/push/"+id, "")

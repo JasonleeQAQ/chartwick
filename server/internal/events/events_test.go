@@ -3,6 +3,7 @@ package events
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +13,8 @@ import (
 	"time"
 
 	"candle/market"
+
+	"chartwick/internal/fetch"
 )
 
 func site(t *testing.T, refuse *atomic.Bool) (*Web, *atomic.Int32) {
@@ -177,6 +180,11 @@ func TestPartIsAskedForAgainSooner(t *testing.T) {
 	s.Get(context.Background(), "US:A")
 	if u := s.m["US:A"].Until; u != now.Add(partAge).Unix() {
 		t.Errorf("until %d", u)
+	}
+	s, _ = NewStore(fixed{nil, fmt.Errorf("x: %w", fetch.ErrBusy)}, t.TempDir(), func() time.Time { return now })
+	s.Get(context.Background(), "US:A")
+	if u := s.m["US:A"].Until; u != now.Add(time.Minute).Unix() {
+		t.Errorf("one that was not asked: until %d", u)
 	}
 }
 

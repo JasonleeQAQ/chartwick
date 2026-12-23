@@ -1,0 +1,37 @@
+# Chartwick on your own machine, built from this clone:
+#
+#   docker compose up -d --build
+#   docker compose exec chartwick cat /data/setup-code    # the page asks for it once
+#
+# Then open http://127.0.0.1:8787. Settings can stand in a file .env beside this one.
+# To reach it from elsewhere, see docs/DOCKER.md: it needs HTTPS.
+name: chartwick
+
+services:
+  chartwick:
+    image: chartwick:local
+    build: .
+    ports:
+      - "127.0.0.1:${CHARTWICK_PORT:-8787}:8787"
+    environment:
+      # false: signing in over plain HTTP, right only as long as the port is open on 127.0.0.1 alone
+      CHARTWICK_SECURE_COOKIES: ${CHARTWICK_SECURE_COOKIES:-false}
+      # Behind HTTPS: https://chart.example.com
+      CHARTWICK_PUBLIC_ORIGIN: ${CHARTWICK_PUBLIC_ORIGIN:-}
+      CHARTWICK_LOGOS: ${CHARTWICK_LOGOS:-true}
+      # An address of yours, told to www.sec.gov only: turns on revenue by segment
+      CHARTWICK_SEC_CONTACT: ${CHARTWICK_SEC_CONTACT:-}
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 768m
+    restart: unless-stopped
+
+volumes:
+  data:

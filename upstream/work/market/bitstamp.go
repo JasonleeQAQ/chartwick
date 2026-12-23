@@ -211,13 +211,15 @@ func (b Bitstamp) Tickers(ctx context.Context) ([]Ticker, error) {
 }
 
 func parseBitstampTickers(body []byte, kind string) ([]Ticker, error) {
-	var rows []struct {
+	var rows rowsOf[struct {
 		Pair   string `json:"pair"`
 		Open   string `json:"open_24"`
 		Last   string `json:"last"`
 		Volume string `json:"volume"`
+		High   string `json:"high"`
+		Low    string `json:"low"`
 		Type   string `json:"market_type"`
-	}
+	}]
 	if err := json.Unmarshal(body, &rows); err != nil {
 		return nil, fmt.Errorf("bitstamp tickers: %w", err)
 	}
@@ -232,7 +234,7 @@ func parseBitstampTickers(body []byte, kind string) ([]Ticker, error) {
 			continue // a market not yet traded has no open
 		}
 		t.QuoteVolume *= t.Last // Bitstamp tells the volume in the base asset
-		out = append(out, t)
+		out = append(out, t.between(r.High, r.Low))
 	}
 	return out, nil
 }

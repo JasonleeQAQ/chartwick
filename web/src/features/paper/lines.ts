@@ -8,6 +8,7 @@ import { lineStyle } from '../../chart/theme';
 import type { AnySeries } from '../../chart/types/registry';
 import { commands } from '../../core/commands';
 import { Disposer } from '../../core/events';
+import { perFrame } from '../../core/scheduler';
 import { t } from '../../core/i18n';
 import { session } from '../../drawing/session';
 import { h, isPhone, setText } from '../../ui/dom';
@@ -15,6 +16,7 @@ import { icon } from '../../ui/icons';
 import { attempt } from './actions';
 import { formatQty, pnlText, tone, typeText } from './format';
 import { ALIGN, GREEN, labelPlaces, lineItems, RED, type LineItem, type PaperLineData } from './items';
+import { followRate, ownText, rateOf, symbolsOn, toMarket } from './market';
 import { exitKind, levelsOf, orderPrice, pnl, shiftOrder, sideOf, withExit } from './math';
 import { options } from './options';
 import { paper } from './service';
@@ -36,6 +38,8 @@ interface Line {
   el: HTMLElement;
   text: HTMLElement;
   value: HTMLElement;
+  /** In the money of the market, as all prices here; the chart may show another */
+  price: number;
   y: number | null;
 }
 
@@ -85,10 +89,12 @@ export class PaperLinesPlugin implements ChartPlugin {
       c.panes.attachPrimitive(MAIN, prim),
       paper.events.on('changed', draw),
       paper.events.on('prices', values),
+      followRate(c, () => this.rated()),
       c.events.on('bars', (x) => x.reason === 'live' && values()),
       ...(['symbol', 'type', 'settings', 'theme', 'info'] as const).map((k) => c.events.on(k, draw)),
       c.events.on('panes', () => this.place()),
       options.onUnit(values),
+      options.onFlag('hide', draw),
       options.onFlag('spread', () => this.place()),
       c.addHitTester({
         order: HIT.line - 1,
@@ -121,6 +127,7 @@ export class PaperLinesPlugin implements ChartPlugin {
         },
         { order: HIT.line - 1 },
       ),
+      () => this.rated.cancel(),
       () => this.clear(),
       () => this.layer.remove(),
     );
@@ -166,16 +173,35 @@ export class PaperLinesPlugin implements ChartPlugin {
     this.series = this.c.mainSeries();
     const a = this.account();
     const { orders, positions } = this.c.settings.get().trading;
-    if (a) this.lines = lineItems(a, this.c.symbol, { orders, positions }).map((item) => this.make(item));
+    if (a && !options.flag('hide')) this.lines = symbolsOn(this.c).flatMap((symbol) => lineItems(a, symbol, { orders, positions })).map((item) => this.make(item));
     this.values();
     this.place();
     this.repaint?.();
   }
 
+  /** Where a price of a market is on the chart, which may show it in another currency. */
+  private onChart(symbol: string, price: number): number | null {
+    const rate = rateOf(this.c, symbol);
+    return rate && price * rate;
+  }
+
+  private put(l: Line, price: number): void {
+    l.price = price;
+    const at = this.onChart(l.item.symbol, price);
+    // Nothing to stand at while a rate is not known.
+    l.line.applyOptions({ price: at ?? 0, lineVisible: at !== null, axisLabelVisible: at !== null });
+  }
+
+  private readonly rated = perFrame(() => {
+    for (const l of this.lines) this.put(l, l.price);
+    this.values();
+    this.place();
+  });
+
   private make(item: LineItem): Line {
     const line = this.c.mainSeries().createPriceLine({
       id: `paper:${item.key}`,
-      price: item.price,
+      price: this.onChart(item.symbol, item.price) ?? 0,
       color: item.color,
       lineWidth: 1,
       lineStyle: lineStyle(item.kind === 'position' ? 'solid' : item.kind === 'level' ? 'dotted' : 'dashed'),
@@ -186,7 +212,7 @@ export class PaperLinesPlugin implements ChartPlugin {
     const value = h('span', { class: 'paper-line-value' });
     const el = h('div', { class: `paper-line ${item.kind}`, style: { '--line': item.color }, data: { line: item.key } }, text, value, this.buttons(item));
     this.layer.append(el);
-    return { item, line, el, text, value, y: null };
+    return { item, line, el, text, value, price: item.price, y: null };
   }
 
   private buttons(item: LineItem): HTMLElement | null {
@@ -242,8 +268,18 @@ export class PaperLinesPlugin implements ChartPlugin {
 
   private begin(item: LineItem, y: number, pull: boolean, kind?: 'tp' | 'sl'): void {
     // A label may stand off its line to leave room for others: the line moves as far as the pointer.
-    const off = pull ? 0 : (this.c.panes.priceToY(MAIN, item.price) ?? y) - y;
+    const off = pull ? 0 : (this.yOf(item, item.price) ?? y) - y;
     this.drag = { item, pull, kind, price: item.price, y, off, moved: false, shift: false };
+  }
+
+  private onTick(item: LineItem, price: number): number {
+    const at = this.onChart(item.symbol, price);
+    return (at === null ? null : toMarket(this.c, item.symbol, at)) ?? price;
+  }
+
+  private yOf(item: LineItem, price: number): number | null {
+    const at = this.onChart(item.symbol, price);
+    return at === null ? null : this.c.panes.priceToY(MAIN, at);
   }
 
   private side(item: LineItem): 'buy' | 'sell' {
@@ -255,7 +291,8 @@ export class PaperLinesPlugin implements ChartPlugin {
     if (!d || (!d.moved && Math.abs(y - d.y) < 4)) return;
     d.moved = true;
     d.shift = shift;
-    d.price = this.c.roundToTick(this.c.panes.yToPrice(MAIN, y + d.off) ?? d.price);
+    const at = this.c.panes.yToPrice(MAIN, y + d.off);
+    d.price = (at === null ? null : toMarket(this.c, d.item.symbol, at)) ?? d.price;
     if (d.pull) {
       const a = this.account();
       const ref = d.item.kind === 'position' ? ((a && paper.price(a, d.item.symbol)) ?? d.item.price) : d.item.price;
@@ -271,11 +308,10 @@ export class PaperLinesPlugin implements ChartPlugin {
       for (const l of this.lines) {
         const same = l.item.order && l.item.order.id === d.item.order?.id;
         const with_ = same && shift && d.item.kind === 'order' && l.item.key !== d.item.key;
-        const price = l.item.key === d.item.key ? d.price : with_ ? this.c.roundToTick(l.item.price + by) : l.item.price;
-        l.line.applyOptions({ price });
+        this.put(l, l.item.key === d.item.key ? d.price : with_ ? this.onTick(l.item, l.item.price + by) : l.item.price);
       }
     }
-    this.ghost?.line.applyOptions({ price: d.price });
+    if (this.ghost) this.put(this.ghost, d.price);
     this.values();
     this.place();
   }
@@ -325,7 +361,7 @@ export class PaperLinesPlugin implements ChartPlugin {
       const levels = (o.levels ?? []).map((l, i): Level => (i === item.level ? { ...l, [item.field as 'tp' | 'sl']: price } : l));
       return paper.modify(a, o.id, { levels });
     }
-    if (d.shift && !o.role) return paper.modify(a, o.id, shiftOrder(o, price - item.price, this.c.tick()));
+    if (d.shift && !o.role) return paper.modify(a, o.id, shiftOrder(o, price - item.price, a.facts[item.symbol]?.tick ?? this.c.tick()));
     return paper.modify(a, o.id, { [item.field as 'limit' | 'stop']: price });
   }
 
@@ -345,7 +381,7 @@ export class PaperLinesPlugin implements ChartPlugin {
     let best = p.touch ? 14 : 5;
     let hit: Line | null = null;
     for (const l of this.lines) {
-      const y = l.item.key === 'new' ? null : this.c.panes.priceToY(MAIN, l.item.price);
+      const y = l.item.key === 'new' ? null : this.yOf(l.item, l.item.price);
       const d = y === null ? Infinity : Math.abs(y - p.paneY);
       if (d <= best) [best, hit] = [d, l];
     }
@@ -356,32 +392,33 @@ export class PaperLinesPlugin implements ChartPlugin {
   private values(): void {
     const a = this.account();
     if (!a) return;
-    const f = a.facts[this.c.symbol];
-    const p = a.positions[this.c.symbol];
-    const last = paper.price(a, this.c.symbol);
     for (const l of this.lines) {
-      const { item } = l;
+      const { item, price } = l;
       const o = item.order;
+      const f = a.facts[item.symbol];
+      const p = a.positions[item.symbol];
+      const last = paper.price(a, item.symbol);
+      // Beside a line on a chart in another currency stands what it really is at.
+      const own = item.symbol === this.c.symbol ? '' : ` · ${ownText(a, item.symbol, price)}`;
       if (item.kind === 'position' && p) {
-        setText(l.text, `${t(p.qty > 0 ? 'paper.long' : 'paper.short')} ${formatQty(p.qty)}`);
+        setText(l.text, `${t(p.qty > 0 ? 'paper.long' : 'paper.short')} ${formatQty(p.qty)}${own}`);
         setText(l.value, last ? pnlText(a, f, p.qty, p.avg, last) : '');
         l.value.className = `paper-line-value ${f && last ? tone(pnl(f, p.qty, p.avg, last)) : ''}`;
         continue;
       }
-      const price = l.line.options().price;
       const exit = item.kind === 'level' ? (item.field as 'tp' | 'sl') : o?.role;
       if (exit) {
         const entry = item.kind === 'level' && o ? (orderPrice(o) ?? last ?? 0) : (p?.avg ?? 0);
         const size = item.kind === 'level' ? ((o ? o.qty : Math.abs(p?.qty ?? 0)) * (item.key === 'new' ? 100 : (o?.levels?.[item.level ?? 0]?.percent ?? 100))) / 100 : (o?.qty ?? 0);
         const from = item.key === 'new' && !o ? (p?.avg ?? 0) : entry;
         const signed = size * (item.kind === 'level' ? (this.side(item) === 'buy' ? 1 : -1) : Math.sign(p?.qty ?? 1));
-        setText(l.text, `${o && item.kind === 'order' ? typeText(o) : t(`paper.${exit}Short`)} ${formatQty(size)}`);
+        setText(l.text, `${o && item.kind === 'order' ? typeText(o) : t(`paper.${exit}Short`)} ${formatQty(size)}${own}`);
         setText(l.value, from ? pnlText(a, f, signed, from, price) : '');
         l.value.className = `paper-line-value ${f && from ? tone(pnl(f, signed, from, price)) : ''}`;
       } else if (o) {
         const limitPart = item.key.endsWith(':limit');
-        setText(l.text, limitPart ? t('paper.type.limit') : `${t(`paper.${o.side}`)} ${typeText(o).toLowerCase()} ${formatQty(o.qty)}`);
-        setText(l.value, this.drag?.moved ? this.c.formatPrice(price) : '');
+        setText(l.text, (limitPart ? t('paper.type.limit') : `${t(`paper.${o.side}`)} ${typeText(o).toLowerCase()} ${formatQty(o.qty)}`) + own);
+        setText(l.value, this.drag?.moved && !own ? this.c.formatPrice(price) : '');
       }
     }
   }
@@ -392,7 +429,7 @@ export class PaperLinesPlugin implements ChartPlugin {
     const pane = this.c.panes.rects()[0];
     if (!pane) return;
     const spread = options.flag('spread');
-    const list = this.lines.map((l) => ({ l, y: this.c.panes.priceToY(MAIN, l.line.options().price) })).sort((a, b) => (a.y ?? 0) - (b.y ?? 0));
+    const list = this.lines.map((l) => ({ l, y: this.yOf(l.item, l.price) })).sort((a, b) => (a.y ?? 0) - (b.y ?? 0));
     const at = labelPlaces(list.map((x) => x.y), pane.height, HEIGHT, spread ? 2 : null);
     list.forEach(({ l }, i) => {
       const y = at[i];

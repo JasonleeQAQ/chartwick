@@ -19,6 +19,8 @@ type Row struct {
 	Sector   string `json:"sector,omitempty"`
 	Industry string `json:"industry,omitempty"`
 	Index    string `json:"index,omitempty"`
+	NDX      bool   `json:"ndx,omitempty"`     // in the Nasdaq-100
+	Country  string `json:"country,omitempty"` // of the headquarters, ISO 3166
 
 	Price     *float64 `json:"price,omitempty"`
 	Pct       *float64 `json:"pct,omitempty"` // of the regular session, percent
@@ -44,19 +46,41 @@ type Row struct {
 	FromHigh  *float64 `json:"fromHigh,omitempty"` // percent, 0 at the year's high
 	FromLow   *float64 `json:"fromLow,omitempty"`
 	At        int64    `json:"at,omitempty"` // the last trade, Unix seconds
+	// Quote is what a pair of coins is priced in: the end of its code.
+	Quote string `json:"quote,omitempty"`
+	// Ext is there when a column of the hours outside the regular ones is asked for.
+	Ext *Ext `json:"ext,omitempty"`
 	*CoinNumbers
+	*PoolNumbers
+	*AbroadNumbers
 
 	// Tech has the columns of daily bars that were asked for.
 	Tech map[string]float64 `json:"tech,omitempty"`
 
+	// Fund has the columns of the company's reports that were asked for, Ends
+	// the ends of their periods: "q", "y" and "t". FundWhy says why one is
+	// missing: "reading", "none", "old" or, of amounts, "currency".
+	Fund    map[string]float64 `json:"fund,omitempty"`
+	Ends    map[string]string  `json:"ends,omitempty"`
+	FundWhy string             `json:"fundWhy,omitempty"`
+	Ex      string             `json:"ex,omitempty"` // the next ex-date that is announced
+
 	cik     int
 	figures *stats.Figures
+	lines   map[string][]float64 // by column, the newest value last
+	sheet   *sheet
+	today   int32
+	paid    float64 // the dividends of a year, if pays
+	pays    bool
 }
 
 // code is what the row is looked for and sorted by.
 func (r *Row) code() string {
 	if r.CoinNumbers != nil {
 		return r.Code
+	}
+	if r.AbroadNumbers != nil {
+		return abroadCodeOf(r.Symbol)
 	}
 	return codeOf(r.Symbol)
 }
@@ -75,10 +99,11 @@ var numbers = map[string]func(*Row) *float64{
 var words = map[string]func(*Row) string{
 	"symbol": (*Row).code, "name": func(r *Row) string { return r.Name },
 	"sector": func(r *Row) string { return r.Sector }, "industry": func(r *Row) string { return r.Industry },
+	"country": func(r *Row) string { return r.Country },
 }
 
 // IsNumber is whether id is a column of numbers, IsColumn whether it is any.
-func IsNumber(id string) bool { return numbers[id] != nil }
+func IsNumber(id string) bool { return numbers[id] != nil || IsLine(id) }
 func IsColumn(id string) bool { return IsNumber(id) || words[id] != nil }
 
 // Between is a condition on a column of numbers, both ends in it. A stock
@@ -93,11 +118,17 @@ type Query struct {
 	Text    string // a code's beginning or a part of a name
 	Sectors []string
 	Index   []string
-	Where   []Between
-	Only    []string // symbols, nil for all
+	// Industries, Venues and Countries are of stocks, nil for all.
+	Industries, Venues, Countries []string
+	Where                         []Between
+	Compare                       []Compare
+	Only                          []string // symbols, nil for all
 	// OneClass leaves one class of shares of each company, the one traded most.
 	OneClass bool
-	// Cols are the columns of daily bars that the rows are to have.
+	// ByIndustry is for Lists: their groups are the industries, not the sectors.
+	ByIndustry bool
+	// Cols are the columns of daily bars and of the companies' reports that the
+	// rows are to have.
 	Cols []string
 
 	Sort          string // a column, "" for market value
@@ -118,6 +149,10 @@ type Reply struct {
 	Unknown int `json:"unknown,omitempty"`
 	// Technical is there when a column of daily bars is asked for.
 	Technical *Technical `json:"technical,omitempty"`
+	// Fundamentals is there when one of the companies' reports is.
+	Fundamentals *Fundamentals `json:"fundamentals,omitempty"`
+	// Extended is there when a column of the hours outside the regular ones is.
+	Extended *Extended `json:"extended,omitempty"`
 	// AsOf is when the prices were read, the oldest of them; Unix seconds.
 	AsOf       int64 `json:"asOf"`
 	EarningsAt int64 `json:"earningsAt,omitempty"`
@@ -128,6 +163,12 @@ type Reply struct {
 	FilingsNext int64    `json:"filingsNext,omitempty"`
 	CountsNext  int64    `json:"countsNext,omitempty"`
 	Sources     []string `json:"sources"`
+	// Without are the exchanges whose pairs are missing, or some of them.
+	Without []string `json:"without,omitempty"`
+	// Market, Currency and Hours are of the tables of other countries.
+	Market   string `json:"market,omitempty"`
+	Currency string `json:"currency,omitempty"`
+	Hours    *Hours `json:"hours,omitempty"`
 }
 
 const (
@@ -188,7 +229,7 @@ func (s *Store) row(q Quote) Row {
 	}
 	yearLow, yearHigh := yearRange(q)
 	r := Row{
-		Symbol: q.Symbol, Name: cmp.Or(l.Name, codeOf(q.Symbol)), Venue: l.Venue, Sector: c.Sector, Industry: c.Industry, Index: c.Index, cik: c.CIK,
+		Symbol: q.Symbol, Name: cmp.Or(l.Name, codeOf(q.Symbol)), Venue: l.Venue, Sector: c.Sector, Industry: c.Industry, Index: c.Index, NDX: c.NDX, Country: c.Country, cik: c.CIK,
 		Price: num(q.Price), Pct: percent(q.Price, q.Prev), Gap: percent(q.Open, q.Prev), Open: num(q.Open), High: num(q.High), Low: num(q.Low),
 		Volume: num(q.Volume), AvgVolume: num(q.AvgVolume), Turnover: num(q.Turnover),
 		YearHigh: num(yearHigh), YearLow: num(yearLow), FromHigh: percent(q.Price, yearHigh), FromLow: percent(q.Price, yearLow), At: q.At / 1000,
@@ -254,8 +295,9 @@ func (s *Store) first(ctx context.Context) {
 // Stocks answers q from the table, and has it read again when it is old. It
 // waits only while there is nothing to show.
 func (s *Store) Stocks(ctx context.Context, q Query) Reply {
-	s.look()
+	s.lookFor(q.Extended())
 	s.wantDays()
+	s.wantSheets()
 	s.mu.Lock()
 	if len(s.kept.Quotes) == 0 && s.busy {
 		s.first(ctx)
@@ -271,6 +313,12 @@ func (s *Store) Stocks(ctx context.Context, q Query) Reply {
 		out.Sources = append(out.Sources, "SEC")
 	}
 	now := s.now()
+	if q.Extended() {
+		out.Extended = s.extended(now)
+		for i := range rows {
+			rows[i].Ext = s.kept.Quotes[rows[i].Symbol].ext(now)
+		}
+	}
 	for _, what := range []string{quotesDown, listDown} {
 		if s.down(what, now) {
 			out.State, out.Next = "unavailable", max(out.Next, s.outage(what).Until/1000)
@@ -290,14 +338,28 @@ func (s *Store) Stocks(ctx context.Context, q Query) Reply {
 	if q.technical() && s.days != nil {
 		var day int32
 		var live bool
+		var left int
 		if q.judges() {
-			day, live = s.addFigures(rows)
+			day, live, left = s.addFigures(ctx, rows, q.lines())
 		}
-		out.Technical = s.technicalOf(rows).of(day, live)
+		out.Technical = s.technicalOf(rows).of(day, live, left, now)
+	}
+	if q.fundamental() && s.papers != nil {
+		if q.judgesBy() {
+			s.addSheets(rows)
+		}
+		out.Fundamentals = s.fundamentalsOf(rows)
 	}
 	out = q.answer(out, rows)
+	if out.Fundamentals != nil {
+		s.addSheets(out.Rows)
+		q.fundamentals(out.Rows, now)
+	}
 	if out.Technical != nil {
-		out.Technical.of(s.addFigures(out.Rows))
+		if !q.judges() { // else they have them
+			day, live, left := s.addFigures(ctx, out.Rows, q.lines())
+			out.Technical.of(day, live, left, now)
+		}
 		q.columns(out.Rows)
 	}
 	return out
@@ -321,16 +383,27 @@ func (q Query) choose(rows []Row) (_ []Row, unknown int) {
 	}
 	text := strings.ToUpper(strings.TrimSpace(q.Text))
 	code := strings.ReplaceAll(text, ".", "-")
+	pair := strings.ReplaceAll(text, "/", "") // "BTC/USDT", as its code is shown
 	rows = slices.DeleteFunc(rows, func(r Row) bool {
 		if q.Only != nil && !only[r.Symbol] ||
 			len(q.Sectors) > 0 && !slices.Contains(q.Sectors, cmp.Or(r.Sector, "other")) ||
-			len(q.Index) > 0 && !slices.Contains(q.Index, r.Index) ||
-			text != "" && !strings.HasPrefix(r.code(), code) && !strings.Contains(strings.ToUpper(r.Name), text) {
+			len(q.Index) > 0 && !slices.Contains(q.Index, r.Index) && !(r.NDX && slices.Contains(q.Index, "ndx")) ||
+			len(q.Countries) > 0 && !slices.Contains(q.Countries, cmp.Or(r.Country, "other")) ||
+			len(q.Industries) > 0 && !slices.Contains(q.Industries, cmp.Or(r.Industry, "other")) ||
+			len(q.Venues) > 0 && !slices.Contains(q.Venues, r.Venue) ||
+			text != "" && !strings.HasPrefix(strings.ToUpper(r.code()), code) && !(r.Quote != "" && strings.HasPrefix(r.code(), pair)) && !strings.Contains(strings.ToUpper(r.Name), text) && !r.abroadIs(text) {
 			return true
 		}
 		missing := false
 		for _, w := range q.Where {
 			in, known := w.meets(&r)
+			if known && !in {
+				return true
+			}
+			missing = missing || !known
+		}
+		for _, c := range q.Compare {
+			in, known := c.meets(&r)
 			if known && !in {
 				return true
 			}
@@ -343,6 +416,7 @@ func (q Query) choose(rows []Row) (_ []Row, unknown int) {
 		rows = oneClass(rows)
 	}
 	by := cmp.Or(q.Sort, "cap")
+	of := numberOf(by)
 	slices.SortStableFunc(rows, func(a, b Row) int {
 		if word := words[by]; word != nil {
 			x, y := word(&a), word(&b)
@@ -351,7 +425,7 @@ func (q Query) choose(rows []Row) (_ []Row, unknown int) {
 			}
 			return cmp.Or(turned(strings.Compare(strings.ToUpper(x), strings.ToUpper(y)), !q.Up), strings.Compare(a.Symbol, b.Symbol))
 		}
-		x, y := numbers[by](&a), numbers[by](&b)
+		x, y := of(&a), of(&b)
 		if x == nil || y == nil {
 			return cmp.Compare(b2i(x == nil), b2i(y == nil))
 		}

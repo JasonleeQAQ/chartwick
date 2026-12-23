@@ -8,6 +8,8 @@ import { writeText } from '../../ui/clipboard';
 import { saveFile } from '../../ui/download';
 import { toast } from '../../ui/toast';
 import { toCsv, toTabs } from '../paper/csv';
+import { indicatorOf, placeOfEvent } from '../economy/calendar';
+import '../economy/messages';
 import { aboutText, countryName, figureName, reminderOf, valueText } from './figures';
 import type { EconomicEvent, Topic } from './api';
 import { nowSec, type Sheet } from './parts';
@@ -114,9 +116,19 @@ const eventText = (e: EconomicEvent): string =>
 
 const eventMenu: MenuProvider = (x) => {
   const e = x.data as EconomicEvent;
+  const place = placeOfEvent(e.country);
+  const indicator = indicatorOf(e);
   return [
     { id: 'open', order: 10, items: [cmd('calendar.details', { id: e.id }), cmd('calendar.onChart', { at: e.at })] },
     { id: 'alert', order: 30, items: [remindMenu(reminderOf(e))] },
+    {
+      id: 'place',
+      order: 40,
+      items: [
+        place !== '' && cmd('economy.country', place, { label: 'ec.country', vars: { name: countryName(e.country) } }),
+        place !== '' && indicator !== undefined && cmd('economy.open', { view: 'table', id: indicator, add: place }, { label: 'ec.nearest', vars: { name: t(`ec.short.${indicator}`) } }),
+      ],
+    },
     { id: 'edit', order: 50, items: [cmd('calendar.copy', { text: eventText(e) })] },
     {
       id: 'look',

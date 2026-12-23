@@ -34,7 +34,7 @@ export function titleOf(show: readonly TitlePart[], c: { symbol: string; price: 
 
 /** The change is the one since the close of the day before. */
 function factsOf(c: ChartController): Parameters<typeof titleOf>[1] {
-  const { last } = c.data;
+  const last = c.stale ? undefined : c.data.last;
   const before = previousClose(c.data.sourceBars(), c.tf, clockOf(c.info));
   return {
     symbol: c.symbol,

@@ -106,7 +106,7 @@ export const checks = {
   'watchlist.favorite': plain(() => window.__chartwick.store.get().prefs['watch.favorites'] ?? [], { after: (page, item) => (item.checked === 'true' ? undefined : page.evaluate(() => window.__chartwick.store.update((s) => { s.prefs['watch.favorites'] = []; }))) }),
   'watchlist.openDialog': dialog('.wl-dialog'),
   'markets.list': { after: async (page) => { await page.waitForSelector('.wt-row'); await run(page, 'markets.close'); await page.waitForSelector('.wt', { state: 'detached' }); } },
-  'watchlist.switch': plain(() => window.__chartwick.store.get().activeWatchlist, { radio: true, after: (page) => page.evaluate(() => window.restoreLists()) }),
+  'watchlist.switch': plain(() => { const s = window.__chartwick.store.get(); return s.prefs['watch.flagList'] ?? s.activeWatchlist; }, { radio: true, after: (page) => page.evaluate(() => window.restoreLists()) }),
   'watchlist.new': { ...named('Another list', lists), after: (page) => page.evaluate(() => window.restoreLists()) },
   'watchlist.rename': { ...named('New name', lists), after: (page) => page.evaluate(() => window.restoreLists()) },
   'watchlist.copy': { ...named('A copy', lists), after: (page) => page.evaluate(() => window.restoreLists()) },
@@ -281,9 +281,10 @@ export const serverHelpers = (page) =>
     window.home = workspace.id;
     const s = store.get();
     const second = { id: 'wl-second', name: 'Second list', sections: [{ name: 'ONE', symbols: [] }] };
-    const kept = JSON.stringify([...s.watchlists, second]);
+    // A page before may have left it: the server refuses the same id twice.
+    const kept = JSON.stringify([...s.watchlists.filter((w) => w.id !== second.id), second]);
     const first = s.activeWatchlist;
-    window.restoreLists = () => store.update((x) => { x.watchlists = JSON.parse(kept); x.activeWatchlist = first; });
+    window.restoreLists = () => store.update((x) => { x.watchlists = JSON.parse(kept); x.activeWatchlist = first; delete x.prefs['watch.flagList']; });
     window.restoreLists();
     const json = (path, method, body) => fetch(path, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) }).then((r) => r.json());
     window.makeAlert = (level = 6300, symbol = 'TVC:SPX') => json('/api/alerts', 'POST', { symbol, kind: 'price', condition: 'crossing', level, frequency: 'once', note: 'made by the test', expiresAt: 0, enabled: true });

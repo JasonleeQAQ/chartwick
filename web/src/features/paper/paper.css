@@ -308,7 +308,7 @@
 }
 
 .paper-row-field select {
-  max-width: 124px;
+  max-width: 9.8em;
 }
 
 .paper-qty-note {
@@ -360,6 +360,12 @@
   gap: 4px;
   color: var(--accent-text);
   font-size: 12px;
+}
+
+@media (pointer: coarse) {
+  .paper-exits .link-btn {
+    min-height: 32px;
+  }
 }
 
 .btn.paper-submit {

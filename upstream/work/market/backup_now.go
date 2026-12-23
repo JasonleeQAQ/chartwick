@@ -276,16 +276,24 @@ func (b Backup) naverSession(ctx context.Context, m backupMarket) (sessionQuote,
 	if err := json.Unmarshal(body, &r); err != nil {
 		return sessionQuote{}, fmt.Errorf("naver %s: %w", m.code, err)
 	}
-	t, ok := r.ticker(m.id)
+	q, ok := r.session(m)
 	if !ok {
 		return sessionQuote{}, fmt.Errorf("naver %s: no price", m.code)
+	}
+	return q, nil
+}
+
+func (r naverIndex) session(m backupMarket) (sessionQuote, bool) {
+	t, ok := r.ticker(m.id)
+	if !ok {
+		return sessionQuote{}, false
 	}
 	// Its daily list counts the volume in thousands, this in shares.
 	q := sessionQuote{Ticker: t, o: r.Open.f(), h: r.High.f(), l: r.Low.f(), v: math.Floor(r.Volume.f() / 1000), source: "Naver"}
 	if at, err := time.Parse(time.RFC3339, r.LocalTradedAt); err == nil {
 		q.At, q.day = at.UnixMilli(), midnight(at, m.loc)
 	}
-	return q, nil
+	return q, true
 }
 
 // sinaSessions are the quotes of several markets of Sina's in one request.
@@ -316,14 +324,14 @@ func (b Backup) sinaSessions(ctx context.Context, by map[string]backupMarket) ([
 	return out, nil
 }
 
-// indexSession is an index's quote from Naver, the S&P 500's from Sina when
-// Naver does not answer.
+// indexSession is an index's quote from Naver, New York's from Sina when Naver
+// does not answer.
 func (b Backup) indexSession(ctx context.Context, m backupMarket) (sessionQuote, error) {
 	q, err := b.naverSession(ctx, m)
-	if err == nil || m.id != "TVC:SPX" || ctx.Err() != nil {
+	if err == nil || sinaIndices[m.id] == "" || ctx.Err() != nil {
 		return q, err
 	}
-	got, serr := b.sinaSessions(ctx, map[string]backupMarket{"gb_$inx": m})
+	got, serr := b.sinaSessions(ctx, map[string]backupMarket{sinaIndices[m.id]: m})
 	if serr != nil || len(got) != 1 {
 		return q, errors.Join(err, serr)
 	}
@@ -368,7 +376,7 @@ func (b Backup) Feed(id, interval string) (BackupFeed, bool) {
 		f.Source = "Sina"
 	case m.id == "CBOE:VIX":
 		f.Delay = 15 * time.Minute
-	case m.id == "TVC:NI225", strings.HasPrefix(m.id, "TSE:"):
+	case m.kind == backupNaverIndex, strings.HasPrefix(m.id, "TSE:"):
 		in, _ := InstrumentOf(m.id)
 		f.Delay = in.Delay
 	}
@@ -396,7 +404,7 @@ func (b Backup) Feed(id, interval string) (BackupFeed, bool) {
 	f.Source, f.Missing = n.source, n.missing
 	// Late is what ends well before the last trade the quote knows of.
 	traded := q.At
-	if m.id == "TVC:SPX" && traded > 0 {
+	if m.newYork() && traded > 0 {
 		traded = lastTraded(traded)
 	}
 	if late := time.Duration(traded-n.at) * time.Millisecond; quoted && kind == "minutes" && n.at > 0 && traded > 0 && late >= 3*time.Minute {
@@ -406,7 +414,7 @@ func (b Backup) Feed(id, interval string) (BackupFeed, bool) {
 }
 
 // lastTraded is at while New York trades, else the close before it: an index is
-// told once more half an hour after the close, and its minutes end there.
+// told again for up to an hour after the close, and its minutes end there.
 func lastTraded(at int64) int64 {
 	if open, closes, ok := USSessionOf(at); ok && at >= open && at <= closes {
 		return at

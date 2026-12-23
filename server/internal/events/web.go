@@ -18,6 +18,8 @@ import (
 
 	"candle/market"
 
+	"chartwick/internal/fetch"
+	"chartwick/internal/large"
 	"chartwick/internal/provider"
 )
 
@@ -41,19 +43,18 @@ type Web struct {
 	SEC           string
 	// Actions are the dividends and splits without Nasdaq and Yahoo.
 	Actions func(ctx context.Context, symbol string) ([]market.Action, error)
+	// Once is the same for one who asks for a stock once a month: nothing of
+	// the answer stays in memory. Nil for Actions.
+	Once func(ctx context.Context, symbol string) ([]market.Action, error)
 	// Count asks the company's filings what divisions did to its shares; may
 	// be nil.
 	Count func(ctx context.Context, symbol string, list []Division) Counted
 	pause time.Duration
 	rest  time.Duration
 
-	// large is held while a long answer is read: decoded it takes many times
-	// its length.
-	large sync.Mutex
-
 	mu   sync.Mutex
-	next map[string]time.Time // when a host may be asked again
-	down map[string]time.Time // until when one that refused is left alone
+	turn map[string]*fetch.Turns // by host
+	down map[string]time.Time    // until when one that refused is left alone
 }
 
 var (
@@ -63,12 +64,15 @@ var (
 
 // NewWeb is the real source.
 func NewWeb() *Web {
-	c := &http.Client{Transport: provider.NewSteady(http.DefaultTransport.(*http.Transport).Clone(), stuck), Timeout: timeout}
+	c := &http.Client{Transport: provider.Limited{Next: provider.NewSteady(http.DefaultTransport.(*http.Transport).Clone(), stuck)}, Timeout: timeout, CheckRedirect: fetch.SameHost}
 	return &Web{
 		HTTP: c, Actions: market.NewBackup(c).Actions,
+		Once: func(ctx context.Context, symbol string) ([]market.Action, error) {
+			return market.NewBackup(c).Actions(ctx, symbol)
+		},
 		Nasdaq: "https://api.nasdaq.com", Yahoo: "https://query1.finance.yahoo.com",
 		SEC:   "https://data.sec.gov",
-		pause: hostPause, rest: hostRest, next: map[string]time.Time{}, down: map[string]time.Time{},
+		pause: hostPause, rest: hostRest, turn: map[string]*fetch.Turns{}, down: map[string]time.Time{},
 	}
 }
 
@@ -79,18 +83,13 @@ func (w *Web) Covers(symbol string) bool {
 // wait keeps the requests to a host apart.
 func (w *Web) wait(ctx context.Context, host string) error {
 	w.mu.Lock()
-	at := time.Now()
-	if n := w.next[host]; n.After(at) {
-		at = n
+	t := w.turn[host]
+	if t == nil {
+		t = fetch.NewTurns()
+		w.turn[host] = t
 	}
-	w.next[host] = at.Add(w.pause)
 	w.mu.Unlock()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(time.Until(at)):
-		return nil
-	}
+	return t.Wait(ctx, w.pause)
 }
 
 // get reads one address, and leaves its host alone for a while when that does
@@ -134,12 +133,19 @@ func (w *Web) ask(req *http.Request, into any) (refused bool, err error) {
 	case s != http.StatusOK:
 		return s == http.StatusForbidden || s == http.StatusTooManyRequests, fmt.Errorf("%s: status %d", req.URL.Host, s)
 	}
-	most := int64(maxReply)
-	if _, ok := into.(*submissions); ok {
-		most = maxFiled
-		w.large.Lock()
-		defer w.large.Unlock()
+	if list, ok := into.(*submissions); ok {
+		done, err := large.Turn(ctx)
+		if err != nil {
+			return false, err
+		}
+		defer done()
+		body := &io.LimitedReader{R: resp.Body, N: maxFiled}
+		if err := list.read(body); err != nil {
+			return false, fmt.Errorf("%s: %w, %d bytes left", req.URL.Host, err, body.N)
+		}
+		return false, nil
 	}
+	const most = maxReply
 	data, err := io.ReadAll(io.LimitReader(resp.Body, most+1))
 	if err != nil {
 		return true, err

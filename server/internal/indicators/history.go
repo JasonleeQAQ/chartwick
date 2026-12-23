@@ -44,20 +44,43 @@ func (s *ScriptStore) History(id string) ([]ScriptVersion, error) {
 	if !ok {
 		return nil, ErrScriptNotFound
 	}
-	list := []ScriptVersion{versionOf(us)}
+	now := versionOf(us)
+	now.Source = ""
+	list := []ScriptVersion{now}
 	for _, n := range s.keptLocked(norm) {
 		if n == us.Version {
 			continue
 		}
-		if v, ok := s.versionLocked(norm, n); ok {
+		if v, ok := s.headLocked(norm, n); ok {
 			list = append(list, v)
 		}
 	}
 	slices.SortFunc(list, func(a, b ScriptVersion) int { return b.Version - a.Version })
-	for i := range list {
-		list[i].Source = ""
-	}
 	return list, nil
+}
+
+// headLocked is version n without its source. Its file is read once: it never
+// changes.
+func (s *ScriptStore) headLocked(normID string, n int) (ScriptVersion, bool) {
+	s.headMu.Lock()
+	defer s.headMu.Unlock()
+	if v, ok := s.heads[normID][n]; ok {
+		return v, true
+	}
+	v, ok := s.versionLocked(normID, n)
+	if ok {
+		v.Source = ""
+		v.Name = strings.Clone(v.Name)
+		s.setHead(normID, v)
+	}
+	return v, ok
+}
+
+func (s *ScriptStore) setHead(normID string, v ScriptVersion) {
+	if s.heads[normID] == nil {
+		s.heads[normID] = map[int]ScriptVersion{}
+	}
+	s.heads[normID][v.Version] = v
 }
 
 // Version is version n of a script, with its source.
@@ -200,7 +223,12 @@ func (s *ScriptStore) keepLocked(us *UserScript) error {
 		return err
 	}
 	kept = append(kept, v.Version)
+	s.headMu.Lock()
+	defer s.headMu.Unlock()
+	v.Source = ""
+	s.setHead(us.ID, v)
 	for _, n := range kept[:max(len(kept)-MaxScriptVersions, 0)] {
+		delete(s.heads[us.ID], n)
 		_ = os.Remove(filepath.Join(dir, strconv.Itoa(n)+".json"))
 	}
 	return nil
@@ -208,6 +236,9 @@ func (s *ScriptStore) keepLocked(us *UserScript) error {
 
 func (s *ScriptStore) forgetLocked(normID string) {
 	delete(s.past, normID)
+	s.headMu.Lock()
+	delete(s.heads, normID)
+	s.headMu.Unlock()
 	if s.dir != "" && normID != "" {
 		_ = os.RemoveAll(s.historyDir(normID))
 	}

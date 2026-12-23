@@ -40,7 +40,10 @@ type Config struct {
 	Indicators *indicators.Engine
 	// Watchlist is the symbols of a list, false if there is none of that id.
 	Watchlist func(id string) ([]string, bool)
-	Webhooks  *safehttp.Client // nil for the usual one
+	// Ticker is a symbol with the exchange it is listed on, "NASDAQ:AAPL". It
+	// must not wait for anyone; nil for what the symbol itself tells.
+	Ticker   func(symbol string) string
+	Webhooks *safehttp.Client // nil for the usual one
 	// Push sends an entry to devices without an open page. It must not wait
 	// for them.
 	Push   func(LogEntry)
@@ -70,7 +73,8 @@ type Manager struct {
 	bars      *bars.Store
 	ind       *indicators.Engine
 	watchlist func(string) ([]string, bool)
-	settled   settling
+	closes    closer
+	ticker    func(string) string
 	maxLog    int
 	now       func() time.Time
 
@@ -111,9 +115,10 @@ type Manager struct {
 type seriesLock struct {
 	sync.Mutex
 	reloaded time.Time
-	// The newest bar, its end, when it counts as complete, and whether it does. Unix ms.
-	newest, end, due int64
-	over             bool
+	// The newest bar, its end, when it counts as complete, and whether it
+	// does; the end of the one before. Unix ms.
+	newest, end, due, before int64
+	over                     bool
 }
 
 // Open loads the alerts of the data directory, or the seed's on a first start,
@@ -128,6 +133,9 @@ func Open(cfg Config) (*Manager, error) {
 		return nil, err
 	}
 	m.rebuild()
+	for _, a := range m.alerts {
+		m.ticker(a.Symbol) // has the list of exchanges read before the first firing
+	}
 	m.wg.Add(2 + hookWorkers)
 	go m.saver()
 	go m.clock()
@@ -139,7 +147,7 @@ func Open(cfg Config) (*Manager, error) {
 
 func newManager(cfg Config) *Manager {
 	m := &Manager{
-		dir: cfg.DataDir, mapper: cfg.Mapper, bars: cfg.Bars, ind: cfg.Indicators, watchlist: cfg.Watchlist,
+		dir: cfg.DataDir, mapper: cfg.Mapper, bars: cfg.Bars, ind: cfg.Indicators, watchlist: cfg.Watchlist, ticker: cfg.Ticker,
 		maxLog: cfg.MaxLog, now: cfg.Now, cb: cfg.Callbacks, push: cfg.Push, hooks: cfg.Webhooks,
 		hookJobs: make(chan hookJob, hookQueue), wake: make(chan struct{}, 1),
 		states: map[string]*runState{}, last: map[string]lastPrice{}, timing: map[string]bool{}, pricing: make(chan struct{}, pricesAtOnce), seriesOf: map[provider.Series]*seriesLock{},
@@ -147,12 +155,15 @@ func newManager(cfg Config) *Manager {
 	if m.maxLog <= 0 {
 		m.maxLog = MaxLogEntries
 	}
+	if m.ticker == nil {
+		m.ticker = func(symbol string) string { return provider.TickerOf(symbol, "") }
+	}
 	if m.now == nil {
 		m.now = time.Now
 	}
-	m.settled = func(_, _ string, end, now int64) (int64, bool) { return end, now >= end }
+	m.closes = onTime{}
 	if m.ind != nil {
-		m.settled = m.ind.Settled
+		m.closes = m.ind
 	}
 	if m.hooks == nil {
 		m.hooks = safehttp.New(safehttp.Config{})

@@ -246,7 +246,7 @@ func TestLists(t *testing.T) {
 		{Symbol: "US:C", Pct: v(0), Cap: v(5), FromLow: v(0.2)},
 		{Symbol: "US:D", Sector: "tech"},
 	}
-	out := lists(stockTops, rows, 1)
+	out := lists(stockTops, rows, 1, false)
 	if b := out.Breadth; b != (Breadth{Up: 1, Down: 1, Same: 1, High: 1, Low: 1}) {
 		t.Errorf("%+v", b)
 	}
@@ -256,6 +256,22 @@ func TestLists(t *testing.T) {
 	}
 	if out.Tops[0].Rows[0].Symbol != "US:A" || out.Tops[1].Rows[0].Symbol != "US:B" || len(out.Tops[3].Rows) != 0 {
 		t.Errorf("%+v", out.Tops)
+	}
+}
+
+func TestYieldOfGroup(t *testing.T) {
+	v := func(x float64) *float64 { return &x }
+	pays := func(symbol string, worth, sum float64) Row {
+		return Row{Symbol: symbol, Sector: "tech", Cap: v(worth), Price: v(100), sheet: &sheet{Dividends: true}, paid: sum, pays: true}
+	}
+	unknown := Row{Symbol: "US:C", Sector: "tech", Cap: v(300), Price: v(100)}
+	of := func(rows ...Row) *float64 { return lists(stockTops, rows, 1, false).Groups[0].Yield }
+	// One that pays nothing counts, one nothing is known of does not.
+	if y := of(pays("US:A", 300, 4), pays("US:B", 100, 0), unknown); y == nil || *y != 3 {
+		t.Errorf("%v", y)
+	}
+	if y := of(pays("US:A", 200, 4), unknown); y != nil {
+		t.Errorf("%v of less than half", *y)
 	}
 }
 

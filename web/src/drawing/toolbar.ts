@@ -43,6 +43,7 @@ const hideItems = (): MenuItem[] => {
   return compactItems([
     commandItem('drawing.hideAll', { label: 'dr.hide.drawings' }),
     commandItem('indicator.hideAll', { label: 'dr.hide.indicators', arg: { chart: c } }),
+    commands.enabled('paper.hide') && commandItem('paper.hide'),
     commandItem('drawing.hideBoth'),
     'separator',
     commandItem('drawing.showHidden'),

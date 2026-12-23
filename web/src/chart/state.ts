@@ -42,6 +42,8 @@ export interface CompareState {
   visible?: boolean;
   pane?: string;
   scale?: CompareScale;
+  /** With scale 'none': the axis of a further scale, `right2`, `left3` …; those with the same one share it */
+  axis?: string;
   /** Only on intervals between these two (seconds of a bar) */
   only?: { from?: number; to?: number };
 }
@@ -61,6 +63,8 @@ export interface IndicatorInstance {
   pane?: string;
   /** Default 'pane' */
   scale?: IndicatorScale;
+  /** With scale 'none': the axis of a further scale, as for a compared symbol */
+  axis?: string;
   /** -1: behind the bars */
   layer?: -1 | 1;
   /** Drawn only from and up to these intervals (inclusive) */
@@ -94,7 +98,7 @@ export interface ChartCellState {
   settings?: SettingsPatch;
   scale?: ScaleState;
   panes?: PaneState[];
-  /** Scales on the other side, by pane */
+  /** Scales on the other side, by pane; further ones by `<pane>@<axis>` */
   secondScales?: Record<string, ScaleState>;
   /** Mode of the main scale before comparing turned it into percent */
   scaleBefore?: ScaleMode;

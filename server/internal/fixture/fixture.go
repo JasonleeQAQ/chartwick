@@ -326,8 +326,8 @@ func (p *Provider) Watch(ctx context.Context, symbols []string, fn func(provider
 	}
 }
 
-func (p *Provider) Search(_ context.Context, query string, limit int) ([]provider.SearchResult, error) {
-	q := strings.ToUpper(strings.TrimSpace(query))
+func (p *Provider) Search(_ context.Context, query provider.SearchQuery) ([]provider.SearchResult, error) {
+	q := strings.ToUpper(strings.TrimSpace(query.Text))
 	out := []provider.SearchResult{}
 	if q == "" {
 		return out, nil
@@ -338,10 +338,16 @@ func (p *Provider) Search(_ context.Context, query string, limit int) ([]provide
 			if starts := strings.HasPrefix(code, q); starts != exact || !starts && !strings.Contains(strings.ToUpper(s.symbol+" "+s.name), q) {
 				continue
 			}
-			if limit <= 0 || len(out) < limit {
-				out = append(out, provider.SearchResult{Symbol: s.symbol, Code: code, Name: s.name, Kind: s.kind})
+			r := provider.SearchResult{Symbol: s.symbol, Code: code, Name: s.name, Kind: s.kind}
+			if market.IsUSStock(s.symbol) {
+				r.Exchange = "Nasdaq"
 			}
+			out = append(out, r)
 		}
+	}
+	out = query.Filter(out)
+	if query.Limit > 0 {
+		out = out[:min(len(out), query.Limit)]
 	}
 	return out, nil
 }

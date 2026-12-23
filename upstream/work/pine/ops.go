@@ -123,6 +123,14 @@ func (c *compiler) cond(v cx) cond {
 	return cond{reg: -1, f: c.when(v)}
 }
 
+// test is t as a function.
+func (t cond) test() func(m *Machine) bool {
+	if reg := t.reg; reg >= 0 {
+		return func(m *Machine) bool { return truth(m.regs[reg]) }
+	}
+	return t.f
+}
+
 // when is cond as a function.
 func (c *compiler) when(v cx) func(m *Machine) bool {
 	switch {
@@ -324,34 +332,37 @@ func equal(l, r num) func(m *Machine) bool {
 // both is whether all of tests hold, tried in turn up to the first that does
 // not; either whether one does.
 func both(tests []cond) func(m *Machine) bool {
-	switch len(tests) {
-	case 2:
-		a, b := tests[0], tests[1]
-		return func(m *Machine) bool { return a.holds(m) && b.holds(m) }
-	case 3:
-		a, b, c := tests[0], tests[1], tests[2]
-		return func(m *Machine) bool { return a.holds(m) && b.holds(m) && c.holds(m) }
+	l, r := tests[0], tests[len(tests)-1]
+	if len(tests) > 2 { // a and (b and (c …)): what comes after the first that does not hold costs nothing
+		r = cond{reg: -1, f: both(tests[1:])}
 	}
-	return func(m *Machine) bool {
-		for i := range tests {
-			if !tests[i].holds(m) {
-				return false
-			}
-		}
-		return true
+	a, b, f, g := l.reg, r.reg, l.f, r.f
+	switch {
+	case a >= 0 && b >= 0:
+		return func(m *Machine) bool { return truth(m.regs[a]) && truth(m.regs[b]) }
+	case a >= 0:
+		return func(m *Machine) bool { return truth(m.regs[a]) && g(m) }
+	case b >= 0:
+		return func(m *Machine) bool { return f(m) && truth(m.regs[b]) }
 	}
+	return func(m *Machine) bool { return f(m) && g(m) }
 }
 
 func either(tests []cond) func(m *Machine) bool {
-	switch len(tests) {
-	case 2:
-		a, b := tests[0], tests[1]
-		return func(m *Machine) bool { return a.holds(m) || b.holds(m) }
-	case 3:
-		a, b, c := tests[0], tests[1], tests[2]
-		return func(m *Machine) bool { return a.holds(m) || b.holds(m) || c.holds(m) }
+	l, r := tests[0], tests[len(tests)-1]
+	if len(tests) > 2 {
+		r = cond{reg: -1, f: either(tests[1:])}
 	}
-	return func(m *Machine) bool { return firstOf(m, tests) < len(tests) }
+	a, b, f, g := l.reg, r.reg, l.f, r.f
+	switch {
+	case a >= 0 && b >= 0:
+		return func(m *Machine) bool { return truth(m.regs[a]) || truth(m.regs[b]) }
+	case a >= 0:
+		return func(m *Machine) bool { return truth(m.regs[a]) || g(m) }
+	case b >= 0:
+		return func(m *Machine) bool { return f(m) || truth(m.regs[b]) }
+	}
+	return func(m *Machine) bool { return f(m) || g(m) }
 }
 
 // firstOf is the place of the first of tests that holds, len(tests) when none
@@ -367,32 +378,32 @@ func firstOf(m *Machine, tests []cond) int {
 
 // choose is a where test holds, else b.
 func choose(test cond, l, r num) func(m *Machine) float64 {
-	a, b, f, g := l.reg, r.reg, l.f, r.f
+	a, b, f, g, on := l.reg, r.reg, l.f, r.f, test.test()
 	switch {
 	case a >= 0 && b >= 0:
 		return func(m *Machine) float64 {
-			if test.holds(m) {
+			if on(m) {
 				return m.regs[a]
 			}
 			return m.regs[b]
 		}
 	case a >= 0:
 		return func(m *Machine) float64 {
-			if test.holds(m) {
+			if on(m) {
 				return m.regs[a]
 			}
 			return g(m)
 		}
 	case b >= 0:
 		return func(m *Machine) float64 {
-			if test.holds(m) {
+			if on(m) {
 				return f(m)
 			}
 			return m.regs[b]
 		}
 	}
 	return func(m *Machine) float64 {
-		if test.holds(m) {
+		if on(m) {
 			return f(m)
 		}
 		return g(m)

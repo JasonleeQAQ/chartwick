@@ -1,5 +1,7 @@
 package pine
 
+import "slices"
+
 // The functions of a source's last values: what they keep of it, and how
 // they go through it.
 //
@@ -68,6 +70,11 @@ func (c *compiler) window(src, ln cx) func(m *Machine) []float64 {
 // them, oldest first, and none while there are fewer. One argument is the
 // length, the source then def ("high" for ta.highest).
 func rolling(def string, f func(w []float64) float64) *bfn {
+	return rollingBy(def, f, func(c *compiler, src, ln cx) cx { return c.over(src, ln, f) })
+}
+
+// rollingBy is rolling with a way of its own to work f out on every bar.
+func rollingBy(def string, f func(w []float64) float64, over func(c *compiler, src, ln cx) cx) *bfn {
 	params := []string{"source", "length"}
 	return &bfn{params: params, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
 		src, ln := a[0], a[1]
@@ -98,8 +105,41 @@ func rolling(def string, f func(w []float64) float64) *bfn {
 				return f(w)
 			}), nil
 		}
-		return c.over(src, ln, f), nil
+		return over(c, src, ln), nil
 	}}
+}
+
+// percentRank is how many of the length values before the newest are not
+// above it, in percent: with it that is a window of one more.
+func percentRank() *bfn {
+	b := rolling("", func(w []float64) float64 {
+		cur := w[len(w)-1]
+		if cur != cur {
+			return nan
+		}
+		k := 0
+		for _, v := range w[:len(w)-1] {
+			one := 0
+			if v <= cur { // no jump: there is no guessing this one
+				one = 1
+			}
+			k += one
+		}
+		return 100 * float64(k) / float64(len(w)-1)
+	})
+	compile := b.compile
+	b.compile = func(c *compiler, a []cx, x *callX) (cx, error) {
+		if n := a[1]; n.k == kFloat {
+			a = slices.Clone(a)
+			if f := n.f; n.konst {
+				a[1] = konstX(n.kv + 1)
+			} else {
+				a[1] = numX(func(m *Machine) float64 { return f(m) + 1 })
+			}
+		}
+		return compile(c, a, x)
+	}
+	return b
 }
 
 // pastOf fills w with the last values of src, which has a history of its
@@ -228,6 +268,54 @@ func lowest(w []float64) float64 {
 		}
 	}
 	return r
+}
+
+// extreme is highest or lowest of a window that moves by a bar at a time:
+// that of the bar before still holds, but where it was the value that leaves
+// or the new one goes beyond it.
+type extreme struct {
+	up           bool
+	value, count int // registers: what it was, and of how many values
+}
+
+func (c *compiler) extreme(up bool) extreme {
+	return extreme{up, c.previousSlot(), c.previousSlot()}
+}
+
+// of is it of the last n values in the buffer b, na while there are fewer.
+func (e extreme) of(m *Machine, b, n int) float64 {
+	w := win(m, b, n)
+	if w == nil {
+		return nan
+	}
+	r, v := nan, w[n-1]
+	if m.i >= n && m.history(e.count, 1) == float64(n) {
+		r = m.history(e.value, 1)
+	}
+	switch {
+	case r != r || m.buf[b][m.i-n] == r:
+		if e.up {
+			r = highest(w)
+		} else {
+			r = lowest(w)
+		}
+	case e.up && v > r || !e.up && v < r:
+		r = v
+	}
+	m.regs[e.value], m.regs[e.count] = r, float64(n)
+	return r
+}
+
+// extremeOver is the extreme of the last ln values of src.
+func extremeOver(up bool) func(c *compiler, src, ln cx) cx {
+	return func(c *compiler, src, ln cx) cx {
+		x, n, b, e := c.operand(src), c.span(ln), c.slot(seriesBuffer, false), c.extreme(up)
+		return numX(func(m *Machine) float64 {
+			v := x.get(m)
+			m.buf[b][m.i] = v
+			return e.of(m, b, n.get(m))
+		})
+	}
 }
 
 // firstNumber is the first of w that is not na, and those after it.

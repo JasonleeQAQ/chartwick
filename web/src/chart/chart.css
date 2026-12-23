@@ -5,6 +5,8 @@
   min-width: 0;
   overflow: hidden;
   outline: none;
+  /* Seen where the canvas ends: it is an even number of pixels wide. */
+  background: var(--canvas, var(--bg));
   container-type: inline-size;
   user-select: none;
   -webkit-user-select: none;
@@ -269,6 +271,11 @@
   .legend-main {
     min-height: 24px;
   }
+
+  /* As high as its row */
+  .legend-title {
+    line-height: 26px;
+  }
 }
 
 .info-list {
@@ -320,6 +327,20 @@
   display: none;
 }
 
+@media (pointer: coarse) {
+  /* A finger is wider than either of them looks. */
+  .plus-btn::after,
+  .currency-label::after {
+    content: '';
+    position: absolute;
+    inset: -10px -4px -10px -10px;
+  }
+
+  .currency-label::after {
+    inset: 0 0 -10px;
+  }
+}
+
 .plus-btn:hover {
   border-color: var(--accent);
   background: var(--accent);
@@ -365,12 +386,22 @@
   z-index: var(--z-legend);
   padding: 2px 0;
   border: none;
-  background: var(--bg);
+  background: var(--canvas, var(--bg));
   color: var(--text-muted);
   font: inherit;
   font-size: 11px;
   text-align: center;
   cursor: pointer;
+}
+
+/* A number of the scale that is half below it fades out instead of being cut. */
+.currency-label::before {
+  content: '';
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 14px;
+  background: linear-gradient(var(--canvas, var(--bg)) 25%, transparent);
+  pointer-events: none;
 }
 
 .currency-label:hover,

@@ -62,7 +62,15 @@ type CoinSource interface {
 }
 
 func (w *Web) Coins(ctx context.Context, page int) ([]Coin, error) {
-	u := w.coins + "/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=" + strconv.Itoa(page) + "&price_change_percentage=1h,24h,7d,30d,1y"
+	out, err := w.coinPage(ctx, "&page="+strconv.Itoa(page)+"&price_change_percentage=1h,24h,7d,30d,1y")
+	if err == nil && len(out) == 0 && page == 1 {
+		return nil, errors.New("coingecko: no coins")
+	}
+	return out, err
+}
+
+func (w *Web) coinPage(ctx context.Context, more string) ([]Coin, error) {
+	u := w.coins + "/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250" + more
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
@@ -79,9 +87,6 @@ func (w *Web) Coins(ctx context.Context, page int) ([]Coin, error) {
 	out, err := readCoins(io.LimitReader(resp.Body, coinsMost))
 	if err != nil {
 		return nil, fmt.Errorf("coingecko: %w", err)
-	}
-	if len(out) == 0 && page == 1 {
-		return nil, errors.New("coingecko: no coins")
 	}
 	return out, nil
 }
@@ -113,6 +118,7 @@ type CoinNumbers struct {
 	Code      string   `json:"code"` // "BTC"; the symbol is that of a chart, or "COIN:<id>" where there is none
 	Rank      *float64 `json:"rank,omitempty"`
 	Hour      *float64 `json:"pct1h,omitempty"`
+	Four      *float64 `json:"pct4h,omitempty"` // of the largest, on Binance
 	Week      *float64 `json:"pct7d,omitempty"`
 	Month     *float64 `json:"pct30d,omitempty"`
 	Year      *float64 `json:"pct1y,omitempty"`
@@ -121,15 +127,18 @@ type CoinNumbers struct {
 	MaxSupply *float64 `json:"maxSupply,omitempty"`
 	Top       *float64 `json:"top,omitempty"`
 	FromTop   *float64 `json:"fromTop,omitempty"`
+	Age       *float64 `json:"age,omitempty"` // days since it is traded
 }
 
 func init() {
 	for id, of := range map[string]func(*CoinNumbers) *float64{
 		"rank": func(c *CoinNumbers) *float64 { return c.Rank }, "pct1h": func(c *CoinNumbers) *float64 { return c.Hour },
+		"pct4h": func(c *CoinNumbers) *float64 { return c.Four },
 		"pct7d": func(c *CoinNumbers) *float64 { return c.Week }, "pct30d": func(c *CoinNumbers) *float64 { return c.Month },
 		"pct1y": func(c *CoinNumbers) *float64 { return c.Year }, "diluted": func(c *CoinNumbers) *float64 { return c.Diluted },
 		"supply": func(c *CoinNumbers) *float64 { return c.Supply }, "maxSupply": func(c *CoinNumbers) *float64 { return c.MaxSupply },
 		"top": func(c *CoinNumbers) *float64 { return c.Top }, "fromTop": func(c *CoinNumbers) *float64 { return c.FromTop },
+		"age": func(c *CoinNumbers) *float64 { return c.Age },
 	} {
 		numbers[id] = func(r *Row) *float64 {
 			if r.CoinNumbers == nil {
@@ -143,6 +152,7 @@ func init() {
 // CoinConfig configures a CoinTable.
 type CoinConfig struct {
 	Source CoinSource
+	Hours  CoinHours // nil for none
 	Dir    string
 	Now    func() time.Time // nil for the real clock
 	// Pairs are the pairs of coins a chart can show.
@@ -153,6 +163,7 @@ type CoinConfig struct {
 // CoinTable has the thousand largest coins, read while someone looks.
 type CoinTable struct {
 	src   CoinSource
+	four  CoinHours
 	dir   string
 	now   func() time.Time
 	pairs func() []market.Ticker
@@ -172,6 +183,8 @@ type keptCoins struct {
 	Coins []Coin `json:"coins"`
 	At    int64  `json:"at"`   // Unix ms, when a round that ended began
 	Down  Outage `json:"down"` // since the last refusal
+	keptNotes
+	keptHours
 }
 
 // OpenCoins reads what is kept in the directory.
@@ -186,7 +199,7 @@ func OpenCoins(c CoinConfig) *CoinTable {
 		c.Pause = coinPause
 	}
 	ctx, stop := context.WithCancel(context.Background())
-	t := &CoinTable{src: c.Source, dir: c.Dir, now: c.Now, pairs: c.Pairs, pause: max(c.Pause, 0), ctx: ctx, stop: stop, step: make(chan struct{})}
+	t := &CoinTable{src: c.Source, four: c.Hours, dir: c.Dir, now: c.Now, pairs: c.Pairs, pause: max(c.Pause, 0), ctx: ctx, stop: stop, step: make(chan struct{})}
 	if err := readJSON(filepath.Join(c.Dir, coinsFile), &t.kept); err != nil {
 		log.Printf("warn read %s err=%v: begins anew", coinsFile, err)
 		t.kept = keptCoins{}
@@ -215,10 +228,16 @@ func (t *CoinTable) look() {
 	t.busy = true
 	t.wg.Go(func() {
 		err := t.refresh(now)
+		if err == nil {
+			err = t.hours()
+		}
+		if err == nil {
+			err = t.note(now)
+		}
 		t.mu.Lock()
 		t.busy = false
 		if err != nil && t.ctx.Err() == nil {
-			wait := min(rest<<min(t.kept.Down.Times, 8), restMost)
+			wait := restAfter(t.kept.Down.Times)
 			t.kept.Down = Outage{Until: t.now().Add(wait).UnixMilli(), Times: t.kept.Down.Times + 1}
 			log.Printf("markets coins err=%v next=%s", err, wait)
 		}
@@ -269,7 +288,7 @@ func (t *CoinTable) refresh(began int64) error {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.kept = keptCoins{Coins: all, At: began}
+	t.kept.Coins, t.kept.At, t.kept.Down = all, began, Outage{}
 	return nil
 }
 
@@ -363,7 +382,7 @@ func (t *CoinTable) List(ctx context.Context, q Query) Reply {
 		}
 		t.mu.Lock()
 	}
-	coins, now := t.kept.Coins, t.now().UnixMilli()
+	coins, notes, four, now := t.kept.Coins, t.kept.keptNotes, t.kept.Four, t.now().UnixMilli()
 	out := Reply{State: "ok", Count: len(coins), AsOf: t.kept.At / 1000, Sources: []string{"CoinGecko"}}
 	switch {
 	case now < t.kept.Down.Until:
@@ -374,9 +393,24 @@ func (t *CoinTable) List(ctx context.Context, q Query) Reply {
 	t.mu.Unlock()
 
 	symbols := pairsOf(coins, t.pairs())
+	if len(notes.Since) > 0 {
+		out.Sources = append(out.Sources, "CoinPaprika")
+	}
+	if len(four) > 0 {
+		out.Sources = append(out.Sources, "Binance")
+	}
+	defis := map[string]bool{}
+	for _, id := range notes.DeFi {
+		defis[id] = true
+	}
 	rows := make([]Row, 0, len(coins))
 	for _, c := range coins {
-		rows = append(rows, coinRow(c, symbols[c.ID]))
+		r := coinRow(c, symbols[c.ID])
+		notes.notesOn(&r, c.ID, defis, t.now())
+		if pct, ok := four[c.ID]; ok {
+			r.Four = &pct
+		}
+		rows = append(rows, r)
 	}
 	return q.answer(out, rows)
 }

@@ -1,0 +1,72 @@
+.note-dialog .field.area {
+  flex: none;
+}
+
+.note-shots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+  max-height: 300px;
+  margin-top: 10px;
+  overflow: auto;
+}
+
+.note-shots[hidden] {
+  display: none;
+}
+
+.note-shot {
+  position: relative;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.note-shot-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+
+.note-shot img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  object-position: right center;
+}
+
+.note-shot.gone {
+  opacity: 0.4;
+}
+
+.note-shot figcaption {
+  padding: 4px 6px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.note-shot > .icon-btn {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  background: var(--raised);
+}
+
+/* On a phone four buttons do not fit beside each other. */
+@media (max-width: 700px) {
+  .note-dialog .dialog-foot {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  /* The two that end it stand together on a line of their own. */
+  .note-dialog .dialog-foot > .spacer {
+    flex: 1 0 100%;
+    margin-top: -8px;
+  }
+}

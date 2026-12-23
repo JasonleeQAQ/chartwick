@@ -1,0 +1,58 @@
+name: Something is wrong
+description: A fault in the program, or a wrong number
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please leave out passwords, keys, your address and your holdings, in pictures too.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what should happen instead?
+      description: For a wrong number, also say where the right one can be read.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be seen again?
+      placeholder: |
+        1. Open …
+        2. Click …
+    validations:
+      required: true
+  - type: input
+    id: symbol
+    attributes:
+      label: Symbol, interval and time
+      description: If it is about a chart or a figure. If the page names the source or a delay, say that too.
+      placeholder: US:AAPL, 5 minutes, 2026-12-23 15:45 New York
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: What `chartwick -version` prints, or the commit
+    validations:
+      required: true
+  - type: dropdown
+    id: run
+    attributes:
+      label: How do you run it?
+      options:
+        - make run or the binary
+        - Docker, compose.yaml
+        - Docker, the example in deploy/
+        - Another way
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device
+      placeholder: Firefox on Android, phone
+  - type: textarea
+    id: log
+    attributes:
+      label: What the server says
+      description: The lines around that time. Look through them for addresses first.
+      render: text

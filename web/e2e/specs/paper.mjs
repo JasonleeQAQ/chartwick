@@ -514,6 +514,43 @@ export default async function (t) {
     await page.waitForFunction(() => window.__chartwick.chart().plugin('paper-marks').list().length === 0);
     await chart('paper.marks');
     await page.waitForFunction(() => window.__chartwick.chart().plugin('paper-marks').list().length > 0);
+    // All of it at once, from the menu, from the bar with the tools, and with the drawings and indicators.
+    const arrows = () => page.evaluate(() => window.__chartwick.chart().plugin('paper-marks').list().length);
+    const hidden = async (what) => {
+      await count('.paper-line', 0);
+      await page.waitForFunction(() => window.__chartwick.chart().plugin('paper-marks').list().length === 0);
+      t.ok(await page.evaluate(() => window.__chartwick.commands.get('paper.hide').checked()), what);
+    };
+    const back = async () => {
+      await page.waitForFunction(() => document.querySelector('.paper-line.position') && document.querySelector('.paper-line.order') && window.__chartwick.chart().plugin('paper-marks').list().length > 0);
+      t.ok((await arrows()) > 0, 'the arrows are back');
+    };
+    await position();
+    await menuItem(page, 'paper.hide').click();
+    await hidden('from the menu of a line');
+    await chart('paper.hide');
+    await back();
+    const eye = async (id) => {
+      await page.locator('[data-draw="hideAll"]').click({ button: 'right' });
+      await page.locator(`.menu [data-item="${id}"]`).waitFor();
+      if (id === 'paper.hide') await t.shot(page, 'hide-menu');
+      await page.locator(`.menu [data-item="${id}"]`).click();
+    };
+    await eye('paper.hide');
+    await hidden('from the bar with the tools');
+    await eye('drawing.hideBoth');
+    await hidden('all: the positions already were');
+    t.ok(await page.evaluate(() => window.__chartwick.commands.get('drawing.hideAll').checked()), 'the drawings too');
+    await eye('drawing.hideBoth');
+    await back();
+    await run(page, 'paper.hide');
+    await hidden('once more');
+    await run(page, 'paper.order', { side: 'buy', type: 'limit', limit: (await last(page)) * 0.9 });
+    await page.click('.paper-submit');
+    await page.waitForSelector('.paper-ticket', { state: 'detached' });
+    await back();
+    await run(page, 'paper.cancel', { data: { order: await page.evaluate(() => window.__chartwick.chart().plugin('paper-lines').items().find((l) => l.kind === 'order' && l.order.side === 'buy').order.id) } });
+    await count('.paper-line.order', 1);
     for (const [name, sign] of [['Ticks', 'tick'], ['Percent', '%'], ['Money', 'USD']]) {
       await position();
       await sub('Show profit in');

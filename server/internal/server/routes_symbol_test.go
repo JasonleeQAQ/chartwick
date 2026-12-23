@@ -20,10 +20,11 @@ func TestSymbolRoute(t *testing.T) {
 		t.Fatalf("%d %+v", s, one)
 	}
 	var many struct {
-		Symbols []struct{ Symbol, Error, Kind string }
+		Symbols []struct{ Symbol, Error, Kind, Sector, Industry string }
 	}
 	if s := env.call(t, cookie, "GET", "/api/symbol?symbols=US:AAPL,b..d,BTCUSDT", "", &many); s != 200 || len(many.Symbols) != 3 ||
-		many.Symbols[0].Kind != "stock" || many.Symbols[1].Error == "" || many.Symbols[2].Kind != "crypto" {
+		many.Symbols[0].Kind != "stock" || many.Symbols[1].Error == "" || many.Symbols[2].Kind != "crypto" ||
+		many.Symbols[0].Sector != "tech" || !strings.HasPrefix(many.Symbols[0].Industry, "Technology Hardware") || many.Symbols[2].Industry != "" {
 		t.Fatalf("%d %+v", s, many)
 	}
 	for _, q := range []string{"", "?symbol=../x", "?symbols=" + strings.Repeat("A,", 200) + "A"} {

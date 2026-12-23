@@ -8,25 +8,28 @@ import { planOf } from './format';
 
 const PRICE = ['ticker', 'exchange', 'close', 'open', 'high', 'low', 'volume', 'interval', 'time', 'timenow'];
 const INFO = ['syminfo.currency', 'syminfo.basecurrency', 'alert.name'];
-const ORDER = ['strategy.order.action', 'strategy.order.contracts', 'strategy.order.price', 'strategy.order.id', 'strategy.order.comment', 'strategy.position_size', 'strategy.market_position', 'strategy.market_position_size', 'strategy.prev_market_position', 'strategy.prev_market_position_size'];
+const ORDER = ['strategy.order.action', 'strategy.order.contracts', 'strategy.order.price', 'strategy.order.id', 'strategy.order.comment', 'strategy.order.alert_message', 'strategy.position_size', 'strategy.market_position', 'strategy.market_position_size', 'strategy.prev_market_position', 'strategy.prev_market_position_size'];
 const MOST = 4000;
 
 /** The message, with a menu of the placeholders that mean something for this alert. */
 export function messageField(o: { value(): string; change(v: string): void; draft(): Draft; facts(): ScriptFacts | null }): { el(): HTMLElement } {
+  // The editor draws itself anew when something it waits for arrives, also while the menu is open: the last one drawn counts.
+  let now: HTMLTextAreaElement;
+  let caret: [number, number] | null = null;
   return {
     el: () => {
-      const area = h('textarea', { class: 'field area', rows: 3, 'aria-label': t('alert.f.message'), data: { f: 'message' } });
+      const area = (now = h('textarea', { class: 'field area', rows: 3, 'aria-label': t('alert.f.message'), data: { f: 'message' } }));
       area.maxLength = MOST;
       area.value = o.value();
       area.addEventListener('input', () => o.change(area.value));
-      let caret: [number, number] = [area.value.length, area.value.length];
-      area.addEventListener('blur', () => (caret = [area.selectionStart, area.selectionEnd]));
+      area.addEventListener('blur', () => area === now && (caret = [area.selectionStart, area.selectionEnd]));
       const put = (what: string): void => {
-        const next = insertAt(area.value, caret[0], caret[1], `{{${what}}}`);
-        area.value = next.text;
+        const [from, to] = caret ?? [now.value.length, now.value.length];
+        const next = insertAt(now.value, from, to, `{{${what}}}`);
+        now.value = next.text;
         o.change(next.text);
-        area.focus();
-        area.setSelectionRange(next.caret, next.caret);
+        now.focus();
+        now.setSelectionRange(next.caret, next.caret);
         caret = [next.caret, next.caret];
       };
       const item = (what: string, label = t(`alert.ph.${what}`)): MenuItem => ({ id: what, label, hint: `{{${what}}}`, run: () => put(what) });

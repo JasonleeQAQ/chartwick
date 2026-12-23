@@ -15,6 +15,7 @@ import './later-messages';
 import './messages';
 import { BARS, type OrderStep } from './order';
 import './native/defs';
+import { axisChoices, axisName } from '../chart/axes/menu';
 import { isNative } from './native/registry';
 import { readVariant } from './option-names';
 import { isPoint, ON_MAIN, symbolKey, symbolOf } from './sources';
@@ -30,6 +31,7 @@ interface IndArg {
   dir?: OrderStep;
   span?: 'up' | 'down' | 'only' | 'all';
   scale?: IndicatorScale;
+  axis?: string;
   /** What the new one takes as its source: the key of an indicator, a symbolKey, or ON_MAIN */
   on?: string;
 }
@@ -252,9 +254,9 @@ const all: Command[] = [
       },
     }),
   ),
-  about('indicator.scale', 'ind.pinScale', ({ m, key, arg }) => m.setScale(key, arg.scale ?? 'pane'), {
+  about('indicator.scale', 'ind.pinScale', ({ m, key, arg }) => m.setScale(key, arg.scale ?? 'pane', arg.axis), {
     hidden: true,
-    on: ({ m, key, arg }) => m.scaleOf(key) === arg.scale,
+    on: ({ m, key, arg }) => m.scaleOf(key) === arg.scale && (m.get(key)?.axis ?? '') === (arg.axis ?? ''),
   }),
   about('indicator.points', 'ind.points', async ({ c, key }) => (await import('./settings')).askInputs(c, key, true), {
     icon: 'crosshair',
@@ -355,11 +357,16 @@ const cmd = (command: string, arg: unknown, look: object = {}): ContextEntry => 
 function scaleMenu(c: ChartController, m: IndicatorManager, key: string, a: object): ContextEntry {
   const label = (scale: IndicatorScale): string =>
     scale === 'none' ? 'ind.pin.none' : `${scale === 'second' && !c.scales.hasSecond(m.paneOf(key)) ? 'ind.pin.new' : 'scale.second'}.${scale === 'pane' ? c.scales.side() : c.scales.secondSide()}`;
+  const axis = m.get(key)?.axis;
   return {
     label: 'ind.pinScale.now',
-    vars: { scale: t(label(m.scaleOf(key))) },
+    vars: { scale: axis ? axisName(axis) : t(label(m.scaleOf(key))) },
     icon: 'scale',
-    submenu: (['pane', 'second', 'none'] as const).map((scale) => cmd('indicator.scale', { ...a, scale }, { label: label(scale) })),
+    submenu: [
+      ...(['pane', 'second'] as const).map((scale) => cmd('indicator.scale', { ...a, scale }, { label: label(scale) })),
+      ...axisChoices(c, m.paneOf(key), axis).map(({ label, ...to }) => cmd('indicator.scale', { ...a, ...to }, { label })),
+      cmd('indicator.scale', { ...a, scale: 'none' }, { label: label('none') }),
+    ],
   };
 }
 

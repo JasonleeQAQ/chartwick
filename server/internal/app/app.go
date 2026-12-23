@@ -23,13 +23,16 @@ import (
 	"chartwick/internal/calendar"
 	"chartwick/internal/company"
 	"chartwick/internal/docs"
+	"chartwick/internal/economy"
 	"chartwick/internal/events"
 	"chartwick/internal/hub"
 	"chartwick/internal/indicators"
 	"chartwick/internal/logos"
 	"chartwick/internal/macro"
 	"chartwick/internal/markets"
+	"chartwick/internal/options"
 	"chartwick/internal/paper"
+	"chartwick/internal/portfolio"
 	"chartwick/internal/provider"
 	"chartwick/internal/push"
 	"chartwick/internal/safehttp"
@@ -45,20 +48,25 @@ type Options struct {
 	SeedDir string
 	// Provider makes the market-data source; cacheDir is where it may keep
 	// downloaded lists.
-	Provider func(cacheDir string) provider.Provider
-	Events   events.Source          // nil for the real one
-	Company  company.Source         // nil for the real one
-	Logos    logos.Source           // nil for the real one
-	NoLogos  bool                   // none are fetched
-	Calendar calendar.Source        // nil for the real one
-	Yields   yields.Source          // nil for the real one
-	Economy  macro.Source           // monthly figures, nil for the real one
-	Markets  markets.Source         // the table of stocks, nil for the real one
-	Coins    markets.CoinSource     // nil for the real one
-	Auth     auth.Config            // DataDir is filled in
-	WebFS    fs.FS                  // the front end, nil for none
-	Now      func() time.Time       // the market clock, nil for the real one
-	Derivs   indicators.DerivSource // open interest, funding and the like, nil for none
+	Provider   func(cacheDir string) provider.Provider
+	Events     events.Source                     // nil for the real one
+	Company    company.Source                    // nil for the real one
+	Logos      logos.Source                      // nil for the real one
+	NoLogos    bool                              // none are fetched
+	Calendar   calendar.Source                   // nil for the real one
+	Yields     func(yields.Market) yields.Source // by country, nil for the real ones
+	World      economy.Source                    // figures of all countries, nil for the real one
+	Options    options.Source                    // nil for the real one
+	Economy    macro.Source                      // monthly figures, nil for the real one
+	Markets    markets.Source                    // the table of stocks, nil for the real one
+	Coins      markets.CoinSource                // nil for the real one
+	Pools      markets.PoolSource                // nil for the real one
+	Abroad     markets.AbroadSource              // the stocks of other countries, nil for the real one
+	Auth       auth.Config                       // DataDir is filled in
+	WebFS      fs.FS                             // the front end, nil for none
+	Now        func() time.Time                  // the market clock, nil for the real one
+	Derivs     indicators.DerivSource            // open interest, funding and the like, nil for none
+	SECContact string
 	// MarketsPause is the time between two requests for the table, 0 for the
 	// polite one, below 0 for none.
 	MarketsPause time.Duration
@@ -71,19 +79,28 @@ type App struct {
 	Handler http.Handler
 	Auth    *auth.Manager
 
-	state  *state.Store
-	bars   *bars.Store
-	hub    *hub.Hub
-	alerts *alerts.Manager
-	paper  *paper.Manager
-	table  *markets.Store
-	logos  *logos.Service // nil for none or another one
-	push   *push.Manager
-	funds  *markets.Store
-	coins  *markets.CoinTable
-	dates  *calendar.Service
-	yields *yields.Store
+	state      *state.Store
+	bars       *bars.Store
+	hub        *hub.Hub
+	alerts     *alerts.Manager
+	paper      *paper.Manager
+	portfolios *portfolio.Service
+	table      *markets.Store
+	logos      *logos.Service // nil for none or another one
+	push       *push.Manager
+	funds      *markets.Store
+	coins      *markets.CoinTable
+	pairs      *markets.PairTable // nil when the provider has none
+	pools      *markets.PoolTable
+	abroad     *markets.Abroad
+	dates      *calendar.Service
+	yields     *yields.Book
+	world      *economy.Store
+	firms      *company.Service
+	chains     *options.Store
 }
+
+var _ markets.CoinHours = (*provider.Upstream)(nil) // else the column would be gone without a word
 
 // LoadMapper reads the symbol map from seedDir, or the embedded one.
 func LoadMapper(seedDir string) *provider.Mapper {
@@ -134,9 +151,11 @@ func New(o Options) (*App, error) {
 		return nil, fmt.Errorf("init scripts store: %w", err)
 	}
 	var web *events.Web
+	source, _ := o.Events.(handing)
 	if o.Events == nil {
 		web = events.NewWeb()
 		o.Events = web
+		source = web
 		if p, ok := prov.Provider.(provider.Roller); ok {
 			o.Events = events.WithRolls{Source: o.Events, Rolls: p.Rolls}
 		}
@@ -146,7 +165,11 @@ func New(o Options) (*App, error) {
 		return nil, fmt.Errorf("init events cache: %w", err)
 	}
 	if o.Company == nil {
-		o.Company = company.NewWeb()
+		web := company.NewWeb()
+		if err := web.SetContact(o.SECContact); err != nil {
+			return nil, err
+		}
+		o.Company = web
 	}
 	companies, err := company.New(o.Company, filepath.Join(cacheDir, "company"), o.Now)
 	if err != nil {
@@ -162,20 +185,28 @@ func New(o Options) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("init calendar cache: %w", err)
 	}
-	if o.Yields == nil {
-		o.Yields = yields.NewWeb()
-	}
-	treasury, err := yields.Open(o.Yields, filepath.Join(cacheDir, "yields"), o.Now)
+	curves, err := yields.OpenAll(o.Yields, filepath.Join(cacheDir, "yields"), o.Now)
 	if err != nil {
 		return nil, fmt.Errorf("init yields cache: %w", err)
 	}
+	if o.World == nil {
+		o.World = economy.NewWeb()
+	}
+	world, err := economy.Open(o.World, filepath.Join(cacheDir, "economy"), o.Now)
+	if err != nil {
+		return nil, fmt.Errorf("init economy cache: %w", err)
+	}
+	if o.Options == nil {
+		o.Options = options.NewWeb()
+	}
+	chains := options.Open(o.Options, func() bool { return string(stateStore.Get().Prefs[options.PrefOn]) == "true" }, o.Now)
 	companies.Splits = func(ctx context.Context, symbol string) ([]events.Division, bool) {
 		return eventStore.Get(ctx, symbol).Divisions()
 	}
 	if o.Economy == nil {
 		o.Economy = macro.NewWeb()
 	}
-	economy, err := macro.New(o.Economy, filepath.Join(cacheDir, "macro"), o.Now)
+	bureau, err := macro.New(o.Economy, filepath.Join(cacheDir, "macro"), o.Now)
 	if err != nil {
 		return nil, fmt.Errorf("init macro cache: %w", err)
 	}
@@ -186,7 +217,9 @@ func New(o Options) (*App, error) {
 	if now == nil {
 		now = time.Now
 	}
-	table, err := markets.Open(markets.Config{Source: o.Markets, Dir: filepath.Join(cacheDir, "markets"), Now: o.Now, Watchlist: stateStore.AllSymbols, Pause: o.MarketsPause,
+	figures := &stats.Service{Bars: barStore, Prov: prov, Now: o.Now}
+	table, err := markets.Open(markets.Config{Source: o.Markets, Index: figures.MarketDays, Dir: filepath.Join(cacheDir, "markets"), Now: o.Now, Watchlist: stateStore.AllSymbols, Pause: o.MarketsPause,
+		Reports: reports{companies, source, dates, now},
 		PerShare: func(ctx context.Context, symbol string) (markets.PerShare, bool) {
 			f := companies.Financials(ctx, symbol).Data
 			if f == nil {
@@ -204,7 +237,8 @@ func New(o Options) (*App, error) {
 	companies.Read = func(symbol string, y company.Year) {
 		table.Learn(symbol, markets.PerShare{EPS: y.EPS, End: y.End, Income: y.Income})
 	}
-	funds, err := markets.Open(markets.Config{Source: o.Markets, Stocks: table, Dir: filepath.Join(cacheDir, "markets"), Now: o.Now, Pause: o.MarketsPause})
+	companies.Filed = func(symbol string, asOf int64, s company.Statements) { table.Filed(symbol, asOf, s.Latest) }
+	funds, err := markets.Open(markets.Config{Source: o.Markets, Stocks: table, Index: figures.MarketDays, Dir: filepath.Join(cacheDir, "markets"), Now: o.Now, Pause: o.MarketsPause})
 	if err != nil {
 		return nil, fmt.Errorf("init markets cache: %w", err)
 	}
@@ -224,16 +258,32 @@ func New(o Options) (*App, error) {
 	if p, ok := prov.Provider.(interface{ CoinPairs() []market.Ticker }); ok {
 		coinConf.Pairs = p.CoinPairs
 	}
+	coinConf.Hours, _ = prov.Provider.(markets.CoinHours)
 	coins := markets.OpenCoins(coinConf)
+	if o.Pools == nil {
+		o.Pools = markets.NewWeb(cacheDir)
+	}
+	pools := markets.OpenPools(markets.PoolConfig{Source: o.Pools, Dir: filepath.Join(cacheDir, "markets"), Now: o.Now, Pause: o.MarketsPause})
+	if o.Abroad == nil {
+		o.Abroad = markets.NewWeb(cacheDir)
+	}
+	abroad, err := markets.OpenAbroad(markets.AbroadConfig{Source: o.Abroad, Dir: filepath.Join(cacheDir, "markets"), Now: o.Now, Pause: o.MarketsPause})
+	if err != nil {
+		return nil, fmt.Errorf("init markets cache: %w", err)
+	}
+	var pairs *markets.PairTable
+	if p, ok := prov.Provider.(markets.PairSource); ok {
+		pairs = markets.OpenPairs(p, o.Now)
+	}
 	engine := indicators.NewEngine(barStore, mapper, scriptStore, indicators.Config{
 		UpstreamFS: chartwick.UpstreamIndicatorsFS(),
 		Now:        o.Now,
 		Derivs:     o.Derivs,
 		Events:     eventStore,
 		Company:    companies,
-		Economy:    economy,
+		Economy:    economy.Figures{US: bureau, World: world},
 		About:      func(symbol string) indicators.About { return indicators.About(table.About(symbol)) },
-		Late:       func(symbol, interval string) time.Duration { return provider.Late(prov, symbol, interval) },
+		Late:       func(symbol, interval string) provider.Lateness { return provider.LatenessOf(prov, symbol, interval) },
 	})
 	// Its clock is the real one: tokens and sessions are of this world.
 	pushMgr, err := push.Open(push.Config{DataDir: o.DataDir, SessionEnds: authMgr.SessionEnds, Client: o.Push})
@@ -244,6 +294,10 @@ func New(o Options) (*App, error) {
 		DataDir: o.DataDir, SeedDir: o.SeedDir, SeedFS: seedFS,
 		Mapper: mapper, Bars: barStore, Indicators: engine, Now: o.Now,
 		Watchlist: stateStore.WatchlistSymbols, Webhooks: o.Webhooks, Push: pushAlerts(pushMgr),
+		Ticker: func(symbol string) string {
+			info, _ := prov.Info(context.Background(), symbol, false)
+			return info.Ticker
+		},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("init alerts: %w", err)
@@ -261,15 +315,16 @@ func New(o Options) (*App, error) {
 	if err != nil { // the file stays as it is; charts and alerts do not need it
 		log.Printf("paper trading is off: %v", err)
 	}
+	portfolios := openPortfolios(o, prov, mapper, barStore, docStore, eventStore)
 	return &App{
 		Handler: server.New(server.Dependencies{
 			Auth: authMgr, Prov: prov, Mapper: mapper, Bars: barStore, State: stateStore, Docs: docStore,
-			Hub: wsHub, Indicators: engine, Alerts: alertMgr, Paper: paperMgr, Events: eventStore, Push: pushMgr,
-			Markets: table, Funds: funds, Coins: coins, Company: companies, Logos: o.Logos, Calendar: dates, Yields: treasury, Stats: &stats.Service{Bars: barStore, Prov: prov, Now: o.Now}, WebFS: o.WebFS,
+			Hub: wsHub, Indicators: engine, Alerts: alertMgr, Paper: paperMgr, Portfolios: portfolios, Events: eventStore, Push: pushMgr,
+			Markets: table, Funds: funds, Coins: coins, Pairs: pairs, Pools: pools, Abroad: abroad, Company: companies, Logos: o.Logos, Calendar: dates, Yields: curves, World: world, Options: chains, Stats: figures, WebFS: o.WebFS,
 			Backup: backup.New(backup.Config{DataDir: o.DataDir, State: stateStore, Docs: docStore, Scripts: scriptStore, Alerts: alertMgr}),
 		}),
-		Auth: authMgr, state: stateStore, bars: barStore, hub: wsHub, alerts: alertMgr, paper: paperMgr, table: table, funds: funds, coins: coins, push: pushMgr,
-		dates: dates, yields: treasury, logos: marks,
+		Auth: authMgr, state: stateStore, bars: barStore, hub: wsHub, alerts: alertMgr, paper: paperMgr, portfolios: portfolios, table: table, funds: funds, coins: coins, pairs: pairs, pools: pools, abroad: abroad, push: pushMgr,
+		dates: dates, yields: curves, world: world, firms: companies, chains: chains, logos: marks,
 	}, nil
 }
 
@@ -301,6 +356,7 @@ func (a *App) Close() {
 	if a.paper != nil {
 		a.paper.Close()
 	}
+	a.portfolios.Close()
 	a.alerts.Close()
 	if a.push != nil {
 		a.push.Close()
@@ -310,7 +366,15 @@ func (a *App) Close() {
 	}
 	a.dates.Close()
 	a.yields.Close()
+	a.world.Close()
+	a.firms.Close()
+	a.chains.Close()
 	a.coins.Close()
+	if a.pairs != nil {
+		a.pairs.Close()
+	}
+	a.pools.Close()
+	a.abroad.Close()
 	a.funds.Close()
 	a.table.Close()
 	a.bars.Flush()

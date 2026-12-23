@@ -148,6 +148,10 @@ export default async function (t) {
     t.equal(await page.locator('.wl-row.picked').count(), 4, 'range by Shift and click');
     await page.click(row('GOOG'));
     t.equal(await page.locator('.wl-row.picked').count(), 0, 'a plain click ends choosing');
+    await page.waitForFunction(() => window.__chartwick.chart().symbol === 'US:GOOG');
+    await page.click(row('MSFT'), { modifiers: ['Shift'] });
+    t.equal(await page.locator('.wl-row.picked').count(), 6, 'from the row clicked before to this one');
+    await page.keyboard.press('Escape');
   });
 
   await t.step('the arrows are the list’s only after a click or Tab into it', async () => {
@@ -190,7 +194,8 @@ export default async function (t) {
     await page.mouse.click(600, 400);
     await page.keyboard.press('Shift+W');
     await page.waitForSelector('.wl-dialog');
-    t.equal(await page.locator('.wl-list').count(), 3, 'lists');
+    t.equal(await page.locator('.wl-list:not([data-list^="hot"])').count(), 3, 'lists');
+    t.ok((await page.locator('.wl-list[data-list^="hot"]').count()) > 10, 'and the movers of the markets');
     await t.shot(page, 'dialog');
     await page.fill('.wl-dialog input', 'ene');
     t.equal(await page.locator('.wl-list-name').allTextContents(), ['Energy'], 'found');
@@ -205,7 +210,7 @@ export default async function (t) {
     await page.waitForSelector('.wl-dialog');
     await page.locator('.wl-list.current [data-command="watchlist.delete"]').click();
     await page.click('.dialog .btn.danger');
-    await page.waitForFunction(() => document.querySelectorAll('.wl-list').length === 2);
+    await page.waitForFunction(() => document.querySelectorAll('.wl-list:not([data-list^="hot"])').length === 2);
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.querySelector('.wl-dialog'));
     await undo();

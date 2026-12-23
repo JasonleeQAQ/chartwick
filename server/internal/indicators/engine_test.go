@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -39,7 +40,7 @@ func (f *fakeProvider) Watch(ctx context.Context, _ []string, _ func(provider.Ti
 	return ctx.Err()
 }
 
-func (f *fakeProvider) Search(_ context.Context, _ string, _ int) ([]provider.SearchResult, error) {
+func (f *fakeProvider) Search(_ context.Context, _ provider.SearchQuery) ([]provider.SearchResult, error) {
 	return nil, nil
 }
 func (f *fakeProvider) Group(_ string) string { return "fake" }
@@ -146,6 +147,32 @@ func TestCacheHitIncrementalTailAndDelta(t *testing.T) {
 	for i := range nextBars {
 		if !sameFloat(r3.Plots[0].Values[i], rCold.Plots[0].Values[i]) {
 			t.Fatalf("bar %d mismatch: tail=%v cold=%v", i, r3.Plots[0].Values[i], rCold.Plots[0].Values[i])
+		}
+	}
+}
+
+// A source may correct a bar once the next has begun, and the newest may stay
+// as it is meanwhile: what was kept of the script is of other bars then.
+func TestACorrectedBarIsRunAgain(t *testing.T) {
+	list := makeOscillatingBars(80, time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC).UnixMilli(), 3_600_000)
+	eng := newTestEngine(t, list, DefaultRunTimeout)
+	run := func() *RunResult {
+		t.Helper()
+		res, serr, err := eng.RunOnBars(context.Background(), "BITSTAMP:BTCUSD", "1h", "1h", slices.Clone(list), RunRequest{Source: "//@version=6\nindicator(\"X\")\nplot(close[1])\n"})
+		if err != nil || serr != nil {
+			t.Fatal(err, serr)
+		}
+		return res
+	}
+	for _, back := range []int{1, 2, 40} {
+		run()
+		at := len(list) - 1 - back
+		list[at].C += 0.5
+		if res := run(); res.Cached || !sameFloat(res.Plots[0].Values[at+1], list[at].C) {
+			t.Errorf("%d before the newest: %v, want %v (kept: %v)", back, res.Plots[0].Values[at+1], list[at].C, res.Cached)
+		}
+		if !run().Cached {
+			t.Error("the same bars: run again")
 		}
 	}
 }

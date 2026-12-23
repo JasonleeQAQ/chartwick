@@ -2,10 +2,12 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
 
 	"chartwick/internal/markets"
+	"chartwick/internal/provider"
 )
 
 func init() { register((*Server).routesMarketsMore) }
@@ -13,24 +15,47 @@ func init() { register((*Server).routesMarketsMore) }
 func (s *Server) routesMarketsMore() {
 	s.handle("GET /api/markets/funds", func(w http.ResponseWriter, r *http.Request) { s.answerRows(w, r, "funds") })
 	s.handle("GET /api/markets/coins", func(w http.ResponseWriter, r *http.Request) { s.answerRows(w, r, "coins") })
+	s.handle("GET /api/markets/pairs", func(w http.ResponseWriter, r *http.Request) { s.answerRows(w, r, "pairs") })
+	s.handle("GET /api/markets/pools", func(w http.ResponseWriter, r *http.Request) { s.answerRows(w, r, "pools") })
 	s.handle("GET /api/markets/lists", s.handleLists)
+	s.handle("GET /api/markets/line", s.handleLine)
 }
 
 // market is one of the tables, by the name the API gives it.
 type marketTable struct {
 	rows  func(context.Context, markets.Query) markets.Reply
-	lists func(context.Context, markets.Query, int) markets.Lists
+	lists func(context.Context, markets.Query, int) markets.Lists // nil for none
 }
 
 func (s *Server) marketTable(name string) (marketTable, bool) {
-	stocks := map[string]*markets.Store{"": s.deps.Markets, "stocks": s.deps.Markets, "funds": s.deps.Funds}[name]
+	stocks := map[string]*markets.Store{"": s.deps.Markets, "stocks": s.deps.Markets, "us": s.deps.Markets, "funds": s.deps.Funds}[name]
 	switch {
 	case stocks != nil:
 		return marketTable{stocks.Stocks, stocks.Lists}, true
 	case name == "coins" && s.deps.Coins != nil:
 		return marketTable{s.deps.Coins.List, s.deps.Coins.Lists}, true
+	case name == "pairs" && s.deps.Pairs != nil:
+		return marketTable{rows: s.deps.Pairs.List}, true
+	case s.deps.Abroad != nil && markets.IsAbroad(name):
+		return marketTable{
+			func(ctx context.Context, q markets.Query) markets.Reply { return s.deps.Abroad.List(ctx, name, q) },
+			func(ctx context.Context, q markets.Query, n int) markets.Lists {
+				return s.deps.Abroad.Lists(ctx, name, q, n)
+			},
+		}, true
+	case name == "pools" && s.deps.Pools != nil:
+		return marketTable{rows: s.deps.Pools.List}, true
 	}
 	return marketTable{}, false
+}
+
+// answers is whether a table other than that of the US stocks has all the
+// columns q asks for: an empty answer would hide the mistake.
+func answers(market string, q markets.Query) bool {
+	if markets.IsAbroad(market) {
+		return q.Abroad() && len(q.Index) == 0 // whose members are not known
+	}
+	return !q.Reported() && !q.Daily() && !q.AbroadOnly() && (market == "funds" || !q.Extended())
 }
 
 func (s *Server) answerRows(w http.ResponseWriter, r *http.Request, market string) {
@@ -40,6 +65,9 @@ func (s *Server) answerRows(w http.ResponseWriter, r *http.Request, market strin
 		return
 	}
 	q, err := s.stockQuery(r.URL.Query())
+	if err == nil && !answers(market, q) {
+		err = errors.New("unknown column")
+	}
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -52,11 +80,23 @@ func (s *Server) answerRows(w http.ResponseWriter, r *http.Request, market strin
 func (s *Server) handleLists(w http.ResponseWriter, r *http.Request) {
 	v := r.URL.Query()
 	table, ok := s.marketTable(v.Get("market"))
-	if !ok {
+	if !ok || table.lists == nil {
 		writeError(w, http.StatusBadRequest, "unknown market")
 		return
 	}
 	q, err := s.stockQuery(v)
+	bad := false
+	switch name := v.Get("market"); {
+	case name == "" || name == "stocks" || name == "us":
+		bad = q.AbroadOnly()
+	case markets.IsAbroad(name):
+		bad = !answers(name, q)
+	default:
+		bad = q.Daily() || q.AbroadOnly() || name != "funds" && q.Extended()
+	}
+	if err == nil && bad {
+		err = errors.New("unknown column")
+	}
 	n := 10
 	if err == nil && v.Get("n") != "" {
 		n, err = strconv.Atoi(v.Get("n"))
@@ -67,4 +107,23 @@ func (s *Server) handleLists(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, r, http.StatusOK, table.lists(r.Context(), q, n))
+}
+
+const lineDays = 63 // three months
+
+// handleLine answers with a small chart of one stock, if its days are kept.
+func (s *Server) handleLine(w http.ResponseWriter, r *http.Request) {
+	sym, ok := s.deps.Mapper.Normalize(r.URL.Query().Get("symbol"))
+	if !ok {
+		writeError(w, http.StatusBadRequest, provider.ErrSymbol.Error())
+		return
+	}
+	if s.deps.Markets != nil {
+		if line, ok := s.deps.Markets.Line(sym, lineDays); ok {
+			w.Header().Set("Cache-Control", "no-store")
+			writeJSON(w, r, http.StatusOK, line)
+			return
+		}
+	}
+	writeError(w, http.StatusNotFound, "not found")
 }

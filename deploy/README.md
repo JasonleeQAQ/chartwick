@@ -13,6 +13,7 @@ An example: one container with the program, one with [Caddy](https://caddyserver
 | `./chartwick.sh status`, `logs` | what runs, and what it says |
 | `./chartwick.sh update` | after a new `chartwick` binary was put here: builds the image and starts the program again |
 | `./chartwick.sh reset-auth` | forgets the password and all sessions and prints a new setup code |
+| `./chartwick.sh 2fa-off` | turns two-step sign-in off; password and sessions stay |
 | `./chartwick.sh stop` | stops; `data/` stays |
 
 `data/` is all there is to back up: password hash, sessions, layouts, watchlists, alerts, scripts. `data/push-key.pem` is a private key and is

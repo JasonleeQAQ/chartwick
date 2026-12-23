@@ -16,6 +16,7 @@ import (
 	"chartwick/internal/alerts"
 	"chartwick/internal/docs"
 	"chartwick/internal/indicators"
+	"chartwick/internal/jsonparts"
 	"chartwick/internal/state"
 )
 
@@ -51,15 +52,17 @@ const (
 	Scripts    = "scripts"
 	Templates  = "templates"
 	Notes      = "notes"
+	Portfolios = "portfolios"
 )
 
 // Parts are all of them, in the order they are shown.
-var Parts = []string{Settings, Watchlists, Layouts, Alerts, Scripts, Templates, Notes}
+var Parts = []string{Settings, Watchlists, Layouts, Alerts, Scripts, Templates, Notes, Portfolios}
 
 var kindsOf = map[string][]string{
-	Layouts:   {"layout", "drawings", "misc"},
-	Templates: {"drawing_template", "indicator_template", "chart_template", "screener"},
-	Notes:     {"note"},
+	Layouts:    {"layout", "drawings", "misc"},
+	Templates:  {"drawing_template", "indicator_template", "chart_template", "screener"},
+	Notes:      {"note"},
+	Portfolios: {"portfolio"},
 }
 
 // picturePrefix begins the ids of the pictures in drawings. Other documents
@@ -213,18 +216,8 @@ func decode(dec *json.Decoder, most int, x any) error {
 	if err := dec.Decode(&raw); err != nil {
 		return err
 	}
-	inString := false
-	for i := 0; i < len(raw); i++ {
-		switch c := raw[i]; {
-		case inString && c == '\\':
-			i++
-		case c == '"':
-			inString = !inString
-		case !inString && (c == '{' || c == '[' || c == ','):
-			if most--; most < 0 {
-				return fmt.Errorf("%w: an entry has too many parts", ErrDamaged)
-			}
-		}
+	if !jsonparts.Within(raw, most) {
+		return fmt.Errorf("%w: an entry has too many parts", ErrDamaged)
 	}
 	return json.Unmarshal(raw, x)
 }

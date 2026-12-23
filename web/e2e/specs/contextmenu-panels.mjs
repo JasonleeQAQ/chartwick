@@ -32,6 +32,23 @@ export default async function (t) {
   await picture('watch-header', on('.wl-cols'));
   await every('watchlist.header', on('.wl-cols'));
   await run(page, 'watchlist.section.closeAll');
+  // Groups by what the symbols are: nothing in the list itself changes.
+  await run(page, 'watchlist.section.openAll');
+  await run(page, 'watchlist.group', { group: 'industry' });
+  await page.waitForFunction(() => document.querySelectorAll('.wl-sec-header').length > 3 && !document.querySelector('.wl-sec-name').textContent.includes('Not known'));
+  const industries = { after: (p) => p.evaluate(() => window.__chartwick.store.update((s) => { s.prefs['watch.view'] = { group: 'industry' }; })) };
+  const closedOnes = () => document.querySelectorAll('.wl-sec-toggle[aria-expanded="false"]').length;
+  const openAgain = { after: (p) => run(p, 'watchlist.section.openAll') };
+  await picture('watch-industry', on('.wl-sec-header', 1));
+  await every('watchlist.group', on('.wl-sec-header', 1), {
+    ...Object.fromEntries(['watchlist.column', 'watchlist.group', 'watchlist.part', 'watchlist.table'].map((id) => [id, { ...checks[id], ...industries }])),
+    'watchlist.section.toggle': plain(closedOnes, { want: (_i, _b, now) => now === 1, ...openAgain }),
+    'watchlist.section.closeAll': plain(() => document.querySelectorAll('.wl-row').length, { want: (_i, _b, now) => now === 0, ...openAgain }),
+  });
+  await run(page, 'watchlist.section.closeAll');
+  await every('watchlist.group, all closed', on('.wl-sec-header', 1), { 'watchlist.section.openAll': plain(closedOnes, { want: (_i, _b, now) => now === 0 }) }, ['watchlist.section.openAll']);
+  await page.evaluate(() => window.__chartwick.store.update((s) => { delete s.prefs['watch.view']; }));
+  await run(page, 'watchlist.section.closeAll');
   await every('watchlist.section, all closed', on('.wl-sec-header', 1), {}, ['watchlist.section.openAll']);
 
   // Several: the entries delete and pause some of them.

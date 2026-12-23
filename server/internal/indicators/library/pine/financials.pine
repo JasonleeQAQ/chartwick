@@ -11,7 +11,7 @@
 //@needs financials
 //@version=6
 indicator("Financials", "Financials", format = format.volume)
-item = input.string("Revenue", "Item", options = ["Revenue", "Revenue growth %", "Cost of revenue", "Gross profit", "Operating expenses", "Research and development", "Selling, general and administrative", "Operating income", "EBITDA", "Interest expense", "Pretax income", "Income tax", "Net income", "EPS basic", "EPS diluted", "EPS diluted growth %", "Diluted shares", "Total assets", "Current assets", "Cash and short-term investments", "Cash and equivalents", "Receivables", "Inventory", "Non-current assets", "Goodwill", "Total liabilities", "Current liabilities", "Non-current liabilities", "Total equity", "Total debt", "Net debt", "Book value per share", "Shares outstanding", "Operating cash flow", "Depreciation and amortization", "Stock-based compensation", "Investing cash flow", "Capital expenditures", "Financing cash flow", "Dividends paid", "Share repurchases", "Free cash flow", "Gross margin %", "Operating margin %", "EBITDA margin %", "Net margin %", "Free cash flow margin %", "Return on equity %", "Return on assets %", "Current ratio", "Quick ratio", "Debt to equity", "Debt to assets", "Debt to EBITDA", "Interest coverage", "Price to earnings", "Price to sales", "Price to book", "Price to free cash flow", "Market value"])
+item = input.string("Revenue", "Item", options = ["Revenue", "Revenue growth %", "Cost of revenue", "Gross profit", "Operating expenses", "Research and development", "Selling, general and administrative", "Operating income", "EBITDA", "EBITDA growth %", "Interest expense", "Pretax income", "Income tax", "Net income", "Net income growth %", "EPS basic", "EPS diluted", "EPS diluted growth %", "Diluted shares", "Total assets", "Current assets", "Cash and short-term investments", "Cash and equivalents", "Receivables", "Inventory", "Non-current assets", "Goodwill", "Total liabilities", "Current liabilities", "Non-current liabilities", "Total equity", "Total debt", "Net debt", "Book value per share", "Shares outstanding", "Operating cash flow", "Depreciation and amortization", "Stock-based compensation", "Investing cash flow", "Capital expenditures", "Financing cash flow", "Dividends paid", "Share repurchases", "Free cash flow", "Free cash flow growth %", "Gross margin %", "Operating margin %", "EBITDA margin %", "Net margin %", "Free cash flow margin %", "Return on equity %", "Return on assets %", "Return on invested capital %", "Current ratio", "Quick ratio", "Debt to equity", "Debt to assets", "Debt to EBITDA", "Interest coverage", "Dividend payout ratio %", "Price to earnings", "Price to sales", "Price to book", "Price to free cash flow", "Market value"])
 period = input.string("FQ", "Period", options = ["FQ", "FY", "TTM"], tooltip = "FQ: quarter, FY: year, TTM: last twelve months. Ratios to the price always take the last twelve months.")
 look = input.string("Step line", "Show as", options = ["Step line", "Columns"], display = display.none)
 figure(string id, string of, string currency = "") =>
@@ -25,10 +25,12 @@ code = switch item
     "Selling, general and administrative" => "SELL_GEN_ADMIN_EXP_TOTAL"
     "Operating income" => "OPER_INCOME"
     "EBITDA" => "EBITDA"
+    "EBITDA growth %" => "EBITDA_ONE_YEAR_GROWTH"
     "Interest expense" => "INTEREST_EXPENSE_ON_DEBT"
     "Pretax income" => "PRETAX_INCOME"
     "Income tax" => "INCOME_TAX"
     "Net income" => "NET_INCOME"
+    "Net income growth %" => "NET_INCOME_ONE_YEAR_GROWTH"
     "EPS basic" => "EARNINGS_PER_SHARE_BASIC"
     "EPS diluted" => "EARNINGS_PER_SHARE_DILUTED"
     "EPS diluted growth %" => "EARNINGS_PER_SHARE_DILUTED_ONE_YEAR_GROWTH"
@@ -58,6 +60,7 @@ code = switch item
     "Dividends paid" => "TOTAL_CASH_DIVIDENDS_PAID"
     "Share repurchases" => "PURCHASE_OF_STOCK"
     "Free cash flow" => "FREE_CASH_FLOW"
+    "Free cash flow growth %" => "FREE_CASH_FLOW_ONE_YEAR_GROWTH"
     "Gross margin %" => "GROSS_MARGIN"
     "Operating margin %" => "OPERATING_MARGIN"
     "EBITDA margin %" => "EBITDA_MARGIN"
@@ -65,12 +68,14 @@ code = switch item
     "Free cash flow margin %" => "FREE_CASH_FLOW_MARGIN"
     "Return on equity %" => "RETURN_ON_EQUITY"
     "Return on assets %" => "RETURN_ON_ASSETS"
+    "Return on invested capital %" => "RETURN_ON_INVESTED_CAPITAL"
     "Current ratio" => "CURRENT_RATIO"
     "Quick ratio" => "QUICK_RATIO"
     "Debt to equity" => "DEBT_TO_EQUITY"
     "Debt to assets" => "DEBT_TO_ASSET"
     "Debt to EBITDA" => "DEBT_TO_EBITDA"
     "Interest coverage" => "INTERST_COVER"
+    "Dividend payout ratio %" => "DIVIDEND_PAYOUT_RATIO"
     => "TOTAL_REVENUE"
 priced = str.startswith(item, "Price to") or item == "Market value"
 float value = na

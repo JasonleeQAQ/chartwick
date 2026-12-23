@@ -68,7 +68,25 @@ export const compareChecks = {
 /** The menu of the bars. */
 export const seriesChecks = { 'indicator.add': putOn(() => null) };
 
+/** Entries that go to a page of the markets: back to where the menu was. */
+const leaves = (part) => {
+  let tab = null;
+  return {
+    before: async (page) => { tab = await page.evaluate(() => (document.querySelector('.mk-page') ? localStorage.getItem('chartwick.markets.tab') : null)); },
+    after: async (page) => {
+      await page.waitForSelector(part);
+      await page.evaluate((x) => (x ? window.__chartwick.commands.run('markets.view', { tab: x }) : window.__chartwick.commands.run('markets.close')), tab);
+      await page.waitForSelector(part, { state: 'detached' });
+    },
+  };
+};
+
 export const chartChecks = {
+  'options.payoff': leaves('.opt-part[data-part="payoff"]'),
+  // Of some companies there are no reports: the page says so in place of the table.
+  'graphs.add': leaves('.gr .gr-table tbody tr, .gr .gr-notes:not(:empty)'),
+  'economy.country': leaves('.ec .ec-figures tr[data-id]'),
+  'economy.open': leaves('.ec .ec-table tr[data-code], .ec .mk-notice:not([hidden])'),
   ...tradeChecks,
   ...strategyChecks,
   ...Object.fromEntries(TYPES.map((id) => [`chart.type.${id}`, type])),

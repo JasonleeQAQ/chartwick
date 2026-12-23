@@ -14,30 +14,10 @@ src = input.source(close, "Source")
 shortLen = input.int(10, "Short RCI length", minval = 2, maxval = 200, step = 1)
 middleLen = input.int(30, "Middle RCI length", minval = 2, maxval = 200, step = 1)
 longLen = input.int(50, "Long RCI length", minval = 2, maxval = 200, step = 1)
-rci(float x, int n) =>
-    var array<float> sorted = array.new_float()
-    float out = na
-    if bar_index >= n and array.size(sorted) == n and not na(x) and not na(x[n])
-        // The window moved by one bar: the rest is still in order.
-        array.remove(sorted, array.binary_search_leftmost(sorted, x[n]))
-        array.insert(sorted, array.binary_search_rightmost(sorted, x), x)
-    else if bar_index >= n - 1
-        array.clear(sorted)
-        for k = 0 to n - 1
-            array.push(sorted, x[k])
-        array.sort(sorted)
-    if bar_index >= n - 1
-        gap = 0.0 // four times the sum of the squared rank differences
-        for k = 0 to n - 1
-            v = x[k]
-            d = array.binary_search_leftmost(sorted, v) + array.binary_search_rightmost(sorted, v) - 2 * (n - 1 - k)
-            gap += d * d
-        out := 100 * (1 - 1.5 * gap / (n * (n * n - 1.0)))
-    out
 top = hline(80, "Upper band", color = #787b86, linestyle = hline.style_dashed)
 hline(0, "Middle band", color = color.new(#787b86, 50), linestyle = hline.style_dotted)
 bottom = hline(-80, "Lower band", color = #787b86, linestyle = hline.style_dashed)
 fill(top, bottom, color = color.new(#787b86, 94), title = "Background")
-plot(rci(src, shortLen), "Short RCI", color = #ef5350)
-plot(rci(src, middleLen), "Middle RCI", color = #2962ff)
-plot(rci(src, longLen), "Long RCI", color = #43a047)
+plot(ta.rci(src, shortLen), "Short RCI", color = #ef5350)
+plot(ta.rci(src, middleLen), "Middle RCI", color = #2962ff)
+plot(ta.rci(src, longLen), "Long RCI", color = #43a047)

@@ -20,6 +20,8 @@ import type {
   PineReference,
   ScriptError,
   ScriptVersion,
+  SearchLimits,
+  SearchPlaces,
   SearchResult,
   Session,
   SymbolInfo,
@@ -51,7 +53,7 @@ export function setUnauthorizedHandler(fn: (() => void) | null): void {
 }
 
 /** Questions too long for an address. A job is not one: sent twice it would run twice. */
-const QUESTIONS = new Set(['/api/indicator/run', '/api/strategy/report']);
+const QUESTIONS = new Set(['/api/indicator/run', '/api/strategy/report', '/api/portfolios/check']);
 /** Requests that change nothing may be sent twice. */
 const harmless = (url: string, init?: RequestInit): boolean => (init?.method ?? 'GET') === 'GET' || QUESTIONS.has(url);
 
@@ -107,15 +109,16 @@ const enc = encodeURIComponent;
 export const getAuthStatus = (): Promise<AuthStatus> => request('/api/auth/status');
 export const postSetup = (code: string, password: string): Promise<{ ok: boolean }> =>
   request('/api/setup', json('POST', { code, password }));
-export const postLogin = (password: string): Promise<{ ok: boolean }> =>
-  request('/api/login', json('POST', { password }));
+export const postLogin = (password: string, code?: string): Promise<{ ok: boolean }> =>
+  request('/api/login', json('POST', { password, code }));
 export const postLogout = (): Promise<{ ok: boolean }> => request('/api/logout', { method: 'POST' });
 export const postLogoutAll = (): Promise<{ ok: boolean }> =>
   request('/api/logout-all', { method: 'POST' });
 export const postChangePassword = (
   currentPassword: string,
   newPassword: string,
-): Promise<{ ok: boolean }> => request('/api/password', json('POST', { currentPassword, newPassword }));
+  code?: string,
+): Promise<{ ok: boolean }> => request('/api/password', json('POST', { currentPassword, newPassword, code }));
 
 // --- State and documents ---
 
@@ -252,10 +255,13 @@ export async function getSymbolInfos(symbols: readonly string[]): Promise<Array<
   return res.symbols.map((x) => (x.error ? null : x));
 }
 
-export async function searchSymbols(query: string, signal?: AbortSignal): Promise<SearchResult[]> {
-  const res = await request<{ results: SearchResult[] }>(`/api/search?q=${enc(query)}`, { signal });
+export async function searchSymbols(query: string, signal?: AbortSignal, limits: SearchLimits = {}): Promise<SearchResult[]> {
+  const more = Object.entries(limits).map(([k, v]) => (v ? `&${k}=${enc(v)}` : ''));
+  const res = await request<{ results: SearchResult[] }>(`/api/search?q=${enc(query)}${more.join('')}`, { signal });
   return res.results ?? [];
 }
+
+export const searchPlaces = (): Promise<SearchPlaces> => request<SearchPlaces>('/api/search/places');
 
 // --- Indicators and scripts ---
 

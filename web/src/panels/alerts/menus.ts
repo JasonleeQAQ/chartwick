@@ -1,5 +1,6 @@
 import { charts } from '../../chart/host';
 import { MAIN } from '../../chart/panes';
+import { onMainScale } from '../../chart/target';
 import { contextMenus, type ContextEntry, type MenuContext, type MenuSection } from '../../core/contextmenu';
 import { formatPrice, shortSymbol } from '../../core/format';
 import { store } from '../../core/store';
@@ -13,7 +14,7 @@ import { drawingPrices, findDrawing } from './drawings';
 import { isPast, nearestLevel, timeText, zoneNow } from './format';
 import { decimalsOf } from './levels';
 import type { ListColumn, LogColumn, SortKey } from './prefs';
-import { watchlists } from '../watchlist/service';
+import { isHotList, watchlists } from '../watchlist/service';
 import { alerts } from './service';
 
 const cmd = (command: string, arg?: unknown, look: object = {}): ContextEntry => ({ command, arg, ...look });
@@ -95,7 +96,7 @@ function alertMenu(x: MenuContext): MenuSection[] {
   const inList = x.target === 'alert.item';
   const chart = x.chart ?? charts.active() ?? undefined;
   const arg = { chart, ids: [a.id] };
-  const price = nearestLevel(a, x.price ?? chart?.data.last?.close ?? 0);
+  const price = nearestLevel(a, x.price ?? chart?.lastClose ?? 0);
   return [
     { id: 'open', order: 10, items: [inList && a.symbol !== '' && cmd('alert.open', { symbol: a.symbol, tf: a.tf })] },
     {
@@ -197,7 +198,7 @@ function listMenu(x: MenuContext): MenuSection[] {
 export function registerAlertMenus(): () => void {
   const off = [
     contextMenus.register(['chart.empty', 'chart.series', 'chart.priceAxis', 'chart.plus', 'legend.symbol', 'indicator', 'legend.indicator', 'chart.pane'], (x) => [
-      { id: 'alert', order: 30, items: inSubPane(x) ? paneItems(x) : [addItem(x)] },
+      { id: 'alert', order: 30, items: inSubPane(x) ? paneItems(x) : [onMainScale(x) && addItem(x)] },
     ]),
     contextMenus.register('chart.timeAxis', (x) => [{ id: 'alert', order: 30, items: [timeItem(x)] }]),
     contextMenus.register('drawing', (x) => {
@@ -215,7 +216,7 @@ export function registerAlertMenus(): () => void {
     contextMenus.register('watchlist.header', () => {
       const s = store.get();
       const watchlist = watchlists.active(s)?.id;
-      return [{ id: 'alert', order: 30, items: [watchlist !== undefined && cmd('alert.create', { watchlist }, { label: 'alert.new.list' })] }];
+      return [{ id: 'alert', order: 30, items: [watchlist !== undefined && !isHotList(watchlist) && cmd('alert.create', { watchlist }, { label: 'alert.new.list' })] }];
     }),
     contextMenus.register(['alertLine', 'alert.item'], alertMenu),
     contextMenus.register('alert.logRow', logMenu),

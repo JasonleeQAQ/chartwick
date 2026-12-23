@@ -15,7 +15,7 @@ import './messages';
 import { flatten, type Item, type RowItem } from './model';
 import { picked } from './picked';
 import { Rows } from './rows';
-import { labelOf, watchlists } from './service';
+import { isHotList, labelOf, watchlists } from './service';
 import { CHG, LAST, watchView, type Look, type WatchView } from './view';
 import './watchlist.css';
 
@@ -157,7 +157,7 @@ export function createWatchlistPanel(host: HTMLElement, active: { symbol(): stri
     );
     menuTarget(el, () => {
       const it = itemOf.get(el) as Extract<Item, { kind: 'head' }>;
-      if (it.section < 0) return about();
+      if (it.section < 0) return { target: 'watchlist.group', data: { group: it.key }, title: it.name };
       return { target: 'watchlist.section', ids: [String(it.section)], data: { section: it.section }, title: it.name };
     });
     return el;
@@ -238,6 +238,7 @@ export function createWatchlistPanel(host: HTMLElement, active: { symbol(): stri
   const draw = (): void => {
     const w = watchlists.active();
     setText(name, w?.name || t('watch.unnamed'));
+    host.classList.toggle('wl-fixed', isHotList(w?.id));
     if (w && w.id !== open) {
       open = w.id;
       picked.clear();
