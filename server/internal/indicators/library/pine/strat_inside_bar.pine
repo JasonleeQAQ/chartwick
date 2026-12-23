@@ -1,0 +1,29 @@
+//@id strat_inside_bar
+//@name.en Inside Bar Strategy
+//@name.zh 内包线策略
+//@short InsideBar Strat
+//@category strategies
+//@aliases strategy inside bar range contraction 策略 内包线 孕线
+//@desc.en After a bar that stays inside the one before it, trades in the direction of that bar's own body.
+//@desc.zh 出现内包线后，按该 K 线实体方向进场。
+//@formula high < high[1] and low > low[1]: long when close > open, short when close < open
+//@source T. Crabel, Day Trading with Short Term Price Patterns and Opening Range Breakout (1990)
+//@version=6
+strategy("Inside Bar Strategy", "InsideBar Strat", overlay = true, initial_capital = 100000, default_qty_type = strategy.percent_of_equity, default_qty_value = 100, commission_type = strategy.commission.percent, commission_value = 0.05, margin_long = 0, margin_short = 0)
+sides = input.string("Both", "Trade direction", options = ["Both", "Long only", "Short only"])
+// Turns the position round; with one direction only, the other signal just closes.
+turn(bool up, bool down) =>
+    if up
+        if sides == "Short only"
+            strategy.close("Short")
+        else
+            strategy.entry("Long", strategy.long)
+    if down
+        if sides == "Long only"
+            strategy.close("Long")
+        else
+            strategy.entry("Short", strategy.short)
+inside = high < high[1] and low > low[1]
+turn(inside and close > open, inside and close < open)
+barcolor(inside ? #ff9800 : na, title = "Inside bars")
+plot(inside ? 1 : 0, "Inside bar", display = display.none)

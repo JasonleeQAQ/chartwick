@@ -1,0 +1,9 @@
+//@version=6
+strategy("Trailing exit", overlay=true, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=100, commission_type=strategy.commission.percent, commission_value=0.01, slippage=1)
+if strategy.position_size == 0
+    if close > close[3]
+        strategy.entry("L", strategy.long)
+    else
+        strategy.entry("S", strategy.short)
+strategy.exit("LX", "L", trail_points=50, trail_offset=30, loss=100)
+strategy.exit("SX", "S", trail_points=60, trail_offset=20, loss=150)

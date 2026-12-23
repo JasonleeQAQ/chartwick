@@ -1,0 +1,60 @@
+{
+ "data": {
+  "exDividendDate": "11/12/2026",
+  "dividendPaymentDate": "11/16/2026",
+  "dividends": {
+   "asOf": null,
+   "rows": [
+    {
+     "exOrEffDate": "11/12/2026",
+     "type": "Cash",
+     "amount": "$0.30",
+     "declarationDate": "11/02/2026",
+     "recordDate": "11/12/2026",
+     "paymentDate": "11/16/2026",
+     "currency": "USD"
+    },
+    {
+     "exOrEffDate": "08/10/2026",
+     "type": "Cash",
+     "amount": "$0.30",
+     "declarationDate": "07/30/2026",
+     "recordDate": "08/10/2026",
+     "paymentDate": "08/13/2026",
+     "currency": "USD"
+    },
+    {
+     "exOrEffDate": "05/11/2026",
+     "type": "Cash",
+     "amount": "$0.30",
+     "declarationDate": "04/30/2026",
+     "recordDate": "05/11/2026",
+     "paymentDate": "05/14/2026",
+     "currency": "USD"
+    },
+    {
+     "exOrEffDate": "02/09/2026",
+     "type": "Cash",
+     "amount": "$0.29",
+     "declarationDate": "01/29/2026",
+     "recordDate": "02/09/2026",
+     "paymentDate": "02/12/2026",
+     "currency": "USD"
+    },
+    {
+     "exOrEffDate": "N/A",
+     "type": "Cash",
+     "amount": "$1",
+     "declarationDate": "N/A",
+     "recordDate": "N/A",
+     "paymentDate": "N/A",
+     "currency": "USD"
+    }
+   ]
+  }
+ },
+ "message": null,
+ "status": {
+  "rCode": 200
+ }
+}

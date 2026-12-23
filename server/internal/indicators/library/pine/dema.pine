@@ -1,0 +1,18 @@
+//@id dema
+//@name.en Double Exponential Moving Average
+//@name.zh 双重指数移动平均线
+//@short DEMA
+//@category moving averages
+//@aliases DEMA double EMA Mulloy 均线 双重指数
+//@desc.en Two exponential averages combined to take out part of the lag.
+//@desc.zh 用两层指数均线抵消部分滞后。
+//@formula DEMA = 2*EMA(x) - EMA(EMA(x))
+//@source P. Mulloy, "Smoothing Data with Faster Moving Averages", Stocks & Commodities, Jan 1994
+//@version=6
+indicator("Double Exponential Moving Average", "DEMA", overlay = true)
+len = input.int(9, "Length", minval = 1, maxval = 1000, step = 1)
+src = input.source(close, "Source")
+offset = input.int(0, "Offset", minval = -500, maxval = 500, step = 1)
+e1 = ta.ema(src, len)
+e2 = ta.ema(e1, len)
+plot(2 * e1 - e2, "DEMA", color = #43a047, linewidth = 2, offset = offset)

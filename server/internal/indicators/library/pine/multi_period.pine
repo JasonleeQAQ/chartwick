@@ -1,0 +1,68 @@
+//@id multi_period
+//@name.en Multi-Time Period Charts
+//@name.zh 多周期 K 线框
+//@short MTPC
+//@category trend
+//@aliases multi time period higher timeframe candles boxes 多周期 高周期 大周期 K线框
+//@desc.en Draws the candles of a longer period as boxes behind the chart's own bars.
+//@desc.zh 把更长周期的 K 线以方框画在当前图上。
+//@formula box from the period's high to its low, inner box from its open to its close
+//@source Bars of a longer period put together from the chart's own bars
+//@version=6
+indicator("Multi-Time Period Charts", "MTPC", overlay = true, max_boxes_count = 500)
+frame = input.string("Auto", "Period", options = ["Auto", "1 hour", "4 hours", "1 day", "1 week", "1 month", "3 months", "1 year"], tooltip = "Auto: 1 day on intraday charts, 1 month on daily, 1 year above.")
+showBody = input.bool(true, "Show open to close")
+tf = switch frame
+    "1 hour" => "60"
+    "4 hours" => "240"
+    "1 day" => "D"
+    "1 week" => "W"
+    "1 month" => "M"
+    "3 months" => "3M"
+    "1 year" => "12M"
+    => timeframe.isintraday ? "D" : timeframe.isdaily ? "M" : "12M"
+var float curO = na
+var float curH = na
+var float curL = na
+var float curC = na
+var float preO = na
+var float preH = na
+var float preL = na
+var float preC = na
+newPeriod = timeframe.change(tf)
+if newPeriod
+    preO := curO
+    preH := curH
+    preL := curL
+    preC := curC
+    curO := open
+    curH := high
+    curL := low
+else
+    curH := math.max(curH, high)
+    curL := math.min(curL, low)
+curC := close
+usable = timeframe.in_seconds(tf) > timeframe.in_seconds()
+col = curC >= curO ? #26a69a : #ef5350
+var box range_ = na
+var box body = na
+if usable
+    if newPeriod
+        range_ := box.new(bar_index, curH, bar_index, curL, border_color = color.new(col, 30), bgcolor = color.new(col, 92))
+        if showBody
+            body := box.new(bar_index, math.max(curO, curC), bar_index, math.min(curO, curC), border_color = color.new(col, 60), bgcolor = color.new(col, 88))
+    else
+        box.set_right(range_, bar_index)
+        box.set_top(range_, curH)
+        box.set_bottom(range_, curL)
+        box.set_border_color(range_, color.new(col, 30))
+        box.set_bgcolor(range_, color.new(col, 92))
+        if showBody
+            box.set_right(body, bar_index)
+            box.set_top(body, math.max(curO, curC))
+            box.set_bottom(body, math.min(curO, curC))
+            box.set_border_color(body, color.new(col, 60))
+            box.set_bgcolor(body, color.new(col, 88))
+plot(curO, "Period open", display = display.data_window)
+plot(curH, "Period high", display = display.data_window)
+plot(curL, "Period low", display = display.data_window)

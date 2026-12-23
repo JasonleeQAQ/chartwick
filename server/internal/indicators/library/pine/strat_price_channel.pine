@@ -1,0 +1,31 @@
+//@id strat_price_channel
+//@name.en Price Channel Strategy
+//@name.zh 价格通道策略
+//@short Price Channel
+//@category strategies
+//@aliases strategy price channel turtle 20 10 Donchian 策略 价格通道 海龟 突破
+//@desc.en The turtle rule: in at a 20-bar extreme, out at the opposite 10-bar extreme.
+//@desc.zh 海龟规则：突破 20 根极值进场，反向触及 10 根极值离场。
+//@formula when flat: buy stop at highest(high, 20) + tick, sell stop at lowest(low, 20) - tick; long leaves at lowest(low, 10) - tick, short at highest(high, 10) + tick
+//@source C. Faith, Way of the Turtle (2007), "System 1"
+//@version=6
+strategy("Price Channel Strategy", "Price Channel", overlay = true, initial_capital = 100000, default_qty_type = strategy.percent_of_equity, default_qty_value = 100, commission_type = strategy.commission.percent, commission_value = 0.05, margin_long = 0, margin_short = 0)
+inLen = input.int(20, "Entry length", minval = 1, maxval = 1000, step = 1)
+outLen = input.int(10, "Exit length", minval = 1, maxval = 1000, step = 1)
+top = ta.highest(high, inLen)
+bottom = ta.lowest(low, inLen)
+outTop = ta.highest(high, outLen)
+outBottom = ta.lowest(low, outLen)
+tick = syminfo.mintick
+if strategy.position_size == 0 and not na(top)
+    strategy.entry("Long", strategy.long, stop = top + tick)
+    strategy.entry("Short", strategy.short, stop = bottom - tick)
+if strategy.position_size > 0
+    strategy.cancel("Short")
+    strategy.exit("Long exit", "Long", stop = outBottom - tick)
+if strategy.position_size < 0
+    strategy.cancel("Long")
+    strategy.exit("Short exit", "Short", stop = outTop + tick)
+plot(top, "Upper", color = #26a69a)
+plot(bottom, "Lower", color = #ef5350)
+plot(strategy.position_size > 0 ? outBottom : strategy.position_size < 0 ? outTop : na, "Exit level", color = #ff9800, style = plot.style_linebr)

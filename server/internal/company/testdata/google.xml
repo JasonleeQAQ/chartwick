@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Made up, in the form of the real answer. -->
+<rss version="2.0"><channel><title>News</title>
+<item><title>Apple opens a shop for test data - Example Daily</title><link>https://news.google.com/rss/articles/made-up-1?oc=5</link><guid isPermaLink="false">made-up-1</guid><pubDate>Tue, 22 Dec 2026 15:10:00 GMT</pubDate><description>&lt;a href="https://example.com"&gt;…&lt;/a&gt;</description><source url="https://example.com">Example Daily</source></item>
+<item><title>A made-up headline about a fruit company - Sample Times</title><link>https://news.google.com/rss/articles/made-up-2?oc=5</link><guid isPermaLink="false">made-up-2</guid><pubDate>Tue, 22 Dec 2026 13:10:00 GMT</pubDate><description>&lt;a href="https://example.com"&gt;…&lt;/a&gt;</description><source url="https://example.org">Sample Times</source></item>
+<item><title>Shares do something - or nothing at all - Test Wire</title><link>https://news.google.com/rss/articles/made-up-3?oc=5</link><guid isPermaLink="false">made-up-3</guid><pubDate>Tue, 22 Dec 2026 12:10:00 GMT</pubDate><description>&lt;a href="https://example.com"&gt;…&lt;/a&gt;</description><source url="https://example.net">Test Wire</source></item>
+<item><title>Apple opens a shop for test data - Other Example Paper</title><link>https://news.google.com/rss/articles/made-up-4?oc=5</link><guid isPermaLink="false">made-up-4</guid><pubDate>Tue, 22 Dec 2026 11:10:00 GMT</pubDate><description>&lt;a href="https://example.com"&gt;…&lt;/a&gt;</description><source url="https://example.com">Other Example Paper</source></item>
+<item><title>Analyst of nowhere says a word - Example Daily</title><link>https://news.google.com/rss/articles/made-up-5?oc=5</link><guid isPermaLink="false">made-up-5</guid><pubDate>Sun, 20 Dec 2026 18:10:00 GMT</pubDate><description>&lt;a href="https://example.com"&gt;…&lt;/a&gt;</description><source url="https://example.com">Example Daily</source></item>
+</channel></rss>

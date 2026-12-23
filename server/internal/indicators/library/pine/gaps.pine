@@ -1,0 +1,57 @@
+//@id gaps
+//@name.en Gaps
+//@name.zh 跳空缺口
+//@short Gaps
+//@category patterns
+//@aliases gaps window unfilled gap fill 跳空 缺口 回补 未回补
+//@desc.en Boxes over price gaps that later bars have not traded through; they shrink as price moves in and end when filled.
+//@desc.zh 用方框标出尚未回补的跳空缺口，价格进入时收窄，完全回补后结束。
+//@formula up gap: low > high[1], box from high[1] to low; down gap: high < low[1]; shrinks to the furthest price reached inside, closed when that is the far side
+//@source R. D. Edwards and J. Magee, Technical Analysis of Stock Trends, "Gaps"
+//@version=6
+indicator("Gaps", "Gaps", overlay = true, max_boxes_count = 500, max_labels_count = 500)
+most = input.int(15, "Most open gaps shown", minval = 1, maxval = 200, step = 1, tooltip = "The oldest is dropped when there are more.")
+least = input.float(0.0, "Smallest gap, % of price", minval = 0, maxval = 50, step = 0.1)
+side = input.string("All", "Gaps to show", options = ["All", "Up", "Down"])
+shrink = input.bool(true, "Shrink a gap as it is filled")
+keep = input.bool(false, "Keep filled gaps")
+var array<box> areas = array.new<box>()
+var array<int> ways = array.new_int()
+closed_ = 0
+k = 0
+while k < array.size(areas)
+    b = array.get(areas, k)
+    up = array.get(ways, k) > 0
+    top = box.get_top(b)
+    bottom = box.get_bottom(b)
+    done = up ? low <= bottom : high >= top
+    box.set_right(b, bar_index)
+    if done
+        closed_ += 1
+        if keep
+            box.set_bgcolor(b, color.new(#787b86, 92))
+            box.set_border_color(b, color.new(#787b86, 70))
+        else
+            box.delete(b)
+        array.remove(areas, k)
+        array.remove(ways, k)
+    else
+        if shrink and up and low < top
+            box.set_top(b, low)
+        if shrink and not up and high > bottom
+            box.set_bottom(b, high)
+        k += 1
+isUp = low > high[1] and 100 * (low - high[1]) / high[1] >= least and side != "Down"
+isDown = high < low[1] and 100 * (low[1] - high) / low[1] >= least and side != "Up"
+if isUp or isDown
+    c = isUp ? #26a69a : #ef5350
+    array.push(areas, box.new(bar_index - 1, isUp ? low : low[1], bar_index, isUp ? high[1] : high, border_color = color.new(c, 50), bgcolor = color.new(c, 82)))
+    array.push(ways, isUp ? 1 : -1)
+    if array.size(areas) > most
+        box.delete(array.shift(areas))
+        array.shift(ways)
+plot(isUp ? 1 : isDown ? -1 : 0, "New gap", display = display.none)
+plot(array.size(areas), "Open gaps", display = display.data_window)
+plot(closed_, "Gaps filled on this bar", display = display.none)
+alertcondition(isUp or isDown, "New gap", "Price has gapped")
+alertcondition(closed_ > 0, "Gap filled", "A price gap has been filled")

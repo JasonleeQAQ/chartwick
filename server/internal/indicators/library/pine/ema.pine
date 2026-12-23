@@ -1,0 +1,35 @@
+//@id ema
+//@name.en Exponential Moving Average
+//@name.zh 指数移动平均线
+//@short EMA
+//@category moving averages
+//@aliases EMA exponential moving average 均线 指数均线
+//@desc.en A moving average that gives the newest value the most weight and never quite forgets the old ones.
+//@desc.zh 越新的数值权重越大、旧数值影响逐步衰减的均线。
+//@formula EMA = a*x + (1-a)*EMA[1], a = 2/(N+1), started with the SMA of the first N values
+//@source J. J. Murphy, Technical Analysis of the Financial Markets, ch. 9
+//@version=6
+indicator("Exponential Moving Average", "EMA", overlay = true)
+ma(float source, int length, string kind) =>
+    switch kind
+        "EMA" => ta.ema(source, length)
+        "SMMA (RMA)" => ta.rma(source, length)
+        "WMA" => ta.wma(source, length)
+        "VWMA" => ta.vwma(source, length)
+        => ta.sma(source, length)
+len = input.int(9, "Length", minval = 1, maxval = 2000, step = 1)
+src = input.source(close, "Source")
+offset = input.int(0, "Offset", minval = -500, maxval = 500, step = 1)
+avg = ta.ema(src, len)
+plot(avg, "EMA", color = #2962ff, linewidth = 2, offset = offset)
+smoothType = input.string("None", "Smoothing type", options = ["None", "SMA", "SMA + Bollinger Bands", "EMA", "SMMA (RMA)", "WMA", "VWMA"], group = "Smoothing", tooltip = "Adds a moving average of the line itself.")
+smoothLen = input.int(14, "Smoothing length", minval = 1, maxval = 1000, step = 1, group = "Smoothing")
+smoothMult = input.float(2.0, "Smoothing BB StdDev", minval = 0.1, maxval = 50, step = 0.1, group = "Smoothing", tooltip = "Used by SMA + Bollinger Bands only.")
+smoothOn = smoothType != "None"
+smoothBB = smoothType == "SMA + Bollinger Bands"
+smoothLine = ma(avg, smoothLen, smoothType)
+smoothDev = smoothMult * ta.stdev(avg, smoothLen)
+plot(smoothOn ? smoothLine : na, "Smoothing line", color = #ff9800, display = smoothOn ? display.all : display.none)
+smoothUp = plot(smoothBB ? smoothLine + smoothDev : na, "Smoothing upper band", color = #26a69a, display = smoothBB ? display.all : display.none)
+smoothDn = plot(smoothBB ? smoothLine - smoothDev : na, "Smoothing lower band", color = #26a69a, display = smoothBB ? display.all : display.none)
+fill(smoothUp, smoothDn, color = color.new(#26a69a, 92), title = "Smoothing band fill")

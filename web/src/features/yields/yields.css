@@ -1,0 +1,185 @@
+:root {
+  --yld-1: #2962ff;
+  --yld-2: #e8710a;
+  --yld-3: #ab47bc;
+  --yld-4: #00897b;
+}
+
+.yld-scroll {
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 10px 12px 20px;
+  outline: none;
+  overscroll-behavior: contain;
+}
+
+.yld-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.yld-tile {
+  display: grid;
+  gap: 2px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  font-size: 12px;
+}
+
+.yld-tile span,
+.yld-tile small,
+.yld-muted {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.yld-tile b {
+  color: var(--text-strong);
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.yld-box {
+  margin-top: 12px;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.yld-box .st-plot {
+  height: 300px;
+}
+
+.yld-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  min-height: 30px;
+  margin-bottom: 8px;
+}
+
+.yld-head h2 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.yld-head .spacer {
+  flex: 1 1 0;
+}
+
+.yld-now {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.yld-own {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.yld-own .field {
+  width: 140px;
+  height: 28px;
+}
+
+.yld-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.yld-key {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+}
+
+.yld-key i {
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--down-soft);
+}
+
+.yld-table {
+  overflow-x: auto;
+  margin-top: 8px;
+}
+
+.yld-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.yld-table th,
+.yld-table td {
+  padding: 5px 8px;
+  border-top: 1px solid var(--border);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.yld-table thead th {
+  border-top: 0;
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.yld-table th:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--bg);
+  font-weight: 400;
+  text-align: left;
+}
+
+.yld-table th .st-dot {
+  margin-right: 6px;
+}
+
+.yld-table th small {
+  margin-left: 6px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.yld-diff td,
+.yld-diff th {
+  color: var(--text-muted);
+}
+
+@media (max-width: 640px) {
+  .yld-scroll {
+    padding: 8px 8px 16px;
+  }
+
+  .yld-tiles {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .yld-box {
+    padding: 8px;
+  }
+
+  .yld-box .st-plot {
+    height: 240px;
+  }
+
+  .yld-table th small {
+    display: block;
+    margin: 0 0 0 16px;
+  }
+}

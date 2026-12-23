@@ -1,0 +1,38 @@
+//@id pattern_hanging_man
+//@name.en Hanging Man – Bearish
+//@name.zh 上吊线
+//@short Hanging Man
+//@category patterns
+//@aliases candlestick pattern hanging man K线形态 蜡烛图 上吊线
+//@desc.en After a rise, a small body at the top of a bar with a long lower shadow.
+//@desc.zh 上涨之后，小实体位于顶部且下影线很长。
+//@formula hammerLike; uptrend before
+//@source S. Nison, Japanese Candlestick Charting Techniques (1991); G. L. Morris, Candlestick Charting Explained (2006)
+//@version=6
+indicator("Hanging Man – Bearish", "Hanging Man", overlay = true, max_labels_count = 500)
+eps = close * 1e-9 // keeps equal prices equal in spite of rounding
+body = math.abs(close - open)
+top = math.max(open, close) // upper end of the body
+foot = math.min(open, close) // lower end of the body
+span = high - low
+upper = high - top // upper shadow
+lower = foot - low // lower shadow
+white = close > open
+usual = ta.sma(body, 10)[1] // mean body of the ten bars before
+long = body > usual + eps
+small = body <= usual + eps
+doji = span > 0 and body <= span * 0.05 + eps
+hammerLike = small and not doji and lower >= 2 * body - eps and upper <= span * 0.1 + eps
+trendRule = input.string("SMA50", "Trend filter", options = ["SMA50", "SMA50, SMA200", "None"], tooltip = "Reversal patterns count only after the move they turn: close against its 50-bar average, or that and the 50-bar against the 200-bar average, on the pattern's first bar.")
+sma50 = ta.sma(close, 50)
+sma200 = ta.sma(close, 200)
+rising = trendRule == "None" or close > sma50 + eps and (trendRule == "SMA50" or sma50 > sma200 + eps)
+falling = trendRule == "None" or close < sma50 - eps and (trendRule == "SMA50" or sma50 < sma200 - eps)
+labelColor = input.color(#ef5350, "Color")
+shade = input.bool(true, "Shade the bars of the pattern")
+found = rising and hammerLike
+if found
+    label.new(bar_index, high, "HM", style = label.style_label_down, color = labelColor, textcolor = color.white, size = size.small, tooltip = "Hanging Man – Bearish\nAfter a rise, a small body at the top of a bar with a long lower shadow.")
+bgcolor(shade and found ? color.new(labelColor, 85) : na, offset = 0, title = "Shade")
+plot(found ? 1 : 0, "Found", display = display.none)
+alertcondition(found, "Hanging Man – Bearish", "Candlestick pattern: Hanging Man – Bearish")

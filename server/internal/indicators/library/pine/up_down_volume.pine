@@ -1,0 +1,35 @@
+//@id up_down_volume
+//@name.en Up/Down Volume
+//@name.zh 涨跌成交量
+//@short Up/Down Vol
+//@category volume
+//@aliases up down volume buying selling intrabar delta 涨跌成交量 买卖量估算
+//@desc.en An estimate from smaller bars, not from the order flow: each bar's volume split into the part of its rising and of its falling smaller bars, and the difference.
+//@desc.zh 用更小周期 K 线估算（不是逐笔订单流）：把成交量拆成上涨量与下跌量，并显示差额。
+//@formula up = volume of the smaller bars that closed above their open (equal: not below the close before); down = the rest; delta = up - down
+//@source Volume of lower-timeframe bars classed by their direction
+//@needs lower_tf
+//@version=6
+indicator("Up/Down Volume", "Up/Down Vol", format = format.volume)
+lower = input.timeframe("", "Lower timeframe", options = ["", "1S", "1", "5", "15", "60", "D"], tooltip = "Empty picks one: 1 second below a minute, 1 minute on intraday charts, 5 minutes on daily, 1 hour above. If the source has none so short, its shortest are taken.")
+ltf = lower != "" ? lower : timeframe.isseconds ? "1S" : timeframe.isintraday ? "1" : timeframe.isdaily ? "5" : "60"
+[signed, at] = request.security_lower_tf(syminfo.tickerid, ltf, [close > open or close == open and close >= close[1] ? volume : -volume, time])
+// No value where there are no smaller bars, for the oldest bar, of which they may be only a part, and without any volume.
+var begun = false
+var traded = false
+known = signed.size() > 0 and (begun or at.first() <= time)
+begun := begun or signed.size() > 0
+for v in signed
+    traded := traded or v != 0
+known := known and traded
+up = 0.0
+down = 0.0
+for v in signed
+    if v > 0
+        up += v
+    else
+        down += v
+delta = up + down
+plot(known ? up : na, "Up volume", style = plot.style_columns, color = color.new(#26a69a, 40))
+plot(known ? down : na, "Down volume", style = plot.style_columns, color = color.new(#ef5350, 40))
+plot(known ? delta : na, "Delta", style = plot.style_stepline, color = delta >= 0 ? #26a69a : #ef5350, linewidth = 2)

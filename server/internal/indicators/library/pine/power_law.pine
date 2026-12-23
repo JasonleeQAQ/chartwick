@@ -1,0 +1,39 @@
+//@id power_law
+//@name.en Bitcoin Power Law
+//@name.zh 比特币幂律模型
+//@short Power Law
+//@category trend
+//@aliases bitcoin power law corridor BTC model days since genesis 比特币 幂律 通道 模型
+//@desc.en Bitcoin's price as a power of the days since its first block, with a lower and an upper line around it.
+//@desc.zh 把比特币价格看作创世区块以来天数的幂函数，并画上下通道线。
+//@formula price = 1.0117e-17 * d^5.82, or a least squares fit of log10(close) on log10(d); lines at model * 0.42 and model / 0.42
+//@source G. Santostasi, "The Bitcoin Power Law Theory" (2024); H. C. Burger, "Bitcoin's natural long-term power-law corridor of growth" (2019)
+//@version=6
+indicator("Bitcoin Power Law", "Power Law", overlay = true)
+mode = input.string("Published", "Coefficients", options = ["Published", "Fit to the chart"], tooltip = "Fit uses all bars loaded so far, so it changes with the chart.")
+band = input.float(0.42, "Lower line factor", minval = 0.01, maxval = 1, step = 0.01)
+onlyBtc = input.bool(true, "Bitcoin symbols only")
+days = (time - 1230940800000) / 86400000
+x = math.log10(days)
+y = math.log10(close)
+var int n = 0
+var float mx = 0.0
+var float my = 0.0
+var float sxx = 0.0
+var float sxy = 0.0
+n += 1
+dx = x - mx
+mx += dx / n
+my += (y - my) / n
+sxx += dx * (x - mx)
+sxy += dx * (y - my)
+slope = n > 2 ? sxy / sxx : na
+fitted = math.pow(10, my + slope * (x - mx))
+published = 1.0117e-17 * math.pow(days, 5.82)
+isBtc = str.contains(syminfo.ticker, "BTC") or str.contains(syminfo.ticker, "XBT")
+model = onlyBtc and not isBtc ? na : mode == "Published" ? published : fitted
+plot(model, "Model", color = #ff9800, linewidth = 2)
+p1 = plot(model / band, "Upper line", color = #ef5350)
+p2 = plot(model * band, "Lower line", color = #26a69a)
+fill(p1, p2, color = color.new(#ff9800, 94), title = "Corridor")
+plot(mode == "Published" ? 5.82 : slope, "Exponent", display = display.data_window)

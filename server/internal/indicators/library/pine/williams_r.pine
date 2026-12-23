@@ -1,0 +1,21 @@
+//@id williams_r
+//@name.en Williams %R
+//@name.zh 威廉指标
+//@short %R
+//@category oscillators
+//@aliases WR %R Williams percent range 威廉 超买 超卖
+//@desc.en How far the close is below the highest high of the last N bars, from 0 down to -100.
+//@desc.zh 收盘价距最近 N 根最高价的位置，范围 0 到 −100。
+//@formula %R = 100*(x - highest high)/(highest high - lowest low) over 14 bars
+//@source L. Williams, How I Made One Million Dollars (1973)
+//@version=6
+indicator("Williams %R", "%R", format = format.price, precision = 2)
+len = input.int(14, "Length", minval = 1, maxval = 1000, step = 1)
+src = input.source(close, "Source")
+hh = ta.highest(high, len)
+ll = ta.lowest(low, len)
+top = hline(-20, "Upper band", color = #787b86, linestyle = hline.style_dashed)
+hline(-50, "Middle level", color = color.new(#787b86, 50), linestyle = hline.style_dotted)
+bottom = hline(-80, "Lower band", color = #787b86, linestyle = hline.style_dashed)
+fill(top, bottom, color = color.new(#7e57c2, 90), title = "Background")
+plot(hh == ll ? na : 100 * (src - hh) / (hh - ll), "%R", color = #7e57c2, linewidth = 2)

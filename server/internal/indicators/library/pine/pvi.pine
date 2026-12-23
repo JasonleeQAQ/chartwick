@@ -1,0 +1,17 @@
+//@id pvi
+//@name.en Positive Volume Index
+//@name.zh 正量指标
+//@short PVI
+//@category volume
+//@aliases PVI positive volume index Fosback crowd 正量
+//@desc.en Changes only on bars with more volume than the one before, when the crowd is said to act.
+//@desc.zh 仅在成交量放大时累计涨跌，据说反映大众资金动向。
+//@formula PVI = PVI[1]*(close/close[1]) when volume > volume[1], else PVI[1]; starts at 1000; EMA(PVI, 255)
+//@source P. Dysart; N. G. Fosback, Stock Market Logic (1976)
+//@version=6
+indicator("Positive Volume Index", "PVI", format = format.price, precision = 2)
+emaLen = input.int(255, "EMA length", minval = 1, maxval = 2000, step = 1)
+var float index = 1000.0
+index := volume > volume[1] ? index * close / close[1] : index
+plot(index, "PVI", color = #2962ff, linewidth = 2)
+plot(ta.ema(index, emaLen), "PVI-based EMA", color = #ff6d00)

@@ -1,0 +1,61 @@
+//@id performance
+//@name.en Performance
+//@name.zh 业绩表
+//@short Perf
+//@category breadth & calendar
+//@aliases performance table return YTD 1W 1M 3M 6M 1Y 业绩 涨幅 收益率 今年以来 表格
+//@desc.en A table of the gain or loss over the last week, month, quarter, half year, year and since New Year.
+//@desc.zh 用表格列出近一周、一月、三月、六月、今年以来及一年等区间的涨跌幅。
+//@formula 100*(close/close at the last bar opened at or before the same clock time one span earlier - 1); YTD against the last close of the year before
+//@source Simple holding-period return; CFA Institute, Quantitative Methods
+//@version=6
+indicator("Performance", "Perf", overlay = true)
+place = input.string("Top right", "Table position", options = ["Top right", "Top center", "Middle right", "Bottom right", "Bottom left"])
+lines = input.bool(false, "Show values on the status line", tooltip = "The figures are always in the data window.")
+pos = place == "Top center" ? position.top_center : place == "Middle right" ? position.middle_right : place == "Bottom right" ? position.bottom_right : place == "Bottom left" ? position.bottom_left : position.top_right
+// The close of the last bar that opened at or before t; t never goes back.
+closeAt(float t) =>
+    var int at = -1
+    while at + 1 <= bar_index
+        if time[bar_index - at - 1] > t
+            break
+        at += 1
+    at < 0 ? na : close[bar_index - at]
+since(int months, int days) =>
+    // A 31st becomes the last day of a shorter month: day 0 of the month after it.
+    last = dayofmonth(timestamp(year, month - months + 1, 0, 12, 0, 0))
+    100 * (close / closeAt(timestamp(year, month - months, math.min(dayofmonth, last) - days, hour, minute, second)) - 1)
+w1 = since(0, 7)
+m1 = since(1, 0)
+m3 = since(3, 0)
+m6 = since(6, 0)
+y1 = since(12, 0)
+y3 = since(36, 0)
+y5 = since(60, 0)
+var float lastYear = na
+if year != year[1]
+    lastYear := close[1]
+ytd = 100 * (close / lastYear - 1)
+show = lines ? display.data_window + display.status_line : display.data_window
+plot(w1, "1W", color = #2962ff, display = show)
+plot(m1, "1M", color = #2962ff, display = show)
+plot(m3, "3M", color = #2962ff, display = show)
+plot(m6, "6M", color = #2962ff, display = show)
+plot(ytd, "YTD", color = #2962ff, display = show)
+plot(y1, "1Y", color = #2962ff, display = show)
+plot(y3, "3Y", color = #2962ff, display = show)
+plot(y5, "5Y", color = #2962ff, display = show)
+var table t = table.new(pos, 4, 4, border_width = 1)
+put(int col, int row, string name, float v) =>
+    c = na(v) ? color.new(#787b86, 85) : v >= 0 ? color.new(#26a69a, 65) : color.new(#ef5350, 65)
+    table.cell(t, col, row, name, text_color = color.new(chart.fg_color, 30), text_size = size.small, bgcolor = c)
+    table.cell(t, col, row + 1, na(v) ? "–" : (v > 0 ? "+" : "") + str.tostring(v, "0.00") + "%", text_color = chart.fg_color, text_size = size.small, bgcolor = c)
+if barstate.islast
+    put(0, 0, "1W", w1)
+    put(1, 0, "1M", m1)
+    put(2, 0, "3M", m3)
+    put(3, 0, "6M", m6)
+    put(0, 2, "YTD", ytd)
+    put(1, 2, "1Y", y1)
+    put(2, 2, "3Y", y3)
+    put(3, 2, "5Y", y5)

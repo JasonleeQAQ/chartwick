@@ -1,0 +1,41 @@
+{
+ "data": {
+  "symbol": "aapl",
+  "earningsSurpriseTable": {
+   "rows": [
+    {
+     "fiscalQtrEnd": "Sep 2026",
+     "dateReported": "11/2/2026",
+     "eps": 2.5,
+     "consensusForecast": "2.4",
+     "percentageSurprise": "0"
+    },
+    {
+     "fiscalQtrEnd": "Jun 2026",
+     "dateReported": "7/30/2026",
+     "eps": 2.2,
+     "consensusForecast": "2.1",
+     "percentageSurprise": "0"
+    },
+    {
+     "fiscalQtrEnd": "Mar 2026",
+     "dateReported": "4/30/2026",
+     "eps": 2.1,
+     "consensusForecast": "2.0",
+     "percentageSurprise": "0"
+    },
+    {
+     "fiscalQtrEnd": "Dec 2025",
+     "dateReported": "1/29/2026",
+     "eps": 3.1,
+     "consensusForecast": "3.0",
+     "percentageSurprise": "0"
+    }
+   ]
+  }
+ },
+ "message": null,
+ "status": {
+  "rCode": 200
+ }
+}

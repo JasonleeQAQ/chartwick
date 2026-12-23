@@ -1,0 +1,19 @@
+//@id liquidations
+//@name.en Liquidations
+//@name.zh 爆仓数据
+//@short Liq
+//@category other
+//@aliases liquidations long short squeeze 爆仓 强平 多头 空头
+//@desc.en The value of longs and of shorts that exchanges closed by force in each bar.
+//@desc.zh 每根 K 线内被强制平仓的多单与空单金额。
+//@formula longs drawn down from zero, shorts up; sums of price*quantity of forced orders
+//@source Forced order streams published by the exchanges
+//@needs derivs
+//@version=6
+indicator("Liquidations", "Liq", format = format.volume)
+part(string side) => nz(request.security(syminfo.tickerid + "_LIQ_" + side, timeframe.period, close, ignore_invalid_symbol = true))
+longs = part("LONG")
+shorts = part("SHORT")
+plot(-longs, "Longs liquidated", style = plot.style_columns, color = #ef5350)
+plot(shorts, "Shorts liquidated", style = plot.style_columns, color = #26a69a)
+plot(shorts - longs, "Net", color = #787b86, display = display.data_window)

@@ -1,0 +1,24 @@
+//@id strat_momentum
+//@name.en Momentum Strategy
+//@name.zh 动量策略
+//@short Momentum Strat
+//@category strategies
+//@aliases strategy momentum MTM 策略 动量
+//@desc.en Enters above the bar when momentum is positive and growing, below it when negative and falling.
+//@desc.zh 动量为正且上升时在高点上方追多，为负且下降时在低点下方追空。
+//@formula M = close - close[12]; M > 0 and M > M[1]: buy stop at high + tick, else none; M < 0 and M < M[1]: sell stop at low - tick, else none
+//@source J. J. Murphy, Technical Analysis of the Financial Markets, ch. 10
+//@version=6
+strategy("Momentum Strategy", "Momentum Strat", overlay = true, initial_capital = 100000, default_qty_type = strategy.percent_of_equity, default_qty_value = 100, commission_type = strategy.commission.percent, commission_value = 0.05, margin_long = 0, margin_short = 0)
+len = input.int(12, "Length", minval = 1, maxval = 1000, step = 1)
+src = input.source(close, "Source")
+mom = src - src[len]
+if mom > 0 and mom > mom[1]
+    strategy.entry("Long", strategy.long, stop = high + syminfo.mintick)
+else
+    strategy.cancel("Long")
+if mom < 0 and mom < mom[1]
+    strategy.entry("Short", strategy.short, stop = low - syminfo.mintick)
+else
+    strategy.cancel("Short")
+plot(mom, "Momentum", color = #2962ff, display = display.data_window)

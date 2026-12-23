@@ -1,0 +1,147 @@
+import type { LineStyleName, OptionSpec, Values } from '../ui/options';
+import { deepDiff, deepMerge } from '../core/equal';
+import { usable } from '../chart/vet';
+import type { GeoCtx } from './context';
+import type { Pt } from './geometry';
+import type { Anchor, Drawing } from './model';
+import type { Shape, Stroke } from './shapes';
+
+export const GROUPS = ['lines', 'fib', 'patterns', 'forecast', 'shapes', 'text', 'icons'] as const;
+export type ToolGroupId = (typeof GROUPS)[number];
+
+export interface Handle extends Pt {
+  id: string;
+  cursor?: string;
+  /** Square ones move one side only */
+  square?: boolean;
+}
+
+export interface ToolDef {
+  id: string;
+  /** i18n key */
+  title: string;
+  icon: string;
+  group: ToolGroupId;
+  /** Heading inside the group's flyout */
+  section: string;
+  keys?: string[];
+  /** Clicks needed. 'path' ends on a double click or Enter, 'freehand' on release. */
+  points: number | 'path' | 'freehand';
+  defaults: Values;
+  props: OptionSpec[];
+  /** 'body': the text is the tool, 'label': it may carry one */
+  text?: 'body' | 'label';
+  /** Made only by changing another drawing, so no menu offers it */
+  hidden?: boolean;
+  /** Fixed to the screen: anchors are fractions of the pane */
+  screen?: boolean;
+  /** Anchors keep their place between two bars */
+  exact?: boolean;
+  /** Its anchor can be set again with a click */
+  reanchor?: boolean;
+  /** About the bars and their prices: not for the panes of indicators */
+  mainOnly?: boolean;
+  /** Also drawn in the other panes (upright lines) */
+  allPanes?: boolean;
+  /**
+   * Nothing of it lies outside the box around its anchors plus this many pixels, so it can be skipped off screen.
+   * 'own': plus the size of that box; `sides`: to the left and right only, any height.
+   */
+  reach?(d: Drawing): Reach | null;
+  /** Shift while placing or dragging point i */
+  constrain?(pts: Anchor[], i: number, ctx: GeoCtx, shift: boolean): Anchor[];
+  /** Completes the anchors after the last click (a position gets its target and stop). */
+  complete?(pts: Anchor[], ctx: GeoCtx): Anchor[];
+  /** Data a drawing takes along when it is made (copied bars) */
+  capture?(d: Drawing, ctx: GeoCtx): Record<string, unknown> | undefined;
+  geometry(d: Drawing, ctx: GeoCtx): Shape[];
+  /** Grips other than one per anchor */
+  handles?(d: Drawing, ctx: GeoCtx): Handle[];
+  /** What changes when such a grip is dragged */
+  moveHandle?(d: Drawing, handle: string, to: Pt, ctx: GeoCtx, shift: boolean): Partial<Drawing>;
+  /** Prices to mark on the price axis */
+  axisPrices?(d: Drawing): Array<{ price: number; color: string }>;
+  /** Its prices by name (i18n key), each for an alert of its own and to be copied */
+  levels?(d: Drawing, ctx: GeoCtx): Array<{ name: string; price: number }>;
+  axisTimes?(d: Drawing): Array<{ time: number; color: string }>;
+  stats?(d: Drawing, ctx: GeoCtx): string[];
+  /** Own menu entries: commands about this drawing, or about the part of it that was clicked */
+  menu?(d: Drawing, part?: string): ToolAction[];
+  /** Text in a part of the drawing (a table's cell) that is edited where it stands */
+  editPart?(d: Drawing, part: string | undefined): PartText | null;
+  /** Asks for what the tool needs before it can start; false when that was refused */
+  prepare?(): Promise<boolean>;
+}
+
+export interface PartText {
+  part: string;
+  value: string;
+  apply(d: Drawing, value: string): Partial<Drawing>;
+  /** Parts that Tab and Shift+Tab go to */
+  next: string | null;
+  previous: string | null;
+}
+
+export type Reach = number | 'own' | { sides: number };
+
+export interface ToolAction {
+  id: string;
+  /** i18n key */
+  label: string;
+  icon?: string;
+  checked?: boolean;
+  submenu?: ToolAction[];
+  /** The changed drawing, or null when nothing changes */
+  apply?(d: Drawing, ctx: GeoCtx): Partial<Drawing> | null;
+}
+
+const tools = new Map<string, ToolDef>();
+
+export function defineTools(...defs: ToolDef[]): void {
+  for (const d of defs) {
+    if (tools.has(d.id)) throw new Error(`tool "${d.id}" is defined twice`);
+    tools.set(d.id, d);
+  }
+}
+
+export const tool = (id: string): ToolDef | undefined => tools.get(id);
+export const allTools = (): ToolDef[] => Array.from(tools.values());
+export const toolsOf = (group: ToolGroupId): ToolDef[] => allTools().filter((d) => d.group === group && !d.hidden);
+
+// --- Styles ----------------------------------------------------------------------
+
+const styles = new WeakMap<object, Values>();
+
+/** The complete style: the tool's defaults with the drawing's own values on top. */
+export function styleOf<T extends object = Style>(d: Drawing): T {
+  let s = styles.get(d.style);
+  if (!s) {
+    const def = tools.get(d.tool);
+    s = def ? deepMerge(def.defaults, usable(def.props, def.defaults, d.style)) : d.style;
+    styles.set(d.style, s);
+  }
+  return s as T;
+}
+
+/** What has to be stored of a complete style. */
+export const styleDiff = (toolId: string, full: Values): Values =>
+  (deepDiff(tools.get(toolId)?.defaults ?? {}, full) as Values | undefined) ?? {};
+
+/** Keys every tool uses for the same thing, so that the quick toolbar and multi-edit work for all. */
+export interface Style {
+  color: string;
+  width: number;
+  dash: LineStyleName;
+  fill: boolean;
+  fillColor: string;
+  textColor: string;
+  fontSize: number;
+  bold: boolean;
+  italic: boolean;
+  alignH: 'left' | 'center' | 'right';
+  alignV: 'top' | 'middle' | 'bottom';
+  extendL: boolean;
+  extendR: boolean;
+}
+
+export const strokeOf = (s: Pick<Style, 'color' | 'width' | 'dash'>): Stroke => ({ color: s.color, width: s.width, dash: s.dash });

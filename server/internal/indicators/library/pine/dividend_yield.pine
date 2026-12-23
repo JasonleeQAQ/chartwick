@@ -1,0 +1,25 @@
+//@id dividend_yield
+//@name.en Dividend Yield
+//@name.zh 股息率
+//@short Div Yield
+//@category other
+//@aliases dividend yield trailing twelve months TTM 股息率 分红 派息
+//@desc.en The dividends of the last twelve months as a percentage of the price.
+//@desc.zh 近十二个月派息合计占股价的百分比。
+//@formula 100*sum(dividends of the last 365 days)/close
+//@source J. J. Siegel, Stocks for the Long Run (dividend yield)
+//@needs events
+//@version=6
+indicator("Dividend Yield", "Div Yield", format = format.price, precision = 2)
+paid = request.dividends(syminfo.tickerid, dividends.gross, barmerge.gaps_on, barmerge.lookahead_on, true)
+var array<float> sums = array.new_float()
+var array<float> days = array.new_float()
+if not na(paid)
+    array.push(sums, paid)
+    array.push(days, time)
+while array.size(days) > 0
+    if time - array.first(days) < 365 * 86400000.0
+        break
+    array.shift(days)
+    array.shift(sums)
+plot(array.size(sums) == 0 ? na : 100 * array.sum(sums) / close, "Dividend yield", color = #2962ff, linewidth = 2)

@@ -1,0 +1,82 @@
+.scan-state {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  padding: 0 12px 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.scan-meter {
+  flex: none;
+  width: 140px;
+  height: 4px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 2px;
+  background: var(--active);
+  appearance: none;
+}
+
+.scan-meter[hidden] {
+  display: none;
+}
+
+.scan-meter::-webkit-progress-bar {
+  background: var(--active);
+}
+
+.scan-meter::-webkit-progress-value {
+  background: var(--accent);
+}
+
+.scan-meter::-moz-progress-bar {
+  background: var(--accent);
+}
+
+.scan-bar .mk-markets {
+  order: 0;
+  margin: 0;
+}
+
+.scan-run {
+  min-width: 76px;
+  justify-content: center;
+}
+
+.scan-cond select[hidden],
+.scan-cond .mk-fields[hidden],
+.scan-cond .mk-fields [hidden] {
+  display: none;
+}
+
+.scan-head {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.scan-about {
+  max-width: 460px;
+  margin: 0;
+  text-align: center;
+}
+
+.scan-view .mk-none {
+  text-align: center;
+}
+
+.scan-view .mk-none p {
+  margin: 0;
+}
+
+@media (max-width: 700px) {
+  .scan-meter {
+    width: 80px;
+  }
+
+  .scan-run {
+    height: 36px;
+  }
+}

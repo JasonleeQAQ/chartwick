@@ -1,0 +1,19 @@
+//@id chande_kroll
+//@name.en Chande Kroll Stop
+//@name.zh 钱德克罗止损
+//@short CK Stop
+//@category trend
+//@aliases Chande Kroll stop CKS ATR 钱德 克罗 止损
+//@desc.en Stops an ATR away from the recent extreme, smoothed again so that ordinary noise does not reach them.
+//@desc.zh 以近期极值减加 ATR 得初步止损，再取一次极值以避开噪声。
+//@formula h = highest(high, 10) - 1*ATR(10), l = lowest(low, 10) + 1*ATR(10); short stop = highest(h, 9), long stop = lowest(l, 9)
+//@source T. S. Chande and S. Kroll, The New Technical Trader (1994)
+//@version=6
+indicator("Chande Kroll Stop", "CK Stop", overlay = true)
+p = input.int(10, "ATR length", minval = 1, maxval = 1000, step = 1)
+x = input.float(1.0, "ATR multiplier", minval = 0.1, maxval = 50, step = 0.1)
+q = input.int(9, "Stop length", minval = 1, maxval = 1000, step = 1)
+firstHigh = ta.highest(high, p) - x * ta.atr(p)
+firstLow = ta.lowest(low, p) + x * ta.atr(p)
+plot(ta.lowest(firstLow, q), "Stop long", color = #2962ff)
+plot(ta.highest(firstHigh, q), "Stop short", color = #ff6d00)

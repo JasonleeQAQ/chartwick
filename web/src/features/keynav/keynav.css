@@ -1,0 +1,42 @@
+.key-nav :focus {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: -2px;
+}
+
+/* Lines that are moved with the arrows are too thin for a ring. */
+.key-nav [role='separator']:focus {
+  background: var(--accent);
+}
+
+.key-nav .chart-root:focus {
+  outline-offset: -3px;
+}
+
+.keynav-hint {
+  position: fixed;
+  bottom: 72px;
+  left: 50%;
+  z-index: var(--z-toast);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  max-width: calc(100vw - 32px);
+  padding: 8px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--raised);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font-size: 12px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.keynav-hint strong {
+  color: var(--text-strong);
+}
+
+.keynav-hint kbd {
+  margin-right: 4px;
+}

@@ -1,0 +1,14 @@
+//@id net_volume
+//@name.en Net Volume
+//@name.zh 净成交量
+//@short Net Vol
+//@category volume
+//@aliases net volume up down 净成交量
+//@desc.en The bar's volume, positive when price closed higher than before and negative when lower.
+//@desc.zh 收盘上涨记为正成交量，下跌记为负成交量。
+//@formula sign(close - close[1])*volume
+//@source S. B. Achelis, Technical Analysis from A to Z, "Net Volume"
+//@version=6
+indicator("Net Volume", "Net Vol", format = format.volume)
+net = math.sign(nz(close - close[1])) * volume
+plot(net, "Net Volume", style = plot.style_columns, color = net >= 0 ? #26a69a : #ef5350)

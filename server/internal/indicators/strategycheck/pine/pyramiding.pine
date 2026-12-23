@@ -1,0 +1,9 @@
+//@version=6
+strategy("Three entries, out in parts", overlay=true, initial_capital=30000, default_qty_type=strategy.fixed, default_qty_value=20, pyramiding=3, commission_type=strategy.commission.cash_per_order, commission_value=2)
+if close < close[1]
+    strategy.entry("L", strategy.long)
+if strategy.position_size > 0
+    if close > strategy.position_avg_price * 1.02
+        strategy.close_all()
+    else if close > strategy.position_avg_price * 1.005
+        strategy.close("L", qty_percent=50)

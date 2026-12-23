@@ -1,0 +1,110 @@
+[data-open='notices'] {
+  position: relative;
+}
+
+[data-open='notices'][data-count]::after {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  min-width: 14px;
+  padding: 0 3px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--on-accent);
+  content: attr(data-count);
+  font-size: 10px;
+  line-height: 14px;
+  text-align: center;
+}
+
+.notices {
+  display: flex;
+  flex-direction: column;
+  width: min(380px, 100vw - 16px);
+  max-height: min(560px, 100vh - 80px);
+}
+
+.notice-head,
+.notice-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+}
+
+.notice-tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.notice-tabs .active {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.notice-rows {
+  flex: 1;
+  min-height: 80px;
+  overflow-y: auto;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.notice {
+  display: grid;
+  grid-template-columns: 18px 1fr auto;
+  gap: 2px 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.notice:last-child {
+  border-bottom: 0;
+}
+
+.notice.still {
+  cursor: default;
+}
+
+.notice:hover {
+  background: var(--hover);
+}
+
+.notice.unread {
+  box-shadow: inset 3px 0 var(--accent);
+}
+
+.notice .icon {
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  color: var(--text-muted);
+}
+
+.notice.bad .icon {
+  color: var(--down);
+}
+
+.notice strong {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.notice-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.notice time {
+  font-size: 11px;
+  white-space: nowrap;
+}

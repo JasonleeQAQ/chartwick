@@ -1,0 +1,60 @@
+//@id moon_phases
+//@name.en Moon Phases
+//@name.zh 月相
+//@short Moon
+//@category breadth & calendar
+//@aliases moon phases lunar new full 月相 新月 满月 朔 望 农历
+//@desc.en Marks the bars in which the moon was new or full.
+//@desc.zh 标出新月与满月所在的 K 线。
+//@formula JDE = 2451550.09766 + 29.530588861*k + periodic terms of the sun's and the moon's anomalies; whole k new, half k full
+//@source J. Meeus, Astronomical Algorithms, 2nd ed. (1998), ch. 49
+//@version=6
+indicator("Moon Phases", "Moon", overlay = true)
+showNew = input.bool(true, "Show new moons")
+showFull = input.bool(true, "Show full moons")
+shade = input.bool(false, "Shade the time from new to full moon")
+// When phase number n is, in ms since 1970: even n are new moons, odd n full ones.
+phaseTime(int n) =>
+    k = n / 2.0
+    full = n % 2 != 0
+    T = k / 1236.85
+    E = 1 - 0.002516 * T
+    M = math.toradians(2.5534 + 29.10535670 * k)
+    A = math.toradians(201.5643 + 385.81693528 * k + 0.0107582 * T * T)
+    F = math.toradians(160.7108 + 390.67050284 * k - 0.0016118 * T * T)
+    O = math.toradians(124.7746 - 1.56375588 * k)
+    day = 2451550.09766 + 29.530588861 * k + 0.00015437 * T * T
+    day += (full ? -0.40614 : -0.40720) * math.sin(A) + (full ? 0.17302 : 0.17241) * E * math.sin(M) + (full ? 0.01614 : 0.01608) * math.sin(2 * A) + (full ? 0.01043 : 0.01039) * math.sin(2 * F)
+    day += (full ? 0.00734 : 0.00739) * E * math.sin(A - M) - (full ? 0.00515 : 0.00514) * E * math.sin(A + M) + (full ? 0.00209 : 0.00208) * E * E * math.sin(2 * M) - 0.00111 * math.sin(A - 2 * F)
+    day += -0.00057 * math.sin(A + 2 * F) + 0.00056 * E * math.sin(2 * A + M) - 0.00042 * math.sin(3 * A) + 0.00042 * E * math.sin(M + 2 * F) + 0.00038 * E * math.sin(M - 2 * F) - 0.00024 * E * math.sin(2 * A - M) - 0.00017 * math.sin(O)
+    // From dynamical to clock time: 69 seconds in this century.
+    math.round((day - 2440587.5) * 86400000 - 69000)
+var int n = na
+var float next_ = na
+if na(n)
+    n := int((time / 86400000.0 + 2440587.5 - 2451550.09766) / 29.530588861 * 2) - 2
+    next_ := phaseTime(n)
+    while next_ <= time
+        n += 1
+        next_ := phaseTime(n)
+isNew = false
+isFull = false
+// A moon of the night belongs to the day before, also where the market has closed by then.
+until = timeframe.isdaily or timeframe.isweekly ? time + timeframe.in_seconds() * 1000 : time_close
+var bool waxing = false
+while next_ < until
+    if n % 2 == 0
+        isNew := true
+        waxing := true
+    else
+        isFull := true
+        waxing := false
+    n += 1
+    next_ := phaseTime(n)
+plot(isNew ? 1 : 0, "New moon on this bar", display = display.none)
+plot(isFull ? 1 : 0, "Full moon on this bar", display = display.none)
+plotshape(isNew and showNew, "New moon", style = shape.circle, location = location.abovebar, color = #5c6bc0, size = size.small)
+plotshape(isFull and showFull, "Full moon", style = shape.circle, location = location.belowbar, color = #f59f00, size = size.small)
+bgcolor(shade and waxing ? color.new(#f59f00, 92) : na, title = "New to full moon")
+alertcondition(isNew, "New moon", "The moon is new")
+alertcondition(isFull, "Full moon", "The moon is full")

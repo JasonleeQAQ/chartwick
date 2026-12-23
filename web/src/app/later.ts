@@ -1,0 +1,175 @@
+import { registerChartCommands } from '../chart/commands';
+import { registerCompare } from '../chart/compare/commands';
+import { ComparePlugin } from '../chart/compare/manager';
+import { registerConvert } from '../chart/convert/commands';
+import { registerEvents } from '../chart/events/commands';
+import { EventMarksPlugin } from '../chart/events/marks';
+import { NavButtonsPlugin } from '../chart/nav/buttons';
+import { registerNavigation } from '../chart/nav/commands';
+import { WheelPlugin } from '../chart/nav/wheel';
+import { ZoomAreaPlugin } from '../chart/nav/zoom-area';
+import { charts } from '../chart/host';
+import { registerChartMenus } from '../chart/menus';
+import { registerChartPlugin } from '../chart/plugins';
+import { BaselineDragPlugin } from '../chart/plugins/baseline-drag';
+import { CurrencyPlugin } from '../chart/plugins/currency';
+import { PlusPlugin } from '../chart/plugins/plus';
+import { PriceLabelsPlugin } from '../chart/plugins/price-labels';
+import '../chart/profile/type-options';
+import '../chart/later-messages';
+import { registerReadout } from '../chart/readout/commands';
+import { TooltipPlugin } from '../chart/readout/tooltip';
+import { registerTemplateCommands } from '../chart/templates';
+import '../chart/types/more';
+import '../ui/logos/painter';
+import { mergeState } from '../core/merge';
+import { store } from '../core/store';
+import { DrawingManager, mountDrawingBars, registerDrawings } from '../drawing';
+import { registerCalendar } from '../features/calendar/commands';
+import { registerDepth } from '../features/depth/commands';
+import { registerBackup } from '../features/backup/commands';
+import { addPaperPlugins, registerPaper } from '../features/paper';
+import { registerMarkets } from '../features/markets/commands';
+import { registerKeyNav } from '../features/keynav';
+import { registerInstall } from '../features/install/commands';
+import { registerNotices } from '../features/notices/commands';
+import { registerPine } from '../features/pine/commands';
+import { pineHost } from '../features/pine/host';
+import { registerPush } from '../features/push/commands';
+import { registerReplay } from '../features/replay/commands';
+import { replay } from '../features/replay/service';
+import { ReplayPlugin } from '../features/replay/session';
+import { registerSessions } from '../features/sessions/commands';
+import { addStrategyPlugins, registerStrategy } from '../features/strategy';
+import { registerYields } from '../features/yields/commands';
+import { registerIndicators } from '../indicators/commands';
+import { registerProfileMenus } from '../indicators/native/menus';
+import '../indicators/settings-messages';
+import { registerIndicatorTemplates } from '../indicators/templates';
+import { registerLayout } from '../layout/commands';
+import { registerLeft, startPart } from '../layout/left';
+import { marketApi } from '../net/market';
+import { registerAlerts } from '../panels/alerts/commands';
+import { AlertLinesPlugin } from '../panels/alerts/lines';
+import { AlertTimesPlugin } from '../panels/alerts/time-marks';
+import { alerts } from '../panels/alerts/service';
+import { registerDetails } from '../panels/details';
+import { registerNotes } from '../panels/notes';
+import { panels } from '../panels/registry';
+import { registerAddKey } from '../panels/watchlist/add-key';
+import { registerWatchlist } from '../panels/watchlist/commands';
+import { showContextMenus } from '../ui/context-view';
+import { setTitleCount } from '../ui/title';
+import { registerBack } from './back';
+import { watchLinks } from './links';
+import './menus';
+import { registerPanelMenu } from './panel-menu';
+import { registerPointerFocus } from './pointer-focus';
+import { registerPullDown } from './pull-down';
+import { registerTab } from './tab';
+
+/** From an alert to its chart, and to the moment it fired. */
+alerts.onJump = (symbol, tf, time) => {
+  const c = charts.active();
+  if (!c) return;
+  charts.host?.setSymbol(symbol, c);
+  if (tf) charts.host?.setInterval(tf, c);
+  if (time === undefined) return;
+  const stop = c.events.on('status', (s) => {
+    if (s.state === 'loading') return;
+    stop();
+    if (s.state === 'ready') void c.goTo(time);
+  });
+  void c.reload();
+};
+
+/**
+ * Loaded right after the first bars are on screen: features the first picture can do without.
+ * A new one gets a line in `registerLater` (commands, menus, panels) or a chart plugin in `addPlugins`.
+ */
+export function registerLater(): () => void {
+  store.useMerge(mergeState);
+  const unread = (n: number): void => {
+    setTitleCount(n);
+    panels.setBadge('alerts', n > 99 ? '99+' : String(n || ''));
+  };
+  const off = [
+    showContextMenus,
+    registerChartCommands,
+    registerChartMenus,
+    registerPanelMenu,
+    registerTemplateCommands,
+    registerIndicators,
+    registerLayout,
+    registerDrawings,
+    registerWatchlist,
+    registerAddKey,
+    registerNotes,
+    registerDetails,
+    watchLinks,
+    registerTab,
+    registerPointerFocus,
+    registerPullDown,
+    registerBack,
+    registerCompare,
+    registerConvert,
+    registerNavigation,
+    registerEvents,
+    registerReadout,
+    registerProfileMenus,
+    registerIndicatorTemplates,
+    registerAlerts,
+    registerPine,
+    registerReplay,
+    registerPaper,
+    registerDepth,
+    registerStrategy,
+    registerMarkets,
+    registerCalendar,
+    registerYields,
+    // Before the backup, which may have something to say.
+    registerNotices,
+    registerBackup,
+    registerSessions,
+    registerKeyNav,
+    registerInstall,
+    // Last: it tells what of the rest has failed.
+    registerLeft,
+    () => alerts.start(),
+    registerPush,
+    () => alerts.events.on('unread', unread),
+    () => () => unread(0),
+  ].map(startPart);
+  return () => off.reverse().forEach((f) => f?.());
+}
+
+let added = false;
+
+/** Once for the life of the page: charts on screen get them now, others when they are made. */
+export function addPlugins(): void {
+  if (added) return;
+  added = true;
+  // First: whether a chart is in a replay decides what the others show.
+  registerChartPlugin(() => new ReplayPlugin(replay));
+  addPaperPlugins();
+  addStrategyPlugins();
+  registerChartPlugin(() => new DrawingManager());
+  registerChartPlugin(() => new ComparePlugin(marketApi));
+  registerChartPlugin(() => new PriceLabelsPlugin(marketApi));
+  registerChartPlugin(() => new PlusPlugin());
+  registerChartPlugin(() => new NavButtonsPlugin());
+  registerChartPlugin(() => new WheelPlugin());
+  registerChartPlugin(() => new ZoomAreaPlugin());
+  registerChartPlugin(() => new TooltipPlugin());
+  registerChartPlugin(() => new EventMarksPlugin());
+  registerChartPlugin(() => new CurrencyPlugin());
+  registerChartPlugin(() => new BaselineDragPlugin());
+  registerChartPlugin(() => new AlertLinesPlugin());
+  registerChartPlugin(() => new AlertTimesPlugin());
+}
+
+/** What lies over the charts, once they are there. */
+export const mountLater = (): (() => void) | void => startPart(mountDrawingBars);
+
+/** The editor that is open, for the browser tests. */
+export const pine = () => pineHost.get();

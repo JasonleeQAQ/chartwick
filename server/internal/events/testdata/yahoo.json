@@ -1,0 +1,36 @@
+{
+ "chart": {
+  "result": [
+   {
+    "meta": {
+     "currency": "USD",
+     "gmtoffset": -18000
+    },
+    "events": {
+     "dividends": {
+      "1480568400": {
+       "amount": 0.1,
+       "date": 1486650600
+      },
+      "1488344400": {
+       "amount": 0.2,
+       "date": 1494509400
+      },
+      "1496289600": {
+       "amount": 0.2,
+       "date": 1502371800
+      }
+     },
+     "splits": {
+      "1590984000": {
+       "date": 1598880600,
+       "numerator": 4.0,
+       "denominator": 1.0,
+       "splitRatio": "4:1"
+      }
+     }
+    }
+   }
+  ]
+ }
+}

@@ -1,0 +1,6 @@
+{
+  "CRYPTO:BTCUSD": { "symbol": "BITSTAMP:BTCUSD", "ok": true },
+  "CRYPTO:ETHUSD": { "symbol": "BITSTAMP:ETHUSD", "ok": true },
+  "TVC:VIX": { "symbol": "CBOE:VIX", "ok": true },
+  "CRYPTOCAP:TOTAL": { "symbol": "", "ok": false }
+}

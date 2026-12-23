@@ -1,0 +1,23 @@
+Chartwick
+Copyright (c) 2026 margbug01
+Copyright (c) 2026 Aiden Ma
+
+Chartwick is under the MIT License (LICENSE). It contains work of others under their own terms:
+
+OpenBar by margbug01, https://github.com/margbug01/OpenBar, version 0.20.0, MIT License. Parts of it, changed, are in
+upstream/; its licence is upstream/LICENSE, those of what it is built with are in upstream/licenses/. What was changed is
+in docs/UPSTREAM.md.
+
+TradingView Lightweight Charts(TM), Copyright (c) 2025 TradingView, Inc., https://www.tradingview.com/
+Apache License, Version 2.0, https://www.apache.org/licenses/LICENSE-2.0
+It is not in this repository; a build takes it from npm (lightweight-charts) into the page. The attribution it asks for, the
+logo with a link on the chart, is shown and has to stay.
+
+server/internal/markets/sectors.txt is taken for the most part from Wikipedia's lists of the S&P 500, 400 and 600 companies
+(https://en.wikipedia.org/wiki/List_of_S%26P_500_companies and the two like it), changed: Creative Commons
+Attribution-ShareAlike 4.0, https://creativecommons.org/licenses/by-sa/4.0/. The file stays under that licence.
+
+web/src/ui/logos/flags/ is from circle-flags 2.8.3, Copyright (c) 2026 HatScripts, MIT License
+(web/src/ui/logos/LICENSE.txt).
+
+Every other package, with its licence, is in docs/THIRD-PARTY.md.

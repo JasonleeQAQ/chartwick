@@ -1,0 +1,31 @@
+//@id macd
+//@name.en Moving Average Convergence Divergence
+//@name.zh 指数平滑异同移动平均线
+//@short MACD
+//@category momentum
+//@aliases MACD Appel histogram signal DIF DEA 异同移动平均 快慢线 金叉 死叉 柱
+//@desc.en The gap between a fast and a slow moving average, its signal line, and a histogram of the two in four colours.
+//@desc.zh 快慢均线之差、信号线，以及两者之差的四色柱。
+//@formula MACD = EMA(x, 12) - EMA(x, 26); signal = EMA(MACD, 9); histogram = MACD - signal
+//@source G. Appel, Technical Analysis: Power Tools for Active Investors (2005)
+//@version=6
+indicator("Moving Average Convergence Divergence", "MACD", format = format.price, precision = 2)
+src = input.source(close, "Source")
+fastLen = input.int(12, "Fast length", minval = 1, maxval = 1000, step = 1)
+slowLen = input.int(26, "Slow length", minval = 1, maxval = 1000, step = 1)
+sigLen = input.int(9, "Signal length", minval = 1, maxval = 500, step = 1)
+oscType = input.string("EMA", "Oscillator MA type", options = ["EMA", "SMA"])
+sigType = input.string("EMA", "Signal MA type", options = ["EMA", "SMA"])
+avg(float x, int n, string kind) =>
+    e = ta.ema(x, n)
+    s = ta.sma(x, n)
+    kind == "SMA" ? s : e
+macd = avg(src, fastLen, oscType) - avg(src, slowLen, oscType)
+signal = avg(macd, sigLen, sigType)
+hist = macd - signal
+hline(0, "Zero line", color = color.new(#787b86, 50))
+plot(hist, "Histogram", style = plot.style_columns, color = hist >= 0 ? (hist > nz(hist[1]) ? #26a69a : #80cbc4) : (hist > nz(hist[1]) ? #ef9a9a : #ef5350))
+plot(macd, "MACD", color = #2962ff, linewidth = 2)
+plot(signal, "Signal line", color = #ff6d00, linewidth = 2)
+alertcondition(hist[1] >= 0 and hist < 0, "Turns falling", "The MACD histogram went below zero")
+alertcondition(hist[1] <= 0 and hist > 0, "Turns rising", "The MACD histogram went above zero")

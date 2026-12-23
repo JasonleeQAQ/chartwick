@@ -1,0 +1,78 @@
+//@id technical_ratings
+//@name.en Technical Ratings
+//@name.zh 综合技术评级
+//@short Tech Rating
+//@category oscillators
+//@aliases technical ratings buy sell strong summary gauge 技术评级 买入 卖出 综合 评分
+//@desc.en Votes of 15 moving averages and 11 oscillators, averaged into one number from -1 (sell) to 1 (buy).
+//@desc.zh 15 条均线与 11 个振荡指标各投一票，平均成 −1（卖出）到 1（买入）的分数。
+//@formula rating = (mean of 15 average votes + mean of 11 oscillator votes)/2, each vote -1, 0 or 1; above 0.1 buy, above 0.5 strong buy, mirrored below
+//@source Vote rules as published in public help pages on technical ratings; the trend test (close against EMA 50) is ours
+//@version=6
+indicator("Technical Ratings", "Tech Rating", format = format.price, precision = 2)
+uses = input.string("Both", "Rating is based on", options = ["Both", "Moving averages", "Oscillators"])
+vote(bool buy, bool sell) => buy ? 1 : sell ? -1 : 0
+against(float m) => na(m) ? 0 : vote(m < close, m > close)
+mid(n) => (ta.highest(high, n) + ta.lowest(low, n)) / 2
+hull = ta.wma(2 * ta.wma(close, 4) - ta.wma(close, 9), 3)
+conversion = mid(9)
+base = mid(26)
+spanA = (conversion + base) / 2
+spanB = mid(52)
+// The cloud under a bar was drawn from the bars 25 before it, as on a chart.
+cloudA = spanA[25]
+cloudB = spanB[25]
+cloud = vote(cloudA > cloudB and base > cloudA and conversion > base and close > conversion, cloudA < cloudB and base < cloudA and conversion < base and close < conversion)
+averages = against(ta.sma(close, 10)) + against(ta.sma(close, 20)) + against(ta.sma(close, 30)) + against(ta.sma(close, 50)) + against(ta.sma(close, 100)) + against(ta.sma(close, 200)) + against(ta.ema(close, 10)) + against(ta.ema(close, 20)) + against(ta.ema(close, 30)) + against(ta.ema(close, 50)) + against(ta.ema(close, 100)) + against(ta.ema(close, 200)) + against(hull) + against(ta.vwma(close, 20)) + cloud
+trendLine = ta.ema(close, 50)
+upTrend = close > trendLine
+downTrend = close < trendLine
+rsi = ta.rsi(close, 14)
+rsiVote = vote(rsi < 30 and rsi > rsi[1], rsi > 70 and rsi < rsi[1])
+k = ta.sma(ta.stoch(close, high, low, 14), 3)
+d = ta.sma(k, 3)
+stochVote = vote(k < 20 and d < 20 and k > d, k > 80 and d > 80 and k < d)
+cci = ta.cci(hlc3, 20)
+cciVote = vote(cci < -100 and cci > cci[1], cci > 100 and cci < cci[1])
+[plus, minus, adx] = ta.dmi(14, 14)
+adxVote = vote(plus > minus and adx > 20 and adx > adx[1], plus < minus and adx > 20 and adx < adx[1])
+ao = ta.sma(hl2, 5) - ta.sma(hl2, 34)
+aoVote = vote(ta.crossover(ao, 0) or ao > 0 and ao[1] > 0 and ao > ao[1] and ao[2] > ao[1], ta.crossunder(ao, 0) or ao < 0 and ao[1] < 0 and ao < ao[1] and ao[2] < ao[1])
+mom = ta.mom(close, 10)
+momVote = vote(mom > mom[1], mom < mom[1])
+[macd, signal, hist] = ta.macd(close, 12, 26, 9)
+macdVote = vote(macd > signal, macd < signal)
+sk = ta.sma(ta.stoch(rsi, rsi, rsi, 14), 3)
+sd = ta.sma(sk, 3)
+stochRsiVote = vote(downTrend and sk < 20 and sd < 20 and sk > sd, upTrend and sk > 80 and sd > 80 and sk < sd)
+wr = ta.wpr(14)
+wrVote = vote(wr < -80 and wr > wr[1], wr > -20 and wr < wr[1])
+ema13 = ta.ema(close, 13)
+bull = high - ema13
+bear = low - ema13
+powerVote = vote(upTrend and bear < 0 and bear > bear[1], downTrend and bull > 0 and bull < bull[1])
+floor_ = math.min(low, close[1])
+pressure = close - floor_
+span = math.max(high, close[1]) - floor_
+part(n) => math.sum(pressure, n) / math.sum(span, n)
+uo = 100 * (4 * part(7) + 2 * part(14) + part(28)) / 7
+uoVote = vote(uo > 70, uo < 30)
+oscillators = rsiVote + stochVote + cciVote + adxVote + aoVote + momVote + macdVote + stochRsiVote + wrVote + powerVote + uoVote
+maRating = averages / 15.0
+oscRating = oscillators / 11.0
+rating = uses == "Moving averages" ? maRating : uses == "Oscillators" ? oscRating : (maRating + oscRating) / 2
+barCol = rating > 0.5 ? #2962ff : rating > 0.1 ? #64b5f6 : rating < -0.5 ? #d50000 : rating < -0.1 ? #ef9a9a : #9e9e9e
+hline(1, "Buy limit", color = color.new(#787b86, 60))
+hline(0.5, "Strong buy level", color = color.new(#2962ff, 40), linestyle = hline.style_dotted)
+hline(-0.5, "Strong sell level", color = color.new(#d50000, 40), linestyle = hline.style_dotted)
+hline(-1, "Sell limit", color = color.new(#787b86, 60))
+plot(rating, "Rating", style = plot.style_columns, color = barCol)
+plot(maRating, "Moving averages rating", color = #ff9800, display = display.data_window)
+plot(oscRating, "Oscillators rating", color = #7e57c2, display = display.data_window)
+word = rating > 0.5 ? "Strong buy" : rating > 0.1 ? "Buy" : rating < -0.5 ? "Strong sell" : rating < -0.1 ? "Sell" : "Neutral"
+var label tag = na
+if barstate.islast
+    label.delete(tag)
+    tag := label.new(bar_index + 1, rating, word, style = label.style_label_left, color = barCol, textcolor = color.white, size = size.small)
+alertcondition(ta.crossover(rating, 0.5), "Strong buy", "The technical rating rose above 0.5")
+alertcondition(ta.crossunder(rating, -0.5), "Strong sell", "The technical rating fell below -0.5")

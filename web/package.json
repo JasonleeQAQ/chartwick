@@ -1,0 +1,32 @@
+{
+  "name": "chartwick",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/lint": "^6.9.8",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.3",
+    "@lezer/common": "^1.5.7",
+    "@lezer/highlight": "^1.2.5",
+    "lightweight-charts": "^5.0.0"
+  },
+  "devDependencies": {
+    "happy-dom": "^21.0.4",
+    "lucide-static": "^1.94.0",
+    "playwright-core": "^1.66.1",
+    "typescript": "^5.8.0",
+    "vite": "^6.2.0",
+    "vitest": "^5.1.2"
+  }
+}

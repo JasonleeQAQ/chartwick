@@ -1,0 +1,165 @@
+.backup-dialog {
+  width: min(520px, 100%);
+}
+
+.backup section + section {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.backup h3 {
+  margin: 0 0 8px;
+  color: var(--text-strong);
+  font-size: 13px;
+}
+
+.backup p {
+  margin: 0 0 8px;
+}
+
+.backup label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+}
+
+.backup-parts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  margin-bottom: 6px;
+}
+
+.backup .backup-hooks {
+  align-items: flex-start;
+  margin-bottom: 8px;
+}
+
+.backup small {
+  display: block;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.backup-do {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.backup .backup-status {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.backup-status:not(.error) {
+  color: var(--text-muted);
+}
+
+.backup .error {
+  color: var(--down);
+}
+
+.backup-warn {
+  padding-left: 8px;
+  border-left: 3px solid var(--warn, #d08b00);
+}
+
+.backup-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 4px;
+  border-radius: var(--radius);
+}
+
+.backup-row:hover {
+  background: var(--hover);
+}
+
+.backup-time {
+  flex: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.backup-plan > div {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.backup-part {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 12px;
+}
+
+.backup-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.backup-counts .is-add {
+  color: var(--up);
+}
+
+.backup-counts .is-replace {
+  color: var(--text-strong);
+}
+
+.backup-counts .is-remove,
+.backup-counts .is-refuse {
+  color: var(--down);
+}
+
+.backup details {
+  margin: 0 0 4px 24px;
+  font-size: 12px;
+}
+
+.backup summary {
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.backup ul {
+  max-height: 132px;
+  margin: 2px 0 8px;
+  padding: 0 0 0 16px;
+  overflow: auto;
+}
+
+.backup li {
+  overflow-wrap: anywhere;
+}
+
+.backup-where {
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.backup-where .field {
+  width: calc(100% - 24px);
+  margin: 2px 0 6px 24px;
+}
+
+.backup .backup-exact {
+  margin: 10px 0;
+}
+
+@media (max-width: 600px) {
+  .backup label {
+    min-height: 36px;
+  }
+
+  .backup-row {
+    min-height: 44px;
+  }
+}

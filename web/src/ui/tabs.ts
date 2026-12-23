@@ -1,0 +1,87 @@
+import { t } from '../core/i18n';
+import { h } from './dom';
+import { icon } from './icons';
+
+export interface TabItem {
+  id: string;
+  /** Text or i18n key */
+  title: string;
+  icon?: string;
+}
+
+export interface Tabs {
+  el: HTMLElement;
+  active(): string;
+  /** Marks a tab as active without calling onSelect. */
+  select(id: string): void;
+  setItems(items: TabItem[]): void;
+  setTitle(id: string, title: string): void;
+}
+
+export function createTabs(opts: {
+  items: TabItem[];
+  active: string;
+  onSelect(id: string): void;
+  className?: string;
+  vertical?: boolean;
+}): Tabs {
+  const el = h('div', {
+    class: `tabs ${opts.vertical ? 'vertical' : ''} ${opts.className ?? ''}`,
+    role: 'tablist',
+    'aria-orientation': opts.vertical ? 'vertical' : 'horizontal',
+  });
+  let active = opts.active;
+  const btns = new Map<string, HTMLButtonElement>();
+
+  const sync = (): void => {
+    for (const [id, b] of btns) {
+      b.classList.toggle('active', id === active);
+      b.setAttribute('aria-selected', String(id === active));
+      b.tabIndex = id === active ? 0 : -1;
+    }
+  };
+  const pick = (id: string): void => {
+    active = id;
+    sync();
+    opts.onSelect(id);
+  };
+  const setItems = (items: TabItem[]): void => {
+    btns.clear();
+    el.replaceChildren(
+      ...items.map((it) => {
+        const b = h(
+          'button',
+          { type: 'button', class: 'tab', role: 'tab', data: { tab: it.id }, on: { click: () => pick(it.id) } },
+          it.icon ? icon(it.icon) : null,
+          h('span', { class: 'tab-title' }, t(it.title)),
+        );
+        btns.set(it.id, b);
+        return b;
+      }),
+    );
+    sync();
+  };
+  el.addEventListener('keydown', (ev) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[ev.key];
+    if (!step) return;
+    ev.preventDefault();
+    const ids = Array.from(btns.keys());
+    const next = ids[(ids.indexOf(active) + step + ids.length) % ids.length];
+    pick(next);
+    btns.get(next)?.focus();
+  });
+  setItems(opts.items);
+  return {
+    el,
+    active: () => active,
+    select: (id) => {
+      active = id;
+      sync();
+    },
+    setItems,
+    setTitle: (id, title) => {
+      const span = btns.get(id)?.querySelector('.tab-title');
+      if (span) span.textContent = t(title);
+    },
+  };
+}

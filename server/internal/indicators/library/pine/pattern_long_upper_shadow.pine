@@ -1,0 +1,28 @@
+//@id pattern_long_upper_shadow
+//@name.en Long Upper Shadow – Bearish
+//@name.zh 长上影线
+//@short Long Upper Shadow
+//@category patterns
+//@aliases candlestick pattern long upper shadow K线形态 蜡烛图 长上影线
+//@desc.en At least three quarters of the bar is its upper shadow.
+//@desc.zh 上影线至少占整根 K 线的四分之三。
+//@formula span > 0 and upper >= span * 0.75
+//@source S. Nison, Japanese Candlestick Charting Techniques (1991); G. L. Morris, Candlestick Charting Explained (2006)
+//@version=6
+indicator("Long Upper Shadow – Bearish", "Long Upper Shadow", overlay = true, max_labels_count = 500)
+eps = close * 1e-9 // keeps equal prices equal in spite of rounding
+body = math.abs(close - open)
+top = math.max(open, close) // upper end of the body
+span = high - low
+upper = high - top // upper shadow
+white = close > open
+usual = ta.sma(body, 10)[1] // mean body of the ten bars before
+small = body <= usual + eps
+labelColor = input.color(#ef5350, "Color")
+shade = input.bool(true, "Shade the bars of the pattern")
+found = span > 0 and upper >= span * 0.75 - eps
+if found
+    label.new(bar_index, high, "LUS", style = label.style_label_down, color = labelColor, textcolor = color.white, size = size.small, tooltip = "Long Upper Shadow – Bearish\nAt least three quarters of the bar is its upper shadow.")
+bgcolor(shade and found ? color.new(labelColor, 85) : na, offset = 0, title = "Shade")
+plot(found ? 1 : 0, "Found", display = display.none)
+alertcondition(found, "Long Upper Shadow – Bearish", "Candlestick pattern: Long Upper Shadow – Bearish")

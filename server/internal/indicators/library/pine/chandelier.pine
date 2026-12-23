@@ -1,0 +1,26 @@
+//@id chandelier
+//@name.en Chandelier Exit
+//@name.zh 吊灯止损
+//@short Chandelier
+//@category trend
+//@aliases Chandelier exit Le Beau ATR trailing stop 吊灯 止损 离场
+//@desc.en A stop hung a few average true ranges below the highest high, or above the lowest low.
+//@desc.zh 从 N 期最高价往下、最低价往上挂若干倍 ATR 的止损线。
+//@formula long = highest(high, 22) - 3*ATR(22); short = lowest(low, 22) + 3*ATR(22)
+//@source C. Le Beau; A. Elder, Come Into My Trading Room; StockCharts ChartSchool, "Chandelier Exit"
+//@version=6
+indicator("Chandelier Exit", "Chandelier", overlay = true)
+len = input.int(22, "Length", minval = 1, maxval = 1000, step = 1)
+mult = input.float(3.0, "ATR multiplier", minval = 0.1, maxval = 50, step = 0.1)
+useClose = input.bool(false, "Use closes for the extremes")
+show = input.string("Active side", "Show", options = ["Active side", "Both"])
+band = mult * ta.atr(len)
+longStop = ta.highest(useClose ? close : high, len) - band
+shortStop = ta.lowest(useClose ? close : low, len) + band
+var int side = 1
+side := close > shortStop[1] ? 1 : close < longStop[1] ? -1 : side
+both = show == "Both"
+plot(both or side == 1 ? longStop : na, "Long stop", color = #26a69a, linewidth = 2, style = plot.style_linebr)
+plot(both or side == -1 ? shortStop : na, "Short stop", color = #ef5350, linewidth = 2, style = plot.style_linebr)
+alertcondition(side > side[1], "Turns long", "Close above the short stop")
+alertcondition(side < side[1], "Turns short", "Close below the long stop")

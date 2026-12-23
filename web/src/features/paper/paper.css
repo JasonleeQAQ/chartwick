@@ -1,0 +1,409 @@
+.paper-buy {
+  color: var(--accent-text);
+}
+
+.paper-sell {
+  color: var(--down);
+}
+
+/* Lines on the chart */
+.paper-lines {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.paper-line {
+  position: absolute;
+  top: 0;
+  right: calc(100% - var(--plot, 100%) + 12px);
+  display: flex;
+  align-items: center;
+  height: 22px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--panel);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.paper-lines[data-align='left'] .paper-line {
+  right: auto;
+  left: calc(var(--plot-from, 0px) + 12px);
+}
+
+.paper-lines[data-align='center'] .paper-line {
+  right: auto;
+  left: calc((var(--plot-from, 0px) + var(--plot, 100%)) / 2);
+  translate: -50% 0;
+}
+
+.paper-line.level {
+  border-style: dashed;
+}
+
+.paper-line.hover {
+  z-index: 1;
+  box-shadow: var(--shadow);
+}
+
+.paper-line-text {
+  align-self: stretch;
+  padding: 2px 7px;
+  background: var(--line);
+  color: #fff;
+}
+
+.paper-line.level .paper-line-text {
+  background: color-mix(in srgb, var(--line) 75%, var(--panel));
+}
+
+.paper-line-value:not(:empty) {
+  padding: 0 7px;
+}
+
+.paper-line-btns {
+  display: inline-flex;
+  align-self: stretch;
+  pointer-events: auto;
+}
+
+.paper-line-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  padding: 0 5px;
+  border-left: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 11px;
+  touch-action: none;
+}
+
+.paper-line-btn:hover {
+  background: var(--hover);
+  color: var(--text-strong);
+}
+
+.paper-line-btn .icon {
+  width: 13px;
+  height: 13px;
+}
+
+/* Buttons on the chart */
+.paper-quick-box {
+  position: absolute;
+  z-index: var(--z-legend);
+  display: flex;
+  align-items: stretch;
+  height: 36px;
+}
+
+/* In the small cells of a big grid they would cover the bars. The menu and the hotkeys still trade there. */
+@container (max-width: 340px) {
+  .paper-quick-box {
+    display: none;
+  }
+}
+
+.paper-quick {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 78px;
+  padding: 0 8px;
+  border: 1px solid currentcolor;
+  border-radius: var(--radius);
+  background: var(--panel);
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.paper-quick b {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.paper-quick.buy {
+  color: var(--accent-text);
+}
+
+.paper-quick.sell {
+  color: var(--down);
+}
+
+.paper-quick:hover {
+  background: color-mix(in srgb, currentcolor 14%, var(--panel));
+}
+
+.paper-quick-qty {
+  width: 56px;
+  margin: 0 3px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--panel) 80%, transparent);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  text-align: center;
+  appearance: textfield;
+}
+
+.paper-quick-qty::-webkit-inner-spin-button {
+  display: none;
+}
+
+.paper-quick-qty:hover,
+.paper-quick-qty:focus {
+  border-color: var(--border-strong);
+}
+
+/* What a fill mark is about */
+.paper-tip {
+  position: absolute;
+  z-index: 6;
+  max-width: 280px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--raised);
+  box-shadow: var(--shadow);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.paper-info {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 14px;
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+
+.paper-info dt {
+  color: var(--text-muted);
+}
+
+.paper-info dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.paper-info dd.wide {
+  grid-column: 1 / -1;
+  text-align: left;
+}
+
+/* Ticket */
+.dialog.paper-ticket {
+  width: 380px;
+}
+
+.paper-badge,
+.paper-row,
+.paper-exit,
+.paper-level-head,
+.paper-exits-head,
+.paper-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.paper-badge {
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+
+.paper-badge > :first-child,
+.paper-tag {
+  padding: 2px 7px;
+  border-radius: 3px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.paper-sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.paper-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.paper-side.buy {
+  align-items: flex-end;
+}
+
+.paper-side b {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.paper-side.buy.active,
+.btn.paper-submit.buy {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.paper-side.sell.active,
+.btn.paper-submit.sell {
+  border-color: var(--down);
+  background: var(--down);
+  color: #fff;
+}
+
+.paper-note {
+  margin: 6px 0;
+  font-size: 11px;
+}
+
+.paper-types {
+  display: flex;
+  margin-bottom: 6px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--border);
+  scrollbar-width: none;
+}
+
+.segment-text {
+  padding: 6px 8px;
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.segment-text.active {
+  border-color: var(--accent);
+  color: var(--text-strong);
+}
+
+.paper-row {
+  justify-content: space-between;
+  min-height: 36px;
+}
+
+.paper-row-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.paper-row-field select {
+  max-width: 124px;
+}
+
+.paper-qty-note {
+  display: block;
+  font-size: 11px;
+  text-align: right;
+}
+
+.paper-block {
+  margin: 6px 0;
+  padding: 8px 0;
+  border-block: 1px solid var(--border);
+}
+
+.paper-level-head {
+  display: none;
+}
+
+.paper-levels.many .paper-level-head {
+  display: flex;
+}
+
+.paper-levels.many .paper-level + .paper-level {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+}
+
+.paper-exit {
+  min-height: 34px;
+}
+
+.paper-exit > .paper-check:first-child {
+  flex: 0 0 96px;
+}
+
+.paper-exit > .muted {
+  flex: 1;
+  overflow: hidden;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  text-overflow: ellipsis;
+}
+
+.paper-exits .link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent-text);
+  font-size: 12px;
+}
+
+.btn.paper-submit {
+  flex: 1;
+  height: 36px;
+  font-weight: 600;
+}
+
+.paper-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.paper-ask-text {
+  color: var(--text-strong);
+  font-size: 15px;
+}
+
+.paper-warning {
+  margin: 0 0 12px;
+  color: var(--text-muted);
+}
+
+.paper-backup {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+@media (max-width: 700px) {
+  .dialog.paper-ticket,
+  .dialog.paper-result {
+    width: 100%;
+  }
+
+  .paper-quick {
+    min-width: 64px;
+  }
+
+  .paper-line {
+    right: calc(100% - var(--plot, 100%) + 4px);
+  }
+}

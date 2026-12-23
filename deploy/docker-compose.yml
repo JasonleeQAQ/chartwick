@@ -1,0 +1,66 @@
+name: chartwick
+
+services:
+  app:
+    image: chartwick:local
+    build:
+      context: .
+      dockerfile: Dockerfile
+    user: "${CHARTWICK_UID}:${CHARTWICK_GID}"
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - ./data:/data
+    environment:
+      - CHARTWICK_PUBLIC_ORIGIN=https://${CHARTWICK_PUBLIC_HOST}
+    command:
+      - -listen
+      - 0.0.0.0:8787
+      - -data
+      - /data
+      - -trusted-proxy
+      - 172.30.99.0/28
+    mem_limit: 768m
+    cpus: 1.5
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "/chartwick", "-healthcheck", "-listen", "127.0.0.1:8787"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      chartwick-net:
+        ipv4_address: 172.30.99.3
+
+  caddy:
+    image: caddy:2
+    depends_on:
+      app:
+        condition: service_healthy
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy-data:/data
+      - ./caddy-config:/config
+    environment:
+      - CHARTWICK_PUBLIC_HOST=${CHARTWICK_PUBLIC_HOST}
+    ports:
+      - "${CHARTWICK_PUBLIC_IP}:80:80"
+      - "${CHARTWICK_PUBLIC_IP}:443:443"
+    mem_limit: 256m
+    restart: unless-stopped
+    networks:
+      chartwick-net:
+        ipv4_address: 172.30.99.2
+
+networks:
+  chartwick-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.99.0/28

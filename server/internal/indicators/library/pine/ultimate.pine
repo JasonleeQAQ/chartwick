@@ -1,0 +1,20 @@
+//@id ultimate
+//@name.en Ultimate Oscillator
+//@name.zh 终极震荡指标
+//@short UO
+//@category momentum
+//@aliases UO ultimate oscillator Larry Williams 终极 震荡
+//@desc.en Buying pressure over three spans at once, the shortest counting the most.
+//@desc.zh 同时衡量三个周期的买压，短周期权重最大。
+//@formula UO = 100*(4*A7 + 2*A14 + A28)/7, An = sum(BP, n)/sum(TR, n), BP = close - min(low, close[1])
+//@source L. Williams, "The Ultimate Oscillator", Stocks & Commodities (1985)
+//@version=6
+indicator("Ultimate Oscillator", "UO", format = format.price, precision = 2)
+len1 = input.int(7, "Fast length", minval = 1, maxval = 500, step = 1)
+len2 = input.int(14, "Middle length", minval = 1, maxval = 500, step = 1)
+len3 = input.int(28, "Slow length", minval = 1, maxval = 1000, step = 1)
+floor_ = math.min(low, close[1])
+pressure = close - floor_
+span = math.max(high, close[1]) - floor_
+average(n) => math.sum(pressure, n) / math.sum(span, n)
+plot(100 * (4 * average(len1) + 2 * average(len2) + average(len3)) / 7, "UO", color = #f44336, linewidth = 2)

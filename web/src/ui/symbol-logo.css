@@ -1,0 +1,78 @@
+.logo {
+  --logo: 18px;
+  position: relative;
+  display: grid;
+  flex: none;
+  width: var(--logo);
+  height: var(--logo);
+  overflow: hidden;
+  place-items: center;
+  border-radius: 50%;
+  background: hsl(var(--hue) 45% 40%);
+  color: #fff;
+  font-size: calc(var(--logo) * 0.55);
+  font-weight: 600;
+  line-height: 1;
+  user-select: none;
+}
+
+.logo-letter {
+  /* In the middle by the height of a capital, not of the line */
+  text-box: trim-both cap alphabetic;
+}
+
+.logo[hidden] {
+  display: none;
+}
+
+/* A thin edge: a black picture on a dark page, and a white one on a light page, stay round. */
+.logo::after {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 16%, transparent);
+  content: '';
+}
+
+.logo > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  /* A long press on a phone is for the row, not for the picture. */
+  pointer-events: none;
+  visibility: hidden;
+}
+
+/* The letter gives way when the picture is there, all of it. */
+.logo.painted {
+  background: none;
+}
+
+.logo.painted > img {
+  visibility: visible;
+}
+
+.logo.painted > .logo-letter,
+.logo.pair::after {
+  visibility: hidden;
+}
+
+/* Two flags: the first in front, with a gap cut out of the second, which needs no colour of what lies behind. */
+.logo.pair {
+  overflow: visible;
+}
+
+.logo.pair > img {
+  inset: 0 auto auto 0;
+  box-sizing: border-box;
+  width: 66%;
+  height: 66%;
+  border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
+  border-radius: 50%;
+}
+
+.logo.pair > img + img {
+  inset: auto 0 0 auto;
+  mask: radial-gradient(ellipse 100% 100% at -1.5% -1.5%, transparent 57%, #000 60%);
+}

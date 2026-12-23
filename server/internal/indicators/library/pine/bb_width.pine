@@ -1,0 +1,30 @@
+//@id bb_width
+//@name.en Bollinger BandWidth
+//@name.zh 布林带宽
+//@short BBW
+//@category bands & channels
+//@aliases BBW BandWidth squeeze Bollinger 布林带宽 收口 挤压
+//@desc.en The distance between the Bollinger Bands as a percentage of the middle line, with its own high and low of the last 125 bars.
+//@desc.zh 布林带上下轨距离占中轨的百分比，并标出最近 125 根的最高与最低。
+//@formula BBW = (upper - lower) / basis * 100
+//@source J. Bollinger, Bollinger on Bollinger Bands (2001)
+//@version=6
+indicator("Bollinger BandWidth", "BBW", format = format.price, precision = 2)
+ma(float source, int length, string kind) =>
+    switch kind
+        "EMA" => ta.ema(source, length)
+        "SMMA (RMA)" => ta.rma(source, length)
+        "WMA" => ta.wma(source, length)
+        "VWMA" => ta.vwma(source, length)
+        => ta.sma(source, length)
+len = input.int(20, "Length", minval = 1, maxval = 2000, step = 1)
+maType = input.string("SMA", "Basis MA type", options = ["SMA", "EMA", "SMMA (RMA)", "WMA", "VWMA"])
+src = input.source(close, "Source")
+mult = input.float(2.0, "StdDev", minval = 0.001, maxval = 50, step = 0.1)
+highLen = input.int(125, "Highest expansion length", minval = 1, maxval = 2000, step = 1)
+lowLen = input.int(125, "Lowest contraction length", minval = 1, maxval = 2000, step = 1)
+basis = ma(src, len, maType)
+width = 2 * mult * ta.stdev(src, len) / basis * 100
+plot(width, "BandWidth", color = #2962ff, linewidth = 2)
+plot(ta.highest(width, highLen), "Highest expansion", color = #f23645)
+plot(ta.lowest(width, lowLen), "Lowest contraction", color = #26a69a)

@@ -1,0 +1,19 @@
+//@id choppiness
+//@name.en Choppiness Index
+//@name.zh 震荡指数
+//@short CHOP
+//@category volatility
+//@aliases CHOP choppiness index Dreiss sideways trend 震荡 横盘 盘整
+//@desc.en High when the market moves sideways, low when it trends, whichever way it goes.
+//@desc.zh 横盘时数值高，趋势行情时数值低，不分方向。
+//@formula CHOP = 100*log10(sum(TR, 14)/(highest high - lowest low))/log10(14)
+//@source E. W. Dreiss; TradingLiteracy and trade press descriptions of the Choppiness Index
+//@version=6
+indicator("Choppiness Index", "CHOP", format = format.price, precision = 2)
+len = input.int(14, "Length", minval = 2, maxval = 1000, step = 1)
+offset = input.int(0, "Offset", minval = -500, maxval = 500, step = 1)
+top = hline(61.8, "Upper band", color = #787b86, linestyle = hline.style_dashed)
+hline(50, "Middle band", color = color.new(#787b86, 50), linestyle = hline.style_dotted)
+bottom = hline(38.2, "Lower band", color = #787b86, linestyle = hline.style_dashed)
+fill(top, bottom, color = color.new(#2196f3, 92), title = "Background")
+plot(100 * math.log10(math.sum(ta.tr(true), len) / (ta.highest(high, len) - ta.lowest(low, len))) / math.log10(len), "CHOP", color = #2962ff, linewidth = 2, offset = offset)

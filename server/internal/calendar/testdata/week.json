@@ -1,0 +1,122 @@
+[
+ {
+  "title": "ADP Weekly Employment Change",
+  "country": "USD",
+  "date": "2026-12-22T08:15:00-05:00",
+  "impact": "Low",
+  "forecast": "",
+  "previous": "1K"
+ },
+ {
+  "title": "CB Consumer Confidence",
+  "country": "USD",
+  "date": "2026-12-22T10:00:00-05:00",
+  "impact": "Medium",
+  "forecast": "96",
+  "previous": "97"
+ },
+ {
+  "title": "API Weekly Statistical Bulletin",
+  "country": "USD",
+  "date": "2026-12-22T16:30:00-05:00",
+  "impact": "Low",
+  "forecast": "",
+  "previous": ""
+ },
+ {
+  "title": "Core PCE Price Index m/m",
+  "country": "USD",
+  "date": "2026-12-23T08:30:00-05:00",
+  "impact": "High",
+  "forecast": "0.1%",
+  "previous": "0.1%"
+ },
+ {
+  "title": "Final GDP q/q",
+  "country": "USD",
+  "date": "2026-12-23T08:30:00-05:00",
+  "impact": "High",
+  "forecast": "2.0%",
+  "previous": "2.5%"
+ },
+ {
+  "title": "Durable Goods Orders m/m",
+  "country": "USD",
+  "date": "2026-12-23T08:30:00-05:00",
+  "impact": "Low",
+  "forecast": "-0.5%",
+  "previous": "0.5%"
+ },
+ {
+  "title": "Personal Income m/m",
+  "country": "USD",
+  "date": "2026-12-23T08:30:00-05:00",
+  "impact": "Low",
+  "forecast": "0.2%",
+  "previous": "0.2%"
+ },
+ {
+  "title": "Personal Spending m/m",
+  "country": "USD",
+  "date": "2026-12-23T08:30:00-05:00",
+  "impact": "Low",
+  "forecast": "0.2%",
+  "previous": "0.2%"
+ },
+ {
+  "title": "New Home Sales",
+  "country": "USD",
+  "date": "2026-12-23T10:00:00-05:00",
+  "impact": "Low",
+  "forecast": "600K",
+  "previous": "610K"
+ },
+ {
+  "title": "Crude Oil Inventories",
+  "country": "USD",
+  "date": "2026-12-23T10:30:00-05:00",
+  "impact": "Low",
+  "forecast": "-1.0M",
+  "previous": "-1.0M"
+ },
+ {
+  "title": "Natural Gas Storage",
+  "country": "USD",
+  "date": "2026-12-23T12:00:00-05:00",
+  "impact": "Low",
+  "forecast": "-50B",
+  "previous": "-50B"
+ },
+ {
+  "title": "German Bank Holiday",
+  "country": "EUR",
+  "date": "2026-12-24T02:02:00-05:00",
+  "impact": "Holiday",
+  "forecast": "",
+  "previous": ""
+ },
+ {
+  "title": "Unemployment Claims",
+  "country": "USD",
+  "date": "2026-12-24T08:30:00-05:00",
+  "impact": "Low",
+  "forecast": "200K",
+  "previous": "200K"
+ },
+ {
+  "title": "Bank Holiday",
+  "country": "CHF",
+  "date": "2026-12-25T02:00:00-05:00",
+  "impact": "Holiday",
+  "forecast": "",
+  "previous": ""
+ },
+ {
+  "title": "French Bank Holiday",
+  "country": "EUR",
+  "date": "2026-12-25T02:01:00-05:00",
+  "impact": "Holiday",
+  "forecast": "",
+  "previous": ""
+ }
+]

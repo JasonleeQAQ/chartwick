@@ -1,0 +1,11 @@
+{
+  "alerts": [
+    {"id": "seed-1", "symbol": "TVC:SPX", "kind": "price", "condition": "crossing", "level": 7100.5, "frequency": "once", "note": "from an older version", "enabled": true, "createdAt": 1797638400, "updatedAt": 1797638400},
+    {"id": "seed-2", "symbol": "TVC:SPX", "kind": "price", "condition": "crossing", "level": 7080.25, "frequency": "once", "note": "from an older version", "enabled": true, "createdAt": 1797638400, "updatedAt": 1797638400},
+    {"id": "seed-3", "symbol": "TVC:SPX", "kind": "price", "condition": "crossing", "level": 7150.75, "frequency": "once", "enabled": true, "createdAt": 1797638400, "updatedAt": 1797638400},
+    {"id": "al-1111111111111111", "symbol": "BITSTAMP:BTCUSD", "kind": "price", "condition": "crossing", "level": 46000.5, "frequency": "once", "note": "test", "enabled": false, "createdAt": 1797638500, "updatedAt": 1797638600, "lastTriggeredAt": 1797638600, "triggerCount": 1},
+    {"id": "al-2222222222222222", "symbol": "US:SPY", "kind": "indicator", "condition": "crossing_up", "tf": "5m", "indicatorId": "lib:sma", "inputs": {"Length": 20}, "plotTitle": "SMA", "frequency": "every", "cooldownSec": 300, "note": "over the average {{close}}", "enabled": true, "createdAt": 1797638500, "updatedAt": 1797638500, "lastTriggeredAt": 1797638700, "triggerCount": 4},
+    {"id": "al-3333333333333333", "symbol": "US:SPY", "kind": "price", "condition": "crossing_down", "level": 600, "frequency": "every", "cooldownSec": 60, "expiresAt": 1797638900, "enabled": false, "createdAt": 1797638500, "updatedAt": 1797638910},
+    {"id": "al-4444444444444444", "symbol": "US:SPY", "kind": "price", "condition": "crossing_down", "level": 610, "frequency": "once", "enabled": false, "createdAt": 1797638500, "updatedAt": 1797638510}
+  ]
+}

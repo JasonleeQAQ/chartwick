@@ -1,0 +1,85 @@
+series|the values to use|要使用的数值
+source|the values to work on|要计算的数据
+length|how many bars|多少根 K 线
+title|name shown in the settings and the legend|在设置和图例中显示的名字
+shorttitle|short name for the legend|图例中的短名字
+overlay|on the chart itself, not in a pane of its own|画在主图上，而不是单独的窗格
+color|color, na for none|颜色，na 为不画
+linewidth|width in pixels|线宽（像素）
+style|how it is drawn|绘制方式
+trackprice|a line across the pane at the newest value|在最新值处画一条横线
+histbase|level that columns and areas start from|柱和面积的起始水平
+offset|bars to shift by, to the right when positive|平移的根数，正数向右
+join|connects the points with a line|用线把点连起来
+show_last|only so many of the newest bars|只显示最近若干根
+display|where it shows: pane, price scale, status line, data window|显示的地方：窗格、价格轴、状态行、数据窗口
+format|format of its numbers|数字格式
+precision|decimals|小数位数
+force_overlay|on the chart, though the script has a pane|脚本有自己的窗格时也画在主图上
+linestyle|solid, dashed or dotted|实线、虚线或点线
+timeframe|timeframe such as "60" or "1D", "" for the chart's|周期，如 "60"、"1D"，"" 为图表周期
+timeframe_gaps|values only where a longer bar has closed|只在长周期 K 线收盘处给值
+symbol|symbol to use|要使用的品种
+expression|what to work out there|要在那里计算的表达式
+gaps|na between the values instead of repeating them|数值之间留空而不是重复
+lookahead|values before their bar has closed: looks into the future on history|K 线未收盘就取值，在历史上会用到未来数据
+condition|true or false for each bar|每根 K 线的真假条件
+message|text of the message|消息文字
+text|text to show|显示的文字
+textcolor|color of the text|文字颜色
+text_color|color of the text|文字颜色
+tooltip|text shown when the pointer is over it|鼠标悬停时显示的文字
+location|above or below the bar, at an edge, or at the price|K 线上方、下方、窗格边缘或指定价格
+size|size|大小
+char|the character|要画的字符
+defval|value to begin with|默认值
+minval|smallest value allowed|允许的最小值
+maxval|largest value allowed|允许的最大值
+step|step of the arrows|每次增减的步长
+options|the choices, in square brackets|可选项，写在方括号里
+inline|inputs with the same text share a line|文字相同的设置项排在同一行
+group|heading it stands under|所属分组标题
+confirm|asked for as the script is added|添加脚本时要求填写
+active|false greys it out|false 时变灰
+id|the object, or the name of the order|对象，或订单编号
+direction|strategy.long or strategy.short|strategy.long 或 strategy.short
+qty|size|数量
+qty_percent|size as a percentage of the position|占持仓的百分比
+limit|price at or better than which it fills|限价
+stop|price from which on it fills|触发价
+profit|target in ticks from the entry|距开仓价的止盈跳数
+loss|stop in ticks from the entry|距开仓价的止损跳数
+trail_points|ticks of gain after which the stop trails|浮盈多少跳后开始移动止损
+trail_offset|distance of the trailing stop in ticks|移动止损与价格的距离（跳）
+trail_price|price from which on the stop trails|开始移动止损的价格
+from_entry|id of the entry it is for|对应的开仓编号
+comment|note shown with the order|随订单显示的备注
+alert_message|text of the alert when it fills|成交时警报的文字
+oca_name|group of orders of which one cancels the others|互相撤销的订单组
+when|condition of the order (old versions)|下单条件（旧版本）
+index|position, from 0|位置，从 0 开始
+value|the value|值
+key|the key|键
+row|row, from 0|行，从 0 开始
+column|column, from 0|列，从 0 开始
+rows|number of rows|行数
+columns|number of columns|列数
+xloc|whether x is a bar's number or a time|横坐标是 K 线序号还是时间
+yloc|at the price, or above or below the bar|在价格处，或在 K 线上方、下方
+extend|goes on beyond its ends|向两端延长
+bgcolor|background color|背景颜色
+position|place in the pane|在窗格中的位置
+mult|how many deviations or ranges away|倍数
+leftbars|bars needed on the left|左侧需要的根数
+rightbars|bars needed on the right|右侧需要的根数
+session|hours, as "0930-1600"|时段，如 "0930-1600"
+timezone|time zone, as "America/New_York"|时区，如 "America/New_York"
+transp|transparency, 0 to 100|透明度，0 到 100
+occurrence|which one, from 0|第几个，从 0 开始
+initial_capital|money to begin with|初始资金
+commission_value|cost of an order|手续费
+default_qty_value|size of an order that gives none|不写数量时的下单数量
+pyramiding|entries allowed in one direction|同方向最多加仓次数
+max_bars_back|how far back the script reads|脚本会往回读多少根
+explicit_plot_zorder|drawn in the order of the source|按源码顺序叠放
+behind_chart|behind the bars, true unless said otherwise|画在 K 线后面，默认 true

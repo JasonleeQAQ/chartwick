@@ -1,0 +1,16 @@
+//@id cmf
+//@name.en Chaikin Money Flow
+//@name.zh 佳庆资金流量
+//@short CMF
+//@category volume
+//@aliases CMF Chaikin money flow 佳庆 蔡金 资金流
+//@desc.en The accumulation part of the last N bars' volume: above zero buying, below zero selling pressure.
+//@desc.zh 最近 N 根成交量中的吸筹比例，大于零偏买压，小于零偏卖压。
+//@formula CMF = sum(((close - low) - (high - close))/(high - low)*volume, 20)/sum(volume, 20)
+//@source M. Chaikin; StockCharts ChartSchool, "Chaikin Money Flow (CMF)"
+//@version=6
+indicator("Chaikin Money Flow", "CMF", format = format.price, precision = 2)
+len = input.int(20, "Length", minval = 1, maxval = 1000, step = 1)
+flow = high == low ? 0 : (2 * close - low - high) / (high - low) * volume
+hline(0, "Zero", color = #787b86, linestyle = hline.style_dashed)
+plot(math.sum(flow, len) / math.sum(volume, len), "MF", color = #43a047, linewidth = 2)

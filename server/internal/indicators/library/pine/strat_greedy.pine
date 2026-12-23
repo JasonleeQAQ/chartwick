@@ -1,0 +1,28 @@
+//@id strat_greedy
+//@name.en Greedy Strategy
+//@name.zh 贪婪加仓策略
+//@short Greedy
+//@category strategies
+//@aliases strategy greedy gap pyramiding adding 策略 跳空 加仓 贪婪
+//@desc.en Follows a gap and keeps adding on every bar that goes its way, until the first one that does not.
+//@desc.zh 顺着跳空方向进场，每根同向 K 线继续加仓，出现反向 K 线即全部离场。
+//@formula open > high[1]: long; each later bar with close > open adds a tenth of the equity, up to ten; the first with close < open closes all; short mirrored
+//@source Gap and pyramiding rules as in P. J. Kaufman, Trading Systems and Methods
+//@version=6
+strategy("Greedy Strategy", "Greedy", overlay = true, pyramiding = 10, initial_capital = 100000, default_qty_type = strategy.percent_of_equity, default_qty_value = 10, commission_type = strategy.commission.percent, commission_value = 0.05, margin_long = 0, margin_short = 0)
+most = input.int(10, "Most entries", minval = 1, maxval = 10, step = 1)
+var int count = 0
+held = strategy.position_size
+if held == 0
+    count := 0
+wentUp = held > 0 and close > open
+wentDown = held < 0 and close < open
+if held > 0 and close < open or held < 0 and close > open
+    strategy.close_all()
+else if (held == 0 and open > high[1] or wentUp) and count < most
+    count += 1
+    strategy.entry("Long", strategy.long)
+else if (held == 0 and open < low[1] or wentDown) and count < most
+    count += 1
+    strategy.entry("Short", strategy.short)
+plot(count, "Entries", color = #787b86, display = display.data_window)

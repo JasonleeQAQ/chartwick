@@ -1,0 +1,87 @@
+//@id seasonality
+//@name.en Seasonality
+//@name.zh 季节性
+//@short Season
+//@category breadth & calendar
+//@aliases seasonality monthly returns table heatmap year 季节性 月度 涨跌 热力图 规律
+//@desc.en The change of every month of the last years in a table, with the mean and the share of rising years per month.
+//@desc.zh 用表格列出历年各月涨跌幅，并给出每月均值与上涨年份占比。
+//@formula month change = 100*(last close of the month/last close of the month before - 1); mean and share of positive values by calendar month
+//@source Y. Hirsch, Stock Trader's Almanac (monthly returns)
+//@version=6
+indicator("Seasonality", "Season", overlay = true)
+years = input.int(10, "Years in the table", minval = 1, maxval = 30, step = 1)
+place = input.string("Bottom right", "Table position", options = ["Bottom right", "Bottom center", "Middle center", "Top right", "Bottom left"])
+withCurrent = input.bool(false, "Count the current month in the averages")
+pos = place == "Bottom center" ? position.bottom_center : place == "Middle center" ? position.middle_center : place == "Top right" ? position.top_right : place == "Bottom left" ? position.bottom_left : position.bottom_right
+when_ = year * 12 + month - 1
+newMonth = when_ != when_[1]
+var float before = na // last close of the month before
+var array<int> when = array.new_int() // 12*year + month - 1 of each month in the list
+var array<float> change_ = array.new_float()
+if newMonth and bar_index > 0
+    before := close[1]
+now = 100 * (close / before - 1)
+if not na(now)
+    if newMonth
+        array.push(when, when_)
+        array.push(change_, now)
+    else
+        array.set(change_, array.size(change_) - 1, now)
+plot(now, "This month so far", color = #2962ff, display = display.data_window)
+heat(float v) => na(v) ? color.new(#787b86, 90) : v >= 0 ? color.new(#26a69a, math.max(35, 85 - 5 * v)) : color.new(#ef5350, math.max(35, 85 + 5 * v))
+number(float v) => na(v) ? "" : str.tostring(v, "0.0")
+var table t = table.new(pos, 14, years + 3, border_width = 1)
+if barstate.islast and array.size(when) > 0
+    fg = chart.fg_color
+    dim = color.new(#787b86, 80)
+    table.clear(t, 0, 0, 13, years + 2)
+    names = 12
+    for k = 1 to names
+        name = switch k
+            1 => "Jan"
+            2 => "Feb"
+            3 => "Mar"
+            4 => "Apr"
+            5 => "May"
+            6 => "Jun"
+            7 => "Jul"
+            8 => "Aug"
+            9 => "Sep"
+            10 => "Oct"
+            11 => "Nov"
+            => "Dec"
+        table.cell(t, k, 0, name, text_color = fg, text_size = size.small, bgcolor = dim)
+    table.cell(t, 13, 0, "Year", text_color = fg, text_size = size.small, bgcolor = dim)
+    count = array.size(when)
+
+    // The year's own change: its months multiplied together.
+    grown = 1.0
+    for k = 0 to count - 1
+        y = int(array.get(when, k) / 12)
+        row = years - (year - y)
+        if row < 1
+            continue
+        v = array.get(change_, k)
+        grown *= 1 + v / 100
+        table.cell(t, array.get(when, k) % 12 + 1, row, number(v), text_color = fg, text_size = size.small, bgcolor = heat(v))
+        if k == count - 1 or int(array.get(when, math.min(k + 1, count - 1)) / 12) != y
+            table.cell(t, 0, row, str.tostring(y), text_color = fg, text_size = size.small, bgcolor = dim)
+            table.cell(t, 13, row, number(100 * (grown - 1)), text_color = fg, text_size = size.small, bgcolor = heat(100 * (grown - 1)))
+            grown := 1.0
+    table.cell(t, 0, years + 1, "Mean", text_color = fg, text_size = size.small, bgcolor = dim)
+    table.cell(t, 0, years + 2, "Up %", text_color = fg, text_size = size.small, bgcolor = dim)
+    for m = 0 to 11
+        sum = 0.0
+        ups = 0
+        n = 0
+        for k = 0 to count - (withCurrent ? 1 : 2)
+            if k < 0 or k >= count
+                break
+            if array.get(when, k) % 12 == m and years - (year - int(array.get(when, k) / 12)) >= 1
+                sum += array.get(change_, k)
+                ups += array.get(change_, k) > 0 ? 1 : 0
+                n += 1
+        if n > 0
+            table.cell(t, m + 1, years + 1, number(sum / n), text_color = fg, text_size = size.small, bgcolor = heat(sum / n))
+            table.cell(t, m + 1, years + 2, str.tostring(100.0 * ups / n, "0"), text_color = fg, text_size = size.small, bgcolor = heat((100.0 * ups / n - 50) / 5))

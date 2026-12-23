@@ -1,0 +1,37 @@
+//@id pattern_harami_bear
+//@name.en Harami – Bearish
+//@name.zh 看跌孕线
+//@short Harami
+//@category patterns
+//@aliases candlestick pattern harami K线形态 蜡烛图 看跌孕线
+//@desc.en A small black body inside the long white body before it.
+//@desc.zh 小阴线实体处于前一根长阳线实体之内。
+//@formula white[1] and long[1] and black and small and not doji and top <= top[1] and foot >= foot[1]; uptrend before
+//@source S. Nison, Japanese Candlestick Charting Techniques (1991); G. L. Morris, Candlestick Charting Explained (2006)
+//@version=6
+indicator("Harami – Bearish", "Harami", overlay = true, max_labels_count = 500)
+eps = close * 1e-9 // keeps equal prices equal in spite of rounding
+body = math.abs(close - open)
+top = math.max(open, close) // upper end of the body
+foot = math.min(open, close) // lower end of the body
+span = high - low
+white = close > open
+black = close < open
+usual = ta.sma(body, 10)[1] // mean body of the ten bars before
+long = body > usual + eps
+small = body <= usual + eps
+doji = span > 0 and body <= span * 0.05 + eps
+trendRule = input.string("SMA50", "Trend filter", options = ["SMA50", "SMA50, SMA200", "None"], tooltip = "Reversal patterns count only after the move they turn: close against its 50-bar average, or that and the 50-bar against the 200-bar average, on the pattern's first bar.")
+sma50 = ta.sma(close, 50)
+sma200 = ta.sma(close, 200)
+rising = trendRule == "None" or close > sma50 + eps and (trendRule == "SMA50" or sma50 > sma200 + eps)
+falling = trendRule == "None" or close < sma50 - eps and (trendRule == "SMA50" or sma50 < sma200 - eps)
+labelColor = input.color(#ef5350, "Color")
+shade = input.bool(true, "Shade the bars of the pattern")
+found = rising[1] and white[1] and long[1] and black and small and not doji and top <= top[1] + eps and foot >= foot[1] - eps
+if found
+    label.new(bar_index, high, "BH", style = label.style_label_down, color = labelColor, textcolor = color.white, size = size.small, tooltip = "Harami – Bearish\nA small black body inside the long white body before it.")
+bgcolor(shade and found ? color.new(labelColor, 85) : na, offset = 0, title = "Shade 1")
+bgcolor(shade and found ? color.new(labelColor, 85) : na, offset = -1, title = "Shade 2")
+plot(found ? 1 : 0, "Found", display = display.none)
+alertcondition(found, "Harami – Bearish", "Candlestick pattern: Harami – Bearish")

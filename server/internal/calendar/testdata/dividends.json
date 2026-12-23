@@ -1,0 +1,99 @@
+{
+ "result": {
+  "pages": 10,
+  "data": [
+   {
+    "SECUCODE": "QTR.O",
+    "SECURITY_NAME_ABBR": "Quarter Corp",
+    "NOTICE_DATE": "2026-10-20 00:00:00",
+    "ASSIGN_TYPE": "Cash",
+    "PLAN_EXPLAIN": "每1股派0.5美元股息",
+    "EQUITY_RECORD_DATE": "2026-12-23 00:00:00",
+    "BONUS_PAY_DATE": "2027-01-06 00:00:00",
+    "EX_DIVIDEND_DATE": "2026-12-23 00:00:00",
+    "ASSIGN_PERIOD": "2026季度分配"
+   },
+   {
+    "SECUCODE": "TWO_A.N",
+    "SECURITY_NAME_ABBR": "两部分-优先股",
+    "NOTICE_DATE": "2026-11-13 00:00:00",
+    "ASSIGN_TYPE": "Cash",
+    "PLAN_EXPLAIN": "每1份ADR派0.210001美元股息",
+    "EQUITY_RECORD_DATE": "2026-12-23 00:00:00",
+    "BONUS_PAY_DATE": "2027-03-01 00:00:00",
+    "EX_DIVIDEND_DATE": "2026-12-23 00:00:00",
+    "ASSIGN_PERIOD": "2026其他分配"
+   },
+   {
+    "SECUCODE": "MON.N",
+    "SECURITY_NAME_ABBR": "Month Trust",
+    "NOTICE_DATE": "2026-10-01 00:00:00",
+    "ASSIGN_TYPE": "Cash",
+    "PLAN_EXPLAIN": "每1股派0.1美元股息",
+    "EQUITY_RECORD_DATE": "2026-12-23 00:00:00",
+    "BONUS_PAY_DATE": "2026-12-31 00:00:00",
+    "EX_DIVIDEND_DATE": "2026-12-23 00:00:00",
+    "ASSIGN_PERIOD": "2026月度分配"
+   },
+   {
+    "SECUCODE": "TWO_A.N",
+    "SECURITY_NAME_ABBR": "两部分-优先股",
+    "NOTICE_DATE": "2026-11-13 00:00:00",
+    "ASSIGN_TYPE": "Cash",
+    "PLAN_EXPLAIN": "每1份ADR派0.210001美元股息",
+    "EQUITY_RECORD_DATE": "2026-12-23 00:00:00",
+    "BONUS_PAY_DATE": "2027-03-29 00:00:00",
+    "EX_DIVIDEND_DATE": "2026-12-23 00:00:00",
+    "ASSIGN_PERIOD": "2026其他分配"
+   },
+   {
+    "SECUCODE": "FUND.A",
+    "SECURITY_NAME_ABBR": "Some Bond ETF",
+    "NOTICE_DATE": "2026-12-21 00:00:00",
+    "ASSIGN_TYPE": "Cash",
+    "PLAN_EXPLAIN": "每1份派0.25美元股息",
+    "EQUITY_RECORD_DATE": "2026-12-23 00:00:00",
+    "BONUS_PAY_DATE": "2026-12-28 00:00:00",
+    "EX_DIVIDEND_DATE": "2026-12-23 00:00:00",
+    "ASSIGN_PERIOD": null
+   },
+   {
+    "SECUCODE": "SPEC.O",
+    "SECURITY_NAME_ABBR": "Special Finance",
+    "NOTICE_DATE": "2026-12-11 00:00:00",
+    "ASSIGN_TYPE": "Cash",
+    "PLAN_EXPLAIN": "每1股派0.15美元股息",
+    "EQUITY_RECORD_DATE": "2026-12-24 00:00:00",
+    "BONUS_PAY_DATE": "2026-12-31 00:00:00",
+    "EX_DIVIDEND_DATE": "2026-12-24 00:00:00",
+    "ASSIGN_PERIOD": "2026月度分配"
+   },
+   {
+    "SECUCODE": "LATE.N",
+    "SECURITY_NAME_ABBR": "Unpaid ADR",
+    "NOTICE_DATE": "2026-12-14 00:00:00",
+    "ASSIGN_TYPE": "Cash",
+    "PLAN_EXPLAIN": "每1份ADR派0.03美元股息",
+    "EQUITY_RECORD_DATE": "2026-12-24 00:00:00",
+    "BONUS_PAY_DATE": null,
+    "EX_DIVIDEND_DATE": "2026-12-24 00:00:00",
+    "ASSIGN_PERIOD": "2026其他分配"
+   },
+   {
+    "SECUCODE": "SPEC.O",
+    "SECURITY_NAME_ABBR": "Special Finance",
+    "NOTICE_DATE": "2026-09-11 00:00:00",
+    "ASSIGN_TYPE": "Special cash",
+    "PLAN_EXPLAIN": "每1股派0.1美元股息",
+    "EQUITY_RECORD_DATE": "2026-12-24 00:00:00",
+    "BONUS_PAY_DATE": "2026-12-31 00:00:00",
+    "EX_DIVIDEND_DATE": "2026-12-24 00:00:00",
+    "ASSIGN_PERIOD": "2026特殊分配"
+   }
+  ],
+  "count": 462
+ },
+ "success": true,
+ "message": "ok",
+ "code": 0
+}

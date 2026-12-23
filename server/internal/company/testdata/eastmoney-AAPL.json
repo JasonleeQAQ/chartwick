@@ -1,0 +1,28 @@
+{
+ "result": {
+  "pages": 1,
+  "data": [
+   {
+    "SECUCODE": "AAPL.O",
+    "SECURITY_CODE": "AAPL",
+    "SECURITY_NAME_ABBR": "苹果",
+    "SECURITY_TYPE": "美股",
+    "ORG_NAME": "苹果公司",
+    "ORG_EN_ABBR": "Apple Inc.",
+    "BELONG_INDUSTRY": "电脑硬件",
+    "FOUND_DATE": "1977-01-03",
+    "BELONG_MARKET": "纳斯达克",
+    "REG_PLACE": "美国加利福尼亚州",
+    "EMP_NUM": 167000,
+    "ORG_WEB": "www.apple.com",
+    "COUNTRY": "United States 美国",
+    "ISIN_CODE": "US0378331005",
+    "ORG_PROFILE": "    苹果公司是一家美国的科技公司，这段文字是为测试写的，不是数据源的原文。它生产手机、电脑和手表，也提供软件和服务。"
+   }
+  ],
+  "count": 1
+ },
+ "success": true,
+ "message": "ok",
+ "code": 0
+}

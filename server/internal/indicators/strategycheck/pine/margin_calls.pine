@@ -1,0 +1,8 @@
+//@version=6
+strategy("More than the account has", overlay=true, initial_capital=100000, default_qty_type=strategy.percent_of_equity, default_qty_value=240, margin_long=40, margin_short=40, commission_type=strategy.commission.percent, commission_value=0.01)
+f = ta.sma(close, 10)
+s = ta.sma(close, 30)
+if ta.crossover(f, s)
+    strategy.entry("L", strategy.long)
+if ta.crossunder(f, s)
+    strategy.entry("S", strategy.short)

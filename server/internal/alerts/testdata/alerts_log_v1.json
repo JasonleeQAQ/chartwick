@@ -1,0 +1,6 @@
+{
+  "entries": [
+    {"id": "ev-1", "alertId": "al-2222222222222222", "symbol": "US:SPY", "kind": "indicator", "condition": "crossing_up", "level": 601.25, "price": 601.5, "tf": "5m", "indicatorId": "lib:sma", "plotTitle": "SMA", "note": "over the average {{close}}", "firedAt": 1797638700},
+    {"id": "ev-2", "alertId": "al-1111111111111111", "symbol": "BITSTAMP:BTCUSD", "kind": "price", "condition": "crossing", "level": 46000.5, "price": 46010, "note": "test", "firedAt": 1797638600}
+  ]
+}

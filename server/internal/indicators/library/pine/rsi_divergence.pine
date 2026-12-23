@@ -1,0 +1,53 @@
+//@id rsi_divergence
+//@name.en RSI Divergence Indicator
+//@name.zh RSI 背离指标
+//@short RSI Div
+//@category oscillators
+//@aliases RSI divergence bullish bearish hidden 背离 底背离 顶背离 隐藏背离
+//@desc.en The RSI with lines and labels where its swings disagree with those of price.
+//@desc.zh 在 RSI 上标出与价格走势不一致的波段（常规背离与隐藏背离）。
+//@formula bullish: price low lower, RSI low higher; hidden bullish: price low higher, RSI low lower; bearish mirrored at highs; pivots 5/5, 5 to 60 bars apart
+//@source C. Cardwell and A. Brown, Technical Analysis for the Trading Professional (divergence); Wilder (1978) for RSI
+//@version=6
+indicator("RSI Divergence Indicator", "RSI Div", format = format.price, precision = 2, max_lines_count = 300, max_labels_count = 300)
+len = input.int(14, "RSI length", minval = 1, maxval = 1000, step = 1)
+src = input.source(close, "Source")
+rsi = ta.rsi(src, len)
+top = hline(70, "Overbought", color = #787b86, linestyle = hline.style_dashed)
+hline(50, "Middle", color = color.new(#787b86, 50), linestyle = hline.style_dotted)
+bottom = hline(30, "Oversold", color = #787b86, linestyle = hline.style_dashed)
+fill(top, bottom, color = color.new(#2962ff, 92), title = "Band fill")
+plot(rsi, "RSI", color = #2962ff, linewidth = 2)
+divOn = input.bool(true, "Show divergence", group = "Divergence", tooltip = "Compares each swing of the line with the one before it. Shown once the right bars have closed.")
+divHidden = input.bool(true, "Show hidden divergence", group = "Divergence")
+divLeft = input.int(5, "Pivot left bars", minval = 1, maxval = 100, step = 1, group = "Divergence")
+divRight = input.int(5, "Pivot right bars", minval = 1, maxval = 100, step = 1, group = "Divergence")
+divMin = input.int(5, "Minimum bars between pivots", minval = 1, maxval = 500, step = 1, group = "Divergence")
+divMax = input.int(60, "Maximum bars between pivots", minval = 1, maxval = 1000, step = 1, group = "Divergence")
+// d is 1 at lows (bullish) and -1 at highs (bearish). Gives 1 for a regular, 2 for a hidden divergence.
+divergence(float pivot, float price, int d, color c) =>
+    var int lastX = na
+    var float lastOsc = na
+    var float lastPrice = na
+    int kind = 0
+    if not na(pivot)
+        x = bar_index - divRight
+        gap = x - nz(lastX, x)
+        if divOn and gap >= divMin and gap <= divMax
+            if (price - lastPrice) * d < 0 and (pivot - lastOsc) * d > 0
+                kind := 1
+            else if divHidden and (price - lastPrice) * d > 0 and (pivot - lastOsc) * d < 0
+                kind := 2
+        if kind > 0
+            line.new(lastX, lastOsc, x, pivot, color = c, width = 2, style = kind == 1 ? line.style_solid : line.style_dashed)
+            label.new(x, pivot, (kind == 2 ? "H " : "") + (d == 1 ? "Bull" : "Bear"), style = d == 1 ? label.style_label_up : label.style_label_down, color = c, textcolor = color.white, size = size.tiny)
+        lastX := x
+        lastOsc := pivot
+        lastPrice := price
+    kind
+divBull = divergence(ta.pivotlow(rsi, divLeft, divRight), low[divRight], 1, #26a69a)
+divBear = divergence(ta.pivothigh(rsi, divLeft, divRight), high[divRight], -1, #ef5350)
+plot(divBull, "Bullish divergence", display = display.none)
+plot(divBear, "Bearish divergence", display = display.none)
+alertcondition(divBull == 1, "Bullish divergence", "Price made a lower low, the line a higher low")
+alertcondition(divBear == 1, "Bearish divergence", "Price made a higher high, the line a lower high")

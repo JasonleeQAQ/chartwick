@@ -1,0 +1,26 @@
+//@id stoch_rsi
+//@name.en Stochastic RSI
+//@name.zh 随机相对强弱指数
+//@short Stoch RSI
+//@category oscillators
+//@aliases StochRSI stochastic RSI Chande Kroll 随机 RSI 超买 超卖
+//@desc.en The stochastic formula applied to the RSI, which makes it quicker to reach its limits.
+//@desc.zh 对 RSI 再做随机指标计算，更灵敏地触及超买超卖区。
+//@formula K = SMA(100*(RSI - lowest RSI)/(highest RSI - lowest RSI), 3) over 14 bars of RSI(14); D = SMA(K, 3)
+//@source T. S. Chande and S. Kroll, The New Technical Trader (1994)
+//@version=6
+indicator("Stochastic RSI", "Stoch RSI", format = format.price, precision = 2)
+smoothK = input.int(3, "K", minval = 1, maxval = 500, step = 1)
+smoothD = input.int(3, "D", minval = 1, maxval = 500, step = 1)
+rsiLen = input.int(14, "RSI length", minval = 1, maxval = 1000, step = 1)
+stochLen = input.int(14, "Stochastic length", minval = 1, maxval = 1000, step = 1)
+src = input.source(close, "RSI source")
+rsi = ta.rsi(src, rsiLen)
+k = ta.sma(ta.stoch(rsi, rsi, rsi, stochLen), smoothK)
+d = ta.sma(k, smoothD)
+top = hline(80, "Upper band", color = #787b86, linestyle = hline.style_dashed)
+hline(50, "Middle band", color = color.new(#787b86, 50), linestyle = hline.style_dotted)
+bottom = hline(20, "Lower band", color = #787b86, linestyle = hline.style_dashed)
+fill(top, bottom, color = color.new(#2196f3, 92), title = "Background")
+plot(k, "K line", color = #2962ff)
+plot(d, "D line", color = #ff6d00)

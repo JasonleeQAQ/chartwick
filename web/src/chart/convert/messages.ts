@@ -1,0 +1,36 @@
+import { defineMessages } from '../../core/i18n';
+
+export default defineMessages({
+  en: {
+    'convert.currency': 'Currency',
+    'convert.unit': 'Price per',
+    'convert.label': 'Prices in {unit}: change currency or unit',
+    'convert.own': 'as traded',
+    'convert.cnh': 'Offshore Yuan',
+    'convert.unit.ozt': 'Troy ounce',
+    'convert.unit.g': 'Gram',
+    'convert.unit.kg': 'Kilogram',
+    'convert.unit.lb': 'Pound',
+    'convert.unit.t': 'Tonne',
+    'convert.unit.bbl': 'Barrel',
+    'convert.unit.gal': 'US gallon',
+    'convert.unit.l': 'Litre',
+    'convert.unit.m3': 'Cubic metre',
+  },
+  zh: {
+    'convert.currency': '货币',
+    'convert.unit': '计价单位',
+    'convert.label': '价格单位 {unit}：换货币或单位',
+    'convert.own': '原来的',
+    'convert.cnh': '离岸人民币',
+    'convert.unit.ozt': '金衡盎司',
+    'convert.unit.g': '克',
+    'convert.unit.kg': '千克',
+    'convert.unit.lb': '磅',
+    'convert.unit.t': '吨',
+    'convert.unit.bbl': '桶',
+    'convert.unit.gal': '美制加仑',
+    'convert.unit.l': '升',
+    'convert.unit.m3': '立方米',
+  },
+});

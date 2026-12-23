@@ -1,0 +1,101 @@
+// Command chartwick-fixture is the Chartwick server on made-up markets, for
+// browser tests and front-end work: no network, the same bars on every run.
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"log"
+	"net"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"chartwick"
+	"chartwick/internal/app"
+	"chartwick/internal/auth"
+	"chartwick/internal/fixture"
+	"chartwick/internal/provider"
+)
+
+func main() {
+	listen := flag.String("listen", "127.0.0.1:0", "listen address, port 0 for a free one")
+	dataDir := flag.String("data", "", "data directory (required); the setup code is in its file setup-code")
+	seedDir := flag.String("seed", "", "seed directory, empty for the embedded seed")
+	now := flag.Int64("now", fixture.DefaultNow.Unix(), "where the market clock begins, Unix seconds")
+	tick := flag.Duration("tick", time.Second, "real time between ticks, each a second on the market clock; 0 stops it")
+	web := flag.String("web", "", "serve this built front end instead of the embedded one")
+	tied := flag.Bool("tied", false, "end when standard input closes, as it does when the program that started this one is gone")
+	flag.Parse()
+	log.SetFlags(log.LstdFlags)
+	if *dataDir == "" {
+		log.Fatal("-data is required")
+	}
+
+	var webFS fs.FS = chartwick.WebFS()
+	if *web != "" {
+		if _, err := os.Stat(filepath.Join(*web, "index.html")); err != nil {
+			log.Fatalf("-web: %v", err)
+		}
+		webFS = os.DirFS(*web)
+	}
+	hooks, err := listenHooks()
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer hooks.close()
+	pushes, err := listenPush()
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer pushes.close()
+	prov := fixture.New(time.Unix(*now, 0), *tick)
+	a, err := app.New(app.Options{
+		DataDir:      *dataDir,
+		SeedDir:      *seedDir,
+		Provider:     func(string) provider.Provider { return prov },
+		Events:       fixture.EventSource{P: prov},
+		Company:      fixture.CompanySource{P: prov},
+		Logos:        &fixture.LogoSource{},
+		Economy:      fixture.MacroSource{P: prov},
+		Markets:      fixture.StockSource{P: prov},
+		Coins:        fixture.StockSource{P: prov},
+		Calendar:     fixture.CalendarSource{P: prov},
+		Yields:       fixture.CalendarSource{P: prov},
+		MarketsPause: -1,
+		Auth:         auth.Config{SecureCookies: false},
+		WebFS:        webFS,
+		Now:          prov.Now,
+		Derivs:       fixture.Derivs{},
+		Webhooks:     hooks.client(),
+		Push:         pushes.client(),
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", *listen)
+	if err != nil {
+		log.Fatal(err)
+	}
+	srv := app.HTTPServer(control(a.Handler, prov, hooks, pushes))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if *tied {
+		go func() {
+			_, _ = io.Copy(io.Discard, os.Stdin)
+			stop()
+		}()
+	}
+	go func() {
+		<-ctx.Done()
+		_ = srv.Close()
+	}()
+	fmt.Printf("LISTENING http://%s\n", ln.Addr())
+	_ = srv.Serve(ln)
+	a.Close()
+}

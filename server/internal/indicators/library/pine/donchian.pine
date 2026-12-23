@@ -1,0 +1,20 @@
+//@id donchian
+//@name.en Donchian Channels
+//@name.zh 唐奇安通道
+//@short DC
+//@category bands & channels
+//@aliases DC Donchian Channels turtle breakout highest lowest 唐奇安 海龟 通道 突破
+//@desc.en The highest high and lowest low of the last N bars and the middle between them.
+//@desc.zh 最近 N 根 K 线的最高价、最低价及其中线。
+//@formula upper = highest(high, N); lower = lowest(low, N); basis = (upper + lower) / 2
+//@source R. D. Donchian; StockCharts ChartSchool, "Price Channels"
+//@version=6
+indicator("Donchian Channels", "DC", overlay = true)
+len = input.int(20, "Length", minval = 1, maxval = 2000, step = 1)
+offset = input.int(0, "Offset", minval = -500, maxval = 500, step = 1)
+upper = ta.highest(high, len)
+lower = ta.lowest(low, len)
+plot(math.avg(upper, lower), "Basis", color = #ff6d00, offset = offset)
+p1 = plot(upper, "Upper", color = #2962ff, offset = offset)
+p2 = plot(lower, "Lower", color = #2962ff, offset = offset)
+fill(p1, p2, color = color.new(#2962ff, 93), title = "Background")

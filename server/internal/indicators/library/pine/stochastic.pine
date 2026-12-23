@@ -1,0 +1,23 @@
+//@id stochastic
+//@name.en Stochastic
+//@name.zh 随机指标
+//@short Stoch
+//@category oscillators
+//@aliases Stoch stochastic oscillator K D Lane 随机 超买 超卖
+//@desc.en Where the close stands inside the range of the last N bars, and an average of that.
+//@desc.zh 收盘价在最近 N 根高低区间中的位置及其均线。
+//@formula %K = SMA(100*(close - lowest low)/(highest high - lowest low), 1) over 14 bars; %D = SMA(%K, 3)
+//@source G. C. Lane, "Lane's Stochastics", Stocks & Commodities (1984)
+//@version=6
+indicator("Stochastic", "Stoch", format = format.price, precision = 2)
+len = input.int(14, "%K length", minval = 1, maxval = 1000, step = 1)
+smoothK = input.int(1, "%K smoothing", minval = 1, maxval = 500, step = 1)
+smoothD = input.int(3, "%D smoothing", minval = 1, maxval = 500, step = 1)
+k = ta.sma(ta.stoch(close, high, low, len), smoothK)
+d = ta.sma(k, smoothD)
+top = hline(80, "Upper band", color = #787b86, linestyle = hline.style_dashed)
+hline(50, "Middle band", color = color.new(#787b86, 50), linestyle = hline.style_dotted)
+bottom = hline(20, "Lower band", color = #787b86, linestyle = hline.style_dashed)
+fill(top, bottom, color = color.new(#2196f3, 92), title = "Background")
+plot(k, "%K", color = #2962ff)
+plot(d, "%D", color = #ff6d00)

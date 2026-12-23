@@ -1,0 +1,18 @@
+//@id historical_volatility
+//@name.en Historical Volatility
+//@name.zh 历史波动率
+//@short HV
+//@category volatility
+//@aliases HV historical volatility realized annualized 历史波动率 年化 已实现
+//@desc.en The standard deviation of logarithmic returns, brought to a yearly percentage.
+//@desc.zh 对数收益率的标准差，换算成年化百分比。
+//@formula HV = 100*stdev(ln(close/close[1]), 10)*sqrt(365/days per bar); days per bar 1 (also intraday), 7 weekly, 30 monthly; population deviation
+//@source J. Hull, Options, Futures, and Other Derivatives, "Estimating volatility from historical data"
+//@version=6
+indicator("Historical Volatility", "HV", format = format.price, precision = 2)
+len = input.int(10, "Length", minval = 2, maxval = 1000, step = 1)
+year_ = input.int(365, "Days in a year", minval = 200, maxval = 366, step = 1, tooltip = "365 is the usual setting of charts; use 252 to count trading days only.")
+src = input.source(close, "Source")
+perBar = timeframe.ismonthly ? 30 : timeframe.isweekly ? 7 : 1
+hv = 100 * ta.stdev(math.log(src / src[1]), len) * math.sqrt(year_ / float(perBar))
+plot(hv, "HV", color = #2962ff, linewidth = 2)

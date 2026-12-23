@@ -1,0 +1,21 @@
+//@id chop_zone
+//@name.en Chop Zone
+//@name.zh 切碎区
+//@short Chop Zone
+//@category volatility
+//@aliases chop zone Woodie EMA 34 angle 切碎区 角度 震荡
+//@desc.en Colours every bar by the slope of the 34-bar average: turquoise steep up, yellow flat, dark red steep down.
+//@desc.zh 按 34 期指数均线的倾角着色：青色陡升、黄色走平、深红陡降。
+//@formula angle = atan(25*L/(H - L)*(E - E[1])/hlc3) in degrees, E = EMA(close, 34), H, L = 30-bar high and low; steps at 0.71, 2.14, 3.57 and 5
+//@source K. Wood ("Woodie"), Woodies CCI Club, "Chop Zone Indicator"
+//@version=6
+indicator("Chop Zone", "Chop Zone", format = format.price, precision = 2)
+avg = ta.ema(close, 34)
+top = ta.highest(high, 30)
+bottom = ta.lowest(low, 30)
+rise = (avg - avg[1]) / hlc3 * 25 * bottom / (top - bottom)
+angle = math.todegrees(math.atan(rise))
+size_ = math.abs(angle)
+col = size_ < 0.71 ? #e0a800 : angle > 0 ? (size_ >= 5 ? #26c6da : size_ >= 3.57 ? #43a047 : size_ >= 2.14 ? #66bb6a : #009688) : size_ >= 5 ? #d50000 : size_ >= 3.57 ? #e91e63 : size_ >= 2.14 ? #ff6d00 : #ffa726
+plot(na(angle) ? na : 1, "Chop Zone", style = plot.style_columns, color = col)
+plot(angle, "Angle", color = #787b86, display = display.data_window)

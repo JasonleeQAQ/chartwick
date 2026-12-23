@@ -1,0 +1,25 @@
+//@id smi
+//@name.en Stochastic Momentum Index
+//@name.zh 随机动量指数
+//@short SMI
+//@category oscillators
+//@aliases SMI stochastic momentum index Blau 随机动量
+//@desc.en How far the close is from the middle of its recent range, smoothed twice; runs between -100 and 100.
+//@desc.zh 收盘价与近期区间中点的距离，经两次平滑，范围 −100 到 100。
+//@formula SMI = 200*EMA(EMA(close - mid, 3), 3)/EMA(EMA(HH - LL, 3), 3), HH, LL over 10 bars, mid = (HH + LL)/2; signal = EMA(SMI, 3)
+//@source W. Blau, "Stochastic Momentum", Stocks & Commodities, Jan 1993
+//@version=6
+indicator("Stochastic Momentum Index", "SMI", format = format.price, precision = 2)
+lenK = input.int(10, "%K length", minval = 1, maxval = 1000, step = 1)
+lenD = input.int(3, "%D length", minval = 1, maxval = 500, step = 1)
+lenE = input.int(3, "EMA length", minval = 1, maxval = 500, step = 1)
+hh = ta.highest(high, lenK)
+ll = ta.lowest(low, lenK)
+twice(x) => ta.ema(ta.ema(x, lenD), lenD)
+smi = 200 * twice(close - (hh + ll) / 2) / twice(hh - ll)
+top = hline(40, "Overbought", color = #787b86, linestyle = hline.style_dashed)
+bottom = hline(-40, "Oversold", color = #787b86, linestyle = hline.style_dashed)
+fill(top, bottom, color = color.new(#2196f3, 92), title = "Background")
+hline(0, "Zero", color = color.new(#787b86, 50), linestyle = hline.style_dotted)
+plot(smi, "SMI", color = #2962ff, linewidth = 2)
+plot(ta.ema(smi, lenE), "SMI-based EMA", color = #ff6d00)

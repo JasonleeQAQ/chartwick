@@ -1,0 +1,48 @@
+import { describe, expect, it } from 'vitest';
+import { picturesOf } from './which';
+
+/** What a picture shows, in short: the words in it, the name of its file, or its two colours. */
+const short = (url: string): string => {
+  if (!url.startsWith('data:')) return url.replace(/^.*\/logos\/|\.svg.*$/g, '');
+  const svg = decodeURIComponent(url);
+  return />([^<]+)<\/text>/.exec(svg)?.[1] ?? [...svg.matchAll(/fill="(#\w+)"/g)].map((m) => m[1]).join(' ');
+};
+const show = (symbol: string): string => picturesOf(symbol).map(short).join(' + ');
+const [gold, silver, oil, grain] = ['CME:GC', 'CME:SI', 'CME:CL', 'DCE:c'].map(show);
+
+describe('pictures of a symbol', () => {
+  it('asks our server about shares and funds of any exchange', () => {
+    expect(picturesOf('US:AAPL')).toEqual(['/api/logo/US%3AAAPL']);
+    expect(picturesOf('US:BRK-B')).toEqual(['/api/logo/US%3ABRK-B']);
+    for (const s of ['HKEX:00700', 'KRX:000660', 'SSE:600795', 'SZSE:000001', 'NSE:M&M', 'TSE:7203', 'LSE:VOD']) expect(picturesOf(s)).toEqual([`/api/logo/${encodeURIComponent(s)}`]);
+  });
+
+  it('has numbers and flags for indices and their futures', () => {
+    expect(['TVC:SPX', 'CME:ES', 'CME:NQ', 'CME:NQ2!', 'CME:MNQ', 'TVC:DJI', 'CME:M2K', 'CBOE:VIX', 'TVC:DXY', 'TVC:IXIC'].map(show)).toEqual(['500', '500', '100', '100', '100', '30', '2000', 'VIX', '$', 'COMP']);
+    expect(['TVC:NI225', 'TVC:UKX', 'HKEX:HSI', 'KRX:KOSPI', 'SSE:000001', 'SZSE:399006', 'SSE:000300', 'NSE:NIFTY', 'BMFBOVESPA:IBOV', 'Oanda:DE30EUR'].map(show)).toEqual(['flags/jp', 'flags/gb', 'flags/hk', 'flags/kr', 'flags/cn', 'flags/cn', '300', 'flags/in', 'flags/br', 'flags/de']);
+    expect(['TVC:US10Y', 'TVC:US02Y', 'TVC:US03M', 'CME:ZN', 'CFFEX:T2606'].map(show)).toEqual(['10Y', '2Y', '3M', '10Y', '10Y']);
+    // China's 500 is not the one of the S&P.
+    expect(show('CFFEX:IC')).toBe('500');
+    expect(picturesOf('CFFEX:IC')).not.toEqual(picturesOf('TVC:SPX'));
+  });
+
+  it('knows raw materials by any of their names', () => {
+    expect(['Oanda:XAUUSD', 'SHFE:au', 'SHFE:au2606', 'Biquote:XAUUSD', 'XAUUSDT.P'].map(show)).toEqual([gold, gold, gold, gold, gold]);
+    expect([show('SHFE:ag2612'), show('Biquote:UKOIL'), show('INE:sc'), show('CME:ZW'), show('CME:CLZ26')]).toEqual([silver, oil, oil, grain, oil]);
+    expect(new Set([gold, silver, oil, grain]).size).toBe(4);
+  });
+
+  it('has a letter for coins, whose pictures are not here', () => {
+    expect(['BITSTAMP:BTCUSD', 'BTCUSDT', 'BYBIT:ETHUSDT.P', '1000PEPEUSDT.P', 'HYPERLIQUID:kPEPEUSDC.P', 'RENDERUSDT', 'ETHBTC', '1INCHUSDT', 'EURUSDT'].map(show)).toEqual(['', '', '', '', '', '', '', '', 'flags/eu']);
+    expect(['XYZUSDT', 'BTC', 'BTCDOMUSDT', 'USDT', ''].map(show)).toEqual(['', '', '', '', '']);
+  });
+
+  it('shows both currencies of a pair, or the letter where one flag is missing', () => {
+    expect(['FX:EURUSD', 'FX:USDCNH', 'Oanda:GBPJPY'].map(show)).toEqual(['flags/eu + flags/us', 'flags/us + flags/cn', 'flags/gb + flags/jp']);
+    expect(show('Oanda:USDXOF')).toBe('');
+  });
+
+  it('leaves formulas and what is no share to the letter', () => {
+    expect(['US:AAPL/US:MSFT', 'BTCUSDT/ETHUSDT', 'US:AAPL-US:MSFT', '2*TVC:SPX', 'TVC:NOTHING'].map(show)).toEqual(['', '', '', '', '']);
+  });
+});

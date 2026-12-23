@@ -1,0 +1,17 @@
+//@id lsma
+//@name.en Least Squares Moving Average
+//@name.zh 最小二乘移动平均线
+//@short LSMA
+//@category moving averages
+//@aliases LSMA linear regression curve end point 均线 最小二乘 线性回归
+//@desc.en The end point of the straight line that best fits the last N values.
+//@desc.zh 最近 N 个数值线性回归直线的末端值。
+//@formula LSMA = a + b*(N-1-offset), a and b from the least squares line through the last N values
+//@source J. J. Murphy, Technical Analysis of the Financial Markets; ordinary least squares
+//@version=6
+indicator("Least Squares Moving Average", "LSMA", overlay = true)
+len = input.int(25, "Length", minval = 2, maxval = 2000, step = 1)
+shift = input.int(0, "Regression offset", minval = -100, maxval = 500, step = 1, tooltip = "Reads the fitted line this many bars back; negative looks ahead.")
+src = input.source(close, "Source")
+offset = input.int(0, "Offset", minval = -500, maxval = 500, step = 1)
+plot(ta.linreg(src, len, shift), "LSMA", color = #2962ff, linewidth = 2, offset = offset)

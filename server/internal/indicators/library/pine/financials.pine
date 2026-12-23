@@ -1,0 +1,95 @@
+//@id financials
+//@name.en Financials
+//@name.zh 财务数据
+//@short Financials
+//@category financials
+//@aliases financials statements revenue net income EPS earnings free cash flow margin debt equity assets shares PE PS PB ratio 财务 财报 营收 净利润 每股收益 自由现金流 毛利率 市盈率 市净率 市销率 股本
+//@desc.en One figure of the company's reports, from the day after its filing on, or the price against it.
+//@desc.zh 公司财报中的一项指标，从申报次日起显示；也可以是股价与它的比值。
+//@formula the last published value of the item for the period; price ratios: close (adjusted for splits only) against the last twelve months a diluted share
+//@source SEC EDGAR, XBRL company facts (us-gaap taxonomy)
+//@needs financials
+//@version=6
+indicator("Financials", "Financials", format = format.volume)
+item = input.string("Revenue", "Item", options = ["Revenue", "Revenue growth %", "Cost of revenue", "Gross profit", "Operating expenses", "Research and development", "Selling, general and administrative", "Operating income", "EBITDA", "Interest expense", "Pretax income", "Income tax", "Net income", "EPS basic", "EPS diluted", "EPS diluted growth %", "Diluted shares", "Total assets", "Current assets", "Cash and short-term investments", "Cash and equivalents", "Receivables", "Inventory", "Non-current assets", "Goodwill", "Total liabilities", "Current liabilities", "Non-current liabilities", "Total equity", "Total debt", "Net debt", "Book value per share", "Shares outstanding", "Operating cash flow", "Depreciation and amortization", "Stock-based compensation", "Investing cash flow", "Capital expenditures", "Financing cash flow", "Dividends paid", "Share repurchases", "Free cash flow", "Gross margin %", "Operating margin %", "EBITDA margin %", "Net margin %", "Free cash flow margin %", "Return on equity %", "Return on assets %", "Current ratio", "Quick ratio", "Debt to equity", "Debt to assets", "Debt to EBITDA", "Interest coverage", "Price to earnings", "Price to sales", "Price to book", "Price to free cash flow", "Market value"])
+period = input.string("FQ", "Period", options = ["FQ", "FY", "TTM"], tooltip = "FQ: quarter, FY: year, TTM: last twelve months. Ratios to the price always take the last twelve months.")
+look = input.string("Step line", "Show as", options = ["Step line", "Columns"], display = display.none)
+figure(string id, string of, string currency = "") =>
+    request.financial(syminfo.tickerid, id, of, currency = currency)
+code = switch item
+    "Revenue growth %" => "REVENUE_ONE_YEAR_GROWTH"
+    "Cost of revenue" => "COST_OF_GOODS"
+    "Gross profit" => "GROSS_PROFIT"
+    "Operating expenses" => "OPERATING_EXPENSES"
+    "Research and development" => "RESEARCH_AND_DEV"
+    "Selling, general and administrative" => "SELL_GEN_ADMIN_EXP_TOTAL"
+    "Operating income" => "OPER_INCOME"
+    "EBITDA" => "EBITDA"
+    "Interest expense" => "INTEREST_EXPENSE_ON_DEBT"
+    "Pretax income" => "PRETAX_INCOME"
+    "Income tax" => "INCOME_TAX"
+    "Net income" => "NET_INCOME"
+    "EPS basic" => "EARNINGS_PER_SHARE_BASIC"
+    "EPS diluted" => "EARNINGS_PER_SHARE_DILUTED"
+    "EPS diluted growth %" => "EARNINGS_PER_SHARE_DILUTED_ONE_YEAR_GROWTH"
+    "Diluted shares" => "DILUTED_SHARES_OUTSTANDING"
+    "Total assets" => "TOTAL_ASSETS"
+    "Current assets" => "TOTAL_CURRENT_ASSETS"
+    "Cash and short-term investments" => "CASH_N_SHORT_TERM_INVEST"
+    "Cash and equivalents" => "CASH_N_EQUIVALENTS"
+    "Receivables" => "ACCOUNTS_RECEIVABLES_NET"
+    "Inventory" => "TOTAL_INVENTORY"
+    "Non-current assets" => "TOTAL_NON_CURRENT_ASSETS"
+    "Goodwill" => "GOODWILL"
+    "Total liabilities" => "TOTAL_LIABILITIES"
+    "Current liabilities" => "TOTAL_CURRENT_LIABILITIES"
+    "Non-current liabilities" => "TOTAL_NON_CURRENT_LIABILITIES"
+    "Total equity" => "TOTAL_EQUITY"
+    "Total debt" => "TOTAL_DEBT"
+    "Net debt" => "NET_DEBT"
+    "Book value per share" => "BOOK_VALUE_PER_SHARE"
+    "Shares outstanding" => "TOTAL_SHARES_OUTSTANDING"
+    "Operating cash flow" => "CASH_F_OPERATING_ACTIVITIES"
+    "Depreciation and amortization" => "CASH_FLOW_DEPRECATION_N_AMORTIZATION"
+    "Stock-based compensation" => "STOCK_BASED_COMPENSATION"
+    "Investing cash flow" => "CASH_F_INVESTING_ACTIVITIES"
+    "Capital expenditures" => "CAPITAL_EXPENDITURES"
+    "Financing cash flow" => "CASH_F_FINANCING_ACTIVITIES"
+    "Dividends paid" => "TOTAL_CASH_DIVIDENDS_PAID"
+    "Share repurchases" => "PURCHASE_OF_STOCK"
+    "Free cash flow" => "FREE_CASH_FLOW"
+    "Gross margin %" => "GROSS_MARGIN"
+    "Operating margin %" => "OPERATING_MARGIN"
+    "EBITDA margin %" => "EBITDA_MARGIN"
+    "Net margin %" => "NET_MARGIN"
+    "Free cash flow margin %" => "FREE_CASH_FLOW_MARGIN"
+    "Return on equity %" => "RETURN_ON_EQUITY"
+    "Return on assets %" => "RETURN_ON_ASSETS"
+    "Current ratio" => "CURRENT_RATIO"
+    "Quick ratio" => "QUICK_RATIO"
+    "Debt to equity" => "DEBT_TO_EQUITY"
+    "Debt to assets" => "DEBT_TO_ASSET"
+    "Debt to EBITDA" => "DEBT_TO_EBITDA"
+    "Interest coverage" => "INTERST_COVER"
+    => "TOTAL_REVENUE"
+priced = str.startswith(item, "Price to") or item == "Market value"
+float value = na
+if priced
+    // A company that files no quarters is a foreign one, of whose shares the one traded here may be several.
+    known = not na(figure("DILUTED_SHARES_OUTSTANDING", "FQ", "USD"))
+    [paid, at] = request.security(ticker.modify(syminfo.tickerid, adjustment = adjustment.splits), timeframe.period, [close, time])
+    // The source may not have the newest bar yet, when both kinds of prices are the same anyway.
+    price = barstate.islast and at < time ? close : paid
+    shares = figure("DILUTED_SHARES_OUTSTANDING", "TTM", "USD")
+    each = switch item
+        "Price to earnings" => figure("EARNINGS_PER_SHARE_DILUTED", "TTM", "USD")
+        "Price to sales" => figure("TOTAL_REVENUE", "TTM", "USD") / shares
+        "Price to book" => figure("BOOK_VALUE_PER_SHARE", "FQ", "USD")
+        "Price to free cash flow" => figure("FREE_CASH_FLOW", "TTM", "USD") / shares
+        => 1 / shares
+    value := known and each > 0 ? price / each : na
+else
+    value := figure(code, period)
+shade = value >= 0 ? #2962ff : #ef5350
+plot(value, "Value", style = plot.style_stepline, color = shade, linewidth = 2, display = look == "Columns" ? display.none : display.all)
+plot(value, "Columns", style = plot.style_columns, color = shade, display = look == "Columns" ? display.all : display.none)

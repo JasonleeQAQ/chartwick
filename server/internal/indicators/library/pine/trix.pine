@@ -1,0 +1,17 @@
+//@id trix
+//@name.en TRIX
+//@name.zh 三重指数平滑振荡
+//@short TRIX
+//@category momentum
+//@aliases TRIX triple exponential Hutson 三重指数 平滑
+//@desc.en The bar-to-bar change of a triple-smoothed average of the logarithm of price.
+//@desc.zh 对数价格三重指数平滑后的逐根变化。
+//@formula TRIX = 10000*(E3 - E3[1]), E3 = EMA(EMA(EMA(ln x, 18), 18), 18)
+//@source J. K. Hutson, "TRIX", Stocks & Commodities (1983)
+//@version=6
+indicator("TRIX", "TRIX", format = format.price, precision = 2)
+len = input.int(18, "Length", minval = 1, maxval = 1000, step = 1)
+src = input.source(close, "Source")
+smooth3 = ta.ema(ta.ema(ta.ema(math.log(src), len), len), len)
+hline(0, "Zero", color = #787b86, linestyle = hline.style_dashed)
+plot(10000 * ta.change(smooth3), "TRIX", color = #f44336, linewidth = 2)

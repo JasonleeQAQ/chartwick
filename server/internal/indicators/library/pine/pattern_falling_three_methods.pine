@@ -1,0 +1,36 @@
+//@id pattern_falling_three_methods
+//@name.en Falling Three Methods – Bearish
+//@name.zh 下降三法
+//@short Falling Three Methods
+//@category patterns
+//@aliases candlestick pattern falling three methods K线形态 蜡烛图 下降三法
+//@desc.en Three small white candles inside a long black one, then another long black one to a new low close.
+//@desc.zh 长阴线之后三根小阳线未出其范围，再以长阴线创新低收盘。
+//@formula black[4] and long[4] and white[3] and small[3] and white[2] and small[2] and white[1] and small[1] and math.max(high[1], high[2], high[3]) < high[4] and math.min(low[1], low[2], low[3]) > low[4] and black and long and close < close[4]; downtrend before
+//@source S. Nison, Japanese Candlestick Charting Techniques (1991); G. L. Morris, Candlestick Charting Explained (2006)
+//@version=6
+indicator("Falling Three Methods – Bearish", "Falling Three Methods", overlay = true, max_labels_count = 500)
+eps = close * 1e-9 // keeps equal prices equal in spite of rounding
+body = math.abs(close - open)
+white = close > open
+black = close < open
+usual = ta.sma(body, 10)[1] // mean body of the ten bars before
+long = body > usual + eps
+small = body <= usual + eps
+trendRule = input.string("SMA50", "Trend filter", options = ["SMA50", "SMA50, SMA200", "None"], tooltip = "Reversal patterns count only after the move they turn: close against its 50-bar average, or that and the 50-bar against the 200-bar average, on the pattern's first bar.")
+sma50 = ta.sma(close, 50)
+sma200 = ta.sma(close, 200)
+rising = trendRule == "None" or close > sma50 + eps and (trendRule == "SMA50" or sma50 > sma200 + eps)
+falling = trendRule == "None" or close < sma50 - eps and (trendRule == "SMA50" or sma50 < sma200 - eps)
+labelColor = input.color(#ef5350, "Color")
+shade = input.bool(true, "Shade the bars of the pattern")
+found = falling[4] and black[4] and long[4] and white[3] and small[3] and white[2] and small[2] and white[1] and small[1] and math.max(high[1], high[2], high[3]) < high[4] - eps and math.min(low[1], low[2], low[3]) > low[4] + eps and black and long and close < close[4] - eps
+if found
+    label.new(bar_index, high, "FTM", style = label.style_label_down, color = labelColor, textcolor = color.white, size = size.small, tooltip = "Falling Three Methods – Bearish\nThree small white candles inside a long black one, then another long black one to a new low close.")
+bgcolor(shade and found ? color.new(labelColor, 85) : na, offset = 0, title = "Shade 1")
+bgcolor(shade and found ? color.new(labelColor, 85) : na, offset = -1, title = "Shade 2")
+bgcolor(shade and found ? color.new(labelColor, 85) : na, offset = -2, title = "Shade 3")
+bgcolor(shade and found ? color.new(labelColor, 85) : na, offset = -3, title = "Shade 4")
+bgcolor(shade and found ? color.new(labelColor, 85) : na, offset = -4, title = "Shade 5")
+plot(found ? 1 : 0, "Found", display = display.none)
+alertcondition(found, "Falling Three Methods – Bearish", "Candlestick pattern: Falling Three Methods – Bearish")

@@ -1,0 +1,348 @@
+/* Text being edited on the chart */
+.draw-text-editor {
+  position: absolute;
+  z-index: calc(var(--z-legend) + 2);
+  padding: 4px 6px;
+  overflow: hidden;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  background: var(--panel);
+  color: var(--text-strong);
+  outline: none;
+  resize: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* Left toolbar */
+.draw-slot {
+  position: relative;
+  display: flex;
+  width: 44px;
+  justify-content: center;
+}
+
+.draw-slot[hidden] {
+  display: none;
+}
+
+.draw-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  margin: 1px 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.draw-btn .icon {
+  width: 28px;
+  height: 28px;
+}
+
+.draw-btn .icon[viewBox='0 0 24 24'] {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.6;
+}
+
+.draw-btn:hover,
+.draw-slot:has(.draw-more.open) .draw-btn {
+  background: var(--hover);
+}
+
+.draw-btn.active {
+  color: var(--accent);
+}
+
+.draw-more {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  bottom: 1px;
+  display: flex;
+  align-items: center;
+  width: 9px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.draw-more .icon {
+  width: 9px;
+  height: 9px;
+  stroke-width: 3;
+}
+
+.draw-more:hover {
+  background: var(--hover);
+  color: var(--text-strong);
+}
+
+.draw-slot:hover .draw-more,
+.draw-more:focus-visible,
+.draw-more.open {
+  opacity: 1;
+}
+
+.draw-sep {
+  width: 28px;
+  height: 1px;
+  margin: 5px auto;
+  background: var(--border);
+}
+
+.menu .icon[viewBox='0 0 28 28'] {
+  transform: scale(1.3);
+}
+
+/* Floating bars */
+.float-bar {
+  position: fixed;
+  z-index: calc(var(--z-drawer) - 2);
+  display: flex;
+  align-items: center;
+  height: 38px;
+  max-width: calc(100vw - 8px);
+  padding: 0 4px 0 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
+}
+
+.float-bar[hidden] {
+  display: none;
+}
+
+.float-grip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  align-self: stretch;
+  padding: 0 1px;
+  color: var(--text-muted);
+  cursor: grab;
+  touch-action: none;
+}
+
+.float-grip:active {
+  cursor: grabbing;
+}
+
+.float-grip .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.float-items {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.float-items .icon-btn {
+  flex: none;
+}
+
+.float-items .icon-btn.active {
+  color: var(--accent);
+}
+
+.float-items .icon[viewBox='0 0 28 28'] {
+  width: 26px;
+  height: 26px;
+}
+
+.float-sep {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 3px;
+  background: var(--border);
+}
+
+.quick-color {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.quick-color:hover {
+  background: var(--hover);
+}
+
+.quick-color .icon {
+  width: 16px;
+  height: 16px;
+  margin-bottom: 5px;
+}
+
+.quick-color .swatch-fill {
+  position: absolute;
+  right: 6px;
+  bottom: 4px;
+  left: 6px;
+  width: auto;
+  height: 4px;
+  border-radius: 2px;
+}
+
+.quick-line {
+  gap: 4px;
+  width: auto !important;
+  padding: 0 6px;
+}
+
+.quick-line .line-preview {
+  width: 20px;
+}
+
+.quick-size {
+  width: auto !important;
+  min-width: 30px;
+}
+
+.aimbar {
+  position: fixed;
+  z-index: calc(var(--z-drawer) - 1);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  padding: 6px 8px 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
+  font-size: 12px;
+  transform: translateX(-50%);
+}
+
+.aimbar[hidden],
+.aimbar [hidden] {
+  display: none;
+}
+
+@media (hover: none) {
+  .draw-more {
+    opacity: 1;
+  }
+
+  .float-bar {
+    height: 46px;
+  }
+
+  .quick-color,
+  .float-items .icon-btn {
+    min-width: 40px;
+    height: 40px;
+  }
+}
+
+/* What the menu behind "more" has as well makes room on a phone. */
+@media (max-width: 600px) {
+  .quickbar [data-bar='template'],
+  .quickbar [data-bar='dash'],
+  .quickbar [data-bar='lock'],
+  .quickbar .float-sep {
+    display: none;
+  }
+}
+
+/* Choice of icons and emoji */
+.symbol-picker {
+  width: min(344px, calc(100vw - 12px));
+  padding: 0;
+  overflow: hidden;
+}
+
+.symbol-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.symbol-grid {
+  max-height: min(420px, 60vh);
+  padding: 4px 8px 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.symbol-head {
+  padding: 8px 4px 4px;
+  color: var(--text-muted);
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+.symbol-cells {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+}
+
+.symbol {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 38px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.symbol svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.stickers .symbol svg {
+  box-sizing: content-box;
+  width: 16px;
+  height: 16px;
+  padding: 7px;
+  border-radius: 50%;
+  background: #ff9800;
+  color: #131722;
+}
+
+.symbol:hover {
+  background: var(--hover);
+}

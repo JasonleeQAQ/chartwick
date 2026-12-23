@@ -1,0 +1,78 @@
+.event-card {
+  overflow: auto;
+  min-width: 210px;
+  max-width: calc(100vw - 24px);
+  max-height: 70vh;
+  padding: 10px 12px;
+  font-size: 12px;
+}
+
+.event-card .readout-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  line-height: 20px;
+}
+
+.event-card .readout-row span {
+  color: var(--text-muted);
+}
+
+.event-card .readout-row b {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A headline below its time and paper */
+.event-card .readout-row.long {
+  display: block;
+  max-width: 420px;
+  padding: 3px 0;
+  line-height: 17px;
+}
+
+.event-card a {
+  display: block;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.event-card a:hover {
+  color: var(--accent-text);
+  text-decoration: underline;
+}
+
+.event-note {
+  max-width: 230px;
+  margin: 6px 0 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 15px;
+}
+
+.event-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  color: var(--text-strong);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.event-title i {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 10px;
+  font-style: normal;
+}
+
+.event-title em {
+  color: var(--text-muted);
+  font-style: normal;
+  font-weight: 400;
+}

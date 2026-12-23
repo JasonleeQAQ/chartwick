@@ -1,0 +1,21 @@
+//@id bollinger_bars
+//@name.en Bollinger Bars
+//@name.zh 布林棒
+//@short BollBars
+//@category bands & channels
+//@aliases Bollinger bars candles body shadow 布林棒 蜡烛 实体 影线
+//@desc.en Candles whose shadows are drawn as wide as the body, in blue, so that the range beyond open and close stands out.
+//@desc.zh 把影线画成与实体同宽的蓝色块，突出开收盘以外的波动范围。
+//@formula body open…close green or red; high…max(open, close) and min(open, close)…low blue
+//@source J. Bollinger, "Bollinger Bars", bollingerbands.com
+//@version=6
+indicator("Bollinger Bars", "BollBars", overlay = true)
+upCol = input.color(#26a69a, "Up body")
+downCol = input.color(#ef5350, "Down body")
+wickCol = input.color(#2962ff, "Shadows")
+bodyTop = math.max(open, close)
+bodyBottom = math.min(open, close)
+bodyCol = close >= open ? upCol : downCol
+plotcandle(bodyTop, high, bodyTop, high, "Upper shadow", color = wickCol, wickcolor = wickCol, bordercolor = wickCol)
+plotcandle(low, bodyBottom, low, bodyBottom, "Lower shadow", color = wickCol, wickcolor = wickCol, bordercolor = wickCol)
+plotcandle(open, bodyTop, bodyBottom, close, "Body", color = bodyCol, wickcolor = bodyCol, bordercolor = bodyCol)

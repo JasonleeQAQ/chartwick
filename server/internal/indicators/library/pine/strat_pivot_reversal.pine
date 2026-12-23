@@ -1,0 +1,30 @@
+//@id strat_pivot_reversal
+//@name.en Pivot Reversal Strategy
+//@name.zh 枢轴反转策略
+//@short Pivot Rev
+//@category strategies
+//@aliases strategy pivot reversal swing breakout stop 策略 枢轴 反转 突破 前高 前低
+//@desc.en Buys above the last swing high and sells short below the last swing low.
+//@desc.zh 突破最近波段高点做多，跌破最近波段低点做空。
+//@formula buy stop at the last swing high (4 bars before, 2 after) + tick until price passes it; sell stop at the last swing low - tick
+//@source Swing point definition of L. Williams, Long-Term Secrets to Short-Term Trading (1999)
+//@version=6
+strategy("Pivot Reversal Strategy", "Pivot Rev", overlay = true, initial_capital = 100000, default_qty_type = strategy.percent_of_equity, default_qty_value = 100, commission_type = strategy.commission.percent, commission_value = 0.05, margin_long = 0, margin_short = 0)
+left = input.int(4, "Pivot left bars", minval = 1, maxval = 100, step = 1)
+right = input.int(2, "Pivot right bars", minval = 1, maxval = 100, step = 1)
+swingHigh = ta.pivothigh(high, left, right)
+swingLow = ta.pivotlow(low, left, right)
+var float above = na
+var float below = na
+above := not na(swingHigh) ? swingHigh : high > above ? na : above
+below := not na(swingLow) ? swingLow : low < below ? na : below
+if na(above)
+    strategy.cancel("Long")
+else
+    strategy.entry("Long", strategy.long, stop = above + syminfo.mintick)
+if na(below)
+    strategy.cancel("Short")
+else
+    strategy.entry("Short", strategy.short, stop = below - syminfo.mintick)
+plot(above, "Buy level", color = #26a69a, style = plot.style_linebr)
+plot(below, "Sell level", color = #ef5350, style = plot.style_linebr)

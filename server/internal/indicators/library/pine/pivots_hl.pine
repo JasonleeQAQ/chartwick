@@ -1,0 +1,24 @@
+//@id pivots_hl
+//@name.en Pivot Points High Low
+//@name.zh 高低枢轴点
+//@short Pivots HL
+//@category trend
+//@aliases pivot high low swing points 枢轴 高低点 拐点
+//@desc.en Writes the price on every swing high and swing low.
+//@desc.zh 在每个波段高点、低点标出价格。
+//@formula swing high: high above the 10 highs before and the 10 after; swing low mirrored
+//@source J. J. Murphy, Technical Analysis of the Financial Markets, ch. 4 (reaction highs and lows)
+//@version=6
+indicator("Pivot Points High Low", "Pivots HL", overlay = true, max_labels_count = 500)
+leftHigh = input.int(10, "Pivot high left bars", minval = 1, maxval = 500, step = 1, group = "Pivot high")
+rightHigh = input.int(10, "Pivot high right bars", minval = 1, maxval = 500, step = 1, group = "Pivot high")
+leftLow = input.int(10, "Pivot low left bars", minval = 1, maxval = 500, step = 1, group = "Pivot low")
+rightLow = input.int(10, "Pivot low right bars", minval = 1, maxval = 500, step = 1, group = "Pivot low")
+top = ta.pivothigh(high, leftHigh, rightHigh)
+bottom = ta.pivotlow(low, leftLow, rightLow)
+if not na(top)
+    label.new(bar_index - rightHigh, top, str.tostring(top, format.mintick), style = label.style_label_down, color = color.new(#ef5350, 100), textcolor = #ef5350, size = size.small)
+if not na(bottom)
+    label.new(bar_index - rightLow, bottom, str.tostring(bottom, format.mintick), style = label.style_label_up, color = color.new(#26a69a, 100), textcolor = #26a69a, size = size.small)
+plot(nz(top), "Pivot high", display = display.none)
+plot(nz(bottom), "Pivot low", display = display.none)

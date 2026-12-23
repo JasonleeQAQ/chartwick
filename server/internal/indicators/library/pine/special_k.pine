@@ -1,0 +1,23 @@
+//@id special_k
+//@name.en Pring's Special K
+//@name.zh 普林特殊 K
+//@short Special K
+//@category momentum
+//@aliases Pring special K long term momentum 普林 特殊K 长期动量
+//@desc.en Short, middle and long rates of change added into one long-term line; it needs at least 725 bars.
+//@desc.zh 把短、中、长期变动率加总成一条长期动量线，至少需要 725 根 K 线。
+//@formula sum of w*SMA(ROC r, s): (10,10,1) (15,10,2) (20,10,3) (30,15,4) (40,50,1) (65,65,2) (75,75,3) (100,100,4) (195,130,1) (265,130,2) (390,130,3) (530,195,4) as (r,s,w); signal = SMA(SMA(K, 100), 100)
+//@source M. J. Pring, "The Special K", Stocks & Commodities (2008); StockCharts ChartSchool, "Pring's Special K"
+//@bars 1500
+//@version=6
+indicator("Pring's Special K", "Special K", format = format.price, precision = 2)
+src = input.source(close, "Source")
+sigLen = input.int(100, "Signal length", minval = 1, maxval = 500, step = 1)
+part(r, s) => ta.sma(ta.roc(src, r), s)
+short = part(10, 10) + 2 * part(15, 10) + 3 * part(20, 10) + 4 * part(30, 15)
+middle = part(40, 50) + 2 * part(65, 65) + 3 * part(75, 75) + 4 * part(100, 100)
+long = part(195, 130) + 2 * part(265, 130) + 3 * part(390, 130) + 4 * part(530, 195)
+k = short + middle + long
+hline(0, "Zero", color = #787b86, linestyle = hline.style_dashed)
+plot(k, "Special K", color = #2962ff, linewidth = 2)
+plot(ta.sma(ta.sma(k, sigLen), sigLen), "Signal", color = #ff6d00)

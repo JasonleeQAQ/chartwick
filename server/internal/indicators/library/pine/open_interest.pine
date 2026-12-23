@@ -1,0 +1,20 @@
+//@id open_interest
+//@name.en Open Interest
+//@name.zh 未平仓量
+//@short OI
+//@category other
+//@aliases open interest OI futures perpetual contracts 未平仓量 持仓量 永续 期货
+//@desc.en The number of open futures contracts, as candles.
+//@desc.zh 期货或永续合约的未平仓量，以蜡烛图显示。
+//@formula open, high, low and close of the exchange's open interest within each bar
+//@source Open interest endpoints published by the exchanges
+//@needs derivs
+//@version=6
+indicator("Open Interest", "OI", format = format.volume)
+style_ = input.string("Candles", "Show as", options = ["Candles", "Line"])
+[o, h, l, c] = request.security(syminfo.tickerid + "_OI", timeframe.period, [open, high, low, close], ignore_invalid_symbol = true)
+col = c >= o ? #26a69a : #ef5350
+candles = style_ == "Candles"
+plotcandle(candles ? o : na, candles ? h : na, candles ? l : na, candles ? c : na, "Open interest", color = col, wickcolor = col, bordercolor = col)
+plot(candles ? na : c, "Open interest line", color = #2962ff, linewidth = 2)
+plot(c - c[1], "Change", color = #787b86, display = display.data_window)

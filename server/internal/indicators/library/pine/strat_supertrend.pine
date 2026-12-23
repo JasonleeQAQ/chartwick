@@ -1,0 +1,32 @@
+//@id strat_supertrend
+//@name.en Supertrend Strategy
+//@name.zh 超级趋势策略
+//@short Supertrend Strat
+//@category strategies
+//@aliases strategy supertrend ATR trend 策略 超级趋势
+//@desc.en Turns the position round whenever the Supertrend line changes sides.
+//@desc.zh 超级趋势线换边时反手。
+//@formula Supertrend with ATR(10) and factor 3; long when it turns up, short when it turns down
+//@source O. Seban, Tout le monde mérite d'être riche (2008), Supertrend
+//@version=6
+strategy("Supertrend Strategy", "Supertrend Strat", overlay = true, initial_capital = 100000, default_qty_type = strategy.percent_of_equity, default_qty_value = 100, commission_type = strategy.commission.percent, commission_value = 0.05, margin_long = 0, margin_short = 0)
+atrLen = input.int(10, "ATR length", minval = 1, maxval = 1000, step = 1)
+factor = input.float(3.0, "Factor", minval = 0.01, maxval = 100, step = 0.1)
+sides = input.string("Both", "Trade direction", options = ["Both", "Long only", "Short only"])
+// Turns the position round; with one direction only, the other signal just closes.
+turn(bool up, bool down) =>
+    if up
+        if sides == "Short only"
+            strategy.close("Short")
+        else
+            strategy.entry("Long", strategy.long)
+    if down
+        if sides == "Long only"
+            strategy.close("Long")
+        else
+            strategy.entry("Short", strategy.short)
+[trend, way] = ta.supertrend(factor, atrLen)
+turn(way < way[1], way > way[1])
+started = bar_index >= atrLen - 1
+plot(started and way < 0 ? trend : na, "Up trend", color = #26a69a, style = plot.style_linebr, linewidth = 2)
+plot(started and way > 0 ? trend : na, "Down trend", color = #ef5350, style = plot.style_linebr, linewidth = 2)

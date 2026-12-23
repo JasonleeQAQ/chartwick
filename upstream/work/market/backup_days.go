@@ -1,0 +1,246 @@
+package market
+
+import (
+	"context"
+	"errors"
+	"math"
+	"slices"
+	"time"
+)
+
+// withSession puts the session of q at the end of days, a market's raw days
+// oldest first, or brings its bar there up to date. It is false when the quote
+// adds nothing: it is of a day before the last, of none, or not whole.
+func (m backupMarket) withSession(days []Bar, q sessionQuote) ([]Bar, bool) {
+	n := len(days)
+	if q.day == 0 || !(q.Last > 0) || math.IsInf(q.Last, 0) {
+		return days, false
+	}
+	if n > 0 && days[n-1].T >= q.day {
+		last := days[n-1]
+		if last.T > q.day {
+			return days, false
+		}
+		last.C = q.Last
+		last.H, last.L = max(last.H, q.h, q.Last), min(last.L, q.Last)
+		if q.l > 0 {
+			last.L = min(last.L, q.l)
+		}
+		last.V = max(last.V, q.v)
+		return append(slices.Clone(days[:n-1]), last), true
+	}
+	if !q.whole() {
+		return days, false
+	}
+	if n > 0 {
+		// The day before under a new date: the source has not begun the session.
+		if last := days[n-1]; q.o == last.O && q.h == last.H && q.l == last.L {
+			return days, false
+		}
+	}
+	if m.newYork() {
+		open, _, ok := USSessionOf(q.day + 12*3_600_000)
+		if !ok || q.At < open {
+			return days, false
+		}
+	}
+	return append(slices.Clone(days), q.bar()), true
+}
+
+// newYork is whether m trades in the regular hours of New York's exchanges.
+func (m backupMarket) newYork() bool { return m.kind == backupUS || m.id == "TVC:SPX" }
+
+// lacking are the days, as midnights, with a session begun by now that days
+// does not have at its end: at most those of the last week and a half, for a
+// stock that is no longer traded has none to come.
+func lacking(days []Bar, now time.Time) []int64 {
+	if len(days) == 0 {
+		return nil
+	}
+	var out []int64
+	last := days[len(days)-1].T
+	for t := nextDay(last, 1, newYork); t <= now.UnixMilli(); t = nextDay(t, 1, newYork) {
+		if len(out) >= 8 {
+			return nil
+		}
+		if open, _, ok := USSessionOf(t + 12*3_600_000); ok && open <= now.UnixMilli() {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// daysOf makes the bars of the wanted days out of bars of minutes.
+func daysOf(minutes []Bar, wanted []int64, loc *time.Location) []Bar {
+	var out []Bar
+	for _, b := range minutes {
+		t := midnight(time.UnixMilli(b.T), loc)
+		if !slices.Contains(wanted, t) {
+			continue
+		}
+		if n := len(out); n > 0 && out[n-1].T == t {
+			out[n-1] = joinBar(out[n-1], b)
+			continue
+		}
+		b.T = t
+		out = append(out, b)
+	}
+	return out
+}
+
+// rawDays are Sina's days of a US stock as they were traded.
+func (b Backup) rawDays(ctx context.Context, m backupMarket) ([]Bar, error) {
+	return kept(b, "days "+m.id, daysAge, func() ([]Bar, error) { return b.sinaRawDays(ctx, m) })
+}
+
+// usDays are a US stock's days up to now, 前复权.
+func (b Backup) usDays(ctx context.Context, m backupMarket) ([]Bar, error) {
+	raw, err := b.rawDays(ctx, m)
+	if err != nil {
+		return nil, err
+	}
+	now := b.time()
+	q, qerr := b.session(ctx, m)
+	days, source := raw, "Sina"
+	missing := lacking(days, now)
+	if qerr == nil && len(missing) > 0 {
+		missing = slices.DeleteFunc(missing, func(t int64) bool { return t == q.day && q.whole() })
+	}
+	if len(missing) > 0 {
+		// Sina adds a day to its list hours after it: its minutes have it before.
+		mins, err := kept(b, "minutes for days "+m.id, histAge, func() ([]Bar, error) { return b.sinaRawMinutes(ctx, m, 60) })
+		if err == nil {
+			days = append(slices.Clone(days), daysOf(mins, missing, newYork)...)
+		}
+	}
+	at := int64(0)
+	if qerr == nil {
+		var ok bool
+		if days, ok = m.withSession(days, q); ok {
+			at = q.At
+		}
+	}
+	// A factor of today is only known since today.
+	factors, _ := b.qfqCache().since(ctx, b, m.code, max(q.day, lastUSOpen(now.UnixMilli())))
+	days = slices.Clone(days)
+	if qerr == nil {
+		sameBasis(days, q, factors)
+	}
+	if !b.SplitsOnly {
+		factors = inProportion(factors, raw)
+	}
+	b.applySinaQfq(days, factors)
+	b.note(m.id, "days", backupNote{source: source, at: at, missing: len(lacking(days, now)) > 0})
+	return days, nil
+}
+
+// basis is what the prices before the session of q are to be multiplied by, 1
+// nearly always. When a split is in the quote but not yet in the factors, the
+// quote's close before the session is a fraction of the last close there was.
+// Only that says so: a price can fall by half without a split, that cannot.
+func basis(before Bar, q sessionQuote, factors []sinaQfqFactor) float64 {
+	if !(q.Open > 0) || !(before.C > 0) || slices.ContainsFunc(factors, func(f sinaQfqFactor) bool { return f.t == q.day }) {
+		return 1
+	}
+	if len(lacking([]Bar{{T: midnight(time.UnixMilli(before.T), newYork)}}, time.UnixMilli(q.day-1))) > 0 {
+		return 1 // that is no close of the day before
+	}
+	r := q.Open / before.C
+	if math.IsInf(r, 0) || r > 0.9 && r < 1.1 { // a dividend, a correction
+		return 1
+	}
+	return r
+}
+
+// sameBasis takes the bars before the session of q to its prices.
+func sameBasis(bars []Bar, q sessionQuote, factors []sinaQfqFactor) {
+	n := 0
+	for n < len(bars) && bars[n].T < q.day {
+		n++
+	}
+	if q.day == 0 || n == 0 || n == len(bars) {
+		return
+	}
+	if r := basis(bars[n-1], q, factors); r != 1 {
+		for i := range bars[:n] {
+			d := &bars[i]
+			d.O, d.H, d.L, d.C = d.O*r, d.H*r, d.L*r, d.C*r
+		}
+	}
+}
+
+// indexDays are the S&P 500's and the VIX's days up to now.
+func (b Backup) indexDays(ctx context.Context, m backupMarket) ([]Bar, error) {
+	source := "Naver"
+	raw, err := kept(b, "days "+m.id, histAge, func() ([]Bar, error) {
+		got, err := b.naverDays(ctx, m)
+		if err == nil && len(got) == 0 {
+			err = errors.New("naver: no days")
+		}
+		return got, err
+	})
+	if err != nil && ctx.Err() == nil {
+		raw, err = kept(b, "other days "+m.id, daysAge, func() ([]Bar, error) {
+			if m.id == "CBOE:VIX" {
+				return b.cboeDays(ctx, m)
+			}
+			got, err := b.sinaRawDays(ctx, m)
+			for i := range got {
+				got[i].V = math.Floor(got[i].V / 1000) // as Naver counts it
+			}
+			return got, err
+		})
+		source = map[bool]string{true: "Cboe", false: "Sina"}[m.id == "CBOE:VIX"]
+	}
+	if err != nil {
+		return nil, err
+	}
+	days := slices.Clone(raw)
+	at := int64(0)
+	q, qerr := b.session(ctx, m)
+	if qerr == nil {
+		var ok bool
+		if days, ok = m.withSession(days, q); ok {
+			at = q.At
+		}
+	}
+	missing := false
+	if m.newYork() {
+		if want := lacking(days, b.time()); len(want) > 0 {
+			if mins, _, err := b.spxMinutes(ctx, m); err == nil {
+				for i := range mins {
+					mins[i].V = math.Floor(mins[i].V / 1000)
+				}
+				days = append(days, daysOf(mins, want, newYork)...)
+			}
+			missing = len(lacking(days, b.time())) > 0
+		}
+	} else if qerr == nil && q.day > 0 && len(days) > 0 {
+		missing = days[len(days)-1].T < q.day
+	}
+	b.note(m.id, "days", backupNote{source: source, at: at, missing: missing})
+	return days, nil
+}
+
+// futureDays are a CME contract's days up to now.
+func (b Backup) futureDays(ctx context.Context, m backupMarket) ([]Bar, error) {
+	raw, err := kept(b, "days "+m.id, histAge, func() ([]Bar, error) {
+		if m.next != "" {
+			return b.nextDays(ctx, m)
+		}
+		return b.sinaFutureDays(ctx, m)
+	})
+	if err != nil {
+		return nil, err
+	}
+	days, n := slices.Clone(raw), backupNote{source: "Sina"}
+	if q, err := b.session(ctx, m); err == nil {
+		var ok bool
+		if days, ok = m.withSession(days, q); ok {
+			n.at = q.At
+		}
+		n.missing = q.day > 0 && len(days) > 0 && days[len(days)-1].T < q.day
+	}
+	b.note(m.id, "days", n)
+	return days, nil
+}

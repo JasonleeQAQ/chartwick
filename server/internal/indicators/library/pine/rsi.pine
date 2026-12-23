@@ -1,0 +1,74 @@
+//@id rsi
+//@name.en Relative Strength Index
+//@name.zh 相对强弱指数
+//@short RSI
+//@category oscillators
+//@aliases RSI relative strength index Wilder overbought oversold divergence 相对强弱 超买 超卖 背离
+//@desc.en Average gain against average loss on a scale of 0 to 100, with an optional smoothing line and divergences.
+//@desc.zh 平均涨幅与平均跌幅之比，换算成 0–100，可加平滑线并标背离。
+//@formula RSI = 100 - 100/(1 + RMA(gains, 14)/RMA(losses, 14))
+//@source J. W. Wilder, New Concepts in Technical Trading Systems (1978)
+//@version=6
+indicator("Relative Strength Index", "RSI", format = format.price, precision = 2, max_lines_count = 200, max_labels_count = 200)
+ma(float source, int length, string kind) =>
+    switch kind
+        "EMA" => ta.ema(source, length)
+        "SMMA (RMA)" => ta.rma(source, length)
+        "WMA" => ta.wma(source, length)
+        "VWMA" => ta.vwma(source, length)
+        => ta.sma(source, length)
+len = input.int(14, "RSI length", minval = 1, maxval = 1000, step = 1)
+src = input.source(close, "Source")
+rsi = ta.rsi(src, len)
+top = hline(70, "Overbought", color = #787b86, linestyle = hline.style_dashed)
+hline(50, "Middle", color = color.new(#787b86, 50), linestyle = hline.style_dotted)
+bottom = hline(30, "Oversold", color = #787b86, linestyle = hline.style_dashed)
+fill(top, bottom, color = color.new(#7e57c2, 90), title = "Band fill")
+line_ = plot(rsi, "RSI", color = #7e57c2, linewidth = 2)
+middle = plot(50, "Middle base", color = na, display = display.none, editable = false)
+fill(line_, middle, 100, 70, top_color = color.new(#26a69a, 0), bottom_color = color.new(#26a69a, 100), title = "Overbought gradient")
+fill(line_, middle, 30, 0, top_color = color.new(#ef5350, 100), bottom_color = color.new(#ef5350, 0), title = "Oversold gradient")
+smoothType = input.string("None", "Smoothing type", options = ["None", "SMA", "SMA + Bollinger Bands", "EMA", "SMMA (RMA)", "WMA", "VWMA"], group = "Smoothing", tooltip = "Adds a moving average of the line itself.")
+smoothLen = input.int(14, "Smoothing length", minval = 1, maxval = 1000, step = 1, group = "Smoothing")
+smoothMult = input.float(2.0, "Smoothing BB StdDev", minval = 0.1, maxval = 50, step = 0.1, group = "Smoothing", tooltip = "Used by SMA + Bollinger Bands only.")
+smoothOn = smoothType != "None"
+smoothBB = smoothType == "SMA + Bollinger Bands"
+smoothLine = ma(rsi, smoothLen, smoothType)
+smoothDev = smoothMult * ta.stdev(rsi, smoothLen)
+plot(smoothOn ? smoothLine : na, "Smoothing line", color = #ff9800, display = smoothOn ? display.all : display.none)
+smoothUp = plot(smoothBB ? smoothLine + smoothDev : na, "Smoothing upper band", color = #26a69a, display = smoothBB ? display.all : display.none)
+smoothDn = plot(smoothBB ? smoothLine - smoothDev : na, "Smoothing lower band", color = #26a69a, display = smoothBB ? display.all : display.none)
+fill(smoothUp, smoothDn, color = color.new(#26a69a, 92), title = "Smoothing band fill")
+divOn = input.bool(false, "Show divergence", group = "Divergence", tooltip = "Compares each swing of the line with the one before it. Shown once the right bars have closed.")
+divHidden = input.bool(false, "Show hidden divergence", group = "Divergence")
+divLeft = input.int(5, "Pivot left bars", minval = 1, maxval = 100, step = 1, group = "Divergence")
+divRight = input.int(5, "Pivot right bars", minval = 1, maxval = 100, step = 1, group = "Divergence")
+divMin = input.int(5, "Minimum bars between pivots", minval = 1, maxval = 500, step = 1, group = "Divergence")
+divMax = input.int(60, "Maximum bars between pivots", minval = 1, maxval = 1000, step = 1, group = "Divergence")
+// d is 1 at lows (bullish) and -1 at highs (bearish). Gives 1 for a regular, 2 for a hidden divergence.
+divergence(float pivot, float price, int d, color c) =>
+    var int lastX = na
+    var float lastOsc = na
+    var float lastPrice = na
+    int kind = 0
+    if not na(pivot)
+        x = bar_index - divRight
+        gap = x - nz(lastX, x)
+        if divOn and gap >= divMin and gap <= divMax
+            if (price - lastPrice) * d < 0 and (pivot - lastOsc) * d > 0
+                kind := 1
+            else if divHidden and (price - lastPrice) * d > 0 and (pivot - lastOsc) * d < 0
+                kind := 2
+        if kind > 0
+            line.new(lastX, lastOsc, x, pivot, color = c, width = 2, style = kind == 1 ? line.style_solid : line.style_dashed)
+            label.new(x, pivot, (kind == 2 ? "H " : "") + (d == 1 ? "Bull" : "Bear"), style = d == 1 ? label.style_label_up : label.style_label_down, color = c, textcolor = color.white, size = size.tiny)
+        lastX := x
+        lastOsc := pivot
+        lastPrice := price
+    kind
+divBull = divergence(ta.pivotlow(rsi, divLeft, divRight), low[divRight], 1, #26a69a)
+divBear = divergence(ta.pivothigh(rsi, divLeft, divRight), high[divRight], -1, #ef5350)
+plot(divBull, "Bullish divergence", display = display.none)
+plot(divBear, "Bearish divergence", display = display.none)
+alertcondition(divBull == 1, "Bullish divergence", "Price made a lower low, the line a higher low")
+alertcondition(divBear == 1, "Bearish divergence", "Price made a higher high, the line a lower high")

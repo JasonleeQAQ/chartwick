@@ -1,0 +1,17 @@
+//@id fractals
+//@name.en Williams Fractals
+//@name.zh 威廉分形
+//@short Fractals
+//@category trend
+//@aliases fractal Bill Williams swing high low 分形 威廉 顶底
+//@desc.en A mark on every bar whose high (or low) lies beyond that of the bars around it.
+//@desc.zh 某根 K 线的高点（低点）超过左右各 N 根时打标记。
+//@formula up fractal: high > the highs of the 2 bars before and the 2 after; down fractal: the same with lows
+//@source B. Williams, Trading Chaos (1995)
+//@version=6
+indicator("Williams Fractals", "Fractals", overlay = true)
+n = input.int(2, "Periods", minval = 1, maxval = 100, step = 1)
+upFractal = ta.pivothigh(high, n, n)
+downFractal = ta.pivotlow(low, n, n)
+plotshape(not na(upFractal), "Up fractal", style = shape.triangleup, location = location.abovebar, color = #26a69a, size = size.tiny, offset = -n)
+plotshape(not na(downFractal), "Down fractal", style = shape.triangledown, location = location.belowbar, color = #ef5350, size = size.tiny, offset = -n)

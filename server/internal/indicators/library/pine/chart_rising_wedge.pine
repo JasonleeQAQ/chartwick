@@ -1,0 +1,263 @@
+//@id chart_rising_wedge
+//@name.en Rising Wedge
+//@name.zh 上升楔形
+//@short Rising Wedge
+//@category patterns
+//@aliases chart pattern rising wedge 图表形态 技术形态 上升楔形
+//@desc.en Two rising lines that come together, with the breakout downwards and the target.
+//@desc.zh 两条向上并逐渐收拢的线，标出向下突破与目标价。
+//@formula five swings between two rising lines that come together; breakout below, target the widest height; swings by the pivot length
+//@source R. Edwards and J. Magee, Technical Analysis of Stock Trends (1948); T. Bulkowski, Encyclopedia of Chart Patterns (2005)
+//@version=6
+indicator("Rising Wedge", "Rising Wedge", overlay = true, max_lines_count = 500, max_labels_count = 500)
+legs = input.int(5, "Pivot length", minval = 2, maxval = 100, step = 1, tooltip = "A swing is the highest or lowest bar among this many on each side. Longer ones find larger patterns.")
+slack = input.float(15, "Allowed difference, % of the height", minval = 1, maxval = 50, step = 1, tooltip = "How far tops or bottoms that should be level may be apart, and how much a line counted as flat may slope.") / 100
+early = input.bool(true, "Show before the breakout")
+goals = input.bool(true, "Show targets")
+shown = input.int(10, "Patterns shown", minval = 1, maxval = 50, step = 1)
+bullColor = input.color(#26a69a, "Bullish")
+bearColor = input.color(#ef5350, "Bearish")
+waitColor = input.color(#2962ff, "Before the breakout")
+// Swings: highs and lows in turn. One the same way as the last takes its place when it goes further.
+var array<int> swX = array.new<int>()
+var array<float> swY = array.new<float>()
+var array<int> swD = array.new<int>()
+int moved = na // the bar of a swing that lost its place now
+addSwing(float y, int d) =>
+    n = array.size(swX)
+    int lost = na
+    if n > 0 and array.get(swD, math.max(n - 1, 0)) == d
+        if (y - array.last(swY)) * d > 0
+            lost := array.last(swX)
+            array.set(swX, n - 1, bar_index - legs)
+            array.set(swY, n - 1, y)
+        else
+            lost := -1
+    else
+        array.push(swX, bar_index - legs)
+        array.push(swY, y)
+        array.push(swD, d)
+        if n > 30
+            array.shift(swX)
+            array.shift(swY)
+            array.shift(swD)
+    lost
+swingHigh = ta.pivothigh(high, legs, legs)
+swingLow = ta.pivotlow(low, legs, legs)
+bool turned = false
+if not na(swingHigh)
+    lost = addSwing(swingHigh, 1)
+    turned := na(lost) or lost >= 0
+    moved := lost
+if not na(swingLow)
+    lost = addSwing(swingLow, -1)
+    turned := turned or na(lost) or lost >= 0
+    moved := na(lost) or lost < 0 ? moved : lost
+yAt(int k) => array.get(swY, array.size(swY) - 1 - k) // k = 0 is the last swing
+xAt(int k) => array.get(swX, array.size(swX) - 1 - k)
+ends(int n, int d) => array.size(swX) >= n and array.last(swD) == d
+type Shape
+    int kind
+    int way // 1 breaks out upwards, -1 downwards, 0 either way
+    array<int> xs
+    array<float> ys
+    float upper // the line to break upwards, at the last swing; na for none
+    float upperStep // what it gains with each bar
+    int upperFrom // and the bar where it begins
+    float lower
+    float lowerStep
+    int lowerFrom
+    float size // from the breakout to the target
+    float stop // beyond it the shape has failed
+    int state = 0 // 0 waits for the breakout, 1 broke out, 2 reached the target, 3 failed
+    int dir = 0
+    int at = 0 // the bar of the breakout
+    float target = na
+    bool drawn = false
+    array<line> lines
+    line goal
+    label tag
+var array<Shape> shapes = array.new<Shape>()
+lastX(int n) => array.copy(array.slice(swX, array.size(swX) - n, array.size(swX)))
+lastY(int n) => array.copy(array.slice(swY, array.size(swY) - n, array.size(swY)))
+// The finders look at tops with s = 1 and at bottoms, turned over, with s = -1. The break is on the other side.
+under(int kind, int s, array<int> xs, array<float> ys, float level, float step, float size, float stop) =>
+    from_ = array.get(xs, 1)
+    if s > 0
+        Shape.new(kind, -1, xs, ys, na, 0.0, from_, level, step, from_, size, stop, lines = array.new<line>())
+    else
+        Shape.new(kind, 1, xs, ys, s * level, s * step, from_, na, 0.0, from_, size, s * stop, lines = array.new<line>())
+// Five swings between two lines: a rectangle, a triangle or a wedge by how the lines slope over the height.
+findLines(bool rectangles, bool rises, bool falls, bool meets, bool upWedges, bool downWedges) =>
+    Shape found = na
+    if array.size(swX) >= 5
+        d = array.last(swD), time = xAt(0) - xAt(3) // since both lines have been touched
+        near = (yAt(0) - yAt(4)) / (xAt(0) - xAt(4)), far = (yAt(1) - yAt(3)) / (xAt(1) - xAt(3)) // through the three on the side of the last, and the other two
+        nearEnd = yAt(0), farEnd = yAt(1) + far * (xAt(0) - xAt(1))
+        first = (nearEnd - near * time - yAt(3)) * d, last = (nearEnd - farEnd) * d
+        wide = math.max(first, last)
+        now = last + (near - far) * d * (bar_index - xAt(0))
+        if first > 0 and last > 0 and now > 0 and math.abs(yAt(2) - (yAt(4) + near * (xAt(2) - xAt(4)))) <= slack * wide
+            upStep = d > 0 ? near : far, lowStep = d > 0 ? far : near
+            u = upStep * time / wide, l = lowStep * time / wide
+            flatUp = math.abs(u) <= slack, flatLow = math.abs(l) <= slack
+            closing = last <= 0.6 * first
+            kind = flatUp and flatLow ? (rectangles ? 1 : 0) : flatUp and l > 0 ? (rises ? 2 : 0) : flatLow and u < 0 ? (falls ? 3 : 0) : not flatUp and not flatLow ? (u < 0 and l > 0 ? (meets ? 4 : 0) : closing and u > 0 and l > 0 ? (upWedges ? 5 : 0) : closing and u < 0 and l < 0 ? (downWedges ? 6 : 0) : 0) : 0
+            if kind > 0
+                way = kind == 5 ? -1 : kind == 6 ? 1 : 0
+                stop = kind == 5 ? math.max(yAt(0), yAt(1), yAt(2), yAt(3), yAt(4)) : kind == 6 ? math.min(yAt(0), yAt(1), yAt(2), yAt(3), yAt(4)) : na
+                found := Shape.new(10 + kind, way, lastX(5), lastY(5), d > 0 ? nearEnd : farEnd, upStep, d > 0 ? xAt(4) : xAt(3), d > 0 ? farEnd : nearEnd, lowStep, d > 0 ? xAt(3) : xAt(4), wide, stop, lines = array.new<line>())
+    found
+nameOf(int kind) =>
+    switch kind
+        15 => "Rising Wedge"
+        => ""
+erase(Shape s) =>
+    for l in s.lines
+        line.delete(l)
+    array.clear(s.lines)
+    line.delete(s.goal)
+    label.delete(s.tag)
+    s.drawn := false
+colorOf(Shape s) => s.dir > 0 ? bullColor : s.dir < 0 ? bearColor : waitColor
+side(Shape s, float level, float step, int from_, color c) =>
+    last = array.last(s.xs)
+    array.push(s.lines, line.new(from_, level + step * (from_ - last), bar_index, level + step * (bar_index - last), color = c, style = s.kind >= 7 and s.kind <= 16 ? line.style_solid : line.style_dashed, width = 2))
+leg(Shape s, int x1, float y1, int x2, float y2, color c) => array.push(s.lines, line.new(x1, y1, x2, y2, color = c, width = 2))
+// Half a cup: from its bottom to one rim, a quarter of an ellipse in five pieces.
+quarter(Shape s, int x0, float y0, int x1, float y1, color c) =>
+    x = x0, y = y0
+    for i = 1 to 5
+        t = i == 5 ? 1.0 : math.sin(math.pi * i / 10)
+        toX = math.round(x0 + (x1 - x0) * t)
+        toY = y0 + (y1 - y0) * (1 - math.sqrt(1 - t * t))
+        leg(s, x, y, toX, toY, c)
+        x := toX, y := toY
+draw(Shape s) =>
+    c = colorOf(s)
+    n = array.size(s.xs)
+    if not na(s.upper)
+        side(s, s.upper, s.upperStep, s.upperFrom, c)
+    if not na(s.lower)
+        side(s, s.lower, s.lowerStep, s.lowerFrom, c)
+    if s.kind <= 10 or s.kind >= 17
+        for i = 1 to s.kind >= 7 and s.kind <= 10 ? 1 : n - 1 // of a flag only its pole
+            if s.kind >= 17 and (i == 2 or i == 3)
+                rim = i == 2 ? 1 : 3
+                quarter(s, array.get(s.xs, 2), array.get(s.ys, 2), array.get(s.xs, rim), array.get(s.ys, rim), c)
+            else
+                leg(s, array.get(s.xs, i - 1), array.get(s.ys, i - 1), array.get(s.xs, i), array.get(s.ys, i), c)
+    top = s.way <= 0
+    y = top ? array.max(s.ys) : array.min(s.ys)
+    x = array.get(s.xs, array.indexof(s.ys, y))
+    s.tag := label.new(x, y, nameOf(s.kind), style = top ? label.style_label_down : label.style_label_up, color = color.new(c, 15), textcolor = color.white, size = size.small)
+    s.drawn := true
+    count = 0
+    for i = array.size(shapes) - 1 to 0
+        o = array.get(shapes, i)
+        if o.drawn
+            count += 1
+            if count > shown
+                erase(o)
+caption(Shape s) =>
+    c = colorOf(s)
+    for l in s.lines
+        line.set_color(l, c)
+    label.set_color(s.tag, color.new(c, 15))
+    label.set_text(s.tag, nameOf(s.kind) + (s.state == 3 ? "\nFailed" : na(s.target) ? "" : (s.state == 1 ? "\nTarget " : "\nTarget reached ") + str.tostring(s.target, format.mintick)))
+int found = 0
+int brokeUp = 0
+int brokeDown = 0
+int reached = 0
+int failed = 0
+if turned
+    // A shape that has not broken out ends with the swing it was made of.
+    array<int> gone = array.new<int>()
+    if array.size(shapes) > 0
+        for i = array.size(shapes) - 1 to 0
+            o = array.get(shapes, i)
+            if o.state == 0 and not na(moved) and array.last(o.xs) == moved
+                array.push(gone, o.kind)
+                erase(o)
+                array.remove(shapes, i)
+    Shape next = findLines(false, false, false, false, true, false)
+    if not na(next)
+        used = false
+        if array.size(shapes) > 0
+            for i = array.size(shapes) - 1 to 0
+                o = array.get(shapes, i)
+                same = 0
+                for x in o.xs
+                    same += array.includes(next.xs, x) ? 1 : 0
+                if same >= 3 and o.state == 0 // the new one goes on from it
+                    array.push(gone, o.kind)
+                    erase(o)
+                    array.remove(shapes, i)
+                else if same >= 3 // most of it has had its breakout
+                    used := true
+        if not used
+            array.push(shapes, next)
+            found := array.includes(gone, next.kind) ? 0 : next.kind
+            if early
+                draw(next)
+if array.size(shapes) > 0
+    for i = array.size(shapes) - 1 to 0
+        s = array.get(shapes, i)
+        if s.state == 0
+            last = array.last(s.xs)
+            up = s.upper + s.upperStep * (bar_index - last)
+            low_ = s.lower + s.lowerStep * (bar_index - last)
+            if s.way >= 0 and close > up or s.way <= 0 and close < low_
+                s.dir := s.way >= 0 and close > up ? 1 : -1
+                s.state := 1
+                s.at := bar_index
+                s.target := (s.dir > 0 ? up : low_) + s.dir * s.size
+                if close > 0 and s.target <= 0
+                    s.target := na // no price falls that far
+                if na(s.stop)
+                    s.stop := s.dir > 0 ? low_ : up
+                if s.dir > 0
+                    brokeUp := s.kind
+                else
+                    brokeDown := s.kind
+                if not s.drawn and not early
+                    draw(s)
+                if s.drawn
+                    if goals and not na(s.target)
+                        s.goal := line.new(bar_index, s.target, bar_index + 1, s.target, color = colorOf(s), style = line.style_dotted, width = 2)
+                    caption(s)
+                alert(nameOf(s.kind) + (s.dir > 0 ? ": breakout upwards, target " : ": breakout downwards, target ") + (na(s.target) ? "none" : str.tostring(s.target, format.mintick)), alert.freq_once_per_bar_close)
+            else if s.way < 0 and close > s.stop or s.way > 0 and close < s.stop or bar_index - last > last - array.first(s.xs) or up <= low_
+                erase(s)
+                array.remove(shapes, i)
+                continue
+            if s.drawn
+                if not na(s.upper)
+                    line.set_xy2(array.first(s.lines), bar_index, up)
+                if not na(s.lower)
+                    line.set_xy2(array.get(s.lines, na(s.upper) ? 0 : 1), bar_index, low_)
+        else if s.state == 1 and bar_index > s.at
+            if s.dir > 0 ? high >= s.target : low <= s.target
+                s.state := 2
+                reached := s.kind
+            else if s.dir > 0 ? close < s.stop : close > s.stop
+                s.state := 3
+                failed := s.kind
+            if s.drawn
+                line.set_x2(s.goal, bar_index)
+                if s.state > 1
+                    caption(s)
+        if s.state > 1 and not s.drawn and array.last(s.xs) < array.first(swX)
+            array.remove(shapes, i)
+float target = na // of the newest breakout that is still open
+for s in shapes
+    target := s.state == 1 ? s.target : target
+plot(found > 0 ? 1 : 0, "Found", display = display.none)
+plot(brokeDown > 0 ? 1 : 0, "Breaking down", display = display.none)
+plot(reached > 0 ? 1 : 0, "At its target", display = display.none)
+plot(failed > 0 ? 1 : 0, "Failed", display = display.none)
+plot(target, "Target", display = display.data_window)
+alertcondition(found > 0, "Pattern found", "Rising Wedge: found")
+alertcondition(brokeDown > 0, "Breakout down", "Rising Wedge: breakout downwards")
+alertcondition(reached > 0, "Target reached", "Rising Wedge: target reached")
+alertcondition(failed > 0, "Pattern failed", "Rising Wedge: failed")

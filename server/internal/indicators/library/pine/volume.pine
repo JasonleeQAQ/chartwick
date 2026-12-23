@@ -1,0 +1,27 @@
+//@id volume
+//@name.en Volume
+//@name.zh 成交量
+//@short Vol
+//@category volume
+//@aliases volume VOL columns 成交量 量能 均量线
+//@desc.en The traded volume of each bar, coloured by the direction of price, with a moving average.
+//@desc.zh 每根 K 线的成交量，按涨跌着色，附均量线。
+//@formula columns = volume, coloured by close against open or against the previous close; MA(volume, 20)
+//@source J. J. Murphy, Technical Analysis of the Financial Markets, ch. 7
+//@version=6
+indicator("Volume", "Vol", format = format.volume)
+ma(float source, int length, string kind) =>
+    switch kind
+        "EMA" => ta.ema(source, length)
+        "SMMA (RMA)" => ta.rma(source, length)
+        "WMA" => ta.wma(source, length)
+        "VWMA" => ta.vwma(source, length)
+        => ta.sma(source, length)
+byPrevious = input.bool(false, "Color based on previous close")
+showMa = input.bool(true, "Show volume MA")
+maType = input.string("SMA", "MA type", options = ["SMA", "EMA", "SMMA (RMA)", "WMA"])
+maLen = input.int(20, "MA length", minval = 1, maxval = 2000, step = 1)
+rising = byPrevious ? close >= nz(close[1], open) : close >= open
+avg = ma(volume, maLen, maType)
+plot(volume, "Volume", style = plot.style_columns, color = rising ? color.new(#26a69a, 35) : color.new(#ef5350, 35))
+plot(showMa ? avg : na, "Volume MA", color = #2962ff, linewidth = 2, display = showMa ? display.all : display.none)

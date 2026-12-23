@@ -1,0 +1,54 @@
+import { prefs } from '../../core/store';
+
+/** All blocks below the price, in the order they are shown. */
+export const BLOCKS = ['ranges', 'facts', 'coin', 'news', 'performance', 'rating', 'earnings', 'financials', 'dividends', 'seasons', 'risk', 'profile'] as const;
+export type BlockId = (typeof BLOCKS)[number];
+export const SHEETS = ['overview', 'income', 'balance', 'cash', 'ratios', 'filings'] as const;
+export type Sheet = (typeof SHEETS)[number];
+export const RATING_TFS = ['1m', '5m', '15m', '30m', '1h', '2h', '4h', '1D', '1W', '1M'] as const;
+
+export interface DetailSettings {
+  hidden: BlockId[];
+  /** Interval of the rating */
+  tf: string;
+  /** The single votes are shown */
+  votes: boolean;
+  seasons: 'chart' | 'table';
+  /** Years in the chart, counted back from the newest */
+  years: number[];
+  /** Of the reports */
+  reports: 'quarters' | 'years' | 'months12';
+  /** Which page of the statements is open in the large view */
+  sheet: Sheet;
+  /** Beside each amount how it has changed in a year */
+  growth: boolean;
+  /** Rows of the statements whose parts are shown */
+  open: string[];
+  dividends: 'payments' | 'years';
+}
+
+const KEY = 'details.view';
+
+/** What is stored may come from another version. */
+export function readDetails(raw: unknown): DetailSettings {
+  const o = (raw ?? {}) as Partial<Record<keyof DetailSettings, unknown>>;
+  const { hidden, years, open } = o;
+  return {
+    hidden: Array.isArray(hidden) ? BLOCKS.filter((b) => hidden.includes(b)) : [],
+    tf: RATING_TFS.find((t) => t === o.tf) ?? '1D',
+    votes: o.votes === true,
+    seasons: o.seasons === 'table' ? 'table' : 'chart',
+    years: Array.isArray(years) ? years.filter((n): n is number => Number.isInteger(n) && n >= 0 && n < 30) : [0, 1, 2, 3],
+    reports: o.reports === 'years' || o.reports === 'months12' ? o.reports : 'quarters',
+    sheet: SHEETS.find((s) => s === o.sheet) ?? 'overview',
+    growth: o.growth === true,
+    open: Array.isArray(open) ? open.filter((x): x is string => typeof x === 'string').slice(0, 40) : [],
+    dividends: o.dividends === 'years' ? 'years' : 'payments',
+  };
+}
+
+export const detailSettings = {
+  get: (): DetailSettings => readDetails(prefs.get<unknown>(KEY, undefined)),
+  set: (part: Partial<DetailSettings>): void => prefs.set(KEY, { ...detailSettings.get(), ...part }),
+  on: (fn: () => void): (() => void) => prefs.on(KEY, fn),
+};

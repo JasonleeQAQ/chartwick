@@ -1,0 +1,500 @@
+/* What loads after the first screen: chosen rows, dragging, display, dialogs. */
+
+.wl-head {
+  position: relative;
+  min-width: 0;
+}
+
+/* The grip lies outside its head. */
+.wl-cols > .wl-head.wl-head {
+  overflow: visible;
+}
+
+.wl-order {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  height: 23px;
+  color: inherit;
+  font-size: inherit;
+}
+
+.wl-order > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-order:hover,
+.wl-head.on {
+  color: var(--text-strong);
+}
+
+.wl-order .icon {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+
+/* Lies over the gap between two columns */
+.wl-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -9px;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.wl-grip::after {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: 4px;
+  width: 1px;
+  background: var(--border);
+  content: '';
+}
+
+.wl-grip:hover::after {
+  background: var(--accent);
+}
+
+.wl-code,
+.wl-desc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-desc {
+  flex: 1 100 0;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.wl-sym.no-code .wl-code {
+  display: none;
+}
+
+.wl-sym.no-code .wl-desc {
+  flex: 0 1 auto;
+  color: inherit;
+  font-size: inherit;
+}
+
+.wl-sym [hidden] {
+  display: none;
+}
+
+.wl-marks {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.wl-marks .market-dot {
+  width: 5px;
+  height: 5px;
+  margin: 0;
+}
+
+.wl-note {
+  display: flex;
+  padding: 0;
+  color: var(--text-muted);
+}
+
+.wl-note:hover {
+  color: var(--text-strong);
+}
+
+.wl-note .icon {
+  width: 12px;
+  height: 12px;
+}
+
+.wl-late {
+  color: var(--warn);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.wl-flag {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  display: grid;
+  width: 18px;
+  padding: 0;
+  place-items: center;
+  color: var(--flag, var(--text-muted));
+  opacity: 0;
+}
+
+.wl-flag .icon {
+  width: 11px;
+  height: 11px;
+}
+
+.wl-row[data-flag] .wl-flag,
+.wl-row:hover .wl-flag {
+  opacity: 1;
+}
+
+.wl-row:not([data-flag]) .wl-flag .icon {
+  fill: none;
+}
+
+.wl-list-colour {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+/* --- Cards: name and price above, the rest below */
+.wl-cards .wl-cols {
+  display: none;
+}
+
+.wl-cards .wl-row {
+  grid-template-columns: minmax(0, 1fr) repeat(var(--wl-n, 1), auto);
+  grid-template-rows: 22px 18px;
+  align-content: center;
+  height: 52px;
+  min-width: 0;
+}
+
+.wl-cards .wl-sym {
+  display: grid;
+  grid-row: 1 / 3;
+  grid-template-columns: auto minmax(0, auto) auto minmax(0, 1fr);
+  gap: 0 6px;
+  align-content: center;
+}
+
+.wl-cards .wl-logo {
+  --logo: 30px;
+  grid-row: 1 / 3;
+  margin-right: 4px;
+}
+
+.wl-cards .wl-code {
+  grid-row: 1;
+  grid-column: 2;
+  font-weight: 600;
+}
+
+.wl-cards .wl-marks {
+  grid-row: 1;
+  grid-column: 3;
+}
+
+.wl-cards .wl-desc {
+  grid-row: 2;
+  grid-column: 2 / 5;
+}
+
+.wl-cards .wl-sym.no-code .wl-desc {
+  grid-row: 1;
+  grid-column: 2;
+}
+
+.wl-cards .wl-sym + span {
+  grid-row: 1;
+  grid-column: 2 / -1;
+  color: var(--text-strong);
+}
+
+.wl-cards .wl-sym + span ~ span:not(.wl-acts, .wl-swipe) {
+  grid-row: 2;
+  font-size: 11px;
+}
+
+.wl-cards .wl-ext.muted {
+  display: none;
+}
+
+/* --- Beside a row while the pointer rests on its name */
+.wl-card {
+  position: fixed;
+  z-index: var(--z-tip);
+  max-width: 280px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--raised);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.wl-card-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.wl-card-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.wl-card-note {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.wl-card .market-dot {
+  margin: 0;
+}
+
+/* --- Pushed to the left by a finger */
+.wl-swipe {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  animation: wl-swipe 120ms ease-out;
+}
+
+.wl-swipe button {
+  display: flex;
+  min-width: 76px;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 10px;
+  color: #fff;
+  font-size: 12px;
+}
+
+.wl-swipe .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.wl-swipe-flag {
+  background: #2f6fd6;
+}
+
+.wl-swipe-remove {
+  background: #c9303c;
+}
+
+@keyframes wl-swipe {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+.wl-dragging .wl-acts {
+  display: none !important;
+}
+
+.wl-picked {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--accent-soft);
+  color: var(--text-strong);
+}
+
+.wl-picked[hidden] {
+  display: none;
+}
+
+.wl-picked .btn .icon {
+  width: 14px;
+  height: 14px;
+}
+
+/* --- Dragging */
+.wl-dragging,
+.wl-dragging * {
+  cursor: grabbing !important;
+}
+
+.wl-row.lifted,
+.wl-sec-header.lifted {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.wl-drop {
+  position: absolute;
+  z-index: 3;
+  right: 4px;
+  left: 4px;
+  height: 2px;
+  margin-top: -1px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.wl-drop[hidden] {
+  display: none;
+}
+
+.wl-sec-header.drop-into {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.wl-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: var(--z-tip);
+  max-width: 220px;
+  overflow: hidden;
+  padding: 5px 10px;
+  border-radius: var(--radius);
+  background: var(--accent);
+  box-shadow: var(--shadow);
+  color: var(--on-accent);
+  font-size: 12px;
+  pointer-events: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-ghost.nowhere {
+  opacity: 0.5;
+}
+
+/* --- All lists */
+.wl-dialog {
+  width: min(460px, 100vw - 24px);
+}
+
+.wl-dialog-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.wl-lists {
+  min-height: 160px;
+  max-height: min(52vh, 460px);
+  overflow: auto;
+  padding-bottom: 6px;
+}
+
+.wl-list {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 12px 0 8px;
+  cursor: pointer;
+}
+
+.wl-list.selected,
+.wl-list:hover {
+  background: var(--hover);
+}
+
+.wl-list.current .wl-list-name {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.wl-list.starred > .icon-btn:first-child {
+  color: var(--warn);
+}
+
+.wl-list-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-list > .icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.wl-list-count {
+  margin-left: auto;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.wl-list-acts {
+  display: flex;
+  flex: none;
+}
+
+/* --- Import */
+.wl-import p {
+  margin: 0 0 6px;
+}
+
+.wl-import fieldset {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.wl-import legend {
+  margin-bottom: 6px;
+  color: var(--text-muted);
+}
+
+.wl-import-to {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wl-import-names {
+  max-height: 96px;
+  margin-bottom: 8px;
+  overflow: auto;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text-strong);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+@media (hover: none) {
+  .wl-list {
+    min-height: 44px;
+  }
+
+  .wl-flag {
+    pointer-events: none;
+  }
+
+  .wl-row:not([data-flag]) .wl-flag {
+    display: none;
+  }
+}

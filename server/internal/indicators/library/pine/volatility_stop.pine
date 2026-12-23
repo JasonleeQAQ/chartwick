@@ -1,0 +1,30 @@
+//@id volatility_stop
+//@name.en Volatility Stop
+//@name.zh 波动止损
+//@short VStop
+//@category trend
+//@aliases VStop volatility stop ATR trailing Wilder 波动 止损 跟踪
+//@desc.en A trailing stop that follows the best price of the trend at a distance of a few average true ranges.
+//@desc.zh 跟随本轮趋势最优价、相距若干倍 ATR 的跟踪止损。
+//@formula up: stop = max(stop[1], highest x of the trend - 2*ATR(20)); down mirrored; x beyond the stop starts the other trend
+//@source J. W. Wilder, New Concepts in Technical Trading Systems (1978), "The Volatility System"
+//@version=6
+indicator("Volatility Stop", "VStop", overlay = true)
+len = input.int(20, "Length", minval = 1, maxval = 1000, step = 1)
+src = input.source(close, "Source")
+mult = input.float(2.0, "Multiplier", minval = 0.25, maxval = 50, step = 0.25)
+band = nz(ta.atr(len) * mult, ta.tr(true))
+var bool up = true
+var float best = na
+var float stop = na
+if na(best)
+    best := src
+    stop := src - band
+else
+    best := up ? math.max(best, src) : math.min(best, src)
+    stop := up ? math.max(stop, best - band) : math.min(stop, best + band)
+    if up ? src < stop : src > stop
+        up := not up
+        best := src
+        stop := up ? src - band : src + band
+plot(stop, "Volatility stop", style = plot.style_cross, color = up ? #26a69a : #ef5350)

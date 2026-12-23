@@ -1,0 +1,202 @@
+// Command chartwick runs the single-binary Chartwick server.
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"runtime/debug"
+	"strings"
+	"syscall"
+	"time"
+	_ "time/tzdata" // exchange time zones on minimal Linux containers
+
+	"chartwick"
+	"chartwick/internal/alerts"
+	"chartwick/internal/app"
+	"chartwick/internal/auth"
+	"chartwick/internal/derivs"
+	"chartwick/internal/provider"
+	"chartwick/internal/state"
+)
+
+var version = "0.1.0"
+
+func main() {
+	showVersion := flag.Bool("version", false, "print version and exit")
+	healthcheck := flag.Bool("healthcheck", false, "probe local /api/health and exit 0 if healthy")
+	resetAuth := flag.Bool("reset-auth", false, "remove password, sessions, and known-device secrets, write a new setup code, and exit")
+	devMode := flag.Bool("dev", envBool("CHARTWICK_DEV", false), "development mode (disables Secure cookie default for local HTTP)")
+	listen := flag.String("listen", envOr("CHARTWICK_LISTEN", "127.0.0.1:8787"), "address to listen on")
+	dataDir := flag.String("data", envOr("CHARTWICK_DATA", "./data"), "runtime data directory")
+	seedDir := flag.String("seed", envOr("CHARTWICK_SEED", "./seed"), "seed data directory for first-run watchlist and alerts")
+	secureCookies := flag.Bool("secure-cookies", true, "set Secure flag and __Host- prefix on cookies (default on unless -dev)")
+	fetchLogos := flag.Bool("logos", envBool("CHARTWICK_LOGOS", true), "fetch the logos of shares and funds (DuckDuckGo's icon service, Wikimedia Commons)")
+	trustedProxy := flag.String("trusted-proxy", envOr("CHARTWICK_TRUSTED_PROXY", ""), "comma-separated trusted proxy IPs or CIDRs for X-Forwarded-For")
+	trustXRealIP := flag.Bool("trust-x-real-ip", envBool("CHARTWICK_TRUST_X_REAL_IP", false), "honor X-Real-IP fallback from trusted proxies")
+	publicOrigin := flag.String("public-origin", envOr("CHARTWICK_PUBLIC_ORIGIN", ""), "comma-separated allowed origins (e.g. https://chart.example.com)")
+	checkMigration := flag.String("check-migration", "", "try the migration of state and alerts on a copy of this data directory, print counts, and exit (changes nothing)")
+	flag.Parse()
+
+	if *showVersion {
+		fmt.Printf("chartwick %s\n", version)
+		return
+	}
+
+	if *healthcheck {
+		if err := runHealthcheck(*listen); err != nil {
+			fmt.Fprintf(os.Stderr, "healthcheck failed: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+
+	if *resetAuth {
+		code, codePath, err := auth.Reset(*dataDir)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "reset-auth failed: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("Auth reset complete.\nSetup code: %s\nSaved to:   %s (mode 0600)\n", code, codePath)
+		return
+	}
+
+	if *checkMigration != "" {
+		mapper, failed := app.LoadMapper(*seedDir), false
+		for _, check := range []func(io.Writer, string, *provider.Mapper) (bool, error){state.CheckMigration, alerts.CheckMigration} {
+			ok, err := check(os.Stdout, *checkMigration, mapper)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "check-migration failed: %v\n", err)
+			}
+			failed = failed || !ok
+		}
+		if failed {
+			os.Exit(1)
+		}
+		fmt.Println("check-migration: OK")
+		return
+	}
+
+	// Determine effective -secure-cookies:
+	// explicit CLI flag > CHARTWICK_SECURE_COOKIES env > (!*devMode).
+	secureFlagSet := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "secure-cookies" {
+			secureFlagSet = true
+		}
+	})
+	effectiveSecure := *secureCookies
+	if !secureFlagSet {
+		if _, hasEnv := os.LookupEnv("CHARTWICK_SECURE_COOKIES"); hasEnv {
+			effectiveSecure = envBool("CHARTWICK_SECURE_COOKIES", !*devMode)
+		} else {
+			effectiveSecure = !*devMode
+		}
+	}
+
+	// Sensible GC defaults for a small server (leaving headroom for OS cache & proxy),
+	// while still honoring explicit GOMEMLIMIT / GOGC environment overrides.
+	if os.Getenv("GOMEMLIMIT") == "" {
+		debug.SetMemoryLimit(512 << 20) // 512 MiB
+	}
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(50)
+	}
+
+	log.SetOutput(os.Stdout)
+	log.SetFlags(log.Ldate | log.Ltime | log.LUTC)
+
+	var proxies []string
+	if strings.TrimSpace(*trustedProxy) != "" {
+		proxies = []string{*trustedProxy}
+	}
+	var origins []string
+	if strings.TrimSpace(*publicOrigin) != "" {
+		origins = []string{*publicOrigin}
+	}
+
+	a, err := app.New(app.Options{
+		DataDir:  *dataDir,
+		SeedDir:  *seedDir,
+		Provider: func(cacheDir string) provider.Provider { return provider.NewUpstream(cacheDir) },
+		Auth: auth.Config{
+			SecureCookies:  effectiveSecure,
+			TrustedProxies: proxies,
+			TrustXRealIP:   *trustXRealIP,
+			PublicOrigins:  origins,
+		},
+		WebFS:   chartwick.WebFS(),
+		Derivs:  derivs.New(),
+		NoLogos: !*fetchLogos,
+	})
+	if err != nil {
+		log.Fatalf("fatal %v", err)
+	}
+	httpSrv := app.HTTPServer(a.Handler)
+	httpSrv.Addr = *listen
+
+	go func() {
+		log.Printf("listening addr=http://%s version=%s data=%s dev=%v secure-cookies=%v trusted-proxy=%q public-origin=%q",
+			*listen, version, *dataDir, *devMode, effectiveSecure, *trustedProxy, *publicOrigin)
+		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("fatal listen err=%v", err)
+		}
+	}()
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	sig := <-sigCh
+	log.Printf("shutdown start signal=%s", sig)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = httpSrv.Shutdown(ctx)
+	a.Close()
+	log.Printf("shutdown complete")
+}
+
+func runHealthcheck(listenAddr string) error {
+	host, port, err := net.SplitHostPort(listenAddr)
+	if err != nil {
+		return fmt.Errorf("invalid listen addr %q: %w", listenAddr, err)
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	u := "http://" + net.JoinHostPort(host, port) + "/api/health"
+	client := &http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Get(u)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"ok":true`) {
+		return fmt.Errorf("status=%d body=%q", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	return nil
+}
+
+func envOr(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
+func envBool(key string, def bool) bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv(key)))
+	switch v {
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	}
+	return def
+}

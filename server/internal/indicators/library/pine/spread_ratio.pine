@@ -1,0 +1,28 @@
+//@id spread_ratio
+//@name.en Symbol Spread and Ratio
+//@name.zh 品种价差与比值
+//@short Spread
+//@category other
+//@aliases spread ratio pair relative strength other symbol 价差 比值 配对 相对强弱
+//@desc.en This symbol divided by another one, or the gap between them, with an average and its deviation bands.
+//@desc.zh 本品种与另一品种的比值或价差，配均线和标准差带。
+//@formula ratio = x/y or spread = x - k*y; bands = SMA(20) ± 2*stdev(20)
+//@source E. Gatev, W. Goetzmann and K. G. Rouwenhorst, "Pairs Trading" (2006)
+//@needs security_symbol
+//@version=6
+indicator("Symbol Spread and Ratio", "Spread", format = format.price, precision = 4)
+symbol = input.symbol("AMEX:SPY", "Other symbol")
+kind = input.string("Ratio", "Show", options = ["Ratio", "Spread"])
+k = input.float(1.0, "Weight of the other symbol", minval = 0, maxval = 1000000, step = 0.1)
+len = input.int(20, "Average length", minval = 1, maxval = 1000, step = 1)
+mult = input.float(2.0, "StdDev", minval = 0, maxval = 50, step = 0.1)
+src = input.source(close, "Source")
+other = request.security(symbol, timeframe.period, src)
+value = kind == "Ratio" ? src / (k * other) : src - k * other
+avg = ta.sma(value, len)
+dev = mult * ta.stdev(value, len)
+plot(value, "Value", color = #2962ff, linewidth = 2)
+plot(avg, "Average", color = #ff6d00)
+p1 = plot(avg + dev, "Upper", color = #787b86)
+p2 = plot(avg - dev, "Lower", color = #787b86)
+fill(p1, p2, color = color.new(#787b86, 92), title = "Band fill")

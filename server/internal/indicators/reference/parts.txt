@@ -1,0 +1,63 @@
+bgcolor|background color|背景颜色
+border_color|color of the border|边框颜色
+border_style|style of the border|边框线型
+border_width|width of the border|边框宽度
+bottom|bottom price|底部价格
+bottom_right_point|bottom right corner, as a point|右下角（点）
+color|color|颜色
+extend|extension to the left and right|左右延伸方式
+first_point|first end, as a point|第一个端点（点）
+frame_color|color of the outer frame|外框颜色
+frame_width|width of the outer frame|外框宽度
+height|height|高度
+left|left side|左边
+lefttop|left top corner|左上角
+point|place, as a point|位置（点）
+position|place in the pane|在窗格中的位置
+right|right side|右边
+rightbottom|right bottom corner|右下角
+second_point|second end, as a point|第二个端点（点）
+size|size|大小
+style|style|样式
+text|text|文字
+text_color|text color|文字颜色
+text_font_family|font|字体
+text_formatting|bold and italic|粗体和斜体
+text_halign|horizontal alignment of the text|文字的水平对齐
+text_size|text size|文字大小
+text_valign|vertical alignment of the text|文字的垂直对齐
+text_wrap|wrapping of the text|文字换行
+textalign|alignment of the text|文字对齐
+textcolor|text color|文字颜色
+tooltip|text shown when the pointer is over it|鼠标悬停时显示的文字
+top|top price|顶部价格
+top_left_point|top left corner, as a point|左上角（点）
+width|width|宽度
+x|bar|所在 K 线
+x1|bar of the first end|第一个端点的 K 线
+x2|bar of the second end|第二个端点的 K 线
+xloc|bars, and whether they are counted or timed|横坐标及其单位（序号或时间）
+xy|bar and price|K 线和价格
+xy1|first end|第一个端点
+xy2|second end|第二个端点
+y|price|价格
+y1|price of the first end|第一个端点的价格
+y2|price of the second end|第二个端点的价格
+yloc|vertical placement|纵向位置方式
+commission|costs paid|手续费
+entry_bar_index|bar of the entry|开仓的 K 线
+entry_comment|comment of the entry|开仓的备注
+entry_id|id of the entry|开仓的编号
+entry_price|price of the entry|开仓价
+entry_time|time of the entry|开仓时间
+exit_bar_index|bar of the exit|平仓的 K 线
+exit_comment|comment of the exit|平仓的备注
+exit_id|id of the exit|平仓的编号
+exit_price|price of the exit|平仓价
+exit_time|time of the exit|平仓时间
+max_drawdown|largest loss while it was open|持仓期间的最大浮亏
+max_drawdown_percent|largest loss while it was open, in percent|持仓期间的最大浮亏百分比
+max_runup|largest gain while it was open|持仓期间的最大浮盈
+max_runup_percent|largest gain while it was open, in percent|持仓期间的最大浮盈百分比
+profit|profit|盈亏
+profit_percent|profit in percent|盈亏百分比

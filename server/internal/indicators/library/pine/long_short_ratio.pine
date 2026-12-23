@@ -1,0 +1,26 @@
+//@id long_short_ratio
+//@name.en Long/Short Ratio
+//@name.zh 多空比
+//@short L/S
+//@category other
+//@aliases long short ratio accounts positions top traders 多空比 大户 账户 持仓
+//@desc.en How many accounts, or how much of the positions, are long for each one that is short.
+//@desc.zh 做多与做空的账户数或持仓量之比。
+//@formula ratio = long share/short share; long % = 100*ratio/(1 + ratio)
+//@source Long/short ratio endpoints published by the exchanges
+//@needs derivs
+//@version=6
+indicator("Long/Short Ratio", "L/S", format = format.price, precision = 3)
+who = input.string("All accounts", "Measure", options = ["All accounts", "Top trader accounts", "Top trader positions", "Taker volume"])
+as_ = input.string("Ratio", "Show as", options = ["Ratio", "Long %", "Short %"])
+code = switch who
+    "Top trader accounts" => "_LSR_TOP_ACCOUNTS"
+    "Top trader positions" => "_LSR_TOP_POSITIONS"
+    "Taker volume" => "_LSR_TAKER"
+    => "_LSR_ACCOUNTS"
+ratio = request.security(syminfo.tickerid + code, timeframe.period, close, ignore_invalid_symbol = true)
+longPct = 100 * ratio / (1 + ratio)
+base = as_ == "Ratio" ? 1 : 50
+p = plot(as_ == "Ratio" ? ratio : as_ == "Long %" ? longPct : 100 - longPct, "Value", color = #2962ff, linewidth = 2)
+z = plot(base, "Balance", color = #787b86)
+fill(p, z, color = (as_ == "Short %" ? 1 - ratio : ratio - 1) >= 0 ? color.new(#26a69a, 85) : color.new(#ef5350, 85), title = "Fill")

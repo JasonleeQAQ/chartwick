@@ -1,0 +1,22 @@
+//@id pmo
+//@name.en Price Momentum Oscillator
+//@name.zh 价格动量振荡指标
+//@short PMO
+//@category momentum
+//@aliases PMO DecisionPoint price momentum oscillator Swenlin 价格动量 振荡
+//@desc.en The one-bar rate of change, smoothed twice with DecisionPoint's own average, and a signal line.
+//@desc.zh 单根变动率经 DecisionPoint 专用均线两次平滑，配信号线。
+//@formula S(x, N) = S[1] + (2/N)*(x - S[1]); PMO = S(10*S(ROC(1), 35), 20); signal = EMA(PMO, 10)
+//@source C. Swenlin; StockCharts ChartSchool, "DecisionPoint Price Momentum Oscillator (PMO)"
+//@version=6
+indicator("Price Momentum Oscillator", "PMO", format = format.price, precision = 3)
+src = input.source(close, "Source")
+len1 = input.int(35, "First smoothing length", minval = 3, maxval = 1000, step = 1)
+len2 = input.int(20, "Second smoothing length", minval = 3, maxval = 1000, step = 1)
+sigLen = input.int(10, "Signal length", minval = 1, maxval = 500, step = 1)
+// The factor 2/N of the custom average is that of an EMA of N-1 bars.
+first = 10 * ta.ema(ta.roc(src, 1), len1 - 1)
+pmo = ta.ema(first, len2 - 1)
+hline(0, "Zero line", color = #787b86, linestyle = hline.style_dashed)
+plot(pmo, "PMO", color = #2962ff, linewidth = 2)
+plot(ta.ema(pmo, sigLen), "Signal line", color = #ff6d00)

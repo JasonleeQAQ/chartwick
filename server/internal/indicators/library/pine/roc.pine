@@ -1,0 +1,16 @@
+//@id roc
+//@name.en Rate of Change
+//@name.zh 变动率
+//@short ROC
+//@category momentum
+//@aliases ROC rate of change percent 变动率 动量
+//@desc.en The percentage by which price differs from N bars ago.
+//@desc.zh 价格相对 N 根之前的百分比变化。
+//@formula ROC = 100*(x - x[9])/x[9]
+//@source J. J. Murphy, Technical Analysis of the Financial Markets, ch. 10
+//@version=6
+indicator("Rate of Change", "ROC", format = format.price, precision = 2)
+len = input.int(9, "Length", minval = 1, maxval = 2000, step = 1)
+src = input.source(close, "Source")
+hline(0, "Zero line", color = #787b86, linestyle = hline.style_dashed)
+plot(ta.roc(src, len), "ROC", color = #2962ff, linewidth = 2)

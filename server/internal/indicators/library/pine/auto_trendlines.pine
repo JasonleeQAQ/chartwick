@@ -1,0 +1,75 @@
+//@id auto_trendlines
+//@name.en Auto Trendlines
+//@name.zh 自动趋势线
+//@short Trendlines
+//@category trend
+//@aliases automatic trend lines support resistance breakout 自动趋势线 支撑线 阻力线 突破
+//@desc.en Draws rising support and falling resistance through swing points of two sizes and ends a line after three closes beyond it.
+//@desc.zh 用大小两级拐点自动画上升支撑线与下降阻力线，连续三根收盘越线即视为突破。
+//@formula line through two swings in a row, lows rising (highs falling) by more than 5 ATR(14) for 25-bar swings, 2 ATR for 5-bar swings
+//@source J. J. Murphy, Technical Analysis of the Financial Markets, ch. 4 (drawing and breaking trendlines)
+//@version=6
+indicator("Auto Trendlines", "Trendlines", overlay = true, max_lines_count = 300)
+showMajor = input.bool(true, "Show major lines", group = "Major")
+majorLen = input.int(25, "Major swing bars", minval = 2, maxval = 200, step = 1, group = "Major")
+majorMove = input.float(5.0, "Major minimum move (ATRs)", minval = 0, maxval = 50, step = 0.5, group = "Major")
+showMinor = input.bool(true, "Show minor lines", group = "Minor")
+minorLen = input.int(5, "Minor swing bars", minval = 1, maxval = 100, step = 1, group = "Minor")
+minorMove = input.float(2.0, "Minor minimum move (ATRs)", minval = 0, maxval = 50, step = 0.5, group = "Minor")
+closes = input.int(3, "Closes beyond that break a line", minval = 1, maxval = 20, step = 1)
+unit = ta.atr(14)
+// d is 1 for support through lows, -1 for resistance through highs.
+trend(bool on, float swing, int n, float move, int d, color c, int w) =>
+    var int lastX = na
+    var float lastY = na
+    var int x0 = na
+    var float y0 = na
+    var float slope = na
+    var int beyond = 0
+    var line ln = na
+    bool broken = false
+    if not na(slope)
+        y = y0 + slope * (bar_index - x0)
+        line.set_xy2(ln, bar_index, y)
+        beyond := (close - y) * d < 0 ? beyond + 1 : 0
+        if beyond >= closes
+            line.set_style(ln, line.style_dashed)
+            slope := na
+            broken := true
+    if on and not na(swing)
+        x = bar_index - n
+        if not na(lastY) and (swing - lastY) * d > move * unit
+            x0 := lastX
+            y0 := lastY
+            slope := (swing - lastY) / (x - lastX)
+            beyond := 0
+            for k = 0 to n - 1
+                if (close[k] - (y0 + slope * (bar_index - k - x0))) * d >= 0
+                    break
+                beyond += 1
+            ln := line.new(x0, y0, bar_index, y0 + slope * (bar_index - x0), color = c, width = w)
+            if beyond >= closes
+                line.set_style(ln, line.style_dashed)
+                slope := na
+                broken := true
+        lastX := x
+        lastY := swing
+    [na(slope) ? na : y0 + slope * (bar_index - x0), broken ? 1 : 0]
+majorLow = ta.pivotlow(low, majorLen, majorLen)
+majorHigh = ta.pivothigh(high, majorLen, majorLen)
+minorLow = ta.pivotlow(low, minorLen, minorLen)
+minorHigh = ta.pivothigh(high, minorLen, minorLen)
+[ms, msBroken] = trend(showMajor, majorLow, majorLen, majorMove, 1, #26a69a, 2)
+[mr, mrBroken] = trend(showMajor, majorHigh, majorLen, majorMove, -1, #ef5350, 2)
+[ns, nsBroken] = trend(showMinor, minorLow, minorLen, minorMove, 1, #26a69a, 1)
+[nr, nrBroken] = trend(showMinor, minorHigh, minorLen, minorMove, -1, #ef5350, 1)
+plot(ms, "Major support", color = #26a69a, display = display.data_window)
+plot(mr, "Major resistance", color = #ef5350, display = display.data_window)
+plot(ns, "Minor support", color = #26a69a, display = display.data_window)
+plot(nr, "Minor resistance", color = #ef5350, display = display.data_window)
+down = msBroken + nsBroken > 0
+up = mrBroken + nrBroken > 0
+plotshape(up, "Break up", style = shape.triangleup, location = location.belowbar, color = #26a69a, size = size.tiny)
+plotshape(down, "Break down", style = shape.triangledown, location = location.abovebar, color = #ef5350, size = size.tiny)
+alertcondition(up, "Resistance broken", "Price closed above a falling trendline")
+alertcondition(down, "Support broken", "Price closed below a rising trendline")

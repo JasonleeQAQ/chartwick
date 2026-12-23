@@ -1,0 +1,421 @@
+.chart-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  overflow: hidden;
+  outline: none;
+  container-type: inline-size;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.chart-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.chart-root.has-cursor .chart-canvas,
+.chart-root.has-cursor .chart-canvas * {
+  cursor: var(--cursor) !important;
+}
+
+.legend-layer {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-legend);
+  pointer-events: none;
+}
+
+.legend {
+  position: absolute;
+  overflow: hidden;
+}
+
+.legend-rows {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 5px 8px;
+  max-width: 100%;
+}
+
+.legend-row {
+  display: flex;
+  align-items: center;
+  min-height: 22px;
+  max-width: 100%;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--bg) var(--legend-alpha, 60%), transparent);
+  font-size: 12px;
+  pointer-events: auto;
+}
+
+.legend-row.selected {
+  outline: 1px solid var(--accent);
+}
+
+.legend-title {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.legend-title:hover {
+  color: var(--text-strong);
+}
+
+.legend-mark {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin: 0 6px 0 2px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.legend-logo {
+  margin-right: 6px;
+  cursor: pointer;
+}
+
+.legend-symbol-name {
+  margin-right: 6px;
+  color: var(--text-strong);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.legend-meta {
+  color: var(--text-muted);
+}
+
+.legend-row > .legend-meta {
+  margin-left: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.legend-values {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 8px;
+  min-width: 0;
+  margin-left: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.legend-value {
+  white-space: nowrap;
+}
+
+.legend-value i {
+  margin-right: 2px;
+  color: var(--text-muted);
+  font-style: normal;
+}
+
+.legend-value b {
+  font-weight: 400;
+}
+
+.legend-row.off .legend-title,
+.legend-row.off .legend-meta {
+  opacity: 0.5;
+}
+
+.legend-row.off .legend-values,
+.legend-row.no-values .legend-values {
+  display: none;
+}
+
+.legend-status {
+  margin-left: 6px;
+  color: var(--text-muted);
+}
+
+.legend-status.error {
+  color: var(--down);
+}
+
+.legend-late {
+  flex: none;
+  margin: 0 4px;
+  padding: 0 5px;
+  border-radius: 3px;
+  color: color-mix(in srgb, #fb8c00 70%, var(--text));
+  background: color-mix(in srgb, #fb8c00 16%, transparent);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.legend-late[hidden] {
+  display: none;
+}
+
+.legend-actions {
+  display: none;
+  flex: none;
+  margin-left: 4px;
+}
+
+.legend-row:hover .legend-actions,
+.legend-row:focus-within .legend-actions,
+.legend-row.selected .legend-actions,
+.legend-row.off .legend-actions {
+  display: flex;
+}
+
+.legend-summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 26px;
+  padding: 0 6px 0 2px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--bg) var(--legend-alpha, 60%), transparent);
+  color: var(--text-muted);
+  font-size: 12px;
+  pointer-events: auto;
+}
+
+.legend-summary span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pane-tools {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: flex;
+  border-radius: var(--radius);
+  background: var(--raised);
+  opacity: 0;
+  transition: opacity 0.1s;
+}
+
+.legend.hover .pane-tools,
+.pane-tools:hover,
+.pane-tools:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.legend.collapsed .legend-values,
+.one-line .legend-values {
+  flex-wrap: nowrap;
+}
+
+/* Names on a left scale stand in the pane, where the legend begins. */
+.beside-names .legend-rows {
+  padding-left: 72px;
+}
+
+/* What does not fit is cut off at the edge of the pane. */
+.one-line .legend-row {
+  max-width: none;
+}
+
+/* Narrow cells: prices take their own line, then lose the volume; a long name gives way to its values. */
+@container (max-width: 560px) {
+  .legend-row:not(.legend-main) .legend-title {
+    flex: 0 100 auto;
+    min-width: 72px;
+  }
+
+  .legend-layer:not(.one-line) .legend-main {
+    flex-wrap: wrap;
+  }
+
+  .legend-main .legend-values {
+    margin-left: 0;
+    column-gap: 6px;
+    font-size: 11px;
+  }
+}
+
+@container (max-width: 300px) {
+  .legend-main .legend-meta,
+  .legend-main .legend-value:nth-child(-n + 3) {
+    display: none;
+  }
+}
+
+@media (hover: none) {
+  .legend-row {
+    min-height: 26px;
+  }
+
+  .legend-actions {
+    display: flex;
+  }
+
+  /* One button until the row is tapped: the values need the room. */
+  .legend-row:not(.selected, .off) .legend-actions > :not([data-action='more']) {
+    display: none;
+  }
+
+  .legend-main {
+    min-height: 24px;
+  }
+}
+
+.info-list {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 20px;
+  margin: 0;
+}
+
+.info-list dt {
+  color: var(--text-muted);
+}
+
+.info-list dd {
+  margin: 0;
+  color: var(--text);
+  user-select: text;
+}
+
+/* The licence asks for the logo to be seen, not for it to cover the bars of a small chart. */
+@container (max-width: 520px) {
+  .chart-canvas #tv-attr-logo {
+    transform: scale(0.62);
+    transform-origin: left bottom;
+    opacity: 0.75;
+  }
+}
+
+.plus-btn,
+.plus-mark {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: var(--z-legend);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  background: var(--raised);
+  color: var(--text);
+}
+
+.plus-btn[hidden],
+.plus-mark[hidden] {
+  display: none;
+}
+
+.plus-btn:hover {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.plus-btn .icon,
+.plus-mark .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.plus-mark {
+  pointer-events: none;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.print-sheet {
+  display: none;
+}
+
+@media print {
+  body > *:not(.print-sheet) {
+    display: none !important;
+  }
+
+  .print-sheet {
+    display: block;
+    width: 100%;
+  }
+
+  @page {
+    size: landscape;
+    margin: 10mm;
+  }
+}
+
+.currency-label {
+  position: absolute;
+  top: 0;
+  z-index: var(--z-legend);
+  padding: 2px 0;
+  border: none;
+  background: var(--bg);
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.currency-label:hover,
+.currency-label:focus-visible {
+  color: var(--text);
+}
+
+.currency-label:disabled {
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.currency-label[hidden] {
+  display: none;
+}
+
+.currency-label[data-show='hover'] {
+  opacity: 0;
+}
+
+.chart-root:hover .currency-label[data-show='hover'] {
+  opacity: 1;
+}
+
+.market-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: 0 4px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.market-dot[hidden] {
+  display: none;
+}
+
+.market-dot[data-phase='regular'] {
+  background: var(--up);
+}
+
+.market-dot[data-phase='pre'] {
+  background: #fb8c00;
+}
+
+.market-dot[data-phase='post'] {
+  background: #2962ff;
+}

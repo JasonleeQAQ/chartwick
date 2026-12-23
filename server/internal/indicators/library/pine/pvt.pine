@@ -1,0 +1,13 @@
+//@id pvt
+//@name.en Price Volume Trend
+//@name.zh 价量趋势
+//@short PVT
+//@category volume
+//@aliases PVT price volume trend 价量趋势
+//@desc.en Like OBV, but each bar adds volume in proportion to its percentage change.
+//@desc.zh 类似 OBV，但按涨跌幅比例累计成交量。
+//@formula PVT = PVT[1] + volume*(close - close[1])/close[1]
+//@source S. B. Achelis, Technical Analysis from A to Z, "Price and Volume Trend"
+//@version=6
+indicator("Price Volume Trend", "PVT", format = format.volume)
+plot(ta.cum(nz(volume * (close - close[1]) / close[1])), "PVT", color = #2962ff, linewidth = 2)

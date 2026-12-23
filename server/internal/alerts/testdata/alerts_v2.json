@@ -1,0 +1,98 @@
+{
+ "version": 2,
+ "alerts": [
+  {
+   "id": "seed-1",
+   "name": "",
+   "symbol": "TVC:SPX",
+   "conditions": [
+    {
+     "left": {
+      "type": "price"
+     },
+     "op": "crossing",
+     "right": {
+      "type": "value",
+      "value": 7100.5
+     }
+    }
+   ],
+   "trigger": "once",
+   "message": "from an older version",
+   "notify": {
+    "popup": true
+   },
+   "enabled": true,
+   "createdAt": 1797957199,
+   "updatedAt": 1797957199,
+   "armedAt": 1797957199,
+   "kind": "price",
+   "condition": "crossing",
+   "level": 7100.5,
+   "frequency": "once",
+   "note": "from an older version"
+  },
+  {
+   "id": "seed-2",
+   "name": "",
+   "symbol": "TVC:SPX",
+   "conditions": [
+    {
+     "left": {
+      "type": "price"
+     },
+     "op": "crossing",
+     "right": {
+      "type": "value",
+      "value": 7080.25
+     }
+    }
+   ],
+   "trigger": "once",
+   "message": "from an older version",
+   "notify": {
+    "popup": true
+   },
+   "enabled": true,
+   "createdAt": 1797957199,
+   "updatedAt": 1797957199,
+   "armedAt": 1797957199,
+   "kind": "price",
+   "condition": "crossing",
+   "level": 7080.25,
+   "frequency": "once",
+   "note": "from an older version"
+  },
+  {
+   "id": "seed-3",
+   "name": "",
+   "symbol": "TVC:SPX",
+   "conditions": [
+    {
+     "left": {
+      "type": "price"
+     },
+     "op": "crossing",
+     "right": {
+      "type": "value",
+      "value": 7150.75
+     }
+    }
+   ],
+   "trigger": "once",
+   "message": "from an older version",
+   "notify": {
+    "popup": true
+   },
+   "enabled": true,
+   "createdAt": 1797957199,
+   "updatedAt": 1797957199,
+   "armedAt": 1797957199,
+   "kind": "price",
+   "condition": "crossing",
+   "level": 7150.75,
+   "frequency": "once",
+   "note": "from an older version"
+  }
+ ]
+}

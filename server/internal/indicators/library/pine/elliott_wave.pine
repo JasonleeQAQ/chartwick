@@ -1,0 +1,290 @@
+//@id elliott_wave
+//@name.en Auto Elliott Wave
+//@name.zh 自动艾略特波浪
+//@short Elliott Wave
+//@category patterns
+//@aliases elliott wave impulse zigzag correction count abc 12345 艾略特波浪 波浪理论 推动浪 调整浪 之字形 自动数浪
+//@desc.en Finds five-wave impulses and three-wave zigzags with their sub-waves, and projects the wave in progress by Fibonacci ratios.
+//@desc.zh 识别带子浪的五浪推动与三浪之字形，并按斐波那契比例投影进行中的一浪。
+//@formula impulse 5-3-5-3-5: wave 2 stays inside wave 1, wave 3 is not the shortest, wave 4 stays off wave 1; zigzag 5-3-5: C ends beyond A; of several counts the one nearest the Fibonacci ratios
+//@source A. J. Frost and R. Prechter, Elliott Wave Principle (1978)
+//@version=6
+indicator("Auto Elliott Wave", "Elliott Wave", overlay = true, max_lines_count = 500, max_labels_count = 500)
+legs = input.int(2, "Pivot length", minval = 1, maxval = 50, step = 1, tooltip = "The sub-waves run from swing to swing; a swing is the highest or lowest bar among this many on each side. Longer ones find larger waves.")
+range_ = input.int(600, "Bars searched", minval = 50, maxval = 5000, step = 50)
+strict = input.bool(true, "Every wave shows its sub-waves", tooltip = "On: waves 1, 3, 5, A and C have at least five sub-waves, waves 2, 4 and B at least three. Off: three and one are enough, which gives more counts, and less certain ones.")
+impulses = input.bool(true, "Show impulses")
+zigzags = input.bool(true, "Show zigzags")
+progress = input.bool(true, "Show the wave in progress")
+shown = input.int(5, "Patterns shown", minval = 1, maxval = 40, step = 1)
+impulseColor = input.color(#2962ff, "Impulse")
+zigzagColor = input.color(#ff9800, "Zigzag")
+nextColor = input.color(#787b86, "In progress")
+five = strict ? 5 : 3
+three = strict ? 3 : 1
+
+// Swings: highs and lows in turn. One the same way as the last takes its place when it goes further.
+var array<int> swX = array.new<int>()
+var array<float> swY = array.new<float>()
+var array<int> swD = array.new<int>()
+addSwing(float y, int d) => // the bar of the swing that lost its place, 0 for none, -1 when nothing changed
+    n = array.size(swX)
+    int lost = 0
+    if n > 0 and array.get(swD, math.max(n - 1, 0)) == d
+        if (y - array.last(swY)) * d > 0
+            lost := array.last(swX)
+            array.set(swX, n - 1, bar_index - legs)
+            array.set(swY, n - 1, y)
+        else
+            lost := -1
+    else
+        array.push(swX, bar_index - legs)
+        array.push(swY, y)
+        array.push(swD, d)
+        if n >= 100
+            array.shift(swX)
+            array.shift(swY)
+            array.shift(swD)
+    lost
+swingHigh = ta.pivothigh(high, legs, legs)
+swingLow = ta.pivotlow(low, legs, legs)
+bool turned = false
+int moved = 0
+if not na(swingHigh)
+    lost = addSwing(swingHigh, 1)
+    turned := lost >= 0
+    moved := math.max(lost, 0)
+if not na(swingLow)
+    lost = addSwing(swingLow, -1)
+    turned := turned or lost >= 0
+    moved := math.max(lost, moved)
+
+// Where a wave that ends at swing j may have begun: s is its way, and nothing within goes beyond its ends.
+starts(int j, int s, int least, int most) =>
+    out = array.new<int>()
+    end = s * array.get(swY, j)
+    deepest = 1e300
+    i = j - 1
+    while i >= 0 and j - i <= most
+        y = s * array.get(swY, i)
+        if (j - i) % 2 == 1
+            if y < deepest
+                deepest := y
+                if j - i >= least and array.get(swX, i) >= bar_index - range_
+                    array.push(out, i)
+        else if y > end
+            break
+        i -= 1
+    out
+var backs = array.from(0.382, 0.5, 0.618, 0.786) // usual lengths of waves 2 and B, in wave 1 or A
+var shallow = array.from(0.236, 0.382, 0.5, 0.618) // of wave 4, in wave 3
+var thirds = array.from(1.0, 1.618, 2.618, 4.236) // of wave 3, in wave 1
+var lasts = array.from(0.618, 1.0, 1.618, 2.618) // of waves 5 and C, in wave 1 or A
+off(float ratio, array<float> usual) => // squares: with plain distances two counts often come out the same
+    best = 1e300
+    for u in usual
+        best := math.min(best, math.pow(math.log(ratio / u), 2))
+    best
+// Waves 1 to 4 that end at swing e4; top is the end of wave 5, na while there is none.
+fourWaves(int e4, int s, float top) =>
+    best = 1e300
+    int b0 = na
+    int b1 = na
+    int b2 = na
+    int b3 = na
+    y4 = s * array.get(swY, e4)
+    for e3 in starts(e4, -s, three, 13)
+        y3 = s * array.get(swY, e3)
+        if na(top) or y3 < top
+            for e2 in starts(e3, s, five, 21)
+                y2 = s * array.get(swY, e2)
+                for e1 in starts(e2, -s, three, 13)
+                    y1 = s * array.get(swY, e1)
+                    if y1 < y4 and y1 < y3
+                        for e0 in starts(e1, s, five, 21)
+                            y0 = s * array.get(swY, e0)
+                            w1 = y1 - y0, w3 = y3 - y2
+                            if y2 > y0 and (na(top) or w3 >= w1 or w3 >= top - y4)
+                                fit = off((y1 - y2) / w1, backs) + off(w3 / w1, thirds) + off((y3 - y4) / w3, shallow) + (na(top) ? 0 : off((top - y4) / w1, lasts))
+                                if fit < best
+                                    best := fit, b0 := e0, b1 := e1, b2 := e2, b3 := e3
+    [best, b0, b1, b2, b3]
+// Waves A and B that end at swing b; end is the end of wave C, na while there is none.
+twoWaves(int b, int s, float end) =>
+    best = 1e300
+    int b0 = na
+    int b1 = na
+    yb = s * array.get(swY, b)
+    for a in starts(b, -s, three, 13)
+        ya = s * array.get(swY, a)
+        if na(end) or ya < end
+            for o in starts(a, s, five, 21)
+                yo = s * array.get(swY, o)
+                if yb > yo
+                    fit = off((ya - yb) / (ya - yo), backs) + (na(end) ? 0 : off((end - yb) / (ya - yo), lasts))
+                    if fit < best
+                        best := fit, b0 := o, b1 := a
+    [best, b0, b1]
+
+type Count
+    int waves // 5 an impulse, 3 a zigzag; 4 and 2 wait for the next wave
+    int s // 1 up, -1 down
+    array<int> xs
+    array<float> ys
+    array<line> lines
+    array<label> tags
+var array<Count> counts = array.new<Count>()
+var Count now = na
+make(int waves, int s, array<int> at) =>
+    xs = array.new<int>(), ys = array.new<float>()
+    for i in at
+        array.push(xs, array.get(swX, i))
+        array.push(ys, array.get(swY, i))
+    Count.new(waves, s, xs, ys, array.new<line>(), array.new<label>())
+erase(Count c) =>
+    for l in c.lines
+        line.delete(l)
+    for l in c.tags
+        label.delete(l)
+    array.clear(c.lines)
+    array.clear(c.tags)
+size_(Count c, int k) => math.abs(array.get(c.ys, k) - array.get(c.ys, k - 1))
+name(Count c, int k) => c.waves == 3 ? str.substring("ABC", k - 1, k) : c.waves == 2 ? (k == 1 ? "1 A" : "2 B") : str.tostring(k)
+about(Count c, int k) =>
+    by = k == 1 ? 0 : k == 4 ? 3 : 1
+    by == 0 ? "" : name(c, k) + " = " + str.tostring(size_(c, k) / size_(c, by), "0.000") + " × " + name(c, by)
+draw(Count c, color ink) =>
+    for k = 1 to array.size(c.xs) - 1
+        x = array.get(c.xs, k), y = array.get(c.ys, k)
+        array.push(c.lines, line.new(array.get(c.xs, k - 1), array.get(c.ys, k - 1), x, y, color = ink, width = c.waves == 5 ? 2 : 1))
+        above = (k % 2 == 1) == (c.s > 0)
+        array.push(c.tags, label.new(x, y, name(c, k), style = above ? label.style_label_down : label.style_label_up, color = color.new(ink, 100), textcolor = ink, size = size.normal, tooltip = about(c, k)))
+// Two readings of the same waves: the same way, with a wave in common.
+rivals(Count c, Count o) =>
+    same = 0
+    for x in o.xs
+        same += array.includes(c.xs, x) ? 1 : 0
+    c.s == o.s and same >= 2
+
+int impulse = 0
+int zigzag = 0
+if turned
+    if array.size(counts) > 0
+        for i = array.size(counts) - 1 to 0
+            o = array.get(counts, i)
+            if moved > 0 and array.last(o.xs) == moved
+                erase(o)
+                array.remove(counts, i)
+                if o.waves == 5 // found before and only grown: no new event
+                    impulse := 9
+                else
+                    zigzag := 9
+    if not na(now)
+        if moved > 0 and array.last(now.xs) == moved
+            erase(now)
+            now := na
+    e = array.size(swX) - 1
+    s = array.last(swD)
+    y = s * array.last(swY)
+    // A pattern that is complete with the last swing.
+    Count done = na
+    if impulses
+        best = 1e300
+        for e4 in starts(e, s, five, 21)
+            [fit, e0, e1, e2, e3] = fourWaves(e4, s, y)
+            if fit < best
+                best := fit
+                done := make(5, s, array.from(e0, e1, e2, e3, e4, e))
+    if na(done) and zigzags
+        best = 1e300
+        for b in starts(e, s, five, 21)
+            [fit, o, a] = twoWaves(b, s, y)
+            if fit < best
+                best := fit
+                done := make(3, s, array.from(o, a, b, e))
+    impulseGrew = impulse == 9
+    zigzagGrew = zigzag == 9
+    impulse := 0
+    zigzag := 0
+    if not na(done)
+        bool part = false // of an impulse that is there
+        if array.size(counts) > 0
+            for i = array.size(counts) - 1 to 0
+                o = array.get(counts, i)
+                if rivals(done, o)
+                    if o.waves > done.waves
+                        part := true
+                    else
+                        impulseGrew := impulseGrew or o.waves == 5
+                        zigzagGrew := zigzagGrew or o.waves == 3
+                        erase(o)
+                        array.remove(counts, i)
+        if not part
+            array.push(counts, done)
+            draw(done, done.waves == 5 ? impulseColor : zigzagColor)
+            if done.waves == 5 and not impulseGrew
+                impulse := s
+            if done.waves == 3 and not zigzagGrew
+                zigzag := s
+            if not na(now)
+                if rivals(done, now)
+                    erase(now)
+                    now := na
+            if array.size(counts) > shown
+                erase(array.shift(counts))
+    // One that waits for its next wave.
+    if progress
+        [fit4, e0, e1, e2, e3] = fourWaves(e, -s, na)
+        Count next = na
+        if fit4 < 1e300
+            next := make(4, -s, array.from(e0, e1, e2, e3, e))
+        else if na(now) or (na(now) ? 0 : now.waves) == 2
+            [fit2, o, a] = twoWaves(e, -s, na)
+            if fit2 < 1e300
+                next := make(2, -s, array.from(o, a, e))
+        if not na(next)
+            if not na(now)
+                erase(now)
+            now := next
+if array.size(counts) > 0
+    if array.first(array.first(counts).xs) < bar_index - range_
+        erase(array.shift(counts))
+if not na(now)
+    last = array.last(now.xs)
+    // A close beyond the end of the last wave says that it was not its end.
+    if (close - array.last(now.ys)) * now.s < 0 or bar_index - last > last - array.first(now.xs)
+        erase(now)
+        now := na
+
+aim(Count c, float ratio) => // where the next wave would be this many times wave 1 long
+    y = array.last(c.ys) + c.s * ratio * size_(c, 1)
+    // Wave 3 may not be the shortest, and no price falls below zero.
+    c.waves == 4 and size_(c, 3) < size_(c, 1) and ratio * size_(c, 1) > size_(c, 3) or close > 0 and y <= 0 ? na : y
+float projection = na
+if not na(now)
+    projection := aim(now, 1)
+    if na(projection)
+        projection := aim(now, 0.618)
+    if barstate.islast
+        erase(now)
+        draw(now, nextColor)
+        last = array.last(now.xs)
+        to = math.max(last + math.min(array.get(now.xs, 1) - array.first(now.xs), 400), bar_index + 5)
+        if not na(projection)
+            array.push(now.lines, line.new(last, array.last(now.ys), to, projection, color = nextColor, style = line.style_dashed))
+        for ratio in lasts
+            level = aim(now, ratio)
+            if not na(level)
+                array.push(now.lines, line.new(to - 3, level, to + 3, level, color = nextColor))
+                array.push(now.tags, label.new(to + 3, level, (now.waves == 4 ? "5  " : "3 C  ") + str.tostring(ratio) + "  " + str.tostring(level, format.mintick), style = label.style_label_left, color = color.new(nextColor, 100), textcolor = nextColor, size = size.small))
+plot(impulse, "Impulse", display = display.none)
+plot(zigzag, "Zigzag", display = display.none)
+plot(na(now) ? 0 : now.s * (now.waves + 1), "Next wave", display = display.none)
+plot(projection, "Projection", display = display.data_window)
+alertcondition(impulse > 0, "Impulse up", "Five waves up are complete")
+alertcondition(impulse < 0, "Impulse down", "Five waves down are complete")
+alertcondition(zigzag > 0, "Zigzag up", "A zigzag up is complete")
+alertcondition(zigzag < 0, "Zigzag down", "A zigzag down is complete")
+nextWave = na(now) ? 0 : now.s * (now.waves + 1)
+alertcondition(nextWave != nextWave[1] and math.abs(nextWave) == 5, "Wave 5 expected", "Waves 1 to 4 are complete: wave 5 is next")
+alertcondition(nextWave != nextWave[1] and math.abs(nextWave) == 3, "Wave 3 or C expected", "Two waves are complete: wave 3 or C is next")

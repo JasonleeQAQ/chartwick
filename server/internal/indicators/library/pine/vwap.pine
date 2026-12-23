@@ -1,0 +1,53 @@
+//@id vwap
+//@name.en Volume Weighted Average Price
+//@name.zh 成交量加权平均价
+//@short VWAP
+//@category bands & channels
+//@aliases VWAP volume weighted average price session anchor bands 均价 成交均价 机构成本 标准差带
+//@desc.en The average price paid since the start of the session, week, month, quarter or year, with up to three bands.
+//@desc.zh 自本日（周、月、季、年）开始的成交量加权均价，可加最多三组带。
+//@formula VWAP = sum(x*volume) / sum(volume) since the anchor; bands = VWAP ± k*sigma, sigma^2 = sum(volume*(x - VWAP)^2) / sum(volume), or ± k percent
+//@source Berkowitz, Logue and Noser, Journal of Finance (1988); StockCharts ChartSchool, "VWAP"
+//@version=6
+indicator("Volume Weighted Average Price", "VWAP", overlay = true)
+anchor = input.string("Session", "Anchor period", options = ["Session", "Week", "Month", "Quarter", "Year"])
+src = input.source(hlc3, "Source")
+offset = input.int(0, "Offset", minval = -500, maxval = 500, step = 1)
+hideDaily = input.bool(false, "Hide on daily and longer charts")
+bandMode = input.string("Standard deviation", "Bands unit", options = ["Standard deviation", "Percentage"], group = "Bands")
+on1 = input.bool(true, "Show band 1", group = "Bands")
+mult1 = input.float(1.0, "Band 1 multiplier", minval = 0, maxval = 100, step = 0.1, group = "Bands")
+on2 = input.bool(false, "Show band 2", group = "Bands")
+mult2 = input.float(2.0, "Band 2 multiplier", minval = 0, maxval = 100, step = 0.1, group = "Bands")
+on3 = input.bool(false, "Show band 3", group = "Bands")
+mult3 = input.float(3.0, "Band 3 multiplier", minval = 0, maxval = 100, step = 0.1, group = "Bands")
+anchorStart = switch anchor
+    "Week" => timeframe.change("W")
+    "Month" => timeframe.change("M")
+    "Quarter" => timeframe.change("3M")
+    "Year" => timeframe.change("12M")
+    => timeframe.change("D")
+var float weight = 0.0
+var float average = na
+var float spread = 0.0
+if anchorStart
+    weight := 0.0
+    average := src
+    spread := 0.0
+weight += volume
+step = src - average
+average += weight == 0 ? 0 : step * volume / weight
+spread += volume * step * (src - average)
+hidden = hideDaily and timeframe.isdwm
+vwap = hidden or weight == 0 ? na : average
+unit = bandMode == "Percentage" ? vwap / 100 : math.sqrt(math.max(spread, 0) / weight)
+plot(vwap, "VWAP", color = #2962ff, linewidth = 2, offset = offset)
+u1 = plot(on1 ? vwap + mult1 * unit : na, "Upper band 1", color = #43a047, offset = offset, display = on1 ? display.all : display.none)
+l1 = plot(on1 ? vwap - mult1 * unit : na, "Lower band 1", color = #43a047, offset = offset, display = on1 ? display.all : display.none)
+fill(u1, l1, color = color.new(#43a047, 94), title = "Band 1 fill")
+u2 = plot(on2 ? vwap + mult2 * unit : na, "Upper band 2", color = #9e9d24, offset = offset, display = on2 ? display.all : display.none)
+l2 = plot(on2 ? vwap - mult2 * unit : na, "Lower band 2", color = #9e9d24, offset = offset, display = on2 ? display.all : display.none)
+fill(u2, l2, color = color.new(#9e9d24, 95), title = "Band 2 fill")
+u3 = plot(on3 ? vwap + mult3 * unit : na, "Upper band 3", color = #00897b, offset = offset, display = on3 ? display.all : display.none)
+l3 = plot(on3 ? vwap - mult3 * unit : na, "Lower band 3", color = #00897b, offset = offset, display = on3 ? display.all : display.none)
+fill(u3, l3, color = color.new(#00897b, 96), title = "Band 3 fill")

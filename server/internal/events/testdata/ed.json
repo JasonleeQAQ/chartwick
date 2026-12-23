@@ -1,0 +1,11 @@
+{
+ "data": {
+  "reportText": "Made up for the test: the consensus EPS forecast for the quarter is $3.2.",
+  "heading": "AAPL Earnings Date",
+  "announcement": "Earnings announcement* for AAPL: Feb 4, 2027"
+ },
+ "message": null,
+ "status": {
+  "rCode": 200
+ }
+}

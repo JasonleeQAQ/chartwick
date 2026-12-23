@@ -1,0 +1,76 @@
+import type { ChartController } from '../../chart/controller';
+import { MAIN } from '../../chart/panes';
+import type { ChartPlugin } from '../../chart/plugins';
+import { Disposer } from '../../core/events';
+import { t } from '../../core/i18n';
+import { quotes } from '../../net/market';
+import { h, setText } from '../../ui/dom';
+import { replay } from '../replay/service';
+import { classOf, lastPrice, quick } from './actions';
+import { options } from './options';
+import { paper } from './service';
+import type { Side } from './types';
+
+/** Buy and sell at the market, under the legend of the chart. */
+export class TradeButtonsPlugin implements ChartPlugin {
+  readonly id = 'paper-buttons';
+
+  attach(c: ChartController): () => void {
+    const off = new Disposer();
+    const price = { buy: h('b'), sell: h('b') };
+    const side = (s: Side): HTMLButtonElement =>
+      h('button', { type: 'button', class: `paper-quick ${s}`, data: { side: s }, tip: t('paper.badge'), on: { click: () => void quick(c, { symbol: c.symbol, side: s, type: 'market', qty: options.qty(classOf(c)) }) } }, price[s], h('span', null, t(`paper.${s}`)));
+    const qty = h('input', { type: 'number', min: '0', step: 'any', inputMode: 'decimal', class: 'paper-quick-qty', 'aria-label': t('paper.quantity') });
+    qty.addEventListener('change', () => {
+      const n = qty.valueAsNumber;
+      if (n > 0) options.setQty(classOf(c), n);
+      else show();
+    });
+    const el = h('div', { class: 'paper-quick-box', data: { overChart: '' } }, side('sell'), qty, side('buy'));
+    c.root.append(el);
+
+    const show = (): void => {
+      qty.value = String(options.qty(classOf(c)));
+      prices();
+      place();
+    };
+    const prices = (): void => {
+      const p = lastPrice(c);
+      const text = p === undefined ? '—' : c.formatPrice(p);
+      setText(price.buy, text);
+      setText(price.sell, text);
+    };
+    let legend: HTMLElement | null = null;
+    const size = new ResizeObserver(() => place());
+    const place = (): void => {
+      // A symbol whose price is not one to trade at has none, and while another pane fills the chart they would lie on its legend.
+      el.hidden = !options.flag('buttons') || c.data.length === 0 || !c.panes.rect(MAIN);
+      // The legend makes the box of a pane when it has something for it.
+      const now = c.root.querySelector<HTMLElement>(`.legend[data-pane="${MAIN}"] .legend-rows`);
+      if (now !== legend) {
+        size.disconnect();
+        legend = now;
+        if (now) size.observe(now);
+      }
+      const pane = c.panes.rects()[0];
+      // Under the text of the legend, which keeps clear of the names on a left scale.
+      const pad = legend ? parseFloat(getComputedStyle(legend).paddingLeft) : 8;
+      el.style.left = `${(pane?.left ?? 0) + pad + 4}px`;
+      el.style.top = `${(legend?.offsetHeight ?? 30) + 4}px`;
+    };
+    off.add(
+      () => size.disconnect(),
+      ...(['symbol', 'info', 'settings'] as const).map((k) => c.events.on(k, show)),
+      c.events.on('bars', (x) => (x.reason === 'live' ? prices() : show())),
+      // An order is filled at the quote, which may come without a bar.
+      quotes.hear((items) => items.some((q) => q.symbol === c.symbol) && prices()),
+      c.events.on('panes', place),
+      paper.events.on('changed', show),
+      replay.events.on('time', prices),
+      options.onFlag('buttons', show),
+      () => el.remove(),
+    );
+    show();
+    return () => off.dispose();
+  }
+}

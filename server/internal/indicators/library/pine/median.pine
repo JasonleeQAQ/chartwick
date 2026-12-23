@@ -1,0 +1,24 @@
+//@id median
+//@name.en Median Price Line
+//@name.zh 中位数线
+//@short Median
+//@category moving averages
+//@aliases median moving filter 中位数 中值 滤波
+//@desc.en The median of the last N values with an EMA of it and a band of average true ranges around it.
+//@desc.zh 最近 N 个数值的中位数，配它的指数均线和 ATR 带。
+//@formula M = median(hl2, 3); EMA(M, 3); band = M ± 2*ATR(14)
+//@source J. W. Tukey, Exploratory Data Analysis (running medians); Wilder (1978) for ATR
+//@version=6
+indicator("Median Price Line", "Median", overlay = true)
+len = input.int(3, "Median length", minval = 1, maxval = 500, step = 1)
+src = input.source(hl2, "Source")
+atrLen = input.int(14, "ATR length", minval = 1, maxval = 500, step = 1)
+atrMult = input.float(2.0, "ATR multiplier", minval = 0, maxval = 50, step = 0.1)
+mid = ta.median(src, len)
+midEma = ta.ema(mid, len)
+span = atrMult * ta.atr(atrLen)
+p1 = plot(mid, "Median", color = #2962ff, linewidth = 2)
+p2 = plot(midEma, "Median EMA", color = #ff6d00)
+plot(mid + span, "Upper band", color = #26a69a)
+plot(mid - span, "Lower band", color = #ef5350)
+fill(p1, p2, color = mid > midEma ? color.new(#26a69a, 75) : color.new(#ef5350, 75), title = "Median fill")

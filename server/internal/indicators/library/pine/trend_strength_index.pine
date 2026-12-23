@@ -1,0 +1,20 @@
+//@id trend_strength_index
+//@name.en Trend Strength Index
+//@name.zh 趋势强度指数
+//@short Trend Str
+//@category trend
+//@aliases trend strength index correlation time 趋势强度 相关系数
+//@desc.en How closely the last N closes follow a straight line in time: 1 a perfect rise, -1 a perfect fall.
+//@desc.zh 最近 N 个收盘价与时间的相关系数：1 为直线上升，−1 为直线下跌。
+//@formula Pearson correlation of close with the bar number over 14 bars
+//@source J. F. Ehlers, "Correlation As A Trend Indicator", Stocks & Commodities, May 2020
+//@version=6
+indicator("Trend Strength Index", "Trend Str", format = format.price, precision = 2)
+len = input.int(14, "Length", minval = 2, maxval = 1000, step = 1)
+src = input.source(close, "Source")
+r = ta.correlation(src, bar_index, len)
+hline(1, "Upper level", color = color.new(#787b86, 40), linestyle = hline.style_dotted)
+zero = plot(0, "Zero", color = #787b86)
+hline(-1, "Lower level", color = color.new(#787b86, 40), linestyle = hline.style_dotted)
+p = plot(r, "Trend strength", color = r >= 0 ? #26a69a : #ef5350, linewidth = 2)
+fill(p, zero, color = r >= 0 ? color.new(#26a69a, 80) : color.new(#ef5350, 80), title = "Strength fill")

@@ -1,0 +1,62 @@
+//@id trading_sessions
+//@name.en Trading Sessions
+//@name.zh 交易时段
+//@short Sessions
+//@category breadth & calendar
+//@aliases trading sessions Tokyo London New York Asia killzone 交易时段 亚盘 欧盘 美盘 东京 伦敦 纽约
+//@desc.en Boxes around the Tokyo, London and New York hours, with their range and average price. Intraday charts only.
+//@desc.zh 用方框标出东京、伦敦、纽约时段及其波幅与均价，仅用于日内周期。
+//@formula box = highest high and lowest low of the bars opening inside the session's local hours; average = mean close
+//@source Opening hours published by the Tokyo, London and New York stock exchanges
+//@version=6
+indicator("Trading Sessions", "Sessions", overlay = true, max_boxes_count = 500, max_lines_count = 500, max_labels_count = 500)
+on1 = input.bool(true, "Show the first session", group = "First session")
+name1 = input.string("Tokyo", "First session name", group = "First session")
+hours1 = input.session("0900-1500", "First session hours", group = "First session")
+zone1 = input.string("Asia/Tokyo", "First session time zone", options = ["Asia/Tokyo", "Asia/Shanghai", "Asia/Hong_Kong", "Asia/Singapore", "Australia/Sydney", "UTC"], group = "First session")
+on2 = input.bool(true, "Show the second session", group = "Second session")
+name2 = input.string("London", "Second session name", group = "Second session")
+hours2 = input.session("0830-1630", "Second session hours", group = "Second session")
+zone2 = input.string("Europe/London", "Second session time zone", options = ["Europe/London", "Europe/Berlin", "UTC"], group = "Second session")
+on3 = input.bool(true, "Show the third session", group = "Third session")
+name3 = input.string("New York", "Third session name", group = "Third session")
+hours3 = input.session("0930-1600", "Third session hours", group = "Third session")
+zone3 = input.string("America/New_York", "Third session time zone", options = ["America/New_York", "America/Chicago", "UTC"], group = "Third session")
+showInfo = input.bool(true, "Show range and average", group = "Look")
+showLine = input.bool(true, "Show line from open to close", group = "Look")
+session_(bool on, string title, string hours, string zone, color c) =>
+    var box area = na
+    var line way = na
+    var label info = na
+    var float first = na
+    var float sum = 0.0
+    var int n = 0
+    var int done = 1
+    inside = on and timeframe.isintraday and not na(time(timeframe.period, hours, zone))
+    if inside
+        if bar_index == 0 or not inside[1]
+            first := open
+            sum := 0.0
+            n := 0
+            area := box.new(bar_index, high, bar_index, low, border_color = color.new(c, 40), bgcolor = color.new(c, 90))
+            if showLine
+                way := line.new(bar_index, first, bar_index, close, color = color.new(c, 20), style = line.style_dotted)
+            info := label.new(bar_index, low, title, style = label.style_label_up, color = color.new(c, 100), textcolor = c, size = size.small)
+        sum += close
+        n += 1
+        box.set_right(area, bar_index)
+        box.set_top(area, math.max(box.get_top(area), high))
+        box.set_bottom(area, math.min(box.get_bottom(area), low))
+        line.set_xy2(way, bar_index, close)
+        label.set_xy(info, int((box.get_left(area) + bar_index) / 2), box.get_bottom(area))
+    // The figures are written once the session is over, or on the newest bar.
+    if showInfo and n > 0 and (inside ? barstate.islast : done == 0)
+        label.set_text(info, title + "\nRange " + str.tostring(box.get_top(area) - box.get_bottom(area), format.mintick) + "\nAvg " + str.tostring(sum / n, format.mintick))
+    done := inside ? 0 : 1
+    inside ? sum / n : na
+a1 = session_(on1, name1, hours1, zone1, #2962ff)
+a2 = session_(on2, name2, hours2, zone2, #ff9800)
+a3 = session_(on3, name3, hours3, zone3, #26a69a)
+plot(a1, "First session average", color = #2962ff, display = display.data_window)
+plot(a2, "Second session average", color = #ff9800, display = display.data_window)
+plot(a3, "Third session average", color = #26a69a, display = display.data_window)

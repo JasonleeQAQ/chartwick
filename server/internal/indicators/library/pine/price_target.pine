@@ -1,0 +1,22 @@
+//@id price_target
+//@name.en Analyst Price Targets
+//@name.zh 分析师目标价
+//@short Targets
+//@category other
+//@aliases analyst price target forecast consensus high low mean 分析师 目标价 预测 一致预期
+//@desc.en Lines from the last bar to the highest, mean and lowest one-year price targets of analysts.
+//@desc.zh 自最新 K 线画线至分析师一年期目标价的最高、平均与最低值。
+//@formula target lines at the published high, average and low estimate; upside = 100*(target/close - 1)
+//@source Consensus estimates as published by data vendors
+//@needs targets
+//@version=6
+indicator("Analyst Price Targets", "Targets", overlay = true)
+ahead = input.int(40, "Bars to the right", minval = 5, maxval = 400, step = 1)
+target(float y, string name, color c) =>
+    if barstate.islast and not na(y)
+        line.new(bar_index, close, bar_index + ahead, y, color = c, style = line.style_dashed, width = 2)
+        label.new(bar_index + ahead, y, name + " " + str.tostring(y, format.mintick) + " (" + str.tostring(100 * (y / close - 1), "0.0") + "%)", style = label.style_label_left, color = c, textcolor = color.white, size = size.small)
+target(syminfo.target_price_high, "High", #26a69a)
+target(syminfo.target_price_average, "Mean", #2962ff)
+target(syminfo.target_price_low, "Low", #ef5350)
+plot(syminfo.target_price_average, "Mean target", color = #2962ff, display = display.data_window)

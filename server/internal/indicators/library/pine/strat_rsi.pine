@@ -1,0 +1,32 @@
+//@id strat_rsi
+//@name.en RSI Strategy
+//@name.zh RSI 策略
+//@short RSI Strat
+//@category strategies
+//@aliases strategy RSI overbought oversold 策略 RSI 超买 超卖
+//@desc.en Buys when the RSI comes back above the oversold line and sells short when it drops back below the overbought line.
+//@desc.zh RSI 从超卖区回升做多，从超买区回落做空。
+//@formula long when RSI(14) crosses above 30, short when it crosses below 70
+//@source J. W. Wilder, New Concepts in Technical Trading Systems (1978)
+//@version=6
+strategy("RSI Strategy", "RSI Strat", overlay = true, initial_capital = 100000, default_qty_type = strategy.percent_of_equity, default_qty_value = 100, commission_type = strategy.commission.percent, commission_value = 0.05, margin_long = 0, margin_short = 0)
+len = input.int(14, "Length", minval = 1, maxval = 1000, step = 1)
+src = input.source(close, "Source")
+low_ = input.float(30.0, "Oversold", minval = 0, maxval = 100, step = 0.5)
+high_ = input.float(70.0, "Overbought", minval = 0, maxval = 100, step = 0.5)
+sides = input.string("Both", "Trade direction", options = ["Both", "Long only", "Short only"])
+// Turns the position round; with one direction only, the other signal just closes.
+turn(bool up, bool down) =>
+    if up
+        if sides == "Short only"
+            strategy.close("Short")
+        else
+            strategy.entry("Long", strategy.long)
+    if down
+        if sides == "Long only"
+            strategy.close("Long")
+        else
+            strategy.entry("Short", strategy.short)
+rsi = ta.rsi(src, len)
+turn(ta.crossover(rsi, low_), ta.crossunder(rsi, high_))
+plot(rsi, "RSI", color = #7e57c2, display = display.data_window)

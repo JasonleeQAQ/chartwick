@@ -1,0 +1,23 @@
+//@id pvo
+//@name.en Percentage Volume Oscillator
+//@name.zh 量振荡百分比
+//@short PVO
+//@category volume
+//@aliases PVO percentage volume oscillator 量振荡 百分比
+//@desc.en The PPO formula applied to volume, with signal line and histogram.
+//@desc.zh 把 PPO 公式用于成交量，附信号线与柱。
+//@formula PVO = 100*(EMA(volume, 12) - EMA(volume, 26))/EMA(volume, 26); signal = EMA(PVO, 9)
+//@source StockCharts ChartSchool, "Percentage Volume Oscillator (PVO)"
+//@version=6
+indicator("Percentage Volume Oscillator", "PVO", format = format.price, precision = 2)
+fastLen = input.int(12, "Fast length", minval = 1, maxval = 1000, step = 1)
+slowLen = input.int(26, "Slow length", minval = 1, maxval = 1000, step = 1)
+sigLen = input.int(9, "Signal length", minval = 1, maxval = 500, step = 1)
+slow = ta.ema(volume, slowLen)
+pvo = 100 * (ta.ema(volume, fastLen) - slow) / slow
+signal = ta.ema(pvo, sigLen)
+hist = pvo - signal
+hline(0, "Zero line", color = color.new(#787b86, 50))
+plot(hist, "Histogram", style = plot.style_columns, color = hist >= 0 ? (hist > nz(hist[1]) ? #26a69a : #80cbc4) : (hist > nz(hist[1]) ? #ef9a9a : #ef5350))
+plot(pvo, "PVO", color = #2962ff, linewidth = 2)
+plot(signal, "Signal line", color = #ff6d00)

@@ -1,0 +1,19 @@
+//@id ulcer
+//@name.en Ulcer Index
+//@name.zh 溃疡指数
+//@short Ulcer
+//@category volatility
+//@aliases ulcer index UI Martin drawdown risk 溃疡 回撤 风险
+//@desc.en The depth and length of falls from recent highs; only the downside counts as risk.
+//@desc.zh 衡量自近期高点回落的深度与持续时间，只把下行计为风险。
+//@formula UI = sqrt(SMA(D^2, 14)), D = 100*(close - highest close of 14)/highest close of 14
+//@source P. Martin and B. McCann, The Investor's Guide to Fidelity Funds (1989)
+//@version=6
+indicator("Ulcer Index", "Ulcer", format = format.price, precision = 2)
+len = input.int(14, "Length", minval = 1, maxval = 1000, step = 1)
+src = input.source(close, "Source")
+peak = ta.highest(src, len)
+ui = math.sqrt(ta.sma(math.pow(100 * (src - peak) / peak, 2), len))
+base = plot(0, "Base", color = na, display = display.none)
+p = plot(ui, "Ulcer Index", color = #ef5350, linewidth = 2)
+fill(p, base, color = color.new(#ef5350, 85), title = "Fill")

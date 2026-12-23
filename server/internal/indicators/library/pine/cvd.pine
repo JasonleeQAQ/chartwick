@@ -1,0 +1,45 @@
+//@id cvd
+//@name.en Cumulative Volume Delta
+//@name.zh 累计成交量增量
+//@short CVD
+//@category volume
+//@aliases CVD cumulative volume delta 累计增量 买卖差 估算
+//@desc.en Volume delta, estimated from smaller bars and not from the order flow, added up since the start of the day, week, month or year, drawn as candles.
+//@desc.zh 自当日（周、月、年）开始累计的成交量增量，画成蜡烛。由更小周期 K 线估算，不是逐笔订单流。
+//@formula CVD = sum of (up volume - down volume) since the anchor
+//@source Volume of lower-timeframe bars classed by their direction
+//@needs lower_tf
+//@version=6
+indicator("Cumulative Volume Delta", "CVD", format = format.volume)
+anchor = input.string("Session", "Anchor period", options = ["Session", "Week", "Month", "Quarter", "Year"])
+lower = input.timeframe("", "Lower timeframe", options = ["", "1S", "1", "5", "15", "60", "D"], tooltip = "Empty picks one: 1 second below a minute, 1 minute on intraday charts, 5 minutes on daily, 1 hour above. If the source has none so short, its shortest are taken.")
+ltf = lower != "" ? lower : timeframe.isseconds ? "1S" : timeframe.isintraday ? "1" : timeframe.isdaily ? "5" : "60"
+[signed, at] = request.security_lower_tf(syminfo.tickerid, ltf, [close > open or close == open and close >= close[1] ? volume : -volume, time])
+// No value where there are no smaller bars, for the oldest bar, of which they may be only a part, and without any volume.
+var begun = false
+var traded = false
+known = signed.size() > 0 and (begun or at.first() <= time)
+begun := begun or signed.size() > 0
+for v in signed
+    traded := traded or v != 0
+known := known and traded
+anchorStart = switch anchor
+    "Week" => timeframe.change("W")
+    "Month" => timeframe.change("M")
+    "Quarter" => timeframe.change("3M")
+    "Year" => timeframe.change("12M")
+    => timeframe.change("D")
+var float total = 0.0
+if anchorStart
+    total := 0.0
+first = total
+top = total
+bottom = total
+if known
+    for v in signed
+        total += v
+        top := math.max(top, total)
+        bottom := math.min(bottom, total)
+col = total >= first ? #26a69a : #ef5350
+hline(0, "Zero", color = #787b86, linestyle = hline.style_dashed)
+plotcandle(known ? first : na, known ? top : na, known ? bottom : na, known ? total : na, "Cumulative Volume Delta", color = col, wickcolor = col, bordercolor = col)

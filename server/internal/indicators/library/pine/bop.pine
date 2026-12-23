@@ -1,0 +1,14 @@
+//@id bop
+//@name.en Balance of Power
+//@name.zh 均势指标
+//@short BOP
+//@category oscillators
+//@aliases BOP balance of power Livshin 均势 多空力量
+//@desc.en How much of the bar's range the move from open to close took, from -1 to 1.
+//@desc.zh 开收盘变动占全根波幅的比例，范围 −1 到 1。
+//@formula BOP = (close - open)/(high - low)
+//@source I. Livshin, "Balance of Market Power", Stocks & Commodities, Aug 2001
+//@version=6
+indicator("Balance of Power", "BOP", format = format.price, precision = 2)
+hline(0, "Zero", color = #787b86, linestyle = hline.style_dashed)
+plot(high == low ? 0 : (close - open) / (high - low), "Balance of Power", color = #ef5350)

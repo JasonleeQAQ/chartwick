@@ -1,0 +1,38 @@
+import { defineMessages } from '../../core/i18n';
+
+export default defineMessages({
+  en: {
+    'keynav.title': 'Move through the page with the keyboard',
+    'keynav.hint.move': 'next button',
+    'keynav.hint.region': 'next area',
+    'keynav.hint.run': 'press it',
+    'keynav.hint.menu': 'its menu',
+    'keynav.hint.end': 'back to the chart',
+    'keynav.top': 'Top bar',
+    'keynav.tools': 'Drawing tools',
+    'keynav.charts': 'Chart',
+    'keynav.strip': 'Chart buttons',
+    'keynav.bottom': 'Bottom panel',
+    'keynav.panel': 'Side panel',
+    'keynav.float': 'Panel',
+    'keynav.rail': 'Panel buttons',
+    'keynav.status': 'Status bar',
+  },
+  zh: {
+    'keynav.title': '用键盘在页面里移动',
+    'keynav.hint.move': '下一个按钮',
+    'keynav.hint.region': '下一个区域',
+    'keynav.hint.run': '按下它',
+    'keynav.hint.menu': '它的菜单',
+    'keynav.hint.end': '回到图表',
+    'keynav.top': '顶栏',
+    'keynav.tools': '画线工具栏',
+    'keynav.charts': '图表',
+    'keynav.strip': '图表按钮',
+    'keynav.bottom': '底部面板',
+    'keynav.panel': '侧边面板',
+    'keynav.float': '面板',
+    'keynav.rail': '面板按钮',
+    'keynav.status': '状态栏',
+  },
+});

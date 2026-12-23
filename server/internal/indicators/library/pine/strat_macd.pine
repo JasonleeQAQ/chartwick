@@ -1,0 +1,34 @@
+//@id strat_macd
+//@name.en MACD Strategy
+//@name.zh MACD 策略
+//@short MACD Strat
+//@category strategies
+//@aliases strategy MACD signal cross histogram 策略 MACD 金叉 死叉
+//@desc.en Buys when the MACD goes above its signal line and sells short when it goes below.
+//@desc.zh MACD 上穿信号线做多，下穿做空。
+//@formula long when EMA(12) - EMA(26) crosses above its EMA(9), short when it crosses below
+//@source G. Appel, Technical Analysis: Power Tools for Active Investors (2005)
+//@version=6
+strategy("MACD Strategy", "MACD Strat", overlay = true, initial_capital = 100000, default_qty_type = strategy.percent_of_equity, default_qty_value = 100, commission_type = strategy.commission.percent, commission_value = 0.05, margin_long = 0, margin_short = 0)
+src = input.source(close, "Source")
+fastLen = input.int(12, "Fast length", minval = 1, maxval = 1000, step = 1)
+slowLen = input.int(26, "Slow length", minval = 1, maxval = 1000, step = 1)
+sigLen = input.int(9, "Signal length", minval = 1, maxval = 500, step = 1)
+sides = input.string("Both", "Trade direction", options = ["Both", "Long only", "Short only"])
+// Turns the position round; with one direction only, the other signal just closes.
+turn(bool up, bool down) =>
+    if up
+        if sides == "Short only"
+            strategy.close("Short")
+        else
+            strategy.entry("Long", strategy.long)
+    if down
+        if sides == "Long only"
+            strategy.close("Long")
+        else
+            strategy.entry("Short", strategy.short)
+macd = ta.ema(src, fastLen) - ta.ema(src, slowLen)
+hist = macd - ta.ema(macd, sigLen)
+turn(ta.crossover(hist, 0), ta.crossunder(hist, 0))
+plot(macd, "MACD", color = #2962ff, display = display.data_window)
+plot(hist, "Histogram", color = #26a69a, display = display.data_window)

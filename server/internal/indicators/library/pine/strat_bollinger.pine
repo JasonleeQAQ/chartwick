@@ -1,0 +1,35 @@
+//@id strat_bollinger
+//@name.en Bollinger Bands Strategy
+//@name.zh 布林带回归策略
+//@short BB Strat
+//@category strategies
+//@aliases strategy Bollinger bands mean reversion 策略 布林带 回归 反转
+//@desc.en Fades the bands: buys when price comes back above the lower band and sells when it falls back below the upper one.
+//@desc.zh 逆势操作：价格重回下轨之上做多，跌回上轨之下做空。
+//@formula long when close crosses above SMA(20) - 2*stdev, short when it crosses below SMA(20) + 2*stdev
+//@source J. Bollinger, Bollinger on Bollinger Bands (2001)
+//@version=6
+strategy("Bollinger Bands Strategy", "BB Strat", overlay = true, initial_capital = 100000, default_qty_type = strategy.percent_of_equity, default_qty_value = 100, commission_type = strategy.commission.percent, commission_value = 0.05, margin_long = 0, margin_short = 0)
+len = input.int(20, "Length", minval = 1, maxval = 1000, step = 1)
+src = input.source(close, "Source")
+mult = input.float(2.0, "StdDev", minval = 0.001, maxval = 50, step = 0.1)
+sides = input.string("Both", "Trade direction", options = ["Both", "Long only", "Short only"])
+// Turns the position round; with one direction only, the other signal just closes.
+turn(bool up, bool down) =>
+    if up
+        if sides == "Short only"
+            strategy.close("Short")
+        else
+            strategy.entry("Long", strategy.long)
+    if down
+        if sides == "Long only"
+            strategy.close("Long")
+        else
+            strategy.entry("Short", strategy.short)
+basis = ta.sma(src, len)
+dev = mult * ta.stdev(src, len)
+turn(ta.crossover(src, basis - dev), ta.crossunder(src, basis + dev))
+plot(basis, "Basis", color = #ff6d00)
+p1 = plot(basis + dev, "Upper", color = #2962ff)
+p2 = plot(basis - dev, "Lower", color = #2962ff)
+fill(p1, p2, color = color.new(#2196f3, 95), title = "Background")

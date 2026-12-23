@@ -1,0 +1,32 @@
+//@id ma_cross
+//@name.en Moving Average Cross
+//@name.zh 均线交叉
+//@short MA Cross
+//@category moving averages
+//@aliases MA cross golden cross death cross 均线交叉 金叉 死叉
+//@desc.en Two moving averages with a mark wherever they cross.
+//@desc.zh 快慢两条均线，交叉处打标记。
+//@formula cross where MA(x, short) - MA(x, long) changes sign; SMA 9 and 21
+//@source J. J. Murphy, Technical Analysis of the Financial Markets, ch. 9
+//@version=6
+indicator("Moving Average Cross", "MA Cross", overlay = true)
+ma(float source, int length, string kind) =>
+    switch kind
+        "EMA" => ta.ema(source, length)
+        "SMMA (RMA)" => ta.rma(source, length)
+        "WMA" => ta.wma(source, length)
+        "VWMA" => ta.vwma(source, length)
+        => ta.sma(source, length)
+shortLen = input.int(9, "Short length", minval = 1, maxval = 2000, step = 1)
+longLen = input.int(21, "Long length", minval = 1, maxval = 2000, step = 1)
+maType = input.string("SMA", "MA type", options = ["SMA", "EMA", "SMMA (RMA)", "WMA", "VWMA"])
+src = input.source(close, "Source")
+shortMA = ma(src, shortLen, maType)
+longMA = ma(src, longLen, maType)
+goldenCross = ta.crossover(shortMA, longMA)
+deathCross = ta.crossunder(shortMA, longMA)
+plot(shortMA, "Short MA", color = #ff6d00, linewidth = 2)
+plot(longMA, "Long MA", color = #43a047, linewidth = 2)
+plot(goldenCross or deathCross ? shortMA : na, "Cross", style = plot.style_cross, color = goldenCross ? #26a69a : #ef5350, linewidth = 4)
+alertcondition(goldenCross, "Golden cross", "The short average crossed above the long average")
+alertcondition(deathCross, "Death cross", "The short average crossed below the long average")

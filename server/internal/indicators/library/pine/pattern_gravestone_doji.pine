@@ -1,0 +1,33 @@
+//@id pattern_gravestone_doji
+//@name.en Gravestone Doji – Bearish
+//@name.zh 墓碑十字
+//@short Gravestone Doji
+//@category patterns
+//@aliases candlestick pattern gravestone doji K线形态 蜡烛图 墓碑十字
+//@desc.en A doji with an upper shadow only.
+//@desc.zh 只有上影线的十字星。
+//@formula doji and noLower and not noUpper
+//@source S. Nison, Japanese Candlestick Charting Techniques (1991); G. L. Morris, Candlestick Charting Explained (2006)
+//@version=6
+indicator("Gravestone Doji – Bearish", "Gravestone Doji", overlay = true, max_labels_count = 500)
+eps = close * 1e-9 // keeps equal prices equal in spite of rounding
+body = math.abs(close - open)
+top = math.max(open, close) // upper end of the body
+foot = math.min(open, close) // lower end of the body
+span = high - low
+upper = high - top // upper shadow
+lower = foot - low // lower shadow
+white = close > open
+usual = ta.sma(body, 10)[1] // mean body of the ten bars before
+small = body <= usual + eps
+doji = span > 0 and body <= span * 0.05 + eps
+noUpper = upper <= span * 0.05 + eps
+noLower = lower <= span * 0.05 + eps
+labelColor = input.color(#ef5350, "Color")
+shade = input.bool(true, "Shade the bars of the pattern")
+found = doji and noLower and not noUpper
+if found
+    label.new(bar_index, high, "GD", style = label.style_label_down, color = labelColor, textcolor = color.white, size = size.small, tooltip = "Gravestone Doji – Bearish\nA doji with an upper shadow only.")
+bgcolor(shade and found ? color.new(labelColor, 85) : na, offset = 0, title = "Shade")
+plot(found ? 1 : 0, "Found", display = display.none)
+alertcondition(found, "Gravestone Doji – Bearish", "Candlestick pattern: Gravestone Doji – Bearish")

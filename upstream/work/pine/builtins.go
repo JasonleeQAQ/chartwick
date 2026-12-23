@@ -1,0 +1,1018 @@
+package pine
+
+import (
+	"math"
+	"slices"
+	"sort"
+	"strconv"
+	"time"
+)
+
+// bfn is a built-in function: its parameters by name, in order, and how a
+// call of it compiles.
+type bfn struct {
+	params  []string
+	pure    bool // the same arguments give the same value: constant for constants
+	global  bool // only at the top level of the script
+	compile func(c *compiler, a []cx, x *callX) (cx, error)
+}
+
+var nan = math.NaN()
+
+func given(a cx) bool { return a.k != kMissing }
+
+// need checks that the arguments named are given, and are numbers.
+func need(x *callX, a []cx, params []string, names ...string) error {
+	for _, n := range names {
+		i := slices.Index(params, n)
+		if i < 0 || i >= len(a) || !given(a[i]) {
+			return errAt(x.t, "%s 少了参数 %s", x.fn, n)
+		}
+		if a[i].k != kFloat {
+			return errAt(a[i].tok, "%s 的参数 %s 要是数值", x.fn, n)
+		}
+	}
+	return nil
+}
+
+// or is a, or def when not given.
+func or(a cx, def float64) cx {
+	if !given(a) {
+		return konstX(def)
+	}
+	return a
+}
+
+// length is a number of bars: v rounded, 0 for na.
+func length(v float64) int {
+	if n := int(v); float64(n) == v {
+		return n
+	}
+	return rounded(v)
+}
+
+func rounded(v float64) int {
+	if v != v {
+		return 0
+	}
+	return int(math.Round(v))
+}
+
+func past(m *Machine, b, k int) float64 {
+	if k < 0 || k > m.i {
+		return nan
+	}
+	return m.buf[b][m.i-k]
+}
+
+// smoothing is ta.ema (alpha 2/(n+1)) or ta.rma (1/n): seeded with the SMA
+// of the first n values, then each value weighed in by alpha.
+func smoothing(alpha func(n int) float64) *bfn {
+	return &bfn{params: []string{"source", "length"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+		if err := need(x, a, []string{"source", "length"}, "source", "length"); err != nil {
+			return cx{}, err
+		}
+		return c.smooth(a[0], a[1], alpha), nil
+	}}
+}
+
+func emaAlpha(n int) float64 { return 2 / float64(n+1) }
+func rmaAlpha(n int) float64 { return 1 / float64(n) }
+
+func (c *compiler) barX(key string) cx {
+	of := barValues[key]
+	v := inReg(c.barReg(key))
+	v.hist = func(m *Machine, k int) float64 {
+		if k > m.i {
+			return nan
+		}
+		return of.at(m, m.i-k)
+	}
+	v.source = key
+	return v
+}
+
+// trX is the true range; na on the first bar unless handleNa, then high - low.
+func trX(handleNa bool) cx {
+	return numX(func(m *Machine) float64 { return trueRange(m, handleNa) })
+}
+
+func trueRange(m *Machine, handleNa bool) float64 {
+	b := m.bars[m.i]
+	if m.i == 0 {
+		if handleNa {
+			return b.H - b.L
+		}
+		return nan
+	}
+	pc := m.bars[m.i-1].C
+	return math.Max(b.H-b.L, math.Max(math.Abs(b.H-pc), math.Abs(b.L-pc)))
+}
+
+// pure is a function of numbers that gives what f makes of them.
+func pure(params []string, f func(a []num) func(m *Machine) float64) *bfn {
+	return direct(params, func(c *compiler, a []cx) cx { return numX(f(c.operands(a))) })
+}
+
+// direct is pure for what gives its value in other ways as well.
+func direct(params []string, f func(c *compiler, a []cx) cx) *bfn {
+	return &bfn{params: params, pure: true, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+		for i, v := range a {
+			if given(v) && v.k != kFloat {
+				return cx{}, errAt(v.tok, "%s 的参数 %s 要是数值", x.fn, params[min(i, len(params)-1)])
+			}
+		}
+		return f(c, a), nil
+	}}
+}
+
+func math1(fn func(float64) float64) *bfn {
+	return pure([]string{"number"}, func(a []num) func(m *Machine) float64 {
+		x := a[0]
+		return func(m *Machine) float64 { return fn(x.get(m)) }
+	})
+}
+
+// fold folds the numbers given, as math.max does: na when one is.
+func fold(fn func(a, b float64) float64, avg bool) *bfn {
+	return &bfn{params: []string{"number0", "number1", "number…"}, pure: true, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+		var xs []cx
+		for _, v := range a {
+			if given(v) {
+				if v.k != kFloat {
+					return cx{}, errAt(v.tok, "%s 的参数要是数值", x.fn)
+				}
+				xs = append(xs, v)
+			}
+		}
+		if len(xs) < 2 {
+			return cx{}, errAt(x.t, "%s 至少要两个数", x.fn)
+		}
+		nums := c.operands(xs)
+		if a, b := nums[0], nums[1]; len(nums) == 2 && !avg { // fn of na is na
+			return numX(func(m *Machine) float64 { x := a.get(m); return fn(x, b.get(m)) }), nil
+		}
+		return numX(func(m *Machine) float64 {
+			r := nums[0].get(m)
+			for _, v := range nums[1:] {
+				y := v.get(m)
+				if r != r || y != y {
+					return nan
+				}
+				r = fn(r, y)
+			}
+			if avg {
+				return r / float64(len(nums))
+			}
+			return r
+		}), nil
+	}}
+}
+
+var builtinFuncs map[string]*bfn
+
+func init() {
+	builtinFuncs = map[string]*bfn{
+		"na": direct([]string{"x"}, func(c *compiler, a []cx) cx {
+			if x := c.operands(a)[0]; x.reg < 0 {
+				f := x.f
+				return flagX(func(m *Machine) bool { v := f(m); return v != v })
+			} else {
+				reg := x.reg
+				return flagX(func(m *Machine) bool { v := m.regs[reg]; return v != v })
+			}
+		}),
+		"nz": pure([]string{"source", "replacement"}, func(a []num) func(m *Machine) float64 {
+			x, r := a[0], a[1].or(0)
+			return func(m *Machine) float64 {
+				if v := x.get(m); v == v {
+					return v
+				}
+				return r.get(m)
+			}
+		}),
+		"iff": pure([]string{"condition", "then", "_else"}, func(a []num) func(m *Machine) float64 {
+			cond, yes, no := a[0], a[1], a[2]
+			return func(m *Machine) float64 {
+				if truth(cond.get(m)) {
+					return yes.get(m)
+				}
+				return no.get(m)
+			}
+		}),
+		"int": math1(math.Trunc),
+		"float": direct([]string{"x"}, func(_ *compiler, a []cx) cx {
+			v := numX(a[0].f)
+			v.fast = a[0].fast
+			return v
+		}),
+		"color": pure([]string{"x", "transp"}, func(a []num) func(m *Machine) float64 {
+			col, tr := a[0], a[1]
+			if !tr.given() {
+				return col.get
+			}
+			return func(m *Machine) float64 { // version 3's color.new
+				r, g, b, _, ok := Unpack(col.get(m))
+				if !ok {
+					return nan
+				}
+				return Pack(r, g, b, alphaOf(tr.get(m)))
+			}
+		}),
+		"bool": direct([]string{"x"}, func(c *compiler, a []cx) cx { return flagX(c.when(a[0])) }),
+		"fixnan": {params: []string{"source"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if err := need(x, a, []string{"source"}, "source"); err != nil {
+				return cx{}, err
+			}
+			o := c.previousSlot()
+			src := c.operand(a[0])
+			return numX(func(m *Machine) float64 {
+				v := src.get(m)
+				if v != v && m.i > 0 {
+					v = m.history(o, 1)
+				}
+				m.regs[o] = v
+				return v
+			}), nil
+		}},
+
+		"math.abs": pure([]string{"number"}, func(a []num) func(m *Machine) float64 {
+			x := a[0]
+			return func(m *Machine) float64 { return math.Abs(x.get(m)) }
+		}),
+		"math.acos":      math1(math.Acos),
+		"math.asin":      math1(math.Asin),
+		"math.atan":      math1(math.Atan),
+		"math.ceil":      math1(math.Ceil),
+		"math.cos":       math1(math.Cos),
+		"math.exp":       math1(math.Exp),
+		"math.floor":     math1(math.Floor),
+		"math.log":       math1(math.Log),
+		"math.log10":     math1(math.Log10),
+		"math.sin":       math1(math.Sin),
+		"math.sqrt":      math1(math.Sqrt),
+		"math.tan":       math1(math.Tan),
+		"math.todegrees": math1(func(v float64) float64 { return v * 180 / math.Pi }),
+		"math.toradians": math1(func(v float64) float64 { return v * math.Pi / 180 }),
+		"math.sign": math1(func(v float64) float64 {
+			switch {
+			case v > 0:
+				return 1
+			case v < 0:
+				return -1
+			}
+			return v
+		}),
+		"math.pow": pure([]string{"base", "exponent"}, func(a []num) func(m *Machine) float64 {
+			x, y := a[0], a[1]
+			return func(m *Machine) float64 { b := x.get(m); return math.Pow(b, y.get(m)) }
+		}),
+		"math.round": pure([]string{"number", "precision"}, func(a []num) func(m *Machine) float64 {
+			x, digits := a[0], a[1]
+			if !digits.given() {
+				return func(m *Machine) float64 { return roundHalfUp(x.get(m)) }
+			}
+			return func(m *Machine) float64 {
+				p := math.Pow(10, math.Round(digits.get(m)))
+				return roundHalfUp(x.get(m)*p) / p
+			}
+		}),
+		"math.round_to_mintick": {params: []string{"number"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			return numX(func(m *Machine) float64 {
+				t := m.tick()
+				return roundHalfUp(a[0].f(m)/t) * t
+			}), nil
+		}},
+		"math.max": fold(func(a, b float64) float64 { return max(a, b) }, false),
+		"math.min": fold(func(a, b float64) float64 { return min(a, b) }, false),
+		"math.avg": fold(func(a, b float64) float64 { return a + b }, true),
+		"math.sum": rolling("", sum),
+
+		"ta.sma": rolling("", mean),
+		"ta.ema": smoothing(emaAlpha),
+		"ta.rma": smoothing(rmaAlpha),
+		"ta.wma": rolling("", wmaOf),
+		"ta.stdev": {params: []string{"source", "length", "biased"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			return c.deviation(a, x, true)
+		}},
+		"ta.variance": {params: []string{"source", "length", "biased"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			return c.deviation(a, x, false)
+		}},
+		"ta.dev": rolling("", func(w []float64) float64 {
+			mu := mean(w)
+			if mu != mu {
+				return nan
+			}
+			s := 0.0
+			for _, v := range w {
+				s += math.Abs(v - mu)
+			}
+			return s / float64(len(w))
+		}),
+		"ta.median": rolling("", func(w []float64) float64 {
+			s := slices.DeleteFunc(slices.Clone(w), math.IsNaN)
+			if len(s) == 0 {
+				return nan
+			}
+			sort.Float64s(s)
+			if len(s)%2 == 1 {
+				return s[len(s)/2]
+			}
+			return (s[len(s)/2-1] + s[len(s)/2]) / 2
+		}),
+		"ta.highest": rolling("high", highest),
+		"ta.lowest":  rolling("low", lowest),
+		"ta.highestbars": rolling("high", func(w []float64) float64 {
+			return extremeAt(w, 1)
+		}),
+		"ta.lowestbars": rolling("low", func(w []float64) float64 {
+			return extremeAt(w, -1)
+		}),
+		"ta.range": rolling("", func(w []float64) float64 { return highest(w) - lowest(w) }),
+		"ta.percentrank": rolling("", func(w []float64) float64 {
+			cur := w[len(w)-1]
+			if math.IsNaN(cur) {
+				return nan
+			}
+			k := 0
+			for _, v := range w[:len(w)-1] {
+				one := 0
+				if v <= cur { // no jump: there is no guessing this one
+					one = 1
+				}
+				k += one
+			}
+			return 100 * float64(k) / float64(len(w)-1)
+		}),
+		"ta.vwma": {params: []string{"source", "length"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if err := need(x, a, []string{"source", "length"}, "source", "length"); err != nil {
+				return cx{}, err
+			}
+			src := c.operand(a[0])
+			pv := c.sma(numX(func(m *Machine) float64 { return src.get(m) * m.bars[m.i].V }), a[1]).f
+			v := c.sma(c.barX("volume"), a[1]).f
+			return numX(func(m *Machine) float64 {
+				p, q := pv(m), v(m)
+				if q == 0 {
+					return nan
+				}
+				return p / q
+			}), nil
+		}},
+		"ta.hma": {params: []string{"source", "length"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if err := need(x, a, []string{"source", "length"}, "source", "length"); err != nil {
+				return cx{}, err
+			}
+			ln := a[1].f
+			half := c.wma(a[0], numX(func(m *Machine) float64 { return math.Floor(ln(m) / 2) })).f
+			full := c.wma(a[0], a[1]).f
+			diff := numX(func(m *Machine) float64 { h := half(m); return 2*h - full(m) })
+			return c.wma(diff, numX(func(m *Machine) float64 { return math.Round(math.Sqrt(ln(m))) })), nil
+		}},
+		"ta.alma": {params: []string{"series", "length", "offset", "sigma", "floor"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if err := need(x, a, []string{"series", "length", "offset", "sigma"}, "series", "length", "offset", "sigma"); err != nil {
+				return cx{}, err
+			}
+			last, offset, width, floor := c.window(a[0], a[1]), c.operand(a[2]), c.operand(a[3]), c.when(or(a[4], 0))
+			return numX(func(m *Machine) float64 {
+				w := last(m)
+				if w == nil || anyNaN(w) {
+					return nan
+				}
+				n := len(w)
+				off := offset.get(m)
+				sigma := width.get(m)
+				mm := off * float64(n-1)
+				if floor(m) {
+					mm = math.Floor(mm)
+				}
+				s := float64(n) / sigma
+				norm, sum := 0.0, 0.0
+				for i := 0; i < n; i++ {
+					wt := math.Exp(-((float64(i) - mm) * (float64(i) - mm)) / (2 * s * s))
+					norm += wt
+					sum += w[i] * wt
+				}
+				return sum / norm
+			}), nil
+		}},
+		"ta.swma": {params: []string{"source"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if err := need(x, a, []string{"source"}, "source"); err != nil {
+				return cx{}, err
+			}
+			last := c.window(a[0], konstX(4))
+			return numX(func(m *Machine) float64 {
+				w := last(m)
+				if w == nil {
+					return nan
+				}
+				return w[0]/6 + w[1]*2/6 + w[2]*2/6 + w[3]/6
+			}), nil
+		}},
+		"ta.linreg": {params: []string{"source", "length", "offset"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if err := need(x, a, []string{"source", "length"}, "source", "length"); err != nil {
+				return cx{}, err
+			}
+			last, off := c.window(a[0], a[1]), c.operand(or(a[2], 0))
+			return numX(func(m *Machine) float64 {
+				w := last(m)
+				if w == nil {
+					return nan
+				}
+				var sx, sy, sxx, sxy float64
+				for j, v := range w {
+					fx := float64(j)
+					sx, sy, sxx, sxy = sx+fx, sy+v, sxx+fx*fx, sxy+fx*v
+				}
+				fn := float64(len(w))
+				d := fn*sxx - sx*sx
+				slope := 0.0
+				if d != 0 {
+					slope = (fn*sxy - sx*sy) / d
+				}
+				intercept := (sy - slope*sx) / fn
+				return intercept + slope*(fn-1-off.get(m))
+			}), nil
+		}},
+		"ta.correlation": {params: []string{"source1", "source2", "length"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if err := need(x, a, []string{"source1", "source2", "length"}, "source1", "source2", "length"); err != nil {
+				return cx{}, err
+			}
+			ra, ba := c.record(a[0])
+			rb, bb := c.record(a[1])
+			bars := c.span(a[2])
+			return numX(func(m *Machine) float64 {
+				ra(m)
+				rb(m)
+				n := bars.get(m)
+				wa, wb := win(m, ba, n), win(m, bb, n)
+				if wa == nil {
+					return nan
+				}
+				ma, mb := mean(wa), mean(wb)
+				if ma != ma || mb != mb {
+					return nan
+				}
+				var sab, saa, sbb float64
+				for j := range wa {
+					da, db := wa[j]-ma, wb[j]-mb
+					sab, saa, sbb = sab+da*db, saa+da*da, sbb+db*db
+				}
+				if saa == 0 || sbb == 0 {
+					return nan
+				}
+				return sab / math.Sqrt(saa*sbb)
+			}), nil
+		}},
+		"ta.change": {params: []string{"source", "length"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			return c.change(a, x, func(v, old float64) float64 { return v - old })
+		}},
+		"ta.mom": {params: []string{"source", "length"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if err := need(x, a, []string{"source", "length"}, "source", "length"); err != nil {
+				return cx{}, err
+			}
+			return c.change(a, x, func(v, old float64) float64 { return v - old })
+		}},
+		"ta.roc": {params: []string{"source", "length"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if err := need(x, a, []string{"source", "length"}, "source", "length"); err != nil {
+				return cx{}, err
+			}
+			return c.change(a, x, func(v, old float64) float64 {
+				if old == 0 {
+					return nan
+				}
+				return 100 * (v - old) / old
+			})
+		}},
+		"ta.rsi": {params: []string{"source", "length"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if err := need(x, a, []string{"source", "length"}, "source", "length"); err != nil {
+				return cx{}, err
+			}
+			rec, b := c.record(a[0])
+			up := c.smooth(numX(func(m *Machine) float64 { v := rec(m); return max(v-past(m, b, 1), 0) }), a[1], rmaAlpha).f
+			down := c.smooth(numX(func(m *Machine) float64 { return -min(m.buf[b][m.i]-past(m, b, 1), 0) }), a[1], rmaAlpha).f
+			return numX(func(m *Machine) float64 {
+				u := up(m)
+				d := down(m)
+				switch {
+				case u != u || d != d:
+					return nan
+				case d == 0:
+					return 100
+				case u == 0:
+					return 0
+				}
+				return 100 - 100/(1+u/d)
+			}), nil
+		}},
+		"ta.tr": {params: []string{"handle_na"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			handle := c.when(or(a[0], 0))
+			return numX(func(m *Machine) float64 { return trueRange(m, handle(m)) }), nil
+		}},
+		"ta.atr": {params: []string{"length"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if err := need(x, a, []string{"length"}, "length"); err != nil {
+				return cx{}, err
+			}
+			return c.smooth(trX(true), a[0], rmaAlpha), nil
+		}},
+		"ta.cum": {params: []string{"source"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if err := need(x, a, []string{"source"}, "source"); err != nil {
+				return cx{}, err
+			}
+			return c.cum(a[0]), nil
+		}},
+		"ta.max": {params: []string{"source"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			return c.allTime(a[0], math.Max), nil
+		}},
+		"ta.min": {params: []string{"source"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			return c.allTime(a[0], math.Min), nil
+		}},
+		"ta.cross": {params: []string{"source1", "source2"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			return c.cross(a, x, func(p, q float64) bool { return p > 0 && q <= 0 || p < 0 && q >= 0 })
+		}},
+		"ta.crossover": {params: []string{"source1", "source2"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			return c.cross(a, x, func(p, q float64) bool { return p > 0 && q <= 0 })
+		}},
+		"ta.crossunder": {params: []string{"source1", "source2"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			return c.cross(a, x, func(p, q float64) bool { return p < 0 && q >= 0 })
+		}},
+		"ta.rising": {params: []string{"source", "length"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			return c.trend(a, x, 1)
+		}},
+		"ta.falling": {params: []string{"source", "length"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			return c.trend(a, x, -1)
+		}},
+		"ta.barssince": {params: []string{"condition"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if err := need(x, a, []string{"condition"}, "condition"); err != nil {
+				return cx{}, err
+			}
+			last, cond := c.previousSlot(), c.when(a[0])
+			return numX(func(m *Machine) float64 {
+				at := nan
+				if m.i > 0 {
+					at = m.history(last, 1)
+				}
+				if cond(m) {
+					at = float64(m.i)
+				}
+				m.regs[last] = at
+				return float64(m.i) - at
+			}), nil
+		}},
+		"ta.valuewhen": {params: []string{"condition", "source", "occurrence"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if err := need(x, a, []string{"condition", "source"}, "condition", "source"); err != nil {
+				return cx{}, err
+			}
+			rc, bc := c.record(a[0])
+			rs, bs := c.record(a[1])
+			occ := c.span(or(a[2], 0))
+			return numX(func(m *Machine) float64 {
+				rc(m)
+				rs(m)
+				k, conds := occ.get(m), m.buf[bc]
+				for j := m.i; j >= 0; j-- {
+					if truth(conds[j]) {
+						if k == 0 {
+							return m.buf[bs][j]
+						}
+						k--
+					}
+				}
+				return nan
+			}), nil
+		}},
+		"ta.pivothigh": {params: []string{"source", "leftbars", "rightbars"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			return c.pivot(a, x, "high", 1)
+		}},
+		"ta.pivotlow": {params: []string{"source", "leftbars", "rightbars"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			return c.pivot(a, x, "low", -1)
+		}},
+		"ta.macd": {params: []string{"source", "fastlen", "slowlen", "siglen"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if err := need(x, a, []string{"source", "fastlen", "slowlen", "siglen"}, "source", "fastlen", "slowlen", "siglen"); err != nil {
+				return cx{}, err
+			}
+			fast, slow := c.smooth(a[0], a[1], emaAlpha).f, c.smooth(a[0], a[2], emaAlpha).f
+			db, sb, hb := c.newLocal(false), c.newLocal(false), c.newLocal(false)
+			sig := c.smooth(inReg(db), a[3], emaAlpha).f
+			return tupleIn(func(m *Machine) {
+				d := fast(m)
+				d -= slow(m)
+				m.regs[db] = d
+				s := sig(m)
+				m.regs[sb], m.regs[hb] = s, d-s
+			}, db, sb, hb), nil
+		}},
+		"ta.stoch": {params: []string{"source", "high", "low", "length"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if err := need(x, a, []string{"source", "high", "low", "length"}, "source", "high", "low", "length"); err != nil {
+				return cx{}, err
+			}
+			rh, bh := c.record(a[1])
+			rl, bl := c.record(a[2])
+			src, bars := c.operand(a[0]), c.span(a[3])
+			return numX(func(m *Machine) float64 {
+				rh(m)
+				rl(m)
+				v := src.get(m)
+				n := bars.get(m)
+				wh, wl := win(m, bh, n), win(m, bl, n)
+				if wh == nil {
+					return nan
+				}
+				hi, lo := highest(wh), lowest(wl)
+				if hi == lo || math.IsNaN(hi) || math.IsNaN(lo) {
+					return nan
+				}
+				return 100 * (v - lo) / (hi - lo)
+			}), nil
+		}},
+		"ta.cci": {params: []string{"source", "length"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if err := need(x, a, []string{"source", "length"}, "source", "length"); err != nil {
+				return cx{}, err
+			}
+			last := c.window(a[0], a[1])
+			return numX(func(m *Machine) float64 {
+				w := last(m)
+				if w == nil {
+					return nan
+				}
+				v, mu := w[len(w)-1], mean(w)
+				if mu != mu {
+					return nan
+				}
+				dev := 0.0
+				for _, u := range w {
+					dev += math.Abs(u - mu)
+				}
+				dev /= float64(len(w))
+				if dev == 0 {
+					return 0
+				}
+				return (v - mu) / (0.015 * dev)
+			}), nil
+		}},
+		"ta.vwap": {params: []string{"source", "anchor", "stdev_mult"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if err := need(x, a, []string{"source"}, "source"); err != nil {
+				return cx{}, err
+			}
+			return c.vwap(a[0], a[1], a[2]), nil
+		}},
+
+		"color.new": pure([]string{"color", "transp"}, func(a []num) func(m *Machine) float64 {
+			col, tr := a[0], a[1].or(0)
+			return func(m *Machine) float64 {
+				r, g, b, _, ok := Unpack(col.get(m))
+				t := tr.get(m)
+				if !ok || math.IsNaN(t) {
+					return nan
+				}
+				return Pack(r, g, b, alphaOf(t))
+			}
+		}),
+		"color.rgb": pure([]string{"red", "green", "blue", "transp"}, func(a []num) func(m *Machine) float64 {
+			tr := a[3].or(0)
+			return func(m *Machine) float64 {
+				r, g, b, t := a[0].get(m), a[1].get(m), a[2].get(m), tr.get(m)
+				if math.IsNaN(r + g + b + t) {
+					return nan
+				}
+				return Pack(channel(r), channel(g), channel(b), alphaOf(t))
+			}
+		}),
+		"color.r": channelFn(0), "color.g": channelFn(1), "color.b": channelFn(2), "color.t": channelFn(3),
+		"color.from_gradient": pure([]string{"value", "bottom_value", "top_value", "bottom_color", "top_color"}, func(a []num) func(m *Machine) float64 {
+			return func(m *Machine) float64 {
+				v, lo, hi := a[0].get(m), a[1].get(m), a[2].get(m)
+				r1, g1, b1, a1, ok1 := Unpack(a[3].get(m))
+				r2, g2, b2, a2, ok2 := Unpack(a[4].get(m))
+				if math.IsNaN(v) || !ok1 || !ok2 {
+					return nan
+				}
+				t := 0.0
+				if hi != lo {
+					t = min(max((v-lo)/(hi-lo), 0), 1)
+				}
+				mix := func(p, q uint8) uint8 { return uint8(math.Round(float64(p) + (float64(q)-float64(p))*t)) }
+				return Pack(mix(r1, r2), mix(g1, g2), mix(b1, b2), mix(a1, a2))
+			}
+		}),
+
+		"timeframe.change": {params: []string{"timeframe"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if !given(a[0]) || a[0].k != kStr {
+				return cx{}, errAt(x.t, "timeframe.change 的周期要是文字，如 \"D\"")
+			}
+			tfFn := a[0].s
+			return numX(func(m *Machine) float64 {
+				tf := shortTF(tfFn(m))
+				if m.i == 0 || tf == "" || tf == m.env.Period {
+					return 1
+				}
+				return boolF(m.periodOf(tf, m.bars[m.i].T) != m.periodOf(tf, m.bars[m.i-1].T))
+			}), nil
+		}},
+		"timeframe.in_seconds": {params: []string{"timeframe"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if !given(a[0]) {
+				return numX(func(m *Machine) float64 { return float64(m.env.IntervalMs / 1000) }), nil
+			}
+			if a[0].k != kStr {
+				return cx{}, errAt(a[0].tok, "timeframe.in_seconds 的周期要是文字，如 \"D\"")
+			}
+			tf := a[0].s
+			return numX(func(m *Machine) float64 { return float64(tfMillis(tf(m), m.env) / 1000) }), nil
+		}},
+		"timeframe.from_seconds": {params: []string{"seconds"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if err := need(x, a, []string{"seconds"}, "seconds"); err != nil {
+				return cx{}, err
+			}
+			sec := a[0]
+			return cx{k: kStr, simple: sec.simple, s: func(m *Machine) string {
+				v := sec.f(m)
+				if math.IsNaN(v) || v <= 0 {
+					return ""
+				}
+				return tfFromSeconds(int64(math.Round(v)))
+			}}, nil
+		}},
+	}
+	for name, part := range timeParts {
+		builtinFuncs[name] = &bfn{params: []string{"time", "timezone"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if err := need(x, a, []string{"time"}, "time"); err != nil {
+				return cx{}, err
+			}
+			at, zone := c.operand(a[0]), zoneArg(a[1])
+			return numX(func(m *Machine) float64 {
+				t := at.get(m)
+				if math.IsNaN(t) {
+					return nan
+				}
+				return part(time.UnixMilli(int64(t)).In(zone(m)))
+			}), nil
+		}}
+	}
+	for name, kind := range map[string]string{"input.int": "int", "input.float": "float", "input.bool": "bool",
+		"input.source": "source", "input.string": "string", "input.color": "color", "input": "", "input.price": "price",
+		"input.timeframe": "timeframe", "input.session": "session", "input.symbol": "symbol", "input.text_area": "text_area", "input.time": "time",
+		"input.enum": "enum"} {
+		builtinFuncs[name] = inputFn(kind)
+	}
+	builtinFuncs["indicator"] = &bfn{params: indicatorParams, global: true, compile: compileIndicator}
+	builtinFuncs["library"] = &bfn{params: []string{"title", "overlay", "dynamic_requests"}, global: true, compile: compileLibrary}
+	builtinFuncs["plot"] = &bfn{params: []string{"series", "title", "color", "linewidth", "style", "trackprice", "histbase", "offset", "join", "editable", "show_last", "display", "format", "precision", "force_overlay", "linestyle"}, global: true, compile: compilePlot}
+	builtinFuncs["plotcandle"] = &bfn{params: []string{"open", "high", "low", "close", "title", "color", "wickcolor", "editable", "show_last", "bordercolor", "display", "format", "precision", "force_overlay"}, global: true, compile: compileCandle}
+	builtinFuncs["plotbar"] = &bfn{params: []string{"open", "high", "low", "close", "title", "color", "editable", "show_last", "display", "format", "precision", "force_overlay"}, global: true, compile: compileBar}
+	builtinFuncs["hline"] = &bfn{params: []string{"price", "title", "color", "linestyle", "linewidth", "editable", "display"}, global: true, compile: compileHline}
+	builtinFuncs["barcolor"] = &bfn{params: []string{"color", "offset", "editable", "show_last", "title", "display"}, global: true, compile: compileBarcolor}
+	builtinFuncs["bgcolor"] = &bfn{params: []string{"color", "offset", "editable", "show_last", "title", "display", "overlay", "force_overlay"}, global: true, compile: compileBg}
+	builtinFuncs["plotshape"] = &bfn{params: []string{"series", "title", "style", "location", "color", "offset", "text", "textcolor", "editable", "size", "show_last", "display", "format", "precision", "force_overlay"}, global: true, compile: shapeFn(false)}
+	builtinFuncs["plotchar"] = &bfn{params: []string{"series", "title", "char", "location", "color", "offset", "text", "textcolor", "editable", "size", "show_last", "display", "format", "precision", "force_overlay"}, global: true, compile: shapeFn(true)}
+	builtinFuncs["plotarrow"] = &bfn{params: []string{"series", "title", "colorup", "colordown", "offset", "minheight", "maxheight", "editable", "show_last", "display", "format", "precision", "force_overlay"}, global: true, compile: compileArrow}
+	builtinFuncs["alertcondition"] = &bfn{params: []string{"condition", "title", "message"}, global: true, compile: compileAlertCond}
+	builtinFuncs["alert"] = &bfn{params: []string{"message", "freq"}, compile: compileAlertCall}
+	initStrategyBuiltins()
+}
+
+func roundHalfUp(v float64) float64 { return math.Floor(v + 0.5) }
+
+func channel(v float64) uint8 { return uint8(min(max(math.Round(v), 0), 255)) }
+
+// alphaOf is the alpha of transparency t, 0 opaque to 100 clear.
+func alphaOf(t float64) uint8 { return uint8(math.Round(255 * (1 - min(max(t, 0), 100)/100))) }
+
+func channelFn(k int) *bfn {
+	return pure([]string{"color"}, func(a []num) func(m *Machine) float64 {
+		return func(m *Machine) float64 {
+			r, g, b, al, ok := Unpack(a[0].get(m))
+			if !ok {
+				return nan
+			}
+			switch k {
+			case 0:
+				return float64(r)
+			case 1:
+				return float64(g)
+			case 2:
+				return float64(b)
+			}
+			return math.Round((1 - float64(al)/255) * 100)
+		}
+	})
+}
+
+func numText(v float64) string {
+	if math.IsNaN(v) {
+		return "NaN"
+	}
+	return strconv.FormatFloat(math.Round(v*1e8)/1e8, 'f', -1, 64)
+}
+
+// extremeAt is how many bars back from the newest the highest (sign 1) or
+// lowest value of w is, negative: the newest of those alike.
+func extremeAt(w []float64, sign float64) float64 {
+	j := len(w) - 1
+	for ; j >= 0 && w[j] != w[j]; j-- {
+	}
+	if j < 0 {
+		return nan
+	}
+	at, best := j, w[j]*sign
+	for j--; j >= 0; j-- {
+		if v := w[j] * sign; v > best {
+			at, best = j, v
+		}
+	}
+	return float64(at - (len(w) - 1))
+}
+
+func (c *compiler) deviation(a []cx, x *callX, root bool) (cx, error) {
+	if err := need(x, a, []string{"source", "length"}, "source", "length"); err != nil {
+		return cx{}, err
+	}
+	last, biased := c.window(a[0], a[1]), c.when(or(a[2], 1))
+	return numX(func(m *Machine) float64 {
+		w := last(m)
+		if w == nil {
+			return nan
+		}
+		mu := mean(w)
+		if mu != mu {
+			return nan
+		}
+		s := 0.0
+		for _, v := range w {
+			s += (v - mu) * (v - mu)
+		}
+		d := float64(len(w))
+		if !biased(m) {
+			d--
+		}
+		v := s / d
+		if root {
+			return math.Sqrt(v)
+		}
+		return v
+	}), nil
+}
+
+func (c *compiler) change(a []cx, x *callX, f func(v, old float64) float64) (cx, error) {
+	if !given(a[0]) || a[0].k != kFloat {
+		return cx{}, errAt(x.t, "%s 少了参数 source", x.fn)
+	}
+	rec, b := c.record(a[0])
+	bars := c.span(or(a[1], 1))
+	return numX(func(m *Machine) float64 {
+		v := rec(m)
+		return f(v, past(m, b, bars.get(m)))
+	}), nil
+}
+
+func (c *compiler) cum(src cx) cx {
+	x, o := c.operand(src), c.previousSlot()
+	return numX(func(m *Machine) float64 {
+		v, prev := x.get(m), 0.0
+		if m.i > 0 {
+			prev = nzOr(m.history(o, 1), 0)
+		}
+		if v == v {
+			prev += v
+		}
+		m.regs[o] = prev
+		return prev
+	})
+}
+
+func (c *compiler) allTime(src cx, f func(a, b float64) float64) cx {
+	x, o := c.operand(src), c.previousSlot()
+	return numX(func(m *Machine) float64 {
+		v := x.get(m)
+		if m.i > 0 && !math.IsNaN(m.history(o, 1)) {
+			if math.IsNaN(v) {
+				v = m.history(o, 1)
+			} else {
+				v = f(v, m.history(o, 1))
+			}
+		}
+		m.regs[o] = v
+		return v
+	})
+}
+
+func (c *compiler) cross(a []cx, x *callX, f func(now, before float64) bool) (cx, error) {
+	if err := need(x, a, []string{"source1", "source2"}, "source1", "source2"); err != nil {
+		return cx{}, err
+	}
+	ra, ba := c.record(a[0])
+	rb, bb := c.record(a[1])
+	return flagX(func(m *Machine) bool { // f of na is false
+		p := ra(m)
+		p -= rb(m)
+		return f(p, past(m, ba, 1)-past(m, bb, 1))
+	}), nil
+}
+
+func (c *compiler) trend(a []cx, x *callX, sign float64) (cx, error) {
+	if err := need(x, a, []string{"source", "length"}, "source", "length"); err != nil {
+		return cx{}, err
+	}
+	rec, b := c.record(a[0])
+	bars := c.span(a[1])
+	return flagX(func(m *Machine) bool {
+		v := rec(m)
+		n := bars.get(m)
+		if m.i < n || v != v {
+			return false
+		}
+		for k := 1; k <= n; k++ {
+			if (v-past(m, b, k))*sign <= 0 {
+				return false
+			}
+		}
+		return true
+	}), nil
+}
+
+// pivot is the value of the bar rightbars back when it is above (sign 1)
+// or below all leftbars bars before it and rightbars after it, else na.
+func (c *compiler) pivot(a []cx, x *callX, def string, sign float64) (cx, error) {
+	src, left, right := a[0], a[1], a[2]
+	if !given(right) {
+		src, left, right = c.barX(def), a[0], a[1]
+	}
+	if !given(src) || !given(left) || !given(right) {
+		return cx{}, errAt(x.t, "%s 少了参数", x.fn)
+	}
+	rec, b := c.record(src)
+	before, after := c.span(left), c.span(right)
+	return numX(func(m *Machine) float64 {
+		rec(m)
+		l := before.get(m)
+		r := after.get(m)
+		w := win(m, b, l+r+1)
+		if w == nil {
+			return nan
+		}
+		p := w[l]
+		if p != p {
+			return nan
+		}
+		for j, v := range w {
+			if j != l && (v != v || (p-v)*sign <= 0) {
+				return nan
+			}
+		}
+		return p
+	}), nil
+}
+
+// vwap is the volume weighted average of src from the start of each
+// trading day, or the bars anchor holds on, on; with a multiplier, that
+// and the bands that many standard deviations above and below it.
+func (c *compiler) vwap(src, anchor, mult cx) cx {
+	pv, vv, p2 := c.previousSlot(), c.previousSlot(), c.previousSlot()
+	calc := func(m *Machine) (float64, float64) {
+		p, v := src.f(m), m.bars[m.i].V
+		start := m.i == 0
+		if given(anchor) {
+			start = start || truth(anchor.f(m))
+		} else if !start {
+			start = m.dayOf(m.bars[m.i].T) != m.dayOf(m.bars[m.i-1].T)
+		}
+		a, b, s := p*v, v, p*p*v
+		if !start {
+			a, b, s = a+m.history(pv, 1), b+m.history(vv, 1), s+m.history(p2, 1)
+		}
+		m.regs[pv], m.regs[vv], m.regs[p2] = a, b, s
+		if b == 0 {
+			return nan, nan
+		}
+		w := a / b
+		return w, math.Sqrt(math.Max(s/b-w*w, 0))
+	}
+	if !given(mult) {
+		return numX(func(m *Machine) float64 { w, _ := calc(m); return w })
+	}
+	return cx{k: kTuple, n: 3, tu: func(m *Machine) []float64 {
+		w, sd := calc(m)
+		k := mult.f(m)
+		return []float64{w, w + sd*k, w - sd*k}
+	}}
+}
+
+func (m *Machine) tick() float64 {
+	if m.env.Tick > 0 {
+		return m.env.Tick
+	}
+	return 0.01
+}
+
+func (m *Machine) dayOf(t int64) int64 {
+	root := m.root()
+	if m.foreign {
+		return m.env.DayOf(t)
+	}
+	root.usedDay = true
+	if m.env.DayOf != nil {
+		day := m.env.DayOf(t)
+		root.tradingDays.note(t, day)
+		return day
+	}
+	return time.UnixMilli(t).In(m.env.Loc).Truncate(24 * time.Hour).UnixMilli()
+}

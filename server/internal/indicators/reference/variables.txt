@@ -1,0 +1,136 @@
+ask|float|Lowest price asked now; known in real time only.|当前卖一价，只有实时才有。
+bid|float|Highest price bid now; known in real time only.|当前买一价，只有实时才有。
+bar_index|int|Number of the bar, the first one is 0.|K 线序号，第一根为 0。
+barstate.isconfirmed|bool|True on the last run of a bar, when it closes.|K 线收盘时的最后一次计算为 true。
+barstate.isfirst|bool|True on the first bar.|是否第一根 K 线。
+barstate.ishistory|bool|True on bars that had closed when the script began.|脚本开始时已收盘的历史 K 线为 true。
+barstate.islast|bool|True on the newest bar.|是否最新一根 K 线。
+barstate.islastconfirmedhistory|bool|True on the last bar that has closed.|是否最后一根已收盘的 K 线。
+barstate.isnew|bool|True on the first run of a bar.|某根 K 线第一次计算时为 true。
+barstate.isrealtime|bool|True on a bar that is still going on.|正在变动的 K 线为 true。
+chart.bg_color|color|Background color of the chart.|图表背景颜色。
+chart.fg_color|color|A color that stands out from the background.|与背景形成对比的颜色。
+chart.is_heikinashi|bool|True on a Heikin Ashi chart.|是否平均 K 线图。
+chart.is_kagi|bool|True on a Kagi chart.|是否卡吉图。
+chart.is_linebreak|bool|True on a line break chart.|是否新价线图。
+chart.is_pnf|bool|True on a point and figure chart.|是否点数图。
+chart.is_range|bool|True on a range chart.|是否等幅图。
+chart.is_renko|bool|True on a Renko chart.|是否砖形图。
+chart.is_standard|bool|True on a chart of usual bars.|是否普通 K 线图。
+chart.left_visible_bar_time|int|Time of the leftmost bar in view; the script runs again as the view moves.|视图最左侧 K 线的时间，移动视图会重新计算。
+chart.right_visible_bar_time|int|Time of the rightmost bar in view; the script runs again as the view moves.|视图最右侧 K 线的时间，移动视图会重新计算。
+close|float|Closing price, or the newest one of a bar going on.|收盘价，未收盘时为最新价。
+dividends.future_amount|float|Next dividend that is known.|已公布的下一次分红金额。
+dividends.future_ex_date|int|Ex-date of the next dividend.|下一次分红的除息日。
+dividends.future_pay_date|int|Day the next dividend is paid.|下一次分红的派息日。
+earnings.future_eps|float|Earnings per share expected next.|下一次财报的预期每股收益。
+earnings.future_period_end_time|int|End of the period reported next.|下一次财报所属期间的结束时间。
+earnings.future_revenue|float|Revenue expected next.|下一次财报的预期营收。
+earnings.future_time|int|Time of the next report.|下一次财报的时间。
+high|float|Highest price of the bar.|最高价。
+hl2|float|Middle of high and low.|最高价与最低价的平均。
+hlc3|float|Mean of high, low and close.|高、低、收的平均。
+hlcc4|float|Mean of high, low and twice the close.|高、低、收、收的平均。
+last_bar_index|int|Number of the newest bar.|最新 K 线的序号。
+last_bar_time|int|Time of the newest bar.|最新 K 线的时间。
+low|float|Lowest price of the bar.|最低价。
+math.e|float|Euler's number, 2.718…|自然常数 2.718……。
+math.phi|float|Golden ratio, 1.618…|黄金比例 1.618……。
+math.pi|float|Pi, 3.1415…|圆周率 3.1415……。
+math.rphi|float|Golden ratio less one, 0.618…|黄金比例的倒数 0.618……。
+ohlc4|float|Mean of open, high, low and close.|开、高、低、收的平均。
+open|float|Opening price.|开盘价。
+session.isfirstbar|bool|True on the first bar of the day, extended hours included.|当天（含盘前）第一根 K 线。
+session.isfirstbar_regular|bool|True on the first bar of the regular hours.|正常时段第一根 K 线。
+session.islastbar|bool|True on the last bar of the day, extended hours included.|当天（含盘后）最后一根 K 线。
+session.islastbar_regular|bool|True on the last bar of the regular hours.|正常时段最后一根 K 线。
+session.ismarket|bool|True within the regular hours.|是否在正常交易时段。
+session.ispostmarket|bool|True after the regular hours.|是否在盘后。
+session.ispremarket|bool|True before the regular hours.|是否在盘前。
+strategy.account_currency|string|Currency of the account.|账户货币。
+strategy.avg_losing_trade|float|Mean loss of the losing trades.|亏损交易的平均亏损。
+strategy.avg_trade|float|Mean profit of all closed trades.|已平仓交易的平均盈亏。
+strategy.avg_winning_trade|float|Mean profit of the winning trades.|盈利交易的平均盈利。
+strategy.closedtrades|int|Number of trades closed.|已平仓交易数。
+strategy.closedtrades.first_index|int|Index of the oldest closed trade kept.|保留的最早一笔已平仓交易的序号。
+strategy.equity|float|Capital with all profits, open ones too.|权益：资金加全部盈亏（含浮盈）。
+strategy.eventrades|int|Closed trades that made nothing.|不盈不亏的交易数。
+strategy.grossloss|float|Sum of all losses.|亏损总额。
+strategy.grossprofit|float|Sum of all gains.|盈利总额。
+strategy.initial_capital|float|Capital it began with.|初始资金。
+strategy.losstrades|int|Closed trades that lost.|亏损交易数。
+strategy.margin_liquidation_price|float|Price at which margin runs out.|保证金不足、被强平的价格。
+strategy.max_contracts_held_all|float|Largest position so far.|到目前为止最大的持仓。
+strategy.max_contracts_held_long|float|Largest long position so far.|到目前为止最大的多头持仓。
+strategy.max_contracts_held_short|float|Largest short position so far.|到目前为止最大的空头持仓。
+strategy.max_drawdown|float|Largest fall of the equity from a peak.|权益从高点的最大回撤。
+strategy.max_runup|float|Largest rise of the equity from a low.|权益从低点的最大升幅。
+strategy.netprofit|float|Profit of all closed trades.|已平仓交易的净利润。
+strategy.openprofit|float|Profit of the open position.|当前持仓的浮动盈亏。
+strategy.opentrades|int|Number of trades open.|未平仓交易数。
+strategy.opentrades.capital_held|float|Capital that the open trades tie up.|未平仓交易占用的资金。
+strategy.position_avg_price|float|Mean price of the open position.|当前持仓的均价。
+strategy.position_entry_name|string|Id of the order that opened the position.|开出当前持仓的订单编号。
+strategy.position_size|float|Size of the position, negative when short.|持仓数量，空头为负。
+strategy.wintrades|int|Closed trades that won.|盈利交易数。
+syminfo.basecurrency|string|Currency or coin that is traded.|被交易的货币或币种。
+syminfo.country|string|Country of the exchange.|交易所所在国家。
+syminfo.currency|string|Currency of the prices.|报价货币。
+syminfo.current_contract|string|Contract a continuous future stands for now.|连续合约当前对应的合约。
+syminfo.description|string|Name of the symbol.|品种名称。
+syminfo.employees|float|Number of employees.|员工人数。
+syminfo.expiration_date|int|Last day of a contract.|合约到期日。
+syminfo.industry|string|Industry of the company.|公司所属行业。
+syminfo.isin|string|International number of the security.|国际证券识别码。
+syminfo.main_tickerid|string|The chart's symbol, also inside a request.|图表的品种，在请求里也不变。
+syminfo.mincontract|float|Smallest size that can be traded.|最小交易数量。
+syminfo.minmove|int|Ticks of the scale in the smallest move.|最小变动包含的刻度数。
+syminfo.mintick|float|Smallest move of the price.|最小变动价位。
+syminfo.pointvalue|float|Money made by a move of one point.|价格变动一点对应的金额。
+syminfo.prefix|string|Exchange of the symbol.|品种所属交易所。
+syminfo.pricescale|int|Steps of the scale in one point.|一点包含的刻度数。
+syminfo.root|string|Root of a future's code.|期货代码的根。
+syminfo.sector|string|Sector of the company.|公司所属板块。
+syminfo.session|string|Session shown: regular or extended.|图表使用的时段：正常或延长。
+syminfo.shareholders|float|Number of shareholders.|股东人数。
+syminfo.shares_outstanding_float|float|Shares that are freely traded.|流通股数。
+syminfo.shares_outstanding_total|float|All shares of the company.|总股本。
+syminfo.ticker|string|Code of the symbol without the exchange.|不含交易所的代码。
+syminfo.tickerid|string|Code of the symbol with the exchange.|含交易所的完整代码。
+syminfo.timezone|string|Time zone of the exchange.|交易所时区。
+syminfo.type|string|Kind of symbol: stock, crypto, forex, futures, index …|品种类型：stock、crypto、forex、futures、index 等。
+syminfo.volumetype|string|What the volume counts.|成交量的计量方式。
+ta.accdist|float|Volume added or taken by where the bar closes (A/D line).|按收盘位置累加的成交量（累积/派发线）。
+ta.iii|float|Where the bar closes in its range, against its volume.|收盘位置与成交量之比（日内强度）。
+ta.nvi|float|Price changes on days of falling volume, added up.|成交量减少时的涨跌累积（负量指标）。
+ta.obv|float|Volume added on rises and taken on falls (OBV).|上涨加、下跌减的成交量累积（OBV）。
+ta.pvi|float|Price changes on days of rising volume, added up.|成交量增加时的涨跌累积（正量指标）。
+ta.pvt|float|Volume added up in proportion to the price change.|按涨跌幅累加的成交量（价量趋势）。
+ta.tr|float|True range of the bar.|本根的真实波幅。
+ta.vwap|float|Average price of the day weighed by volume.|当日成交量加权均价。
+ta.wad|float|Accumulation by the true range (Williams).|按真实波幅累积（威廉 A/D）。
+ta.wvad|float|Volume weighed by where the bar closes.|按收盘位置加权的成交量。
+time|int|When the bar opens, in milliseconds.|K 线开盘时间（毫秒）。
+time_close|int|When the bar closes, in milliseconds.|K 线收盘时间（毫秒）。
+time_tradingday|int|Start of the trading day the bar belongs to.|所属交易日的开始时间。
+timeframe.isdaily|bool|True on days.|是否日线。
+timeframe.isdwm|bool|True on days, weeks and months.|是否日、周或月线。
+timeframe.isintraday|bool|True on bars shorter than a day.|是否日内周期。
+timeframe.isminutes|bool|True on minutes and hours.|是否分钟（含小时）周期。
+timeframe.ismonthly|bool|True on months.|是否月线。
+timeframe.isseconds|bool|True on seconds.|是否秒级周期。
+timeframe.isticks|bool|True on ticks.|是否逐笔周期。
+timeframe.isweekly|bool|True on weeks.|是否周线。
+timeframe.main_period|string|The chart's timeframe, also inside a request.|图表周期，在请求里也不变。
+timeframe.multiplier|int|The number in the timeframe: 60 of "60".|周期里的数字，如 "60" 的 60。
+timeframe.period|string|The timeframe as a text: "60", "1D".|周期文字，如 "60"、"1D"。
+timenow|int|The time now, in milliseconds.|当前时间（毫秒）。
+volume|float|Volume of the bar.|成交量。
+year|int|Year in which the bar opens.|K 线开盘的年份。
+month|int|Month in which the bar opens.|K 线开盘的月份。
+weekofyear|int|Week of the year in which the bar opens.|K 线开盘在一年中的第几周。
+dayofmonth|int|Day of the month on which the bar opens.|K 线开盘是几号。
+dayofweek|int|Day of the week on which the bar opens, Sunday is 1.|K 线开盘是星期几，星期日为 1。
+hour|int|Hour in which the bar opens.|K 线开盘的小时。
+minute|int|Minute in which the bar opens.|K 线开盘的分钟。
+second|int|Second in which the bar opens.|K 线开盘的秒数。

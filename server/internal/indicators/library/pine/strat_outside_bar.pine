@@ -1,0 +1,29 @@
+//@id strat_outside_bar
+//@name.en Outside Bar Strategy
+//@name.zh 外包线策略
+//@short OutsideBar Strat
+//@category strategies
+//@aliases strategy outside bar range expansion 策略 外包线
+//@desc.en After a bar that passes both ends of the one before it, trades in the direction of that bar's own body.
+//@desc.zh 出现外包线后，按该 K 线实体方向进场。
+//@formula high > high[1] and low < low[1]: long when close > open, short when close < open
+//@source L. Williams, Long-Term Secrets to Short-Term Trading (1999), "outside days"
+//@version=6
+strategy("Outside Bar Strategy", "OutsideBar Strat", overlay = true, initial_capital = 100000, default_qty_type = strategy.percent_of_equity, default_qty_value = 100, commission_type = strategy.commission.percent, commission_value = 0.05, margin_long = 0, margin_short = 0)
+sides = input.string("Both", "Trade direction", options = ["Both", "Long only", "Short only"])
+// Turns the position round; with one direction only, the other signal just closes.
+turn(bool up, bool down) =>
+    if up
+        if sides == "Short only"
+            strategy.close("Short")
+        else
+            strategy.entry("Long", strategy.long)
+    if down
+        if sides == "Long only"
+            strategy.close("Long")
+        else
+            strategy.entry("Short", strategy.short)
+outside = high > high[1] and low < low[1]
+turn(outside and close > open, outside and close < open)
+barcolor(outside ? #ff9800 : na, title = "Outside bars")
+plot(outside ? 1 : 0, "Outside bar", display = display.none)

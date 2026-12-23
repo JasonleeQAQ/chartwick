@@ -1,0 +1,36 @@
+//@id pattern_upside_tasuki_gap
+//@name.en Upside Tasuki Gap – Bullish
+//@name.zh 向上跳空并列阴阳线
+//@short Upside Tasuki Gap
+//@category patterns
+//@aliases candlestick pattern upside tasuki gap K线形态 蜡烛图 向上跳空并列阴阳线
+//@desc.en Two white candles with a gap, then a black one that enters the gap without closing it.
+//@desc.zh 两根跳空阳线后，阴线进入缺口但未回补。
+//@formula white[2] and long[2] and white[1] and foot[1] > top[2] and black and open > open[1] and open < close[1] and close < open[1] and close > close[2]; uptrend before
+//@source S. Nison, Japanese Candlestick Charting Techniques (1991); G. L. Morris, Candlestick Charting Explained (2006)
+//@version=6
+indicator("Upside Tasuki Gap – Bullish", "Upside Tasuki Gap", overlay = true, max_labels_count = 500)
+eps = close * 1e-9 // keeps equal prices equal in spite of rounding
+body = math.abs(close - open)
+top = math.max(open, close) // upper end of the body
+foot = math.min(open, close) // lower end of the body
+white = close > open
+black = close < open
+usual = ta.sma(body, 10)[1] // mean body of the ten bars before
+long = body > usual + eps
+small = body <= usual + eps
+trendRule = input.string("SMA50", "Trend filter", options = ["SMA50", "SMA50, SMA200", "None"], tooltip = "Reversal patterns count only after the move they turn: close against its 50-bar average, or that and the 50-bar against the 200-bar average, on the pattern's first bar.")
+sma50 = ta.sma(close, 50)
+sma200 = ta.sma(close, 200)
+rising = trendRule == "None" or close > sma50 + eps and (trendRule == "SMA50" or sma50 > sma200 + eps)
+falling = trendRule == "None" or close < sma50 - eps and (trendRule == "SMA50" or sma50 < sma200 - eps)
+labelColor = input.color(#26a69a, "Color")
+shade = input.bool(true, "Shade the bars of the pattern")
+found = rising[2] and white[2] and long[2] and white[1] and foot[1] > top[2] + eps and black and open > open[1] + eps and open < close[1] - eps and close < open[1] - eps and close > close[2] + eps
+if found
+    label.new(bar_index, low, "UTG", style = label.style_label_up, color = labelColor, textcolor = color.white, size = size.small, tooltip = "Upside Tasuki Gap – Bullish\nTwo white candles with a gap, then a black one that enters the gap without closing it.")
+bgcolor(shade and found ? color.new(labelColor, 85) : na, offset = 0, title = "Shade 1")
+bgcolor(shade and found ? color.new(labelColor, 85) : na, offset = -1, title = "Shade 2")
+bgcolor(shade and found ? color.new(labelColor, 85) : na, offset = -2, title = "Shade 3")
+plot(found ? 1 : 0, "Found", display = display.none)
+alertcondition(found, "Upside Tasuki Gap – Bullish", "Candlestick pattern: Upside Tasuki Gap – Bullish")

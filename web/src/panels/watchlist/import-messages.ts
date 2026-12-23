@@ -1,0 +1,38 @@
+import { defineMessages } from '../../core/i18n';
+
+export default defineMessages({
+  en: {
+    'watch.import.title': 'Import “{file}”',
+    'watch.import.checking': 'Looking up the symbols…',
+    'watch.import.to': 'Import as',
+    'watch.import.new': 'A new watchlist',
+    'watch.import.join': 'Add to “{name}”',
+    'watch.import.do': 'Import',
+    'watch.import.count': '{n} symbols in {m} sections',
+    'watch.import.unknown': 'Not recognised, left out ({n}):',
+    'watch.import.unlisted': 'Not in the lists of the US exchanges, imported all the same ({n}):',
+    'watch.import.repeated': '{n} written more than once, taken once',
+    'watch.import.over': '{n} left out: a watchlist holds 1,000 symbols at most',
+    'watch.import.none': 'No symbols found in this file.',
+    'watch.import.big': 'This file is too big for a list of symbols (256 KB at most).',
+    'watch.import.failed': 'The symbols could not be looked up: {error}',
+    'watch.import.done': '{n} symbols imported into “{name}”',
+  },
+  zh: {
+    'watch.import.title': '导入“{file}”',
+    'watch.import.checking': '正在核对代码…',
+    'watch.import.to': '导入到',
+    'watch.import.new': '新列表',
+    'watch.import.join': '加到“{name}”',
+    'watch.import.do': '导入',
+    'watch.import.count': '{n} 个品种，{m} 个分组',
+    'watch.import.unknown': '认不出、已略过（{n} 个）：',
+    'watch.import.unlisted': '美国各交易所名单里没有、仍会导入（{n} 个）：',
+    'watch.import.repeated': '{n} 个重复，只取一次',
+    'watch.import.over': '{n} 个超出上限未导入：一个列表最多 1,000 个',
+    'watch.import.none': '这个文件里没有找到代码。',
+    'watch.import.big': '文件太大，不像代码列表（最多 256 KB）。',
+    'watch.import.failed': '核对代码失败：{error}',
+    'watch.import.done': '已导入 {n} 个品种到“{name}”',
+  },
+});

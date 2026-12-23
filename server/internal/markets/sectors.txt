@@ -1,0 +1,1982 @@
+# made by scripts/us-sectors.py on 2026-12-23: symbol|sector|industry|S&P index|SEC number, the largest first
+AAPL|tech|Technology Hardware, Storage & Peripherals|500|320193
+GOOGL|communication|Interactive Media & Services|500|1652044
+GOOG|communication|Interactive Media & Services|500|1652044
+MSFT|tech|Systems Software|500|789019
+NVDA|tech|Semiconductors|500|1045810
+AMZN|discretionary|Broadline Retail|500|1018724
+SPCX|industrials|||
+META|communication|Interactive Media & Services|500|1326801
+AVGO|tech|Semiconductors|500|1730168
+ANT|tech|||
+TSM|tech|||
+TSLA|discretionary|Automobile Manufacturers|500|1318605
+LLY|health|Pharmaceuticals|500|59478
+BRK-B|financials|Multi-Sector Holdings|500|1067983
+BRK-A|financials|||
+WMT|staples|Consumer Staples Merchandise Retail|500|104169
+SKHY|tech|||
+MU|tech|Semiconductors|500|723125
+JPM|financials|Diversified Banks|500|19617
+V|financials|Transaction & Payment Processing Services|500|1403161
+AMD|tech|Semiconductors|500|2488
+XOM|energy|Integrated Oil & Gas|500|2115436
+JNJ|health|Pharmaceuticals|500|200406
+MA|financials|Transaction & Payment Processing Services|500|1141391
+ASML|tech|||
+ABBV|health|Biotechnology|500|1551152
+CSCO|tech|Communications Equipment|500|858877
+PLTR|tech|Application Software|500|1321655
+COST|staples|Consumer Staples Merchandise Retail|500|909832
+CVX|energy|Integrated Oil & Gas|500|93410
+PANW|tech|Systems Software|500|1327567
+PG|staples|Personal Care Products|500|80424
+KO|staples|Soft Drinks & Non-alcoholic Beverages|500|21344
+ORCL|tech|Application Software|500|1341439
+GE|industrials|Aerospace & Defense|500|40545
+MRK|health|Pharmaceuticals|500|310158
+HD|discretionary|Home Improvement Retail|500|354950
+BAC|financials|Diversified Banks|500|70858
+UNH|health|Managed Health Care|500|731766
+INTC|tech|Semiconductors|500|50863
+ANET|tech|Communications Equipment|500|1596532
+PM|staples|Tobacco|500|1413329
+NVS|health|||
+SHEL|energy|||
+RTX|industrials|Aerospace & Defense|500|101829
+AZN|health|||
+IBM|tech|IT Consulting & Other Services|500|51143
+TMO|health|Life Sciences Tools & Services|500|97745
+HSBC|financials|||
+TXN|tech|Semiconductors|500|97476
+CAT|industrials|Construction Machinery & Heavy Transportation Equipment|500|18230
+TM|discretionary|||
+CRWD|tech|Systems Software|500|1535527
+MS|financials|Investment Banking & Brokerage|500|895421
+NFLX|communication|Movies & Entertainment|500|1065280
+AMGN|health|Biotechnology|500|318154
+RY|financials|||
+WFC|financials|Diversified Banks|500|72971
+GS|financials|Investment Banking & Brokerage|500|886982
+AMAT|tech|Semiconductor Materials & Equipment|500|6951
+SAP|tech|||
+LIN|materials|Industrial Gases|500|1707925
+DIS|communication|Movies & Entertainment|500|1744489
+SHOP|tech|||
+LRCX|tech|Semiconductor Materials & Equipment|500|707549
+DELL|tech|Technology Hardware, Storage & Peripherals|500|1571996
+MUFG|financials|||
+GEV|industrials|Heavy Electrical Equipment|500|1996810
+BABA|discretionary|||
+VZ|communication|Integrated Telecommunication Services|500|732712
+GILD|health|Biotechnology|500|882095
+MCD|discretionary|Restaurants|500|63908
+ARM|tech|||
+AXP|financials|Consumer Finance|500|4962
+PEP|staples|Soft Drinks & Non-alcoholic Beverages|500|77476
+APH|tech|Electronic Components|500|820313
+BHP|materials|||
+WELL|realestate|Health Care REITs|500|766704
+KOF|staples|||
+WMB|energy|Oil & Gas Storage & Transportation|500|107263
+TTE|energy|||
+ABT|health|Health Care Equipment|500|1800
+C|financials|Diversified Banks|500|831001
+KLAC|tech|Semiconductor Materials & Equipment|500|319201
+TMUS|communication|Wireless Telecommunication Services|500|1283699
+TD|financials|||
+NEE|utilities|Multi-Utilities|500|753308
+BLK|financials|Asset Management & Custody Banks|500|2012383
+NVO|health|||
+ADI|tech|Semiconductors|500|6281
+QCOM|tech|Semiconductors|500|804328
+UNP|industrials|Rail Transportation|500|100885
+DE|industrials|Agricultural & Farm Machinery|500|315189
+DHR|health|Life Sciences Tools & Services|500|313616
+APP|communication|Advertising|500|1751008
+SCHW|financials|Investment Banking & Brokerage|500|316709
+SAN|financials|||
+COP|energy|Oil & Gas Exploration & Production|500|1163165
+T|communication|Integrated Telecommunication Services|500|732717
+SONY|discretionary|||
+TJX|discretionary|Apparel Retail|500|109198
+PFE|health|Pharmaceuticals|500|78003
+ISRG|health|Health Care Equipment|500|1035267
+ACN|tech|IT Consulting & Other Services|500|1467373
+BUD|staples|||
+HDB|financials|||
+FTNT|tech|Systems Software|500|1262039
+LMT|industrials|Aerospace & Defense|500|936468
+UL|staples|||
+MRVL|tech|Semiconductors|500|1835632
+SMFG|financials|||
+NET|tech|||
+CB|financials|Property & Casualty Insurance|500|896159
+SPGI|financials|Financial Exchanges & Data|500|64040
+STX|tech|Technology Hardware, Storage & Peripherals|500|1137789
+IBN|financials|||
+PGR|financials|Property & Casualty Insurance|500|80661
+UBS|financials|||
+VRTX|health|Biotechnology|500|875320
+WDC|tech|Technology Hardware, Storage & Peripherals|500|106040
+SNY|health|||
+SPOT|tech|||
+BA|industrials|Aerospace & Defense|500|12927
+ETN|industrials|Electrical Components & Equipment|500|1551182
+PDD|discretionary|||
+MO|staples|Tobacco|500|764180
+BBVA|financials|||
+MCK|health|Health Care Distributors|500|927653
+UBER|industrials|Passenger Ground Transportation|500|1543151
+BTI|staples|||
+PLD|realestate|Industrial REITs|500|1045609
+ADP|industrials|Human Resource & Employment Services|500|8670
+CRM|tech|Application Software|500|1108524
+SCCO|materials|||
+LOW|discretionary|Home Improvement Retail|500|60667
+PH|industrials|Industrial Machinery & Supplies & Components|500|76334
+SBUX|discretionary|Restaurants|500|829224
+BMY|health|Pharmaceuticals|500|14272
+MDT|health|Health Care Equipment|500|1613103
+BKNG|discretionary|Hotels, Resorts & Cruise Lines|500|1075531
+BP|energy|||
+CME|financials|Financial Exchanges & Data|500|1156375
+MFG|financials|||
+SYK|health|Health Care Equipment|500|310764
+ABNB|discretionary|Hotels, Resorts & Cruise Lines|500|1559720
+NEM|materials|Gold|500|1164727
+ENB|energy|||
+SO|utilities|Electric Utilities|500|92122
+REGN|health|Biotechnology|500|872589
+HCA|health|Health Care Facilities|500|860730
+SNOW|industrials|||
+EQIX|realestate|Data Center REITs|500|1101239
+MAR|discretionary|Hotels, Resorts & Cruise Lines|500|1048286
+GD|industrials|Aerospace & Defense|500|40533
+VLO|energy|Oil & Gas Refining & Marketing|500|1035002
+CVS|health|Health Care Services|500|64803
+COF|financials|Consumer Finance|500|927628
+BMO|financials|||
+MRSH|financials|Insurance Brokers|500|62709
+ICE|financials|Financial Exchanges & Data|500|1571949
+MRNA|health|Biotechnology|500|1682852
+MPC|energy|Oil & Gas Refining & Marketing|500|1510295
+GSK|health|||
+DUK|utilities|Electric Utilities|500|1326160
+PWR|industrials|Construction & Engineering|500|1050915
+CEG|utilities|Electric Utilities|500|1868275
+PSX|energy|Oil & Gas Refining & Marketing|500|1534701
+HWM|industrials|Aerospace & Defense|500|4281
+RIO|materials|||
+SNDK|tech|Technology Hardware, Storage & Peripherals|500|2023554
+UPS|industrials|Air Freight & Logistics|500|1090727
+BNS|financials|||
+MMM|industrials|Industrial Conglomerates|500|66740
+RACE|discretionary|||
+WM|industrials|Environmental & Facilities Services|500|823768
+CMCSA|communication|Cable & Satellite|500|1166691
+BNY|financials|Asset Management & Custody Banks|500|1390777
+MSI|tech|Communications Equipment|500|68505
+CM|financials|||
+CNQ|energy|||
+EQNR|energy|||
+AMT|realestate|Telecom Tower REITs|500|1053507
+GLW|tech|Electronic Components|500|24741
+CSX|industrials|Rail Transportation|500|277948
+CVNA|discretionary|Automotive Retail|500|1690820
+CTAS|industrials|Diversified Support Services|500|723254
+EMR|industrials|Electrical Components & Equipment|500|32604
+MNST|staples|Soft Drinks & Non-alcoholic Beverages|500|865752
+TT|industrials|Building Products|500|1466258
+BX|financials|Asset Management & Custody Banks|500|1393818
+ECL|materials|Specialty Chemicals|500|31462
+AEM|materials|||
+JCI|industrials|Building Products|500|833444
+RCL|discretionary|Hotels, Resorts & Cruise Lines|500|884887
+MCO|financials|Financial Exchanges & Data|500|1059556
+KKR|financials|Asset Management & Custody Banks|500|1404912
+SHW|materials|Specialty Chemicals|500|89800
+ING|financials|||
+ELV|health|Managed Health Care|500|1156039
+USB|financials|Diversified Banks|500|36104
+NOC|industrials|Aerospace & Defense|500|1133421
+BAM|industrials|||
+NGG|utilities|||
+NOW|tech|Systems Software|500|1373715
+SNPS|tech|Application Software|500|883241
+EPD|energy|||
+ADBE|tech|Application Software|500|796343
+MDLZ|staples|Packaged Foods & Meats|500|1103982
+CP|industrials|||
+PNC|financials|Diversified Banks|500|713676
+ITW|industrials|Industrial Machinery & Supplies & Components|500|49826
+TRV|financials|Property & Casualty Insurance|500|86312
+SU|energy|||
+CDNS|tech|Application Software|500|813672
+HLT|discretionary|Hotels, Resorts & Cruise Lines|500|1585689
+MELI|tech|||
+E|energy|||
+DASH|discretionary|Specialized Consumer Services|500|1792789
+CL|staples|Household Products|500|21665
+EOG|energy|Oil & Gas Exploration & Production|500|821189
+AMX|communication|||
+GM|discretionary|Automobile Manufacturers|500|1467858
+RSG|industrials|Environmental & Facilities Services|500|1060391
+KMI|energy|Oil & Gas Storage & Transportation|500|1506307
+RELX|industrials|||
+BN|realestate|||
+FCX|materials|Copper|500|831259
+INTU|tech|Application Software|500|896878
+NSC|industrials|Rail Transportation|500|702165
+HON|industrials|Industrial Conglomerates|500|773840
+AJG|financials|Insurance Brokers|500|354190
+TGT|staples|Consumer Staples Merchandise Retail|500|27419
+ARGX|health|||
+FDX|industrials|Air Freight & Logistics|500|1048911
+SPG|realestate|Retail REITs|500|1063761
+DDOG|tech|Application Software|500|1561550
+ORLY|discretionary|Automotive Retail|500|898173
+TDG|industrials|Aerospace & Defense|500|1260221
+ASX|tech|||
+VRT|industrials|Electrical Components & Equipment|500|1674101
+NTES|discretionary|||
+CI|health|Health Care Services|500|1739940
+TAK|health|||
+BCS|financials|||
+MPWR|tech|Semiconductors|500|1280452
+AON|financials|Insurance Brokers|500|315293
+SLB|energy|Oil & Gas Equipment & Services|500|87347
+TRP|energy|||
+URI|industrials|Trading Companies & Distributors|500|1067701
+COR|health|Health Care Distributors|500|1140859
+AEP|utilities|Electric Utilities|500|4904
+APO|financials|Asset Management & Custody Banks|500|1858681
+CNI|industrials|||
+LYG|financials|||
+TRGP|energy|Oil & Gas Storage & Transportation|500|1389170
+HOOD|financials|Investment Banking & Brokerage|500|1783879
+ET|energy|||
+GWW|industrials|Industrial Machinery & Supplies & Components|500|277135
+BSX|health|Health Care Equipment|500|885725
+MFC|financials|||
+NXPI|tech|Semiconductors|500|1413447
+APD|materials|Industrial Gases|500|2969
+DLR|realestate|Data Center REITs|500|1297996
+ALL|financials|Property & Casualty Insurance|500|899051
+LNG|energy|||
+CAH|health|Health Care Distributors|500|721371
+NU|financials|||
+HPE|tech|Technology Hardware, Storage & Peripherals|500|1645590
+NDAQ|financials|Financial Exchanges & Data|500|1120193
+ROST|discretionary|Apparel Retail|500|745732
+PBR|energy|||
+TEL|tech|Electronic Manufacturing Services|500|1385157
+EW|health|Health Care Equipment|500|1099800
+CMI|industrials|Construction Machinery & Heavy Transportation Equipment|500|26172
+PSA|realestate|Self-Storage REITs|500|1393311
+WPM|materials|||
+NUE|materials|Steel|500|73309
+DB|financials|||
+BE|industrials|Electrical Components & Equipment|500|1664703
+NWG|financials|||
+MPLX|energy|||
+FAST|industrials|Trading Companies & Distributors|500|815556
+OKE|energy|Oil & Gas Storage & Transportation|500|1039684
+D|utilities|Multi-Utilities|500|715957
+CRH|materials|Construction Materials|500|849395
+IDXX|health|Health Care Equipment|500|874716
+AFL|financials|Life & Health Insurance|500|4977
+BDX|health|Health Care Equipment|500|10795
+MET|financials|Life & Health Insurance|500|1099219
+B|materials|||
+MDLN|health|||
+LITE|tech|Communications Equipment|500|1633978
+O|realestate|Retail REITs|500|726728
+IMO|energy|||
+PCAR|industrials|Construction Machinery & Heavy Transportation Equipment|500|75362
+PBR-A|energy|||
+AME|industrials|Electrical Components & Equipment|500|1037868
+DEO|staples|||
+DAL|industrials|Passenger Airlines|500|27904
+RBLX|discretionary|||
+HONA|industrials|Aerospace & Defense|500|2089271
+GRMN|discretionary|Consumer Electronics|500|1121788
+KEYS|tech|Electronic Equipment & Instruments|500|1601046
+OXY|energy|Oil & Gas Exploration & Production|500|797468
+A|health|Life Sciences Tools & Services|500|1090872
+ONC|health|||
+VMRK|realestate|Multi-Family Residential REITs|500|906107
+SRE|utilities|Multi-Utilities|500|1032208
+HUM|health|Managed Health Care|500|49071
+LHX|industrials|Aerospace & Defense|500|202058
+XEL|utilities|Multi-Utilities|500|72903
+CCEP|staples|||
+FANG|energy|Oil & Gas Exploration & Production|500|1539838
+TFC|financials|Diversified Banks|500|92230
+F|discretionary|Automobile Manufacturers|500|37996
+VST|utilities|Electric Utilities|500|1692819
+ETR|utilities|Electric Utilities|500|65984
+INFY|tech|||
+HEI|industrials|||
+UI|tech|||
+DVN|energy|Oil & Gas Exploration & Production|500|1090012
+FNV|materials|||
+VTR|realestate|Health Care REITs|500|740260
+NKE|discretionary|Apparel, Accessories & Luxury Goods|500|320187
+COHR|tech|Electronic Components|500|820318
+CVE|energy|||
+WAB|industrials|Construction Machinery & Heavy Transportation Equipment|500|943452
+BKR|energy|Oil & Gas Equipment & Services|500|1701605
+WAT|health|Life Sciences Tools & Services|500|1000697
+TEVA|health|||
+AZO|discretionary|Automotive Retail|500|866787
+KDP|staples|Soft Drinks & Non-alcoholic Beverages|500|1418135
+CMG|discretionary|Restaurants|500|1058090
+NOK|tech|||
+SE|tech|||
+ZS|tech|||
+HMC|discretionary|||
+FERG|industrials|Trading Companies & Distributors|500|2011641
+PYPL|financials|Transaction & Payment Processing Services|500|1633917
+ADSK|tech|Application Software|500|769397
+NTRA|health|||
+MSCI|financials|Financial Exchanges & Data|500|1408198
+LYV|communication|Movies & Entertainment|500|1335258
+MT|materials|||
+FWONK|discretionary|||
+P|tech|Technology Hardware, Storage & Peripherals|500|1474432
+EXC|utilities|Electric Utilities|500|1109357
+ROP|tech|Electronic Equipment & Instruments|500|882835
+IQV|health|Life Sciences Tools & Services|500|1478242
+FER|industrials|||
+RKT|financials|Commercial & Residential Mortgage Finance|500|1805284
+VYLR|staples|Agricultural Products & Services|500|2128626
+VEEV|health|Health Care Technology|500|1393052
+BIIB|health|Biotechnology|500|875045
+EBAY|discretionary|Broadline Retail|500|1065088
+XYZ|financials|Transaction & Payment Processing Services|500|1512673
+YUM|discretionary|Restaurants|500|1041061
+ED|utilities|Multi-Utilities|500|1047862
+SKYD|communication|Movies & Entertainment|500|2041610
+TRI|discretionary|||
+ROK|industrials|Electrical Components & Equipment|500|1024478
+FWONA|discretionary|||
+WCN|industrials|||
+ARES|financials|Asset Management & Custody Banks|500|1176948
+VIK|industrials|||
+STT|financials|Asset Management & Custody Banks|500|93751
+TKO|communication|Movies & Entertainment|500|1973266
+FITB|financials|Regional Banks|500|35527
+FMX|staples|||
+AMP|financials|Asset Management & Custody Banks|500|820027
+VALE|materials|||
+CCL|discretionary|Hotels, Resorts & Cruise Lines|500|815097
+FIX|industrials|Construction & Engineering|500|1035983
+CHT|communication|||
+HLN|staples|||
+WDS|energy|||
+CARR|industrials|Building Products|500|1783180
+STM|tech|||
+ACGL|financials|Property & Casualty Insurance|500|947484
+ADM|staples|Agricultural Products & Services|500|7084
+AEE|utilities|Multi-Utilities|500|1002910
+AIG|financials|Multi-line Insurance|500|5272
+AIZ|financials|Multi-line Insurance|500|1267238
+AKAM|tech|Internet Services & Infrastructure|500|1086222
+ALB|materials|Specialty Chemicals|500|915913
+ALGN|health|Health Care Supplies|500|1097149
+ALLE|industrials|Building Products|500|1579241
+AMCR|materials|Paper & Plastic Packaging Products & Materials|500|1748790
+AOS|industrials|Building Products|500|91142
+APA|energy|Oil & Gas Exploration & Production|500|1841666
+APTV|discretionary|Automotive Parts & Equipment|500|1521332
+ARE|realestate|Office REITs|500|1035443
+ATO|utilities|Gas Utilities|500|731802
+AVY|materials|Paper & Plastic Packaging Products & Materials|500|8818
+AWK|utilities|Water Utilities|500|1410636
+AXON|industrials|Aerospace & Defense|500|1069183
+BALL|materials|Metal, Glass & Plastic Containers|500|9389
+BAX|health|Health Care Equipment|500|10456
+BBY|discretionary|Computer & Electronics Retail|500|764478
+BEN|financials|Asset Management & Custody Banks|500|38777
+BF-B|staples|Distillers & Vintners|500|14693
+BG|staples|Agricultural Products & Services|500|1996862
+BR|industrials|Data Processing & Outsourced Services|500|1383312
+BRO|financials|Insurance Brokers|500|79282
+BXP|realestate|Office REITs|500|1037540
+CASY|staples|Food Retail|500|726958
+CBOE|financials|Financial Exchanges & Data|500|1374310
+CBRE|realestate|Real Estate Services|500|1138118
+CCI|realestate|Telecom Tower REITs|500|1051470
+CDW|tech|Technology Distributors|500|1402057
+CF|materials|Fertilizers & Agricultural Chemicals|500|1324404
+CFG|financials|Regional Banks|500|759944
+CHD|staples|Household Products|500|313927
+CHRW|industrials|Air Freight & Logistics|500|1043277
+CHTR|communication|Cable & Satellite|500|1091667
+CIEN|tech|Communications Equipment|500|936395
+CINF|financials|Property & Casualty Insurance|500|20286
+CLX|staples|Household Products|500|21076
+CMS|utilities|Multi-Utilities|500|811156
+CNC|health|Managed Health Care|500|1071739
+CNP|utilities|Multi-Utilities|500|1130310
+COIN|financials|Financial Exchanges & Data|500|1679788
+COO|health|Health Care Supplies|500|711404
+CPAY|financials|Transaction & Payment Processing Services|500|1175454
+CPRT|industrials|Diversified Support Services|500|900075
+CPT|realestate|Multi-Family Residential REITs|500|906345
+CRL|health|Life Sciences Tools & Services|500|1100682
+CSGP|realestate|Real Estate Services|500|1057352
+CTSH|tech|IT Consulting & Other Services|500|1058290
+DD|industrials|Industrial Conglomerates|500|1666700
+DECK|discretionary|Footwear|500|910521
+DG|staples|Consumer Staples Merchandise Retail|500|29534
+DGX|health|Health Care Services|500|1022079
+DHI|discretionary|Homebuilding|500|882184
+DLTR|staples|Consumer Staples Merchandise Retail|500|935703
+DOC|realestate|Health Care REITs|500|765880
+DOV|industrials|Industrial Machinery & Supplies & Components|500|29905
+DOW|materials|Commodity Chemicals|500|1751788
+DPZ|discretionary|Restaurants|500|1286681
+DRI|discretionary|Restaurants|500|940944
+DTE|utilities|Multi-Utilities|500|936340
+DVA|health|Health Care Services|500|927066
+DXCM|health|Health Care Equipment|500|1093557
+ECHO|communication|Wireless Telecommunication Services|500|1415404
+EFX|industrials|Research & Consulting Services|500|33185
+EG|financials|Reinsurance|500|1095073
+EIX|utilities|Electric Utilities|500|827052
+EL|staples|Personal Care Products|500|1001250
+EME|industrials|Construction & Engineering|500|105634
+EQT|energy|Oil & Gas Exploration & Production|500|33213
+ERIE|financials|Insurance Brokers|500|922621
+ES|utilities|Electric Utilities|500|72741
+ESS|realestate|Multi-Family Residential REITs|500|920522
+EVRG|utilities|Electric Utilities|500|1711269
+EXE|energy|Oil & Gas Exploration & Production|500|895126
+EXPD|industrials|Air Freight & Logistics|500|746515
+EXPE|discretionary|Hotels, Resorts & Cruise Lines|500|1324424
+EXR|realestate|Self-Storage REITs|500|1289490
+FDS|financials|Financial Exchanges & Data|500|1013237
+FDXF|industrials|Cargo Ground Transportation|500|2082247
+FE|utilities|Electric Utilities|500|1031296
+FFIV|tech|Communications Equipment|500|1048695
+FICO|tech|Application Software|500|814547
+FIS|financials|Transaction & Payment Processing Services|500|1136893
+FISV|financials|Transaction & Payment Processing Services|500|798354
+FLEX|tech|Electronic Manufacturing Services|500|866374
+FOX|communication|Broadcasting|500|1754301
+FOXA|communication|Broadcasting|500|1754301
+FRT|realestate|Retail REITs|500|34903
+FSLR|tech|Semiconductors|500|1274494
+FTV|industrials|Industrial Machinery & Supplies & Components|500|1659166
+GDDY|tech|Internet Services & Infrastructure|500|1609711
+GEHC|health|Health Care Equipment|500|1932393
+GEN|tech|Systems Software|500|849399
+GIS|staples|Packaged Foods & Meats|500|40704
+GL|financials|Life & Health Insurance|500|320335
+GNRC|industrials|Heavy Electrical Equipment|500|1474735
+GPC|discretionary|Distributors|500|40987
+GPN|financials|Transaction & Payment Processing Services|500|1123360
+HAL|energy|Oil & Gas Equipment & Services|500|45012
+HAS|discretionary|Leisure Products|500|46080
+HBAN|financials|Regional Banks|500|49196
+HIG|financials|Property & Casualty Insurance|500|874766
+HII|industrials|Aerospace & Defense|500|1501585
+HPQ|tech|Technology Hardware, Storage & Peripherals|500|47217
+HRL|staples|Packaged Foods & Meats|500|48465
+HSIC|health|Health Care Distributors|500|1000228
+HST|realestate|Hotel & Resort REITs|500|1070750
+HSY|staples|Packaged Foods & Meats|500|47111
+HUBB|industrials|Industrial Machinery & Supplies & Components|500|48898
+IBKR|financials|Investment Banking & Brokerage|500|1381197
+IEX|industrials|Industrial Machinery & Supplies & Components|500|832101
+IFF|materials|Specialty Chemicals|500|51253
+ILMN|health|Life Sciences Tools & Services|500|1110803
+INCY|health|Biotechnology|500|879169
+INVH|realestate|Single-Family Residential REITs|500|1687229
+IP|materials|Paper & Plastic Packaging Products & Materials|500|51434
+IR|industrials|Industrial Machinery & Supplies & Components|500|1699150
+IRM|realestate|Other Specialized REITs|500|1020569
+IT|tech|IT Consulting & Other Services|500|749251
+IVZ|financials|Asset Management & Custody Banks|500|914208
+J|industrials|Construction & Engineering|500|52988
+JBHT|industrials|Cargo Ground Transportation|500|728535
+JBL|tech|Electronic Manufacturing Services|500|898293
+JKHY|financials|Transaction & Payment Processing Services|500|779152
+KEY|financials|Regional Banks|500|91576
+KHC|staples|Packaged Foods & Meats|500|1637459
+KIM|realestate|Retail REITs|500|879101
+KMB|staples|Household Products|500|55785
+KR|staples|Food Retail|500|56873
+L|financials|Multi-line Insurance|500|60086
+LDOS|industrials|Diversified Support Services|500|1336920
+LEN|discretionary|Homebuilding|500|920760
+LH|health|Health Care Services|500|920148
+LII|industrials|Building Products|500|1069202
+LNT|utilities|Electric Utilities|500|352541
+LULU|discretionary|Apparel, Accessories & Luxury Goods|500|1397187
+LUV|industrials|Passenger Airlines|500|92380
+LVS|discretionary|Casinos & Gaming|500|1300514
+LYB|materials|Specialty Chemicals|500|1489393
+MAA|realestate|Multi-Family Residential REITs|500|912595
+MAS|industrials|Building Products|500|62996
+MCHP|tech|Semiconductors|500|827054
+MGM|discretionary|Casinos & Gaming|500|789570
+MKC|staples|Packaged Foods & Meats|500|63754
+MLM|materials|Construction Materials|500|916076
+MOS|materials|Fertilizers & Agricultural Chemicals|500|1285785
+MTB|financials|Regional Banks|500|36270
+MTD|health|Life Sciences Tools & Services|500|1037646
+NCLH|discretionary|Hotels, Resorts & Cruise Lines|500|1513761
+NDSN|industrials|Industrial Machinery & Supplies & Components|500|72331
+NI|utilities|Multi-Utilities|500|1111711
+NRG|utilities|Independent Power Producers & Energy Traders|500|1013871
+NTAP|tech|Technology Hardware, Storage & Peripherals|500|1002047
+NTRS|financials|Asset Management & Custody Banks|500|73124
+NVR|discretionary|Homebuilding|500|906163
+NWS|communication|Publishing|500|1564708
+NWSA|communication|Publishing|500|1564708
+ODFL|industrials|Cargo Ground Transportation|500|878927
+OKTA|tech|Application Software|500|1660134
+OMC|communication|Advertising|500|29989
+ON|tech|Semiconductors|500|1097864
+OTIS|industrials|Industrial Machinery & Supplies & Components|500|1781335
+PAYX|industrials|Human Resource & Employment Services|500|723531
+PCG|utilities|Multi-Utilities|500|1004980
+PEG|utilities|Electric Utilities|500|788784
+PFG|financials|Life & Health Insurance|500|1126328
+PHM|discretionary|Homebuilding|500|822416
+PKG|materials|Paper & Plastic Packaging Products & Materials|500|75677
+PNR|industrials|Industrial Machinery & Supplies & Components|500|77360
+PNW|utilities|Multi-Utilities|500|764622
+PODD|health|Health Care Equipment|500|1145197
+PPG|materials|Specialty Chemicals|500|79879
+PPL|utilities|Electric Utilities|500|922224
+PRU|financials|Life & Health Insurance|500|1137774
+PTC|tech|Application Software|500|857005
+Q|tech|Semiconductor Materials & Equipment|500|2058873
+RDDT|communication|Interactive Media & Services|500|1713445
+REG|realestate|Retail REITs|500|910606
+RF|financials|Regional Banks|500|1281761
+RJF|financials|Investment Banking & Brokerage|500|720005
+RL|discretionary|Apparel, Accessories & Luxury Goods|500|1037038
+RMD|health|Health Care Equipment|500|943819
+ROL|industrials|Environmental & Facilities Services|500|84839
+RVTY|health|Health Care Equipment|500|31791
+SBAC|realestate|Telecom Tower REITs|500|1034054
+SJM|staples|Packaged Foods & Meats|500|91419
+SMCI|tech|Technology Hardware, Storage & Peripherals|500|1375365
+SN|discretionary|Household Appliances|500|1957132
+SNA|industrials|Industrial Machinery & Supplies & Components|500|91440
+SOLV|health|Health Care Technology|500|1964738
+STE|health|Health Care Equipment|500|1757898
+STLD|materials|Steel|500|1022671
+STZ|staples|Distillers & Vintners|500|16918
+SW|materials|Paper & Plastic Packaging Products & Materials|500|2005951
+SWK|industrials|Industrial Machinery & Supplies & Components|500|93556
+SWKS|tech|Semiconductors|500|4127
+SYF|financials|Consumer Finance|500|1601712
+SYY|staples|Food Distributors|500|96021
+TDY|tech|Electronic Equipment & Instruments|500|1094285
+TER|tech|Semiconductor Materials & Equipment|500|97210
+TPL|energy|Oil & Gas Exploration & Production|500|1811074
+TPR|discretionary|Apparel, Accessories & Luxury Goods|500|1116132
+TRMB|tech|Application Software|500|864749
+TROW|financials|Asset Management & Custody Banks|500|1113169
+TSCO|discretionary|Other Specialty Retail|500|916365
+TSN|staples|Packaged Foods & Meats|500|100493
+TTWO|communication|Interactive Home Entertainment|500|946581
+TWLO|tech|Systems Software|500|1447669
+TXT|industrials|Aerospace & Defense|500|217346
+TYL|tech|Application Software|500|860731
+UAL|industrials|Passenger Airlines|500|100517
+UDR|realestate|Multi-Family Residential REITs|500|74208
+UHS|health|Health Care Facilities|500|352915
+ULTA|discretionary|Other Specialty Retail|500|1403568
+VICI|realestate|Hotel & Resort REITs|500|1705696
+VLTO|industrials|Environmental & Facilities Services|500|1967680
+VMC|materials|Construction Materials|500|1396009
+VRSK|industrials|Research & Consulting Services|500|1442145
+VRSN|tech|Internet Services & Infrastructure|500|1014473
+VTRS|health|Pharmaceuticals|500|1792044
+WDAY|tech|Application Software|500|1327811
+WEC|utilities|Electric Utilities|500|783325
+WRB|financials|Property & Casualty Insurance|500|11544
+WSM|discretionary|Homefurnishing Retail|500|719955
+WST|health|Health Care Supplies|500|105770
+WTW|financials|Insurance Brokers|500|1140536
+WY|realestate|Timber REITs|500|106535
+WYNN|discretionary|Casinos & Gaming|500|1174922
+XYL|industrials|Industrial Machinery & Supplies & Components|500|1524472
+ZBH|health|Health Care Equipment|500|1136869
+ZBRA|tech|Electronic Equipment & Instruments|500|877212
+ZTS|health|Pharmaceuticals|500|1555280
+AA|materials|Aluminum|400|
+AAL|industrials|Passenger Airlines|400|
+AAON|industrials|Building Products|400|
+ACI|staples|Food Retail|400|
+ACM|industrials|Construction & Engineering|400|
+ADC|realestate|Retail REITs|400|
+AEIS|tech|Semiconductor Materials & Equipment|400|
+AFG|financials|Multi-line Insurance|400|
+AGCO|industrials|Agricultural & Farm Machinery|400|
+AGNC|financials|Mortgage REITs|400|
+AHR|realestate|Health Care REITs|400|
+AIT|industrials|Trading Companies & Distributors|400|
+ALGM|tech|Semiconductors|400|
+ALK|industrials|Passenger Airlines|400|
+ALLY|financials|Consumer Finance|400|
+ALSN|industrials|Construction Machinery & Heavy Transportation Equipment|400|
+ALV|discretionary|Automotive Parts & Equipment|400|
+AM|energy|Oil & Gas Storage & Transportation|400|
+AMG|financials|Asset Management & Custody Banks|400|
+AMH|realestate|Single-Family Residential REITs|400|
+AMKR|tech|Semiconductors|400|
+AN|discretionary|Automotive Retail|400|
+ANF|discretionary|Apparel Retail|400|
+APG|industrials|Construction & Engineering|400|
+APPF|tech|Application Software|400|
+AR|energy|Oil & Gas Exploration & Production|400|
+ARMK|discretionary|Distributors|400|
+ARW|tech|Technology Distributors|400|
+ARWR|health|Biotechnology|400|
+ASB|financials|Regional Banks|400|
+ASH|materials|Diversified Chemicals|400|
+ATI|industrials|Aerospace & Defense|400|
+ATR|materials|Metal, Glass & Plastic Containers|400|
+AVAV|industrials|Aerospace & Defense|400|
+AVNT|materials|Specialty Chemicals|400|
+AVT|tech|Technology Distributors|400|
+AVTR|health|Life Sciences Tools & Services|400|
+AXTA|materials|Specialty Chemicals|400|
+AYI|industrials|Electrical Components & Equipment|400|
+BAH|industrials|Research & Consulting Services|400|
+BBWI|discretionary|Other Specialty Retail|400|
+BC|discretionary|Leisure Products|400|
+BCO|industrials|Security & Alarm Services|400|
+BDC|tech|Electronic Components|400|
+BHF|financials|Life & Health Insurance|400|
+BILL|tech|Application Software|400|
+BIO|health|Life Sciences Tools & Services|400|
+BJ|staples|Consumer Staples Merchandise Retail|400|
+BMRN|health|Biotechnology|400|
+BRKR|health|Health Care Equipment|400|
+BROS|discretionary|Restaurants|400|
+BRX|realestate|Retail REITs|400|
+BSY|tech|Application Software|400|
+BTSG|health|Health Care Services|400|
+BURL|discretionary|Apparel Retail|400|
+BWA|discretionary|Automotive Parts & Equipment|400|
+BWXT|industrials|Aerospace & Defense|400|
+BYD|discretionary|Casinos & Gaming|400|
+CACI|industrials|Diversified Support Services|400|
+CAR|industrials|Passenger Ground Transportation|400|
+CART|staples|Food Retail|400|
+CAVA|discretionary|Restaurants|400|
+CBSH|financials|Regional Banks|400|
+CBT|materials|Diversified Chemicals|400|
+CCK|materials|Paper & Plastic Packaging Products & Materials|400|
+CDE|materials|Gold|400|
+CDP|realestate|Office REITs|400|
+CELH|staples|Soft Drinks & Non-alcoholic Beverages|400|
+CFR|financials|Regional Banks|400|
+CG|financials|Asset Management & Custody Banks|400|
+CGNX|tech|Electronic Equipment & Instruments|400|
+CHDN|discretionary|Casinos & Gaming|400|
+CHE|health|Health Care Services|400|
+CHH|discretionary|Hotels, Resorts & Cruise Lines|400|
+CHRD|energy|Oil & Gas Exploration & Production|400|
+CHWY|discretionary|Other Specialty Retail|400|
+CHYM|financials|Consumer Finance|400|
+CLF|materials|Steel|400|
+CLH|industrials|Environmental & Facilities Services|400|
+CMC|materials|Steel|400|
+CNH|industrials|Agricultural & Farm Machinery|400|
+CNM|industrials|Trading Companies & Distributors|400|
+CNO|financials|Life & Health Insurance|400|
+CNX|energy|Oil & Gas Exploration & Production|400|
+COKE|staples|Soft Drinks & Non-alcoholic Beverages|400|
+COLB|financials|Regional Banks|400|
+COLM|discretionary|Apparel, Accessories & Luxury Goods|400|
+CORT|health|Pharmaceuticals|400|
+CR|industrials|Industrial Machinery & Supplies & Components|400|
+CRBG|financials|Asset Management & Custody Banks|400|
+CROX|discretionary|Footwear|400|
+CRS|industrials|Industrial Machinery & Supplies & Components|400|
+CRUS|tech|Semiconductors|400|
+CSL|industrials|Building Products|400|
+CTRE|realestate|Health Care REITs|400|
+CTVA|materials|Fertilizers & Agricultural Chemicals|400|
+CUBE|realestate|Industrial REITs|400|
+CUZ|realestate|Office REITs|400|
+CVLT|tech|Systems Software|400|
+CW|industrials|Aerospace & Defense|400|
+CXT|tech|Electronic Equipment & Instruments|400|25445
+CYTK|health|Biotechnology|400|
+DAR|staples|Agricultural Products & Services|400|
+DBX|tech|Application Software|400|
+DCI|industrials|Industrial Machinery & Supplies & Components|400|
+DINO|energy|Oil & Gas Refining & Marketing|400|
+DKS|discretionary|Other Specialty Retail|400|
+DLB|tech|Application Software|400|
+DOCN|tech|Internet Services & Infrastructure|400|
+DOCS|health|Health Care Technology|400|
+DOCU|tech|Application Software|400|
+DT|tech|Application Software|400|
+DTM|energy|Oil & Gas Storage & Transportation|400|
+DUOL|discretionary|Education Services|400|
+DY|industrials|Construction & Engineering|400|
+EAT|discretionary|Restaurants|400|
+EEFT|financials|Transaction & Payment Processing Services|400|
+EGP|realestate|Industrial REITs|400|
+EHC|health|Health Care Facilities|400|
+ELAN|health|Pharmaceuticals|400|
+ELF|staples|Personal Care Products|400|
+ELS|realestate|Single-Family Residential REITs|400|
+ENS|industrials|Electrical Components & Equipment|400|
+ENSG|health|Health Care Facilities|400|
+ENTG|tech|Semiconductor Materials & Equipment|400|
+EPR|realestate|Other Specialized REITs|400|
+EQH|financials|Diversified Financial Services|400|
+ESAB|industrials|Industrial Machinery & Supplies & Components|400|
+ESNT|financials|Commercial & Residential Mortgage Finance|400|
+EVR|financials|Investment Banking & Brokerage|400|
+EWBC|financials|Regional Banks|400|
+EXEL|health|Biotechnology|400|
+EXLS|industrials|Data Processing & Outsourced Services|400|
+EXP|materials|Construction Materials|400|
+EXPO|industrials|Research & Consulting Services|400|
+FAF|financials|Property & Casualty Insurance|400|
+FBIN|industrials|Building Products|400|1519751
+FCFS|financials|Consumer Finance|400|
+FCN|industrials|Research & Consulting Services|400|
+FFIN|financials|Regional Banks|400|
+FHI|financials|Asset Management & Custody Banks|400|
+FHN|financials|Regional Banks|400|
+FIVE|discretionary|Other Specialty Retail|400|
+FLG|financials|Regional Banks|400|
+FLR|industrials|Construction & Engineering|400|
+FLS|industrials|Industrial Machinery & Supplies & Components|400|
+FN|tech|Electronic Manufacturing Services|400|
+FNB|financials|Regional Banks|400|
+FND|discretionary|Home Improvement Retail|400|
+FNF|financials|Property & Casualty Insurance|400|
+FORM|tech|Semiconductor Materials & Equipment|400|
+FOUR|financials|Transaction & Payment Processing Services|400|
+FR|realestate|Industrial REITs|400|
+FTI|energy|Oil & Gas Equipment & Services|400|
+G|industrials|Data Processing & Outsourced Services|400|
+GAP|discretionary|Apparel Retail|400|
+GATX|industrials|Construction Machinery & Heavy Transportation Equipment|400|
+GBCI|financials|Regional Banks|400|
+GEF|materials|Metal, Glass & Plastic Containers|400|
+GGG|industrials|Industrial Machinery & Supplies & Components|400|
+GHC|discretionary|Education Services|400|
+GKOS|health|Health Care Equipment|400|
+GLPI|realestate|Other Specialized REITs|400|
+GME|discretionary|Computer & Electronics Retail|400|
+GMED|health|Health Care Equipment|400|
+GNTX|discretionary|Automotive Parts & Equipment|400|
+GPK|materials|Paper & Plastic Packaging Products & Materials|400|
+GWRE|tech|Application Software|400|
+GXO|industrials|Air Freight & Logistics|400|
+H|discretionary|Hotels, Resorts & Cruise Lines|400|
+HAE|health|Health Care Supplies|400|
+HALO|health|Biotechnology|400|
+HGV|discretionary|Hotels, Resorts & Cruise Lines|400|
+HIMS|health|Health Care Services|400|
+HL|materials|Silver|400|
+HLI|financials|Investment Banking & Brokerage|400|
+HLNE|financials|Asset Management & Custody Banks|400|
+HOG|discretionary|Motorcycle Manufacturers|400|
+HOMB|financials|Regional Banks|400|
+HQY|health|Managed Health Care|400|
+HR|realestate|Health Care REITs|400|
+HRB|discretionary|Specialized Consumer Services|400|
+HUBS|tech|Application Software|400|
+HWC|financials|Regional Banks|400|
+HXL|industrials|Aerospace & Defense|400|
+HZN|utilities|Multi-Utilities|400|
+IBOC|financials|Regional Banks|400|
+IDA|utilities|Electric Utilities|400|
+IDCC|tech|Communications Equipment|400|
+IESC|industrials|Construction & Engineering|400|
+INGR|staples|Agricultural Products & Services|400|
+IPGP|tech|Electronic Manufacturing Services|400|
+IRT|realestate|Multi-Family Residential REITs|400|
+ITT|industrials|Industrial Machinery & Supplies & Components|400|
+JAZZ|health|Pharmaceuticals|400|
+JEF|financials|Multi-Sector Holdings|400|
+JHX|materials|Construction Materials|400|
+JLL|realestate|Real Estate Services|400|
+KBH|discretionary|Homebuilding|400|
+KBR|industrials|Diversified Support Services|400|
+KD|tech|IT Consulting & Other Services|400|
+KEX|industrials|Marine Transportation|400|
+KNF|materials|Construction Materials|400|
+KNSL|financials|Property & Casualty Insurance|400|
+KNX|industrials|Cargo Ground Transportation|400|
+KRC|realestate|Office REITs|400|
+KRG|realestate|Retail REITs|400|
+KRYS|health|Biotechnology|400|
+KTOS|industrials|Aerospace & Defense|400|
+LAD|discretionary|Automotive Retail|400|
+LAMR|realestate|Other Specialized REITs|400|
+LEA|discretionary|Automotive Parts & Equipment|400|
+LECO|industrials|Industrial Machinery & Supplies & Components|400|
+LFUS|tech|Electronic Components|400|
+LIVN|health|Health Care Equipment|400|
+LNTH|health|Health Care Supplies|400|
+LOPE|discretionary|Education Services|400|
+LPX|industrials|Building Products|400|
+LSCC|tech|Semiconductors|400|
+LSTR|industrials|Cargo Ground Transportation|400|
+M|discretionary|Broadline Retail|400|
+MANH|tech|Application Software|400|
+MAT|discretionary|Leisure Products|400|
+MEDP|health|Life Sciences Tools & Services|400|
+MIDD|industrials|Industrial Machinery & Supplies & Components|400|
+MKSI|tech|Semiconductor Materials & Equipment|400|
+MLI|industrials|Industrial Machinery & Supplies & Components|400|
+MMS|industrials|Data Processing & Outsourced Services|400|
+MOG-A|industrials|Aerospace & Defense|400|
+MOH|health|Managed Health Care|400|
+MORN|financials|Financial Exchanges & Data|400|
+MP|materials|Diversified Metals & Mining|400|
+MSA|industrials|Office Services & Supplies|400|
+MSM|industrials|Trading Companies & Distributors|400|
+MTDR|energy|Oil & Gas Exploration & Production|400|
+MTG|financials|Reinsurance|400|
+MTN|discretionary|Hotels, Resorts & Cruise Lines|400|
+MTSI|tech|Semiconductors|400|
+MTZ|industrials|Construction & Engineering|400|
+MUR|energy|Oil & Gas Exploration & Production|400|
+MUSA|discretionary|Automotive Retail|400|
+MZTI|staples|Packaged Foods & Meats|400|
+NBIX|health|Biotechnology|400|
+NEU|materials|Specialty Chemicals|400|
+NFG|utilities|Gas Utilities|400|
+NJR|utilities|Gas Utilities|400|
+NLY|financials|Mortgage REITs|400|
+NNN|realestate|Retail REITs|400|
+NOV|energy|Oil & Gas Equipment & Services|400|
+NOVT|tech|Electronic Equipment & Instruments|400|
+NTNX|tech|Systems Software|400|
+NVST|health|Health Care Supplies|400|
+NVT|industrials|Electrical Components & Equipment|400|
+NXST|communication|Broadcasting|400|
+NXT|industrials|Electrical Components & Equipment|400|
+NYT|communication|Publishing|400|
+OC|industrials|Building Products|400|
+OGE|utilities|Multi-Utilities|400|
+OGS|utilities|Gas Utilities|400|
+OHI|realestate|Health Care REITs|400|
+OLED|tech|Semiconductors|400|
+OLLI|discretionary|Broadline Retail|400|
+ONB|financials|Regional Banks|400|
+ONTO|tech|Semiconductor Materials & Equipment|400|
+OPCH|health|Health Care Facilities|400|
+ORA|utilities|Renewable Electricity|400|
+ORI|financials|Property & Casualty Insurance|400|
+OSK|industrials|Construction Machinery & Heavy Transportation Equipment|400|
+OVV|energy|Oil & Gas Exploration & Production|400|
+OZK|financials|Regional Banks|400|
+PAG|discretionary|Automotive Retail|400|
+PATH|tech|Systems Software|400|
+PAYC|industrials|Human Resource & Employment Services|400|1590955
+PB|financials|Regional Banks|400|
+PBF|energy|Oil & Gas Refining & Marketing|400|
+PCTY|industrials|Human Resource & Employment Services|400|
+PEGA|tech|Application Software|400|
+PEN|health|Health Care Equipment|400|
+PFGC|staples|Food Distributors|400|
+PII|discretionary|Leisure Products|400|
+PINS|communication|Interactive Media & Services|400|
+PK|realestate|Hotel & Resort REITs|400|
+PLNT|discretionary|Leisure Facilities|400|
+PNFP|financials|Regional Banks|400|2082866
+POR|utilities|Electric Utilities|400|
+POST|staples|Packaged Foods & Meats|400|
+PPC|staples|Packaged Foods & Meats|400|
+PR|energy|Oil & Gas Exploration & Production|400|
+PRI|financials|Life & Health Insurance|400|
+PSN|industrials|Aerospace & Defense|400|
+PVH|discretionary|Apparel, Accessories & Luxury Goods|400|
+QLYS|tech|Systems Software|400|
+R|industrials|Cargo Ground Transportation|400|
+RBA|industrials|Diversified Support Services|400|
+RBC|industrials|Industrial Machinery & Supplies & Components|400|1324948
+REXR|realestate|Industrial REITs|400|
+RGA|financials|Reinsurance|400|
+RGEN|health|Biotechnology|400|
+RGLD|materials|Gold|400|
+RH|discretionary|Homefurnishing Retail|400|
+RIG|energy|Oil & Gas Drilling|400|1451505
+RLI|financials|Property & Casualty Insurance|400|
+RMBS|tech|Semiconductors|400|
+RNR|financials|Reinsurance|400|
+ROIV|health|Biotechnology|400|
+RPM|materials|Specialty Chemicals|400|
+RRC|energy|Oil & Gas Exploration & Production|400|
+RRX|industrials|Electrical Components & Equipment|400|
+RS|materials|Steel|400|
+RYAN|financials|Insurance Brokers|400|
+RYN|realestate|Timber REITs|400|
+SAIA|industrials|Cargo Ground Transportation|400|
+SAIC|industrials|Diversified Support Services|400|
+SANM|tech|Electronic Manufacturing Services|400|
+SARO|industrials|Aerospace & Defense|400|
+SBRA|realestate|Health Care REITs|400|
+SCI|discretionary|Specialized Consumer Services|400|
+SEIC|financials|Asset Management & Custody Banks|400|
+SF|financials|Investment Banking & Brokerage|400|
+SFM|staples|Food Retail|400|
+SGI|discretionary|Home Furnishings|400|
+SHC|health|Health Care Services|400|
+SIGI|financials|Property & Casualty Insurance|400|
+SIRI|communication|Broadcasting|400|
+SITM|tech|Semiconductors|400|
+SLAB|tech|Semiconductors|400|
+SLGN|materials|Metal, Glass & Plastic Containers|400|
+SLM|financials|Consumer Finance|400|
+SMG|materials|Fertilizers & Agricultural Chemicals|400|
+SMTC|tech|Semiconductors|400|
+SNX|tech|Technology Distributors|400|
+SOLS|materials|Specialty Chemicals|400|
+SON|materials|Paper & Plastic Packaging Products & Materials|400|
+SPXC|industrials|Industrial Machinery & Supplies & Components|400|
+SR|utilities|Gas Utilities|400|
+SSB|financials|Regional Banks|400|
+SSD|industrials|Building Products|400|
+ST|industrials|Electrical Components & Equipment|400|
+STAG|realestate|Industrial REITs|400|
+STRL|industrials|Construction & Engineering|400|
+STWD|financials|Mortgage REITs|400|
+SUI|realestate|Single-Family Residential REITs|400|
+SWX|utilities|Gas Utilities|400|
+SYNA|tech|Semiconductors|400|
+TEX|industrials|Construction Machinery & Heavy Transportation Equipment|400|
+THC|health|Health Care Facilities|400|
+THG|financials|Property & Casualty Insurance|400|
+THO|discretionary|Leisure Products|400|
+TKR|industrials|Industrial Machinery & Supplies & Components|400|
+TLN|utilities|Independent Power Producers & Energy Traders|400|
+TNL|discretionary|Hotels, Resorts & Cruise Lines|400|
+TOL|discretionary|Homebuilding|400|
+TOST|financials|Transaction & Payment Processing Services|400|
+TREX|industrials|Building Products|400|
+TRU|industrials|Research & Consulting Services|400|
+TTC|industrials|Agricultural & Farm Machinery|400|
+TTEK|industrials|Construction & Engineering|400|
+TTMI|tech|Electronic Manufacturing Services|400|
+TXNM|utilities|Electric Utilities|400|
+TXRH|discretionary|Restaurants|400|
+UBSI|financials|Regional Banks|400|
+UFPI|industrials|Building Products|400|
+UGI|utilities|Gas Utilities|400|
+ULS|industrials|Research & Consulting Services|400|
+UMBF|financials|Regional Banks|400|
+UNM|financials|Life & Health Insurance|400|
+USFD|staples|Food Distributors|400|
+UTHR|health|Biotechnology|400|
+VC|discretionary|Automotive Parts & Equipment|400|
+VFC|discretionary|Apparel, Accessories & Luxury Goods|400|
+VIAV|tech|Communications Equipment|400|
+VICR|industrials|Electrical Components & Equipment|400|
+VLY|financials|Regional Banks|400|
+VMI|industrials|Industrial Machinery & Supplies & Components|400|
+VNO|realestate|Office REITs|400|
+VNOM|energy|Oil & Gas Storage & Transportation|400|
+VNT|tech|Electronic Equipment & Instruments|400|
+VOYA|financials|Multi-Sector Holdings|400|
+VVV|discretionary|Automotive Retail|400|
+WAL|financials|Regional Banks|400|
+WCC|industrials|Trading Companies & Distributors|400|
+WEX|financials|Transaction & Payment Processing Services|400|
+WFRD|energy|Oil & Gas Equipment & Services|400|
+WH|discretionary|Hotels, Resorts & Cruise Lines|400|
+WHR|discretionary|Household Appliances|400|
+WING|discretionary|Restaurants|400|
+WLK|materials|Specialty Chemicals|400|
+WMG|communication|Movies & Entertainment|400|
+WMS|industrials|Building Products|400|
+WPC|realestate|Diversified REITs|400|
+WSO|industrials|Trading Companies & Distributors|400|
+WTFC|financials|Regional Banks|400|
+WTRG|utilities|Water Utilities|400|
+WTS|industrials|Building Products|400|
+WWD|industrials|Electrical Components & Equipment|400|
+XPO|industrials|Cargo Ground Transportation|400|
+XRAY|health|Health Care Supplies|400|
+YETI|discretionary|Leisure Products|400|
+ZION|financials|Regional Banks|400|
+AAMI|financials|Asset Management & Custody Banks|600|1748824
+AAP|discretionary|Automotive Retail|600|1158449
+AAT|realestate|Diversified REITs|600|1500217
+ABCB|financials|Regional Banks|600|351569
+ABG|discretionary|Automotive Retail|600|1144980
+ABM|industrials|Environmental & Facilities Services|600|771497
+ACAD|health|Pharmaceuticals|600|1070494
+ACHC|health|Health Care Facilities|600|1520697
+ACIW|tech|Application Software|600|935036
+ACLS|tech|Semiconductor Materials & Equipment|600|1113232
+ACMR|tech|Semiconductor Materials & Equipment|600|1680062
+ACT|financials|Commercial & Residential Mortgage Finance|600|1823529
+ADAM|realestate|Mortgage REITs|600|1273685
+ADEA|tech|IT Consulting & Other Services|600|1803696
+ADIG|tech|Electronic Equipment & Instruments|600|2105139
+ADMA|health|Biotechnology|600|1368514
+ADNT|discretionary|Automotive Parts & Equipment|600|1670541
+ADT|discretionary|Specialized Consumer Services|600|1703056
+ADUS|health|Health Care Services|600|1468328
+AEO|discretionary|Apparel Retail|600|919012
+AESI|energy|Oil & Gas Equipment & Services|600|1984060
+AGNT|realestate|Real Estate Services|600|1495932
+AGO|financials|Property & Casualty Insurance|600|1273813
+AGX|industrials|Construction & Engineering|600|100591
+AGYS|tech|Application Software|600|78749
+AHCO|health|Health Care Equipment|600|1725255
+AIN|industrials|Industrial Machinery & Supplies & Components|600|819793
+AIR|industrials|Aerospace & Defense|600|1750
+AKR|realestate|Retail REITs|600|899629
+ALG|industrials|Construction Machinery & Heavy Transportation Equipment|600|897077
+ALGT|industrials|Passenger Airlines|600|1362468
+ALHC|health|Health Care Services|600|1832466
+ALKS|health|Pharmaceuticals|600|1520262
+ALRM|financials|Application Software|600|1459200
+AMN|health|Health Care Services|600|1142750
+AMPH|health|Pharmaceuticals|600|1297184
+AMR|materials|Steel|600|1704715
+AMRX|health|Pharmaceuticals|600|1723128
+AMSF|financials|Property & Casualty Insurance|600|1018979
+AMTM|industrials|Diversified Support Services|600|2011286
+ANDE|staples|Food Distributors|600|821026
+ANIP|health|Pharmaceuticals|600|1023024
+AORT|health|Health Care Equipment|600|784199
+AOSL|tech|Semiconductors|600|1387467
+APAM|financials|Asset Management & Custody Banks|600|1517302
+APLE|realestate|Hotel & Resort REITs|600|1418121
+APOG|industrials|Building Products|600|6845
+ARCB|industrials|Cargo Ground Transportation|600|894405
+ARLO|tech|Communications Equipment|600|1736946
+AROC|energy|Oil & Gas Equipment & Services|600|1389050
+ARR|realestate|Mortgage REITs|600|1428205
+ASO|discretionary|Other Specialty Retail|600|1817358
+ASTE|industrials|Construction Machinery & Heavy Transportation Equipment|600|792987
+ASTH|health|Health Care Facilities|600|1083446
+ATEN|tech|Systems Software|600|1580808
+ATMU|industrials|Industrial Machinery & Supplies & Components|600|1921963
+AUB|financials|Regional Banks|600|883948
+AVA|utilities|Multi-Utilities|600|104918
+AVPT|tech|Systems Software|600|1777921
+AWI|industrials|Building Products|600|7431
+AWR|utilities|Water Utilities|600|1056903
+AX|financials|Regional Banks|600|1299709
+AZTA|health|Life Sciences Tools & Services|600|933974
+AZZ|industrials|Heavy Electrical Equipment|600|8947
+BANC|financials|Regional Banks|600|1169770
+BANF|financials|Regional Banks|600|760498
+BANR|financials|Regional Banks|600|946673
+BBT|financials|Regional Banks|600|1108134
+BCC|industrials|Building Products|600|1328581
+BCPC|materials|Specialty Chemicals|600|9326
+BFAM|discretionary|Specialized Consumer Services|600|1437578
+BFH|financials|Consumer Finance|600|1101215
+BFS|realestate|Retail REITs|600|907254
+BGC|financials|Investment Banking & Brokerage|600|1094831
+BHE|tech|Electronic Manufacturing Services|600|863436
+BJRI|discretionary|Restaurants|600|1013488
+BKE|discretionary|Apparel Retail|600|885245
+BKU|financials|Regional Banks|600|1504008
+BL|tech|Application Software|600|1666134
+BLKB|tech|Application Software|600|1280058
+BMI|tech|Electronic Equipment & Instruments|600|9092
+BNL|realestate|Industrial REITs|600|1424182
+BOH|financials|Regional Banks|600|46195
+BOOT|discretionary|Apparel Retail|600|1610250
+BOX|tech|Application Software|600|1372612
+BRC|industrials|Commercial Printing|600|746598
+BTU|energy|Coal & Consumable Fuels|600|1064728
+BXMT|financials|Mortgage REITs|600|1061630
+CACC|financials|Specialized Finance|600|885550
+CAG|staples|Packaged Foods & Meats|600|23217
+CAKE|discretionary|Restaurants|600|887596
+CALM|staples|Packaged Foods & Meats|600|16160
+CALX|tech|Application Software|600|1406666
+CALY|discretionary|Leisure Products|600|837465
+CARG|communication|Interactive Media & Services|600|1494259
+CASH|financials|Regional Banks|600|907471
+CATY|financials|Regional Banks|600|861842
+CBRL|discretionary|Restaurants|600|1067294
+CBU|financials|Regional Banks|600|723188
+CC|materials|Diversified Chemicals|600|1627223
+CCOI|communication|Alternative Carriers|600|1158324
+CCS|discretionary|Homebuilding|600|1576940
+CE|materials|Specialty Chemicals|600|1306830
+CENT|staples|Household Products|600|887733
+CENTA|staples|Household Products|600|887733
+CENX|materials|Aluminum|600|949157
+CERT|health|Health Care Technology|600|1827090
+CFFN|financials|Regional Banks|600|1490906
+CHCO|financials|Regional Banks|600|726854
+CHEF|staples|Food Distributors|600|1517175
+CLSK|tech|Internet Services & Infrastructure|600|827876
+CNK|communication|Movies & Entertainment|600|1385280
+CNMD|health|Health Care Equipment|600|816956
+CNR|energy|Coal & Consumable Fuels|600|1710366
+CNS|financials|Asset Management & Custody Banks|600|1284812
+CNXC|industrials|Data Processing & Outsourced Services|600|1803599
+CNXN|tech|Technology Distributors|600|1050377
+COCO|staples|Soft Drinks & Non-alcoholic Beverages|600|1482981
+COHU|tech|Semiconductor Materials & Equipment|600|21535
+COLL|health|Pharmaceuticals|600|1267565
+CON|health|Health Care Services|600|2014596
+COTY|staples|Personal Care Products|600|1024305
+CPB|staples|Packaged Foods & Meats|600|16732
+CPF|financials|Regional Banks|600|701347
+CPK|utilities|Gas Utilities|600|19745
+CRC|energy|Oil & Gas Exploration & Production|600|1609253
+CRGY|energy|Oil & Gas Exploration & Production|600|1866175
+CRI|discretionary|Apparel, Accessories & Luxury Goods|600|1060822
+CRK|energy|Oil & Gas Exploration & Production|600|23194
+CRSR|tech|Technology Hardware, Storage & Peripherals|600|1743759
+CRVL|health|Health Care Services|600|874866
+CSR|realestate|Multi-Family Residential REITs|600|798359
+CSW|industrials|Industrial Conglomerates|600|1624794
+CTS|tech|Electronic Manufacturing Services|600|26058
+CUBI|financials|Regional Banks|600|1488813
+CURB|realestate|Retail REITs|600|2027317
+CVBF|financials|Regional Banks|600|354647
+CVCO|discretionary|Homebuilding|600|278166
+CVI|energy|Oil & Gas Refining & Marketing|600|1376139
+CVSA|discretionary|Education Services|600|730464
+CWEN|utilities|Renewable Electricity|600|1567683
+CWK|realestate|Real Estate Services|600|1628369
+CWST|industrials|Environmental & Facilities Services|600|911177
+CWT|utilities|Water Utilities|600|1035201
+CXM|tech|Application Software|600|1569345
+CXW|industrials|Diversified Support Services|600|1070985
+CZR|discretionary|Casinos & Gaming|600|1590895
+DAN|discretionary|Automotive Parts & Equipment|600|26780
+DAVE|financials|Consumer Finance|600|1841408
+DBD|tech|Electronic Equipment & Instruments|600|28823
+DCH|discretionary|Automotive Parts & Equipment|600|1062231
+DCOM|financials|Regional Banks|600|846617
+DEA|realestate|Office REITs|600|1622194
+DEI|realestate|Office REITs|600|1364250
+DFH|discretionary|Homebuilding|600|1825088
+DFIN|financials|Financial Exchanges & Data|600|1669811
+DGII|tech|Communications Equipment|600|854775
+DIOD|tech|Semiconductors|600|29002
+DLX|industrials|Commercial Printing|600|27996
+DMC|staples|Packaged Foods & Meats|600|1047340
+DNOW|industrials|Trading Companies & Distributors|600|1599617
+DORM|discretionary|Automotive Parts & Equipment|600|868780
+DRH|realestate|Hotel & Resort REITs|600|1298946
+DV|communication|Advertising|600|1819928
+DXC|tech|IT Consulting & Other Services|600|1688568
+DXPE|industrials|Trading Companies & Distributors|600|1020710
+EBC|financials|Regional Banks|600|1810546
+ECG|industrials|Construction & Engineering|600|2015845
+ECPG|financials|Consumer Finance|600|1084961
+EFC|financials|Specialized Finance|600|1411342
+EFOR|tech|IT Consulting & Other Services|600|890564
+EGBN|financials|Regional Banks|600|1050441
+EIG|financials|Property & Casualty Insurance|600|1379041
+EMN|materials|Specialty Chemicals|600|915389
+ENOV|health|Health Care Equipment|600|1420800
+ENPH|tech|Semiconductor Materials & Equipment|600|1463101
+ENR|staples|Household Products|600|1632790
+ENVA|financials|Consumer Finance|600|1529864
+EPAC|industrials|Industrial Machinery & Supplies & Components|600|6955
+EPAM|tech|IT Consulting & Other Services|600|1352010
+EPC|staples|Household Products|600|1096752
+EPRT|realestate|Diversified REITs|600|1728951
+ESE|industrials|Industrial Machinery & Supplies & Components|600|866706
+ESI|materials|Specialty Chemicals|600|1590714
+ETSY|discretionary|Broadline Retail|600|1370637
+EVTC|financials|Transaction & Payment Processing Services|600|1559865
+EXTR|tech|Communications Equipment|600|1078271
+EYE|discretionary|Other Specialty Retail|600|1710155
+EZPW|financials|Consumer Finance|600|876523
+FA|industrials|Human Resource & Employment Services|600|1210677
+FBK|financials|Regional Banks|600|1649749
+FBNC|financials|Regional Banks|600|811589
+FBP|financials|Regional Banks|600|1057706
+FBRT|realestate|Mortgage REITs|600|1562528
+FCF|financials|Regional Banks|600|712537
+FCPT|realestate|Other Specialized REITs|600|1650132
+FELE|industrials|Industrial Machinery & Supplies & Components|600|38725
+FFBC|financials|Regional Banks|600|708955
+FG|financials|Life & Health Insurance|600|1934850
+FHB|financials|Regional Banks|600|36377
+FIBK|financials|Regional Banks|600|860413
+FIVN|tech|Application Software|600|1288847
+FIZZ|staples|Soft Drinks & Non-alcoholic Beverages|600|69891
+FLO|staples|Packaged Foods & Meats|600|1128928
+FMC|materials|Fertilizers & Agricultural Chemicals|600|37785
+FOXF|discretionary|Automotive Parts & Equipment|600|1424929
+FRPT|staples|Packaged Foods & Meats|600|1611647
+FRSH|tech|Application Software|600|1544522
+FSS|industrials|Construction Machinery & Heavy Transportation Equipment|600|277509
+FTDR|discretionary|Specialized Consumer Services|600|1727263
+FTRE|health|Biotechnology|600|1965040
+FUL|materials|Specialty Chemicals|600|39368
+FULT|financials|Regional Banks|600|700564
+FUN|discretionary|Leisure Facilities|600|1999001
+GBX|industrials|Construction Machinery & Heavy Transportation Equipment|600|923120
+GEO|industrials|Environmental & Facilities Services|600|923796
+GFF|industrials|Building Products|600|50725
+GIII|discretionary|Apparel, Accessories & Luxury Goods|600|821002
+GNL|realestate|Diversified REITs|600|1526113
+GNW|financials|Multi-line Insurance|600|1276520
+GO|staples|Food Retail|600|1771515
+GOLF|discretionary|Leisure Products|600|1672013
+GPI|discretionary|Automotive Retail|600|1031203
+GPOR|energy|Oil & Gas Exploration & Production|600|874499
+GRBK|discretionary|Homebuilding|600|1373670
+GSHD|financials|Insurance Brokers|600|1726978
+GT|discretionary|Tires & Rubber|600|42582
+GTES|industrials|Industrial Machinery & Supplies & Components|600|1718512
+GTM|communication|Interactive Media & Services|600|1794515
+GTY|realestate|Retail REITs|600|1052752
+GVA|industrials|Construction & Engineering|600|861459
+HAFC|financials|Regional Banks|600|1109242
+HASI|financials|Specialized Finance|600|1561894
+HAYW|industrials|Electrical Components & Equipment|600|1834622
+HCC|materials|Steel|600|1691303
+HCI|financials|Property & Casualty Insurance|600|1400810
+HCSG|industrials|Environmental & Facilities Services|600|731012
+HE|utilities|Electric Utilities|600|354707
+HFWA|financials|Regional Banks|600|1046025
+HHH|realestate|Real Estate Development|600|1981792
+HIW|realestate|Office REITs|600|921082
+HLIT|tech|Communications Equipment|600|851310
+HLX|energy|Oil & Gas Equipment & Services|600|866829
+HMN|financials|Multi-line Insurance|600|850141
+HNI|industrials|Office Services & Supplies|600|48287
+HOPE|financials|Regional Banks|600|1128361
+HP|energy|Oil & Gas Drilling|600|46765
+HRMY|health|Biotechnology|600|1802665
+HSTM|health|Health Care Technology|600|1095565
+HTH|financials|Regional Banks|600|1265131
+HTLD|industrials|Cargo Ground Transportation|600|799233
+HTO|utilities|Water Utilities|600|766829
+HUBG|industrials|Air Freight & Logistics|600|940942
+HURN|industrials|Research & Consulting Services|600|1289848
+HWKN|materials|Commodity Chemicals|600|46250
+HZO|discretionary|Other Specialty Retail|600|1057060
+IART|health|Health Care Equipment|600|917520
+IBP|discretionary|Homebuilding|600|1580905
+ICHR|tech|Semiconductor Materials & Equipment|600|1652535
+ICUI|health|Health Care Supplies|600|883984
+IIPR|realestate|Industrial REITs|600|1677576
+INDB|financials|Regional Banks|600|776901
+INSP|health|Health Care Equipment|600|1609550
+INSW|energy|Oil & Gas Storage & Transportation|600|1679049
+INVA|health|Pharmaceuticals|600|1080014
+INVX|energy|Oil & Gas Equipment & Services|600|1042893
+IOSP|materials|Specialty Chemicals|600|1054905
+IPAR|staples|Household Products|600|822663
+IRDM|communication|Alternative Carriers|600|1418819
+ITGR|health|Health Care Equipment|600|1114483
+ITRI|tech|Electronic Equipment & Instruments|600|780571
+IVT|realestate|Retail REITs|600|1307748
+JBGS|realestate|Office REITs|600|1689796
+JBLU|industrials|Passenger Airlines|600|1158463
+JBSS|staples|Packaged Foods & Meats|600|880117
+JBTM|industrials|Industrial Machinery & Supplies & Components|600|1433660
+JJSF|staples|Packaged Foods & Meats|600|785956
+JOE|realestate|Real Estate Development|600|745308
+JXN|financials|Life & Health Insurance|600|1822993
+KAI|industrials|Industrial Machinery & Supplies & Components|600|886346
+KALU|materials|Aluminum|600|811596
+KFY|industrials|Human Resource & Employment Services|600|56679
+KGS|energy|Oil & Gas Equipment & Services|600|1767042
+KLIC|tech|Semiconductor Materials & Equipment|600|56978
+KMPR|financials|Multi-line Insurance|600|860748
+KMT|industrials|Industrial Machinery & Supplies & Components|600|55242
+KMX|discretionary|Automotive Retail|600|1170010
+KN|tech|Electronic Components|600|1587523
+KNTK|energy|Oil & Gas Storage & Transportation|600|1692787
+KOP|materials|Commodity Chemicals|600|1315257
+KRMN|industrials|Aerospace & Defense|600|2040127
+KSS|discretionary|Broadline Retail|600|885639
+KTB|discretionary|Apparel, Accessories & Luxury Goods|600|1760965
+KWR|materials|Specialty Chemicals|600|81362
+LAUR|discretionary|Education Services|600|912766
+LAZ|financials|Diversified Capital Markets|600|1311370
+LBRT|energy|Oil & Gas Equipment & Services|600|1694028
+LCII|discretionary|Automotive Parts & Equipment|600|763744
+LEU|energy|Coal & Consumable Fuels|600|1065059
+LFST|health|Health Care Services|600|1845257
+LGIH|discretionary|Homebuilding|600|1580670
+LGND|health|Biotechnology|600|886163
+LIF|tech|Application Software|600|1581760
+LKFN|financials|Regional Banks|600|721994
+LKQ|discretionary|Distributors|600|1065696
+LMAT|health|Health Care Equipment|600|1158895
+LNC|financials|Multi-line Insurance|600|59558
+LNN|materials|Agricultural & Farm Machinery|600|836157
+LOAR|industrials|Aerospace & Defense|600|2000178
+LPG|energy|Oil & Gas Storage & Transportation|600|1596993
+LQDA|health|Pharmaceuticals|600|1819576
+LQDT|industrials|Diversified Support Services|600|1235468
+LRN|discretionary|Education Services|600|1157408
+LTC|realestate|Health Care REITs|600|887905
+LTH|discretionary|Leisure Facilities|600|1869198
+LUMN|communication|Alternative Carriers|600|18926
+LW|staples|Packaged Foods & Meats|600|1679273
+LYFT|industrials|Passenger Ground Transportation|600|1759509
+LZ|industrials|Research & Consulting Services|600|1286139
+LZB|discretionary|Home Furnishings|600|57131
+MAC|realestate|Retail REITs|600|912242
+MAN|industrials|Human Resource & Employment Services|600|871763
+MARA|tech|Internet Services & Infrastructure|600|1507605
+MATW|discretionary|Specialized Consumer Services|600|63296
+MATX|industrials|Marine Transportation|600|3453
+MBC|industrials|Building Products|600|1941365
+MBGL|industrials|Data Processing & Outsourced Services|600|2090312
+MBIN|financials|Regional Banks|600|1629019
+MC|financials|Investment Banking & Brokerage|600|1596967
+MCRI|discretionary|Casinos & Gaming|600|907242
+MCY|financials|Property & Casualty Insurance|600|64996
+MD|health|Health Care Services|600|893949
+MDU|utilities|Multi-Utilities|600|67716
+MFP|industrials|Industrial Machinery & Supplies & Components|600|2088281
+MGEE|utilities|Electric Utilities|600|1161728
+MGRC|industrials|Environmental & Facilities Services|600|752714
+MGY|energy|Oil & Gas Exploration & Production|600|1698990
+MHK|discretionary|Home Furnishings|600|851968
+MHO|discretionary|Homebuilding|600|799292
+MIR|tech|Electronic Equipment & Instruments|600|1809987
+MKTX|financials|Financial Exchanges & Data|600|1278021
+MLKN|industrials|Office Services & Supplies|600|66382
+MMI|realestate|Real Estate Services|600|1578732
+MMSI|health|Health Care Supplies|600|856982
+MPT|realestate|Health Care REITs|600|1287865
+MRCY|industrials|Electrical Components & Equipment|600|1049521
+MRP|realestate|Single-Family Residential REITs|600|2017206
+MRTN|industrials|Cargo Ground Transportation|600|799167
+MSEX|utilities|Water Utilities|600|66004
+MSGK|communication|Movies & Entertainment|600|1636519
+MSGR|communication|Movies & Entertainment|600|2132873
+MTCH|communication|Interactive Media & Services|600|891103
+MTH|discretionary|Homebuilding|600|833079
+MTRN|materials|Diversified Metals & Mining|600|1104657
+MTUS|materials|Steel|600|1598428
+MTX|materials|Specialty Chemicals|600|891014
+MWA|industrials|Industrial Machinery & Supplies & Components|600|1350593
+MXL|tech|Semiconductors|600|1288469
+MYRG|industrials|Construction & Engineering|600|700923
+NABL|tech|Systems Software|600|1834488
+NATL|financials|Transaction & Payment Processing Services|600|1974138
+NAVI|financials|Consumer Finance|600|1593538
+NBHC|financials|Regional Banks|600|1475841
+NBTB|financials|Regional Banks|600|790359
+NE|energy|Oil & Gas Drilling|600|1895262
+NEO|health|Health Care Services|600|1077183
+NEOG|health|Health Care Supplies|600|711377
+NGVT|materials|Specialty Chemicals|600|1653477
+NHC|health|Health Care Facilities|600|1047335
+NHI|realestate|Health Care REITs|600|877860
+NIC|financials|Regional Banks|600|1174850
+NMIH|financials|Commercial & Residential Mortgage Finance|600|1547903
+NOG|energy|Oil & Gas Exploration & Production|600|1104485
+NPK|industrials|Aerospace & Defense|600|80172
+NPO|industrials|Industrial Machinery & Supplies & Components|600|1164863
+NSIT|industrials|Technology Distributors|600|932696
+NSP|industrials|Human Resource & Employment Services|600|1000753
+NSSC|tech|Electronic Equipment & Instruments|600|69633
+NTCT|tech|Communications Equipment|600|1078075
+NTST|realestate|Retail REITs|600|1798100
+NWBI|financials|Regional Banks|600|1471265
+NWL|discretionary|Housewares & Specialties|600|814453
+NWN|utilities|Gas Utilities|600|1733998
+NX|industrials|Building Products|600|1423221
+NXRT|realestate|Multi-Family Residential REITs|600|1620393
+OFG|financials|Regional Banks|600|1030469
+OGN|health|Pharmaceuticals|600|1821825
+OI|materials|Metal, Glass & Plastic Containers|600|812074
+OII|energy|Oil & Gas Equipment & Services|600|73756
+OLN|materials|Diversified Chemicals|600|74303
+OMCL|health|Health Care Technology|600|926326
+OPLN|industrials|Diversified Support Services|600|1395942
+OSIS|tech|Electronic Equipment & Instruments|600|1039065
+OSW|discretionary|Leisure Facilities|600|1758488
+OTTR|utilities|Electric Utilities|600|1466593
+OUT|realestate|Other Specialized REITs|600|1579877
+PAHC|health|Pharmaceuticals|600|1069899
+PARR|energy|Oil & Gas Refining & Marketing|600|821483
+PATK|discretionary|Automotive Parts & Equipment|600|76605
+PAYO|financials|Transaction & Payment Processing Services|600|1845815
+PBH|health|Pharmaceuticals|600|1295947
+PBI|industrials|Office Services & Supplies|600|78814
+PCRX|health|Pharmaceuticals|600|1396814
+PDFS|tech|Semiconductor Materials & Equipment|600|1120914
+PEB|realestate|Hotel & Resort REITs|600|1474098
+PECO|realestate|Retail REITs|600|1476204
+PENG|tech|Semiconductors|600|1616533
+PENN|discretionary|Casinos & Gaming|600|921738
+PFBC|financials|Regional Banks|600|1492165
+PFS|financials|Regional Banks|600|1178970
+PGNY|health|Health Care Services|600|1551306
+PHIN|discretionary|Automotive Retail|600|1968915
+PI|tech|Electronic Equipment & Instruments|600|1114995
+PIPR|financials|Investment Banking & Brokerage|600|1230245
+PJT|financials|Investment Banking & Brokerage|600|1626115
+PLAB|tech|Semiconductor Materials & Equipment|600|810136
+PLMR|financials|Property & Casualty Insurance|600|1761312
+PLUS|tech|Technology Distributors|600|1022408
+PLXS|tech|Electronic Manufacturing Services|600|785786
+PMT|realestate|Mortgage REITs|600|1464423
+POOL|discretionary|Distributors|600|945841
+POWI|tech|Semiconductors|600|833640
+POWL|industrials|Electrical Components & Equipment|600|80420
+PPLI|communication|Interactive Media & Services|600|1800227
+PRDO|discretionary|Education Services|600|1046568
+PRG|financials|Consumer Finance|600|1808834
+PRGO|health|Pharmaceuticals|600|1585364
+PRGS|tech|Systems Software|600|876167
+PRIM|industrials|Construction & Engineering|600|1361538
+PRKS|discretionary|Leisure Facilities|600|1564902
+PRLB|industrials|Industrial Machinery & Supplies & Components|600|1443669
+PRSU|discretionary|Hotels, Resorts & Cruise Lines|600|884219
+PRVA|health|Health Care Services|600|1759655
+PSMT|staples|Consumer Staples Merchandise Retail|600|1041803
+PTCT|health|Pharmaceuticals|600|1070081
+PTEN|energy|Oil & Gas Drilling|600|889900
+PTGX|health|Biotechnology|600|1377121
+PTON|discretionary|Leisure Products|600|1639825
+PZZA|discretionary|Restaurants|600|901491
+QDEL|health|Health Care Supplies|600|1906324
+QNST|communication|Interactive Media & Services|600|1117297
+QTWO|tech|Application Software|600|1410384
+RAL|tech|Electronic Equipment & Instruments|600|2041385
+RCUS|health|Biotechnology|600|1724521
+RDN|financials|Property & Casualty Insurance|600|890926
+RDNT|health|Health Care Services|600|790526
+RELY|financials|Transaction & Payment Processing Services|600|1782170
+RES|energy|Oil & Gas Equipment & Services|600|742278
+REX|energy|Oil & Gas Refining & Marketing|600|744187
+REYN|staples|Household Products|600|1786431
+REZI|industrials|Trading Companies & Distributors|600|1740332
+RHI|industrials|Human Resource & Employment Services|600|315213
+RHP|realestate|Hotel & Resort REITs|600|1040829
+RITM|financials|Mortgage REITs|600|1556593
+RNG|tech|Application Software|600|1384905
+RNST|financials|Regional Banks|600|715072
+ROAD|industrials|Construction & Engineering|600|1718227
+ROCK|industrials|Building Products|600|912562
+ROG|tech|Electronic Components|600|84748
+RRR|discretionary|Casinos & Gaming|600|1653653
+RSI|discretionary|Casinos & Gaming|600|1793659
+RUN|industrials|Building Products|600|1469367
+RUSHA|industrials|Construction Machinery & Heavy Transportation Equipment|600|1012019
+RUSHB|industrials|Construction Machinery & Heavy Transportation Equipment|600|1012019
+RXO|industrials|Cargo Ground Transportation|600|1929561
+SABR|discretionary|Hotels, Resorts & Cruise Lines|600|1597033
+SAFE|realestate|Other Specialized REITs|600|1095651
+SAFT|financials|Property & Casualty Insurance|600|1172052
+SAH|discretionary|Automotive Retail|600|1043509
+SBCF|financials|Regional Banks|600|730708
+SBH|discretionary|Other Specialty Retail|600|1368458
+SBSI|financials|Regional Banks|600|705432
+SCHL|discretionary|Publishing|600|866729
+SCL|materials|Specialty Chemicals|600|94049
+SCSC|tech|Technology Distributors|600|918965
+SDGR|health|Health Care Services|600|1490978
+SEDG|tech|Semiconductor Materials & Equipment|600|1419612
+SEI|energy|Oil & Gas Equipment & Services|600|1697500
+SEZL|financials|Transaction & Payment Processing Services|600|1662991
+SFBS|financials|Regional Banks|600|1430723
+SFNC|financials|Regional Banks|600|90498
+SHAK|discretionary|Restaurants|600|1620533
+SHEN|communication|Wireless Telecommunication Services|600|354963
+SHO|realestate|Hotel & Resort REITs|600|1295810
+SHOO|discretionary|Footwear|600|913241
+SIG|discretionary|Other Specialty Retail|600|832988
+SKT|realestate|Retail REITs|600|899715
+SKY|discretionary|Homebuilding|600|90896
+SKYW|industrials|Passenger Airlines|600|793733
+SLG|realestate|Office REITs|600|1040971
+SLVM|materials|Paper Products|600|1856485
+SM|energy|Oil & Gas Exploration & Production|600|893538
+SMP|discretionary|Automotive Parts & Equipment|600|93389
+SMPL|staples|Packaged Foods & Meats|600|1702744
+SNDR|industrials|Cargo Ground Transportation|600|1692063
+SNEX|financials|Investment Banking & Brokerage|600|913760
+SONO|discretionary|Consumer Electronics|600|1314727
+SPHR|communication|Movies & Entertainment|600|1795250
+SPNT|financials|Reinsurance|600|1576018
+SPSC|tech|Application Software|600|1092699
+SRPT|health|Biotechnology|600|873303
+STAA|health|Health Care Equipment|600|718937
+STBA|financials|Regional Banks|600|719220
+STC|financials|Property & Casualty Insurance|600|94344
+STEP|financials|Asset Management & Custody Banks|600|1796022
+STRA|discretionary|Education Services|600|1013934
+SUPN|health|Pharmaceuticals|600|1625297
+SXI|industrials|Industrial Machinery & Supplies & Components|600|310354
+SXT|materials|Specialty Chemicals|600|310142
+TALO|energy|Oil & Gas Exploration & Production|600|1724965
+TBBK|financials|Regional Banks|600|1295401
+TDC|tech|IT Consulting & Other Services|600|816761
+TDS|communication|Integrated Telecommunication Services|600|1051512
+TDW|energy|Oil & Gas Equipment & Services|600|98222
+TENB|tech|Application Software|600|1660280
+TFIN|financials|Regional Banks|600|1539638
+TFX|health|Health Care Equipment|600|96943
+TGTX|health|Biotechnology|600|1001316
+THRM|discretionary|Automotive Parts & Equipment|600|903129
+TILE|industrials|Office Services & Supplies|600|715787
+TMDX|health|Health Care Equipment|600|1756262
+TNC|industrials|Industrial Machinery & Supplies & Components|600|97134
+TNDM|health|Health Care Equipment|600|1438133
+TPC|industrials|Construction & Engineering|600|77543
+TR|staples|Packaged Foods & Meats|600|98677
+TRIP|communication|Interactive Media & Services|600|1526520
+TRMK|financials|Regional Banks|600|36146
+TRN|industrials|Construction Machinery & Heavy Transportation Equipment|600|99780
+TRNO|realestate|Industrial REITs|600|1476150
+TRST|financials|Regional Banks|600|357301
+TRUP|financials|Life & Health Insurance|600|1371285
+UA|discretionary|Apparel, Accessories & Luxury Goods|600|1336917
+UAA|discretionary|Apparel, Accessories & Luxury Goods|600|1336917
+UCB|financials|Regional Banks|600|857855
+UCTT|tech|Semiconductor Materials & Equipment|600|1275014
+UE|realestate|Retail REITs|600|1611547
+UFCS|financials|Property & Casualty Insurance|600|101199
+UFPT|health|Health Care Equipment|600|914156
+UNF|industrials|Diversified Support Services|600|717954
+UNFI|staples|Food Retail|600|1020859
+UNIT|communication|Alternative Carriers|600|2020795
+UPBD|discretionary|Computer & Electronics Retail|600|933036
+UPWK|industrials|Human Resource & Employment Services|600|1627475
+URBN|discretionary|Apparel Retail|600|912615
+USLM|materials|Construction Materials|600|82020
+USPH|health|Health Care Facilities|600|885978
+UTI|discretionary|Education Services|600|1261654
+UTL|utilities|Electric Utilities|600|755001
+UVV|staples|Tobacco|600|102037
+VAC|discretionary|Hotels, Resorts & Cruise Lines|600|1524358
+VCEL|health|Biotechnology|600|887359
+VCTR|financials|Asset Management & Custody Banks|600|1570827
+VCYT|health|Health Care Services|600|1384101
+VECO|tech|Semiconductor Materials & Equipment|600|103145
+VGNT|discretionary|Other Specialty Retail|600|2078008
+VIR|health|Biotechnology|600|1706431
+VIRT|financials|Financial Exchanges & Data|600|1592386
+VRRM|industrials|Data Processing & Outsourced Services|600|1682745
+VRTS|financials|Asset Management & Custody Banks|600|883237
+VSAT|tech|Communications Equipment|600|797721
+VSEC|industrials|Aerospace & Defense|600|102752
+VSH|tech|Electronic Components|600|103730
+VSNT|communication|Cable & Satellite|600|2067876
+VSTS|industrials|Diversified Support Services|600|1967649
+VSXY|discretionary|Apparel Retail|600|1856437
+VTOL|energy|Oil & Gas Equipment & Services|600|1525221
+VVX|industrials|Aerospace & Defense|600|1601548
+VYX|tech|IT Consulting & Other Services|600|70866
+WABC|financials|Regional Banks|600|311094
+WAFD|financials|Regional Banks|600|936528
+WAY|health|Health Care Technology|600|1990354
+WD|financials|Commercial & Residential Mortgage Finance|600|1497770
+WDFC|staples|Household Products|600|105132
+WEN|discretionary|Restaurants|600|30697
+WERN|industrials|Cargo Ground Transportation|600|793074
+WGO|discretionary|Automobile Manufacturers|600|107687
+WHD|energy|Oil & Gas Equipment & Services|600|1699136
+WINA|discretionary|Other Specialty Retail|600|908315
+WK|tech|Application Software|600|1445305
+WKC|energy|Oil & Gas Refining & Marketing|600|789460
+WLY|communication|Publishing|600|107140
+WOR|industrials|Building Products|600|108516
+WRBY|discretionary|Apparel, Accessories & Luxury Goods|600|1504776
+WRLD|financials|Consumer Finance|600|108385
+WS|materials|Steel|600|1968487
+WSBC|financials|Regional Banks|600|203596
+WSC|industrials|Office Services & Supplies|600|1647088
+WSFS|financials|Regional Banks|600|828944
+WT|financials|Asset Management & Custody Banks|600|880631
+WU|financials|Transaction & Payment Processing Services|600|1365135
+WWW|discretionary|Footwear|600|110471
+XHR|realestate|Hotel & Resort REITs|600|1616000
+XNCR|health|Biotechnology|600|1326732
+XPEL|discretionary|Automotive Parts & Equipment|600|1767258
+YELP|communication|Interactive Media & Services|600|1345016
+YOU|tech|Application Software|600|1856314
+ZD|communication|Advertising|600|1084048
+ZWS|industrials|Industrial Machinery & Supplies & Components|600|1439288
+ABEV|staples|||
+ABVX|health|||
+ADPT|health|||
+AEG|financials|||
+AER|industrials|||
+AFRM|financials|||
+AG|materials|||
+AGI|materials|||
+AGLT|industrials|||
+AKO-B|staples|||
+ALAB|tech|||
+ALC|health|||
+ALH|industrials|||
+ALNY|health|||
+AMLX|health|||
+AMRZ|materials|||
+APPN|tech|||
+AQN|utilities|||
+ARCC|financials|||
+ARQT|health|||
+ARX|financials|||
+AS|discretionary|||
+ASND|health|||
+ASR|industrials|||
+ASTS|communication|||
+ATAT|discretionary|||
+AU|materials|||
+AUGO|materials|||
+AXGN|health|||
+AXS|financials|||
+AXSM|health|||
+BAP|financials|||
+BATRA|communication|||
+BB|tech|||
+BBD|financials|||
+BBDO|financials|||
+BBIO|health|||
+BBUC|industrials|||
+BCE|communication|||
+BCH|financials|||
+BEKE|realestate|||
+BEPC|utilities|||
+BF-A|staples|||
+BIDU|communication|||
+BILI|communication|||
+BIO-B|health|||
+BIP|utilities|||
+BIRK|discretionary|||
+BLCO|health|||
+BLDR|industrials|||
+BLLN|health|||
+BLTE|health|||
+BMA|financials|||
+BNTX|health|||
+BOKF|financials|||
+BPOP|financials|||
+BRZE|tech|||
+BSAC|financials|||
+BSP|tech|||
+BTG|materials|||
+BVN|materials|||
+BWIN|financials|||
+BXSL|financials|||
+CAAP|industrials|||
+CAE|industrials|||
+CAI|health|||
+CBC|financials|||
+CBRS|tech|||
+CCC|tech|||
+CCJ|energy|||
+CDNA|health|||
+CGON|health|||
+CHKP|tech|||
+CIG|utilities|||
+CIG-C|utilities|||
+CIGI|realestate|||
+CLS|tech|||
+CMBT|energy|||
+CNA|financials|||
+COGT|health|||
+COLD|realestate|||
+COMP|realestate|||
+CPA|industrials|||
+CPNG|discretionary|||
+CRCL|financials|||
+CRDO|tech|||
+CRWV|tech|||
+CX|materials|||
+DDS|discretionary|||
+DFTX|health|||
+DKNG|discretionary|||
+DNTH|health|||
+DOO|discretionary|||
+DOX|tech|||
+DRS|industrials|||
+DSGX|tech|||
+EC|energy|||
+EDU|discretionary|||
+EE|energy|||
+EGO|materials|||
+ELPC|utilities|||
+EMA|utilities|||
+EMBJ|industrials|||
+ENIC|utilities|||
+ENLT|utilities|||
+EQPT|industrials|||
+EQX|materials|||
+ERAS|health|||
+ERIC|tech|||
+ESLT|industrials|||
+ESTC|tech|||
+EWTX|health|||
+FCNCA|financials|||
+FIG|tech|||
+FIGR|financials|||
+FLUT|discretionary|||
+FMS|health|||
+FPS|industrials|||
+FRHC|financials|||
+FRO|energy|||
+FROG|tech|||
+FRVO|utilities|||
+FSV|realestate|||
+FTAI|industrials|||
+FTS|utilities|||
+FUTU|financials|||
+GFI|materials|||
+GFL|industrials|||
+GFS|tech|||
+GGAL|financials|||
+GGB|materials|||
+GH|health|||
+GIB|tech|||
+GIL|discretionary|||
+GLBE|discretionary|||
+GLNG|energy|||
+GMAB|health|||
+GRAB|industrials|||
+GRAL|health|||
+GRFS|health|||
+GSAT|communication|||
+GTLB|tech|||
+GTX|discretionary|||
+HAFN|energy|||
+HBM|materials|||
+HEI-A|industrials|||
+HESM|energy|||
+HGTY|financials|||
+HMY|materials|||
+HNGE|health|||
+HRI|industrials|||
+HTHT|discretionary|||
+HUT|tech|||
+IAG|materials|||
+IBRX|health|||
+ICL|materials|||
+ICLR|health|||
+IFS|financials|||
+IHG|discretionary|||
+IMVT|health|||
+INGM|tech|||
+INSM|health|||
+IONQ|tech|||
+IONS|health|||
+IOT|tech|||
+IREN|tech|||
+IRTC|health|||
+IX|financials|||
+JAN|realestate|||
+JBS|staples|||
+JD|discretionary|||
+JMKE|discretionary|||
+JOYY|communication|||
+KB|financials|||
+KEP|utilities|||
+KGC|materials|||
+KLAR|financials|||
+KNSA|health|||
+KOD|health|||
+KSPI|financials|||
+KT|communication|||
+KVYO|tech|||
+KYMR|health|||
+LBTYA|communication|||
+LBTYB|communication|||
+LBTYK|communication|||
+LEN-B|discretionary|||
+LEVI|discretionary|||
+LFTO|tech|||
+LGN|industrials|||
+LI|discretionary|||
+LINE|realestate|||
+LLYVA|communication|||
+LLYVK|communication|||
+LOGI|tech|||
+LPLA|financials|||
+LTM|industrials|||
+MAIN|financials|||
+MAIR|industrials|||
+MANE|health|||
+MBLY|discretionary|||
+MBX|health|||
+MDA|industrials|||
+MDB|tech|||
+MDGL|health|||
+MEOH|materials|||
+MGA|discretionary|||
+MGNI|communication|||
+MIRM|health|||
+MKC-V|staples|||
+MKL|financials|||
+MMED|health|||
+MMYT|discretionary|||
+MOG-B|industrials|||
+MRX|financials|||
+MSTR|tech|||
+MWH|industrials|||
+NAVN|tech|||
+NBIS|tech|||
+NICE|tech|||
+NIO|discretionary|||
+NMR|financials|||
+NNI|financials|||
+NP|financials|||
+NTR|materials|||
+NTSK|tech|||
+NVMI|tech|||
+NXE|energy|||
+OBDC|financials|||
+OGC|materials|||
+OKLO|utilities|||
+OMAB|industrials|||
+OMF|financials|||
+ONON|discretionary|||
+OR|materials|||
+ORKA|health|||
+OSCR|health|||
+OTEX|tech|||
+OWL|financials|||
+PAAS|materials|||
+PAC|industrials|||
+PACS|health|||
+PAGP|energy|||
+PAM|utilities|||
+PAY|financials|||
+PAYP|financials|||
+PBA|energy|||
+PBLS|health|||
+PCOR|tech|||
+PCVX|health|||
+PHG|health|||
+PKX|materials|||
+PL|industrials|||
+PRAX|health|||
+PRM|materials|||
+PRMB|staples|||
+PS|financials|||
+PSO|communication|||
+PUK|financials|||
+QGEN|health|||
+QNT|tech|||
+QSR|discretionary|||
+QXO|industrials|||
+RBRK|tech|||
+RCI|communication|||
+RDY|health|||
+RGTI|tech|||
+RIOT|tech|||
+RIVN|discretionary|||
+RKLB|industrials|||
+RLAY|health|||
+RPRX|health|||
+RTO|industrials|||
+RVMD|health|||
+RYAAY|industrials|||
+RYTM|health|||
+S|tech|||
+SAIL|tech|||
+SBS|utilities|||
+SBSW|materials|||
+SFD|staples|||
+SGHC|discretionary|||
+SHG|financials|||
+SIMO|tech|||
+SITE|industrials|||
+SKM|communication|||
+SLF|financials|||
+SMMT|health|||
+SNAP|communication|||
+SNN|health|||
+SOBO|energy|||
+SOFI|financials|||
+SQM|materials|||
+SRRK|health|||
+SSL|materials|||
+SSRM|materials|||
+STLA|discretionary|||
+STN|industrials|||
+STNG|energy|||
+STVN|health|||
+SUNB|industrials|||
+SUZ|materials|||
+SYM|industrials|||
+SYRE|health|||
+TAC|utilities|||
+TAL|discretionary|||
+TAP|staples|||
+TAP-A|staples|||
+TBBB|staples|||
+TCOM|discretionary|||
+TEAM|tech|||
+TECK|materials|||
+TEM|health|||
+TEN|energy|||
+TEO|communication|||
+TFII|industrials|||
+TFPM|materials|||
+TIGO|communication|||
+TIMB|communication|||
+TLK|communication|||
+TME|communication|||
+TNGX|health|||
+TPG|financials|||
+TS|energy|||
+TSEM|tech|||
+TTAN|tech|||
+TTD|communication|||
+TU|communication|||
+TVTX|health|||
+TW|financials|||
+TWST|health|||
+TX|materials|||
+TXG|health|||
+TXR|materials|||
+U|tech|||
+UGP|energy|||
+UHAL|industrials|||
+UHAL-B|industrials|||
+UMC|tech|||
+VEON|communication|||
+VFS|discretionary|||
+VG|energy|||
+VIPS|discretionary|||
+VIST|energy|||
+VIV|communication|||
+VOD|communication|||
+VRDN|health|||
+VRNS|tech|||
+W|discretionary|||
+WEST|staples|||
+WF|financials|||
+WFG|materials|||
+WIT|tech|||
+WPP|communication|||
+WSE|financials|||
+WSO-B|industrials|||
+WTM|financials|||
+WULF|tech|||
+XENE|health|||
+XMTR|industrials|||
+XP|financials|||
+XPEV|discretionary|||
+YMM|industrials|||
+YPF|energy|||
+YUMC|discretionary|||
+Z|realestate|||
+ZETA|tech|||
+ZG|realestate|||
+ZIM|industrials|||
+ZM|tech|||
+ZTO|industrials|||

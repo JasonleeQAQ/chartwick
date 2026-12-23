@@ -1,0 +1,54 @@
+//@id momentum_divergence
+//@name.en Momentum Divergence
+//@name.zh 动量背离
+//@short Mom Divergence
+//@category trend
+//@aliases Knoxville divergence momentum RSI 背离 动量
+//@desc.en A line between two swing highs (or lows) where price went further but momentum did not, while the RSI was stretched.
+//@desc.zh 两个波段高点（低点）价格创新极值而动量减弱、期间 RSI 超买（超卖）时画线。
+//@formula swing highs j < i, high[i] > high[j], momentum(20) lower at i, RSI(21) >= 70 between them, no higher high in between; lows mirrored with RSI <= 30
+//@source R. Booker's public description of Knoxville Divergence (price against momentum, confirmed by RSI); the swing rule is ours
+//@version=6
+indicator("Momentum Divergence", "Mom Divergence", overlay = true, max_lines_count = 300)
+lookback = input.int(200, "Bars back", minval = 10, maxval = 500, step = 1)
+rsiLen = input.int(21, "RSI length", minval = 1, maxval = 500, step = 1)
+momLen = input.int(20, "Momentum length", minval = 1, maxval = 500, step = 1)
+overbought = input.float(70.0, "Overbought", minval = 50, maxval = 100, step = 1)
+oversold = input.float(30.0, "Oversold", minval = 0, maxval = 50, step = 1)
+side = input.int(2, "Swing bars", minval = 1, maxval = 20, step = 1)
+strength = ta.rsi(close, rsiLen)
+mom = close - close[momLen]
+top = ta.pivothigh(high, side, side)
+bottom = ta.pivotlow(low, side, side)
+bear = 0
+bull = 0
+if not na(top)
+    peak = strength[side]
+    for k = 1 to lookback
+        if bar_index - k - side < 0
+            break
+        peak := math.max(nz(peak), nz(strength[k + side]))
+        if high[k + side] > top
+            break
+        if not na(top[k]) and mom[side] < mom[k + side] and peak >= overbought and high[k + side] < top
+            bear := k
+            break
+if not na(bottom)
+    trough = strength[side]
+    for k = 1 to lookback
+        if bar_index - k - side < 0
+            break
+        trough := math.min(nz(trough, 100), nz(strength[k + side], 100))
+        if low[k + side] < bottom
+            break
+        if not na(bottom[k]) and mom[side] > mom[k + side] and trough <= oversold and low[k + side] > bottom
+            bull := k
+            break
+if bear > 0
+    line.new(bar_index - side - bear, high[side + bear], bar_index - side, high[side], color = #ef5350, width = 2)
+if bull > 0
+    line.new(bar_index - side - bull, low[side + bull], bar_index - side, low[side], color = #26a69a, width = 2)
+plot(bear, "Bearish divergence span", display = display.none)
+plot(bull, "Bullish divergence span", display = display.none)
+alertcondition(bear > 0, "Bearish divergence", "Bearish Knoxville divergence")
+alertcondition(bull > 0, "Bullish divergence", "Bullish Knoxville divergence")

@@ -1,0 +1,46 @@
+//@id linreg_channel
+//@name.en Linear Regression Channel
+//@name.zh 线性回归通道
+//@short LinReg
+//@category bands & channels
+//@aliases LinReg linear regression channel Pearson R deviation 线性回归 通道 相关系数
+//@desc.en The straight line that best fits the last N values, with parallels a number of standard deviations away and Pearson's R.
+//@desc.zh 对最近 N 个数值作线性回归，画出回归线、上下标准差平行线和相关系数 R。
+//@formula y = a + b*k by least squares; parallels = y ± 2*sqrt(sum(residual^2)/N); R = correlation(x, k)
+//@source G. Raff, "Trading the Regression Channel", Stocks & Commodities (1991); ordinary least squares
+//@version=6
+indicator("Linear Regression Channel", "LinReg", overlay = true)
+len = input.int(100, "Length", minval = 2, maxval = 2000, step = 1)
+src = input.source(close, "Source")
+showUp = input.bool(true, "Show upper line", group = "Upper line")
+upMult = input.float(2.0, "Upper deviation", minval = 0, maxval = 50, step = 0.1, group = "Upper line")
+showDn = input.bool(true, "Show lower line", group = "Lower line")
+dnMult = input.float(2.0, "Lower deviation", minval = 0, maxval = 50, step = 0.1, group = "Lower line")
+extendRight = input.bool(true, "Extend lines right")
+showR = input.bool(true, "Show Pearson's R")
+yFirst = ta.linreg(src, len, len - 1)
+yLast = ta.linreg(src, len, 0)
+r = nz(ta.correlation(src, bar_index, len))
+sd = ta.stdev(src, len) * math.sqrt(math.max(1 - r * r, 0))
+var line midLine = na
+var line upLine = na
+var line dnLine = na
+var label rText = na
+if barstate.islast and not na(yLast)
+    line.delete(midLine)
+    line.delete(upLine)
+    line.delete(dnLine)
+    label.delete(rText)
+    x1 = bar_index - len + 1
+    ext = extendRight ? extend.right : extend.none
+    midLine := line.new(x1, yFirst, bar_index, yLast, color = #ff6d00, style = line.style_dashed, extend = ext)
+    if showUp
+        upLine := line.new(x1, yFirst + upMult * sd, bar_index, yLast + upMult * sd, color = #2962ff, extend = ext)
+        linefill.new(midLine, upLine, color.new(#2962ff, 88))
+    if showDn
+        dnLine := line.new(x1, yFirst - dnMult * sd, bar_index, yLast - dnMult * sd, color = #ef5350, extend = ext)
+        linefill.new(midLine, dnLine, color.new(#ef5350, 88))
+    if showR
+        rText := label.new(x1, yFirst - (showDn ? dnMult * sd : 0), "R " + str.tostring(r, "0.0000"), style = label.style_label_up, color = color.new(#787b86, 100), textcolor = #2962ff, size = size.normal)
+plot(r, "Pearson's R", color = #787b86, display = display.data_window)
+plot(sd, "Deviation", color = #787b86, display = display.data_window)

@@ -1,0 +1,22 @@
+{
+	admin off
+	log {
+		level WARN
+	}
+}
+
+# HTTPS with a certificate of Let's Encrypt; port 80 leads to it.
+{$CHARTWICK_PUBLIC_HOST} {
+	header {
+		defer
+		-Server
+		-Via
+		Strict-Transport-Security "max-age=31536000"
+	}
+
+	request_body {
+		max_size 2MB
+	}
+
+	reverse_proxy app:8787
+}

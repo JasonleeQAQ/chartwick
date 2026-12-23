@@ -1,0 +1,55 @@
+//@id intraday_pivots
+//@name.en Intraday Pivot Points
+//@name.zh 日内枢轴点
+//@short Intraday Pivots
+//@category trend
+//@aliases intraday pivot points hourly 日内 枢轴 小时
+//@desc.en The pivot of the last finished 1, 2, 4, 8 or 12 hour period; levels no candle reached are drawn thicker.
+//@desc.zh 上一个 1/2/4/8/12 小时周期的枢轴价，整段未被触及的用粗线标出。
+//@formula P = (H + L + C)/3 of the previous period; missed when no bar of the period has low <= P <= high
+//@source R. Booker's public description of Intraday Pivot Points; Murphy ch. 16 for the pivot
+//@version=6
+indicator("Intraday Pivot Points", "Intraday Pivots", overlay = true, max_lines_count = 500)
+frame = input.string("4 hours", "Pivot period", options = ["1 hour", "2 hours", "4 hours", "8 hours", "12 hours", "1 day"])
+showMissed = input.bool(true, "Highlight missed pivots")
+tf = switch frame
+    "1 hour" => "60"
+    "2 hours" => "120"
+    "8 hours" => "480"
+    "12 hours" => "720"
+    "1 day" => "D"
+    => "240"
+usable = timeframe.in_seconds(tf) > timeframe.in_seconds()
+var float curO = na
+var float curH = na
+var float curL = na
+var float curC = na
+var float preO = na
+var float preH = na
+var float preL = na
+var float preC = na
+newPeriod = timeframe.change(tf)
+if newPeriod
+    preO := curO
+    preH := curH
+    preL := curL
+    preC := curC
+    curO := open
+    curH := high
+    curL := low
+else
+    curH := math.max(curH, high)
+    curL := math.min(curL, low)
+curC := close
+pivot = usable ? (preH + preL + preC) / 3 : na
+var bool touched = false
+var int from_ = 0
+missed = newPeriod and not touched and not na(pivot[1])
+if missed and showMissed
+    line.new(from_, pivot[1], bar_index - 1, pivot[1], color = #ab47bc, width = 3)
+if newPeriod
+    touched := false
+    from_ := bar_index
+touched := touched or low <= pivot and pivot <= high
+plot(pivot, "Pivot", color = newPeriod ? na : #2962ff, style = plot.style_linebr)
+plot(missed ? pivot[1] : 0, "Missed pivot", display = display.none)

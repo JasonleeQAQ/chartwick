@@ -1,0 +1,19 @@
+//@id tema
+//@name.en Triple Exponential Moving Average
+//@name.zh 三重指数移动平均线
+//@short TEMA
+//@category moving averages
+//@aliases TEMA triple EMA Mulloy 均线 三重指数
+//@desc.en Three exponential averages combined to follow price with very little lag.
+//@desc.zh 用三层指数均线组合，滞后更小。
+//@formula TEMA = 3*E1 - 3*E2 + E3, E1 = EMA(x), E2 = EMA(E1), E3 = EMA(E2)
+//@source P. Mulloy, "Smoothing Data with Less Lag", Stocks & Commodities, Feb 1994
+//@version=6
+indicator("Triple Exponential Moving Average", "TEMA", overlay = true)
+len = input.int(9, "Length", minval = 1, maxval = 1000, step = 1)
+src = input.source(close, "Source")
+offset = input.int(0, "Offset", minval = -500, maxval = 500, step = 1)
+e1 = ta.ema(src, len)
+e2 = ta.ema(e1, len)
+e3 = ta.ema(e2, len)
+plot(3 * (e1 - e2) + e3, "TEMA", color = #2962ff, linewidth = 2, offset = offset)

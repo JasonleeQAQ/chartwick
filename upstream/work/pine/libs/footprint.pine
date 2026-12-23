@@ -1,0 +1,37 @@
+//@version=6
+// What a request for a footprint gives: always na, for want of the trades it is made
+// of. The types and their methods are here so that a script with them runs.
+library("footprint")
+
+export type volume_row
+    float price
+
+export type footprint
+    float volume
+
+export method up_price(volume_row id) => float(na)
+export method down_price(volume_row id) => float(na)
+export method buy_volume(volume_row id) => float(na)
+export method sell_volume(volume_row id) => float(na)
+export method total_volume(volume_row id) => float(na)
+export method delta(volume_row id) => float(na)
+export method has_buy_imbalance(volume_row id) => false
+export method has_sell_imbalance(volume_row id) => false
+
+export method buy_volume(footprint id) => float(na)
+export method sell_volume(footprint id) => float(na)
+export method total_volume(footprint id) => float(na)
+export method delta(footprint id) => float(na)
+export method rows(footprint id) => array.new<volume_row>()
+export method poc(footprint id) =>
+    volume_row row = na
+    row
+export method vah(footprint id) =>
+    volume_row row = na
+    row
+export method val(footprint id) =>
+    volume_row row = na
+    row
+export method get_row_by_price(footprint id, float price) =>
+    volume_row row = na
+    row

@@ -1,0 +1,558 @@
+/* The page lies over the tools and the charts; panels and rail stay. */
+.mk-page {
+  grid-area: 2 / 1 / 3 / 3;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg);
+  color: var(--text);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.shell.full > .mk-page {
+  display: flex;
+  grid-area: 1 / 1 / 2 / 2;
+}
+
+.mk-top {
+  container: mk-top / inline-size;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px 0 4px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.mk-top .tabs {
+  border-bottom: 0;
+}
+
+/* Seven names, and what is said of the data, need the room more than the pictures beside them. */
+@container mk-top (max-width: 1250px) {
+  .tabs .icon {
+    display: none;
+  }
+
+  .tab {
+    padding: 0 10px;
+  }
+}
+
+.mk-top .spacer,
+.mk-bar .spacer {
+  flex: 1 1 auto;
+}
+
+.mk-status {
+  display: flex;
+  flex-shrink: 50;
+  gap: 5px;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.mk-notice {
+  flex: none;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-alt);
+  font-size: 12px;
+}
+
+.mk-page-body,
+.mk-view,
+.mk-table,
+.heat-area {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.mk-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+}
+
+.mk-search.field {
+  width: 170px;
+  height: 28px;
+}
+
+.mk-where {
+  display: contents;
+}
+
+.mk-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 260px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mk-pill[hidden] {
+  display: none;
+}
+
+.mk-pill:hover,
+.mk-pill.open {
+  background: var(--hover);
+}
+
+.mk-pill.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.mk-pill .icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.mk-pill-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mk-pill-main,
+.mk-pill-x {
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.mk-pill-x {
+  margin-right: -4px;
+  color: var(--text-muted);
+}
+
+.mk-pill-x:hover {
+  color: var(--text-strong);
+}
+
+/* The table */
+.mk-grid {
+  flex: 1 1 auto;
+  overflow: auto;
+  outline: none;
+  overscroll-behavior: contain;
+}
+
+.mk-head,
+.mk-row {
+  display: grid;
+  width: 100%;
+  min-width: var(--mk-width);
+}
+
+.mk-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: 32px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.mk-body {
+  position: relative;
+  min-width: var(--mk-width);
+}
+
+.mk-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 38px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+  cursor: pointer;
+}
+
+.mk-cell {
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  min-width: 0;
+  padding: 0 8px;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mk-cell.num {
+  justify-content: flex-end;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Names end in dots where the column is too narrow; a flex box would cut them. */
+.mk-cell:not(.num, .mk-first) {
+  display: block;
+  align-content: center;
+}
+
+.mk-cell.up {
+  color: var(--up);
+}
+
+.mk-cell.down {
+  color: var(--down);
+}
+
+.mk-cell.quoted {
+  color: var(--text-muted);
+}
+
+.mk-first {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  gap: 8px;
+  background: inherit;
+}
+
+.mk-code {
+  flex: none;
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.mk-name {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+
+@media (hover: hover) {
+  .mk-row:hover {
+    background: var(--hover);
+  }
+}
+
+.mk-row.current {
+  background: var(--active);
+}
+
+.mk-grid:focus-visible .mk-row.current {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.mk-grid.busy .mk-body,
+.heat-area.busy .heat-canvas {
+  opacity: 0.6;
+}
+
+.mk-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mk-sort:hover,
+.mk-sort.on {
+  color: var(--text-strong);
+}
+
+.mk-sort .icon {
+  width: 12px;
+  height: 12px;
+}
+
+.mk-none {
+  position: absolute;
+  inset: 40px 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 24px;
+  color: var(--text-muted);
+}
+
+.mk-none[hidden] {
+  display: none;
+}
+
+/* One condition */
+.mk-cond {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 260px;
+  padding: 12px;
+}
+
+.mk-cond-title {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.mk-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mk-fields {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mk-fields .field {
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+}
+
+.mk-fields .field.invalid {
+  border-color: var(--down);
+}
+
+.mk-hint {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.mk-wrong {
+  color: var(--down);
+  font-size: 12px;
+}
+
+.mk-wrong:empty {
+  display: none;
+}
+
+.mk-cond-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* Heatmap */
+.heat-area {
+  margin: 0 8px 8px;
+}
+
+.heat-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  outline: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.heat-canvas:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.heat-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.heat-legend {
+  display: inline-flex;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.heat-legend span {
+  min-width: 38px;
+  padding: 5px 4px;
+  text-align: center;
+}
+
+.heat-card {
+  position: absolute;
+  z-index: 2;
+  width: 220px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--raised);
+  box-shadow: var(--shadow);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.heat-card[hidden] {
+  display: none;
+}
+
+.heat-card.pinned {
+  pointer-events: auto;
+}
+
+.heat-card-code {
+  color: var(--text-strong);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.heat-card-kind {
+  color: var(--text-muted);
+}
+
+.heat-card dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 3px 10px;
+  margin: 8px 0 0;
+}
+
+.heat-card dt {
+  color: var(--text-muted);
+}
+
+.heat-card dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.heat-card dd.up {
+  color: var(--up);
+}
+
+.heat-card dd.down {
+  color: var(--down);
+}
+
+.heat-card .btn {
+  width: 100%;
+  margin-top: 10px;
+}
+
+@media (max-width: 700px) {
+  .mk-page {
+    grid-area: center;
+  }
+
+  /* The tabs scroll beside the buttons; the choice and the state are below. */
+  .mk-top {
+    flex-wrap: wrap;
+  }
+
+  .mk-top .tabs {
+    order: -2;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .mk-top > .icon-btn {
+    order: -1;
+  }
+
+  .mk-top .spacer {
+    flex: 0 0 100%;
+    order: 0;
+    margin-top: -4px;
+  }
+
+  .mk-top > .mk-markets {
+    order: 1;
+    margin: 4px 0 6px 4px;
+  }
+
+  .mk-status {
+    order: 2;
+    flex: 1 1 0;
+    flex-wrap: wrap;
+    gap: 0 5px;
+    min-width: 0;
+    padding: 4px;
+    white-space: normal;
+  }
+
+  /* One line that scrolls: the rows need the room. */
+  .mk-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .mk-bar > * {
+    flex: none;
+  }
+
+  .mk-bar .spacer {
+    display: none;
+  }
+
+  .mk-pill,
+  .mk-search.field {
+    height: 36px;
+    border-radius: 18px;
+  }
+
+  .mk-search.field {
+    width: 140px;
+  }
+
+  .mk-first {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 0;
+  }
+
+  .mk-name {
+    max-width: 100%;
+    font-size: 11px;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+
+  .heat-area {
+    margin: 0 4px 4px;
+  }
+}

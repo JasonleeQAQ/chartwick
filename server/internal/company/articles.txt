@@ -1,0 +1,1324 @@
+# made by scripts/company-articles.py on 2026-12-23: the SEC's number, the item in Wikidata, the articles in English and Chinese
+1750	Q4649932	AAR Corp.	
+1800	Q306764	Abbott Laboratories	美國雅培
+2098	Q4674406	Acme United Corporation	
+2230	Q4680345	Adams Express Company	
+2488	Q128896	AMD	AMD
+2969	Q407744	Air Products	空气产品公司
+3453	Q6787989	Matson, Inc.	
+3499	Q4718099	Alexander's	
+3570	Q27926500	Cheniere Energy	
+4127	Q7538146	Skyworks Solutions	
+4904	Q464092	American Electric Power	美國電力公司
+4962	Q194360	American Express	美國運通
+4977	Q26311	Aflac	
+5272	Q212235	American International Group	美國國際集團
+5513	Q143435	Unum	
+6201	Q4742937	American Airlines Group	美国航空集团
+6207	Q4748634	Amrep Corporation	
+6281	Q484930	Analog Devices	亚德诺半导体
+6951	Q621610	Applied Materials	应用材料
+7084	Q632694	Archer Daniels Midland	阿奇尔丹尼斯米德兰
+7431	Q689446	Armstrong World Industries	阿姆斯壮世界工业
+7536	Q2059537	Arrow Electronics	
+7789	Q4809155	Associated Banc-Corp	
+8670	Q489080	ADP (company)	ADP (公司)
+8818	Q790650	Avery Dennison	艾利丹尼森
+8858	Q4829076	Avnet	
+9389	Q4034815	Ball Corporation	
+9984	Q4861529	Barnes Group	
+10329	Q4868109	Bassett Furniture	
+10456	Q761965	Baxter International	百特国际
+10795	Q813780	BD (company)	美国BD公司
+11544	Q1369955	W. R. Berkley Corporation	
+12208	Q2904022	Bio-Rad Laboratories	Bio-Rad
+12659	Q5627799	H&R Block	
+12927	Q66	Boeing	波音
+14272	Q266423	Bristol Myers Squibb	百时美施贵宝
+14693	Q392221	Brown-Forman	布朗霍文
+14707	Q4112833	Caleres	
+14930	Q994153	Brunswick Corporation	
+15615	Q6782217	MasTec	
+16040	Q750124	Cabot Corporation	卡博特公司
+16058	Q1022711	CACI	CACI
+16160	Q5018092	Cal-Maine	
+16732	Q1030544	Campbell's	金宝汤公司
+16847	Q666694	Canadian Imperial Bank of Commerce	加拿大帝國商業銀行
+16868	Q624798	Canadian National Railway	加拿大國家鐵路
+16875	Q117706368	Canadian Pacific Kansas City	
+16918	Q1128160	Constellation Brands	
+17843	Q5045738	Carpenter Technology Corporation	
+18230	Q459965	Caterpillar Inc.	卡特彼勒
+18255	Q16956136	Cato Corporation	
+18498	Q5532704	Genesco	
+18926	Q5063092	Lumen Technologies	流明科技
+19617	Q192314	JPMorgan Chase	摩根大通
+20286	Q5120253	Cincinnati Financial	
+21076	Q910368	Clorox	高乐氏
+21175	Q5013072	CNA Financial	
+21344	Q3295867	The Coca-Cola Company	可口可乐公司
+21665	Q609466	Colgate-Palmolive	高露洁-棕榄
+23217	Q1123399	Conagra Brands	康尼格拉品牌
+24545	Q3319685	Molson Coors	
+24741	Q5842736	Corning Inc.	康寧公司
+25232	Q5178840	Cousins Properties	
+26172	Q173476	Cummins	康明斯
+26780	Q5214701	Dana Incorporated	
+27419	Q1046951	Target Corporation	目標百貨
+27904	Q188920	Delta Air Lines	達美航空
+27996	Q5254919	Deluxe Corporation	
+28917	Q844805	Dillard's	
+29534	Q145168	Dollar General	
+29905	Q16974527	Dover Corporation	
+29989	Q1519267	Omnicom	宏盟集團
+30625	Q1430331	Flowserve	
+31462	Q1282031	Ecolab	艺康集团
+32604	Q1335585	Emerson Electric	艾默生电气
+33185	Q5384453	Equifax	Equifax
+33992	Q16998439	Kingstone Companies	
+34067	Q5318916	Dynamic Materials Corporation	
+34903	Q27988152	Federal Realty Investment Trust	
+36104	Q739084	U.S. Bancorp	全美銀行
+36270	Q3272257	M&T Bank	M&T银行
+36377	Q3072937	First Hawaiian Bank	
+36966	Q1419446	First Horizon Corporation	
+37785	Q899183	FMC Corporation	
+37996	Q44294	Ford Motor Company	福特汽车
+38777	Q744683	Franklin Templeton	富蘭克林資源
+39911	Q420822	Gap Inc.	蓋璞
+40533	Q502940	General Dynamics	通用动力
+40545	Q1485061	GE Aerospace	GE航空航天
+40704	Q629998	General Mills	通用磨坊
+40729	Q2032800	Ally Financial	盟友金融公司
+40987	Q5533818	Genuine Parts Company	
+42582	Q620875	Goodyear Tire and Rubber Company	固特异
+42682	Q5586622	Gorman-Rupp Company	
+42888	Q5591659	Graco Inc.	
+43196	Q5598232	Gray Media	
+43920	Q20486914	Greif, Inc.	
+45012	Q656165	Halliburton	哈里伯顿
+45919	Q5674337	Harte Hanks	
+46080	Q501476	Hasbro	孩之寶
+46195	Q4856124	Bank of Hawaii	夏威夷銀行股份
+46765	Q19604418	Helmerich & Payne	
+47111	Q1056637	The Hershey Company	好時
+48287	Q5635303	HNI Corporation	
+48465	Q1454852	Hormel Foods	荷美爾
+48898	Q21036456	Hubbell Incorporated	
+49071	Q910866	Humana	
+49196	Q798819	Huntington Bancshares	亨廷頓銀行
+49754	Q5278020	Dine Brands	
+49826	Q1510378	Illinois Tool Works	伊利諾伊州工具廠股份
+50725	Q16840288	Griffon Corporation	
+50863	Q248	Intel	英特尔
+51143	Q37156	IBM	IBM
+51253	Q1666568	International Flavors & Fragrances	
+51434	Q202972	International Paper	國際紙業
+52827	Q7299366	Rayonier	
+52988	Q3157622	Jacobs Solutions	
+55135	Q1538585	Kelly Services	
+55242	Q6389509	Kennametal	
+55785	Q1741634	Kimberly-Clark	金百利克拉克公司
+56047	Q18151094	Kirby Corporation	
+56679	Q1728446	Korn Ferry	光辉国际
+56701	Q1672602	Koss Corporation	
+56873	Q153417	Kroger	克羅格
+57131	Q6391583	La-Z-Boy	
+58361	Q6513538	Lee Enterprises	
+59478	Q632240	Eli Lilly and Company	礼来公司
+59527	Q6550657	Lincoln Electric	
+59558	Q1825763	Lincoln National Corporation	
+60086	Q826526	Loews Corporation	
+60667	Q1373493	Lowe's	劳氏公司
+61986	Q836040	The Manitowoc Company	
+62234	Q6758107	Marcus Corporation	
+62996	Q6782872	Masco	
+63276	Q596139	Mattel	美泰兒
+63754	Q1915049	McCormick & Company	味可美
+63908	Q38076	McDonald's	麦当劳
+64040	Q868587	S&P Global	标普全球
+64803	Q624375	CVS Health	CVS健康
+64996	Q16981897	Mercury General	
+65270	Q18151484	Methode Electronics	
+65984	Q1344587	Entergy	
+66004	Q17113791	Middlesex Water Company	
+66570	Q3009498	MSA Safety	
+66740	Q159433	3M	3M公司
+70502	Q17145638	National Rural Utilities Cooperative Finance Corporation	
+70858	Q487907	Bank of America	美國銀行
+70866	Q524989	NCR Voyix	NCR Voyix
+72331	Q1998662	Nordson Corporation	
+72741	Q3344199	Eversource Energy	永源能源
+72903	Q1486956	Xcel Energy	
+72971	Q744149	Wells Fargo	富国银行集团
+73124	Q970695	Northern Trust	北方信托银行
+73309	Q1645081	Nucor	紐柯鋼鐵公司
+74208	Q27988153	UDR, Inc.	
+74260	Q7084833	Old Republic International	
+74303	Q7086908	Olin Corporation	
+75288	Q7115371	Oxford Industries	
+75362	Q1477661	Paccar	帕卡
+75677	Q16983334	Packaging Corporation of America	
+75679	Q5512990	GCI Communication	
+76267	Q16983368	Park Aerospace Corp	
+76334	Q1470619	Parker Hannifin	
+77360	Q7165001	Pentair	
+77476	Q334800	PepsiCo	百事公司
+77543	Q7856971	Tutor Perini	
+78003	Q206921	Pfizer	輝瑞
+78128	Q2894362	Essential Utilities	
+78239	Q1132272	PVH Corp.	PVH集团
+78749	Q17510106	Agilysys	
+78890	Q2902305	Brink's	
+79282	Q4976010	Brown & Brown	
+79879	Q48754	PPG Industries	PPG工业集团
+80172	Q6975043	National Presto Industries	
+80420	Q7236078	Powell Industries	
+80424	Q212405	Procter & Gamble	宝洁
+80661	Q7248721	Progressive Corporation	美国前进保险公司
+81362	Q16983837	Quaker Houghton	
+82811	Q7307899	Regal Rexnord	
+84246	Q7276947	RLI Corp.	
+84748	Q16984188	Rogers Corporation	
+84839	Q7361273	Rollins, Inc.	
+85535	Q7374224	Royal Gold	
+85961	Q2178198	Ryder	
+86312	Q942471	The Travelers Companies	旅行家集團
+87347	Q1425316	SLB	斯伦贝谢
+88205	Q2207629	SPX Technologies	
+88941	Q3459777	Semtech	
+89089	Q11306218	Service Corporation International	
+89800	Q48881	Sherwin-Williams	宣伟
+91142	Q4648219	A. O. Smith	艾欧史密斯
+91419	Q7742790	The J.M. Smucker Company	
+91440	Q1631922	Snap-on	
+91576	Q1740314	KeyBank	鑰匙銀行
+92122	Q2304693	Southern Company	南方電力公司
+92230	Q795486	Truist	
+92380	Q503308	Southwest Airlines	西南航空
+93410	Q319642	Chevron Corporation	雪佛龍
+93556	Q706094	Stanley Black & Decker	史丹利百得
+93751	Q2037125	State Street Corporation	道富公司
+94344	Q7615829	Stewart Information Services Corporation	
+95029	Q1508526	Sturm, Ruger & Co.	斯特姆-儒格
+96021	Q2376711	Sysco	
+96943	Q7696143	Teleflex	泰利福
+97210	Q2404292	Teradyne	泰瑞達
+97216	Q1937503	Terex	
+97476	Q193412	Texas Instruments	德州仪器
+97745	Q643674	Thermo Fisher Scientific	赛默飞世尔科技
+98222	Q7800873	Tidewater (marine services)	
+98362	Q469553	Timken Company	
+98677	Q7824332	Tootsie Roll Industries	
+99780	Q7842860	Trinity Industries	
+100378	Q7858146	Twin Disc	
+100493	Q1325987	Tyson Foods	泰森食品
+100517	Q871700	United Airlines Holdings	
+100885	Q20183163	Union Pacific Corporation	
+101382	Q7865088	UMB Financial Corporation	
+101829	Q89368734	RTX Corporation	RTX公司
+102729	Q7912506	Valmont Industries	
+102752	Q7907548	VSE Corporation	
+103379	Q457960	VF Corporation	威富公司
+103595	Q7501097	ShopRite	
+103730	Q2528284	Vishay Intertechnology	
+104169	Q483551	Walmart	沃尔玛
+104918	Q4828988	Avista	阿維斯塔公司
+105016	Q7974766	Watsco	
+105319	Q1929466	WW International	
+105418	Q7980370	Weis Markets	
+106040	Q738770	Western Digital	威騰電子
+106535	Q1780382	Weyerhaeuser	惠好
+106640	Q1471346	Whirlpool Corporation	惠而浦
+107263	Q930639	Williams Companies	
+107687	Q8025558	Winnebago Industries	沃倫貝格工業
+108312	Q8033550	Woodward, Inc.	伍德沃德公司
+108516	Q2594130	Worthington Enterprises	
+109198	Q1285819	TJX	
+109563	Q4781544	Applied Industrial Technologies	
+200406	Q333718	Johnson & Johnson	強生公司
+202058	Q30291091	L3Harris	L3哈里斯技术公司
+203596	Q7983629	WesBanco	
+215466	Q386193	Coeur Mining	
+216228	Q582418	ITT Inc.	ITT公司
+216851	Q7178935	Adams Natural Resources Fund	
+217346	Q2140315	Textron	德事隆
+275053	Q4045079	Nature's Sunshine Products	
+275880	Q3896512	Parsons Corporation	
+277135	Q1627894	W. W. Grainger	
+277509	Q1400073	Federal Signal Corporation	
+277841	Q7669886	TD Ameritrade	
+277948	Q1024454	CSX Corporation	CSX公司
+310158	Q247489	Merck & Co.	默克藥廠
+310764	Q2357515	Stryker Corporation	史赛克
+311337	Q1516410	Suncor Energy	
+313143	Q16980281	Haemonetics	
+313216	Q170416	Philips	飛利浦
+313616	Q1159256	Danaher Corporation	丹纳赫
+313807	Q152057	BP	BP
+313838	Q41187	Sony	索尼
+313927	Q5116536	Church & Dwight	
+315189	Q496302	John Deere	约翰迪尔
+315213	Q2157448	Robert Half	罗致恒富
+315293	Q739518	Aon plc	怡安集团
+315709	Q6048685	International Bancshares Corporation	
+316709	Q1066028	Charles Schwab Corporation	嘉信理財集團
+318154	Q470517	Amgen	安进
+319201	Q624649	KLA Corporation	科磊
+319654	Q7169321	Permian Basin Royalty Trust	
+320187	Q483915	Nike, Inc.	耐克
+320193	Q312	Apple Inc.	蘋果公司
+320335	Q7825574	Globe Life	
+350698	Q784804	AutoNation	
+350894	Q7389686	SEI Investments Company	
+351569	Q27150140	Ameris Bancorp	
+352541	Q4732492	Alliant Energy	美國聯合能源公司
+352915	Q7893967	Universal Health Services	
+354190	Q4799191	Arthur J. Gallagher & Co.	
+354707	Q5684524	Hawaiian Electric Industries	夏威夷電力實業
+354950	Q864407	Home Depot	家得宝
+357294	Q16980428	Hovnanian Enterprises	
+700564	Q5508431	Fulton Financial Corporation	
+701347	Q5061578	Central Pacific Bank	
+701818	Q546880	Kinross Gold	金罗斯黄金
+702165	Q20858163	Norfolk Southern Corporation	
+703351	Q917487	Brinker International	
+707179	Q7084595	Old National Bank	
+707549	Q1342041	Lam Research	泛林集团
+707605	Q4742486	AmeriServ Financial	
+711404	Q1129792	The Cooper Companies	
+713676	Q38928	PNC Financial Services	PNC金融服务集团
+714562	Q5453008	First Financial Bank	
+715072	Q28446528	Renasant Bank	
+715787	Q1666040	Interface, Inc.	
+715957	Q677464	Dominion Energy	道明尼能源
+716643	Q7309325	Regis Corporation	
+717720	Q7912737	Value Line	
+717826	Q52618	Ericsson	愛立信
+718332	Q4118850	Pizza Inn	
+718940	Q24525746	BCE Inc.	BCE公司
+719413	Q5696498	Hecla Mining	
+719733	Q1740323	Key Tronic	
+720005	Q7298901	Raymond James Financial	
+720672	Q7616390	Stifel	
+721371	Q902397	Cardinal Health	
+723125	Q1197548	Micron Technology	美光科技
+723254	Q1092571	Cintas	信達思
+723531	Q946080	Paychex	沛齊
+723612	Q2874395	Avis Budget Group	艾維士·百捷集團
+726728	Q7301386	Realty Income	
+726958	Q2940968	Casey's	
+728535	Q4041705	J. B. Hunt	
+730263	Q7796068	Thor Industries	
+731766	Q2103926	UnitedHealth Group	联合健康集团
+731802	Q4817084	Atmos Energy	
+732712	Q467752	Verizon	威訊通訊
+732717	Q35476	AT&T	AT&T
+733099	Q165684	Rogers Communications	羅渣士通訊集團
+737758	Q935059	The Toro Company	
+740260	Q19865761	Ventas (company)	
+745732	Q3442791	Ross Stores	羅斯百貨
+746515	Q1384324	Expeditors International	
+746598	Q897097	Brady Corporation	
+749098	Q697311	Magna International	麦格纳
+749251	Q174198	Gartner	高德纳咨询公司
+750574	Q16162525	Auburn Bank	
+750577	Q5647025	Hancock Whitney	
+751364	Q6978096	NNN Reit	
+751978	Q7925565	Vicor Corporation	
+752642	Q25103752	UMH Properties	
+753308	Q967868	NextEra Energy	
+755001	Q17144598	Unitil Corporation	
+759944	Q5122694	Citizens Financial Group	公民金融集團
+760498	Q4854030	BancFirst	
+763901	Q7229656	Popular, Inc.	大众银行 (波多黎各)
+764065	Q5133094	Cleveland-Cliffs	
+764180	Q445007	Altria	奧馳亞
+764478	Q533415	Best Buy	百思买
+764622	Q26110522	Pinnacle West Capital	
+765880	Q16975567	Healthpeak Properties	
+766421	Q4033665	Alaska Air Group	
+766704	Q20486917	Welltower	
+769520	Q17108492	Middleby	
+771266	Q16998645	Kopin Corporation	
+771497	Q4650338	ABM Industries	
+772406	Q1067998	Cirrus Logic	思睿邏輯
+773840	Q898208	Honeywell	霍尼韦尔
+775158	Q1969091	Oshkosh Corporation	
+776867	Q7995089	White Mountains Insurance Group	
+779152	Q6113060	Jack Henry & Associates	
+780571	Q5923178	Itron	
+783325	Q8027166	WEC Energy Group	
+783412	Q5209286	Daily Journal Corporation	
+784199	Q5190505	Artivion	
+785956	Q6109309	J&J Snack Foods	
+787253	Q15109912	Natural Alternatives International	
+788329	Q19654979	Johnson Outdoors	
+788784	Q930919	Public Service Enterprise Group	
+789019	Q2283	Microsoft	微软
+789570	Q568532	MGM Resorts International	美高梅國際酒店集團
+789933	Q6952158	NACCO Industries	
+790051	Q5041354	Carlisle Companies	
+790359	Q6952868	NBT Bank	
+790816	Q4957288	Brandywine Realty Trust	
+791963	Q7098552	Oppenheimer Holdings	
+793074	Q7983382	Werner Enterprises	
+793733	Q7537214	SkyWest, Inc.	
+794170	Q7814310	Toll Brothers	
+794367	Q5479360	Macy's, Inc.	梅西公司
+795266	Q6326486	KB Home	
+796343	Q11463	Adobe Inc.	Adobe
+797468	Q2013357	Occidental Petroleum	西方石油公司
+797721	Q7924358	Viasat (American company)	
+798354	Q1420513	Fiserv	Fiserv
+799288	Q839555	Lands' End	
+802481	Q3388421	Pilgrim's Pride	
+804328	Q544847	Qualcomm	高通
+806968	Q1318049	WPP plc	WPP集团
+807882	Q1538507	Jack in the Box	盒子里的杰克
+808439	Q7669439	TAT Technologies	
+811156	Q5013012	CMS Energy	
+811589	Q5452332	First Bancorp	
+811596	Q6348410	Kaiser Aluminum	
+812011	Q16986288	Vail Resorts	韋爾度假村
+812074	Q180106	O-I Glass	
+813298	Q5050852	Destination XL Group	
+813672	Q608776	Cadence Design Systems	Cadence
+814020	Q451476	Scotiabank	加拿大豐業銀行
+814453	Q667599	Newell Brands	诺威品牌
+814585	Q1371852	MBIA	
+814586	Q6545549	Lifeway Foods	
+815097	Q1044059	Carnival Corporation	嘉年華集團
+815556	Q3067119	Fastenal	快扣
+816761	Q430745	Teradata	天睿
+817720	Q1571490	Synaptics	Synaptics
+818686	Q898750	Teva Pharmaceuticals	梯瓦
+820027	Q2843129	Ameriprise Financial	美通金融
+820313	Q474621	Amphenol	安费诺
+820318	Q15109887	Coherent Corp.	Coherent Corp.
+821189	Q1275577	EOG Resources	
+822416	Q7259716	PulteGroup	
+822818	Q5130494	Clean Harbors	
+823768	Q2552219	Waste Management, Inc.	
+824142	Q286214	AAON	
+827052	Q662095	Edison International	
+827054	Q1545076	Microchip Technology	微晶片科技
+829224	Q37158	Starbucks	星巴克
+831001	Q219508	Citigroup	花旗集团
+831259	Q1453620	Freeport-McMoRan	费利浦·麦克莫兰铜金公司
+831641	Q7706196	Tetra Tech	
+832101	Q5970002	IDEX Corporation	
+832988	Q7512923	Signet Jewelers	
+833079	Q6819538	Meritage Homes Corporation	
+833444	Q667865	Johnson Controls	江森自控
+835403	Q161140	Diageo	帝亞吉歐
+838875	Q8003328	Willamette Valley Vineyards	
+842162	Q502344	Lear Corporation	李爾公司
+842180	Q806189	BBVA	西班牙外换银行
+844551	Q1812208	Woodside Energy	伍德塞德石油
+845877	Q5439999	Federal Agricultural Mortgage Corporation	
+849146	Q7251172	Protandim	
+849395	Q1053299	CRH plc	CRH公司
+849399	Q677085	Gen Digital	Gen Digital
+849869	Q17080741	Silgan Holdings	
+850429	Q7837478	Tredegar Corporation	
+851205	Q2981857	Cognex Corporation	康耐视
+851520	Q5421507	Exponent, Inc.	
+851968	Q6893780	Mohawk Industries	
+853816	Q6485221	Landstar System	
+855658	Q747207	Lattice Semiconductor	莱迪思半导体
+857005	Q1760641	PTC Inc.	PTC (軟體公司)
+858446	Q1424962	IHG Hotels & Resorts	洲際酒店集團
+858877	Q173395	Cisco	思科系统
+860413	Q5453107	First Interstate BancSystem	
+860546	Q5172422	COPT Defense Properties	
+860730	Q1630431	HCA Healthcare	
+860731	Q48802335	Tyler Technologies	
+860748	Q6387063	Kemper Corporation	
+861459	Q5595849	Granite Construction	
+863436	Q4886950	Benchmark Electronics	
+864749	Q2297063	Trimble Inc.	天宝导航
+865752	Q1945295	Monster Beverage	怪物饮料
+866374	Q1140680	Flex Ltd.	偉創力
+866729	Q1155729	Scholastic Corporation	学乐
+866787	Q4826087	AutoZone	AutoZone
+868671	Q17183462	Glacier Bancorp	
+868675	Q165858	Telus Communications	研科通信
+868857	Q2825507	AECOM	AECOM
+872589	Q7308054	Regeneron Pharmaceuticals	再生元製藥
+873303	Q15109846	Sarepta Therapeutics	
+874716	Q1758392	Idexx Laboratories	爱德士
+874766	Q444110	The Hartford	
+874866	Q5169368	CorVel Corporation	
+875045	Q864338	Biogen	渤健
+875320	Q2744099	Vertex Pharmaceuticals	福泰製藥
+875357	Q2162158	BOK Financial Corporation	
+876427	Q6902090	Monro Muffler Brake	
+876523	Q5324749	EZCorp	
+877212	Q2443609	Zebra Technologies	斑马技术公司
+878927	Q7083862	Old Dominion Freight Line	奧多明尼昂貨運
+879101	Q6410043	Kimco Realty	
+879169	Q6015591	Incyte	因賽特
+879585	Q4816569	ATN International	
+880631	Q8027406	WisdomTree Investments	
+882095	Q663596	Gilead Sciences	吉利德科學
+882184	Q5203782	D. R. Horton	
+882796	Q4914611	BioCryst Pharmaceuticals	
+882835	Q16932392	Roper Technologies	
+883237	Q7935247	Virtus Investment Partners	
+883241	Q2303478	Synopsys	新思科技
+883569	Q356212	Fossil Group	化石集團
+884144	Q4811929	Asure Software	
+884887	Q427881	Royal Caribbean Group	皇家加勒比遊輪有限公司
+885245	Q4983306	Buckle (clothing retailer)	
+885550	Q15845093	Credit Acceptance	
+885725	Q894585	Boston Scientific	波士顿科学
+886128	Q16993862	FuelCell Energy	燃料电池能源
+886346	Q16980871	Kadant	
+886744	Q5552410	Geron Corporation	
+886982	Q193326	Goldman Sachs	高盛
+887225	Q486737	Korea Electric Power Corporation	韓國電力公社
+887936	Q5427196	FTI Consulting	
+889132	Q483946	POSCO	浦项钢铁
+889900	Q3370152	Patterson-UTI	
+890541	Q25104482	Banco Latinoamericano de Comercio Exterior	
+890926	Q7280290	Radian Group	
+891103	Q23133268	Match Group	Match Group
+891482	Q5508083	Full House Resorts	
+892450	Q485908	KT Corporation	KT (公司)
+893538	Q16984687	SM Energy	
+895126	Q2962826	Expand Energy	
+895419	Q5183828	Wolfspeed	Wolfspeed
+895421	Q334204	Morgan Stanley	摩根士丹利
+895456	Q7355744	Rocky Brands	
+895728	Q1339966	Enbridge	
+896159	Q1089060	Chubb Limited	安達保險集團
+896264	Q2502355	USANA Health Sciences	USANA
+896622	Q30273389	AptarGroup	
+896878	Q1318848	Intuit	Intuit
+897448	Q4740289	Amarin Corporation	
+897723	Q426583	Sanmina Corporation	
+898173	Q7071951	O'Reilly Auto Parts	
+898174	Q1793182	Reinsurance Group of America	美国再保险集团
+898293	Q2171646	Jabil	捷普科技
+899051	Q2645636	Allstate	
+899460	Q6750663	MannKind Corporation	
+899689	Q368181	Vornado Realty Trust	
+899715	Q7682888	Tanger Inc.	
+899923	Q3331496	Myriad Genetics	
+900075	Q16951448	Copart	科帕特
+901491	Q2759586	Papa John's	棒！约翰
+901832	Q731938	AstraZeneca	阿斯利康
+903651	Q6036100	Innodata	
+904851	Q2006989	YPF	
+906163	Q6955706	NVR, Inc.	
+906345	Q5025803	Camden Property Trust	
+906465	Q7265394	QCR Holdings	
+906709	Q17114308	Nektar Therapeutics	
+907242	Q4816705	Atlantis Casino Resort Spa	
+908255	Q825943	BorgWarner	博格华纳
+908315	Q28048853	Winmark	
+908937	Q3277465	SiriusXM	天狼星XM
+909494	Q2087612	Tucows	
+909724	Q18217462	Tandy Leather Factory	
+909832	Q715583	Costco	好市多
+910329	Q6806861	Medifast	
+910406	Q5639346	Hain Celestial	
+910521	Q1181953	Deckers Brands	
+910612	Q5009135	CBL Properties	
+911147	Q5063137	Century Casinos	
+911177	Q5048400	Casella Waste Systems	
+912593	Q7638250	Sun Communities	
+912595	Q27988239	Mid-America Apartment Communities	
+912615	Q3552193	Urban Outfitters	
+912766	Q689475	Laureate Education	
+912767	Q7893954	UFP Industries	
+912938	Q6715642	MFS Investment Management	MFS投資管理
+913142	Q815327	Belden Incorporated	
+913353	Q5147194	Colliers International	高力國際
+914156	Q17145997	UFP Technologies	
+914208	Q522617	Invesco	景順
+914475	Q7002174	Neurocrine Biosciences	
+915389	Q899022	Eastman Chemical Company	伊士曼化學公司
+915913	Q127074	Albemarle Corporation	
+916076	Q6776123	Martin Marietta Materials	
+916365	Q15109925	Tractor Supply Company	牽引機供應公司
+916789	Q5703474	Helen of Troy Limited	
+917273	Q1196745	Rambus	Rambus
+918646	Q16249409	Eagle Materials	
+919012	Q2842931	American Eagle Outfitters	美鷹傲飛
+920148	Q6466630	Labcorp	
+920522	Q27964091	Essex Property Trust	
+920760	Q16981175	Lennar	
+921582	Q1654103	IMAX Corporation	IMAX公司
+921638	Q7516369	SSR Mining	
+921738	Q7163201	Penn Entertainment	
+922224	Q2044512	PPL Corporation	
+922864	Q293796	Aimco	
+923796	Q1502794	GEO Group	GEO集团
+924613	Q1418	Nokia	诺基亚
+926282	Q4651203	Adtran	
+927066	Q5207184	DaVita	
+927628	Q1034654	Capital One	第一資本
+927653	Q570473	McKesson	麥克森公司
+927971	Q806693	Bank of Montreal	滿地可銀行
+928876	Q7829730	Tower Semiconductor	高塔半導體
+929008	Q7949044	WESCO International	
+931456	Q1094313	Banco Santander Chile	智利桑坦德銀行
+932696	Q6038080	Insight Enterprises	
+932787	Q661845	STMicroelectronics	意法半導體
+933777	Q474383	Ballard Power Systems	巴拉德動力公司
+935036	Q4650685	ACI Worldwide	
+935419	Q7331170	RCI Hospitality Holdings	
+935703	Q5289230	Dollar Tree	美元树
+936340	Q5206232	DTE Energy	
+936468	Q7240	Lockheed Martin	洛克希德·马丁
+937966	Q297879	ASML	艾司摩爾
+938323	Q1916402	Pearson plc	培生集團
+939767	Q5419989	Exelixis	
+940942	Q17183768	Hub Group	
+940944	Q742196	Darden Restaurants	達登餐飲公司
+943452	Q741707	Wabtec	西屋制動公司
+943819	Q7314903	ResMed	
+945841	Q101209811	Pool Corporation	
+946581	Q94933	Take-Two Interactive	Take-Two Interactive
+947263	Q1194832	Toronto-Dominion Bank	多倫多道明銀行
+947484	Q28155430	Arch Capital Group	
+948708	Q7545224	Smith Micro Software	
+1000184	Q552581	SAP	思爱普
+1000228	Q905086	Henry Schein	汉瑞祥
+1000230	Q7098806	Optical Cable Corporation	
+1000275	Q735261	Royal Bank of Canada	加拿大皇家銀行
+1000694	Q17072200	Novavax	诺瓦瓦克斯医药
+1000697	Q1322011	Waters Corporation	沃特世
+1000753	Q16980616	Insperity	
+1001085	Q908324	Brookfield Corporation	布魯克菲爾德資產管理
+1001171	Q4972437	Broadway Federal Bank	
+1001250	Q1260606	Estée Lauder Companies	雅诗兰黛
+1001807	Q2305438	Telkom Indonesia	
+1001907	Q59507	Astrotech Corporation	
+1002047	Q727883	NetApp	NetApp
+1002638	Q2025791	OpenText	
+1002910	Q462984	Ameren	阿莫林公司
+1003935	Q2091479	NiCE	
+1004315	Q1465461	National Grid plc	英國國家電網公司
+1004434	Q25775	Affiliated Managers Group	
+1005284	Q3116307	Universal Display Corporation	寰宇显示
+1005731	Q1925384	IDT Corporation	
+1009829	Q4474231	Jakks Pacific	
+1013131	Q1001788	Compañía de Minas Buenaventura	
+1013237	Q1885491	FactSet	FactSet Research Systems
+1013488	Q4835755	BJ's Restaurants	
+1013857	Q7160600	Pegasystems	
+1013871	Q6955139	NRG Energy	
+1013880	Q7695737	TTEC	
+1014473	Q734338	Verisign	威瑞信
+1015328	Q23680018	Wintrust Financial	
+1015650	Q493145	SK Telecom	SK电讯
+1015739	Q29641502	Aware, Inc.	
+1015820	Q315287	Qiagen	凯杰
+1015922	Q176587	Check Point	Check Point
+1016838	Q7280047	Radcom Ltd.	
+1018724	Q3884	Amazon (company)	亞馬遜公司
+1018840	Q319344	Abercrombie & Fitch	Abercrombie & Fitch
+1018963	Q1361648	Allegheny Technologies	冶联科技
+1019849	Q1975799	Penske Automotive Group	
+1020569	Q1673079	Iron Mountain (company)	
+1020859	Q7888979	United Natural Foods	
+1021561	Q1764040	Nu Skin Enterprises	如新
+1021860	Q1817417	NOV Inc.	
+1022079	Q7271456	Quest Diagnostics	
+1022408	Q16992684	EPlus	
+1022437	Q66048	Deutsche Bank	德意志银行
+1022671	Q7605667	Steel Dynamics	
+1022837	Q2094989	SMBC Group	三井住友金融集團
+1023128	Q6647881	Lithia Motors	
+1023731	Q4645515	8x8	八乘八電子股份
+1024478	Q1529234	Rockwell Automation	洛克威爾自動化
+1029199	Q5412010	Euronet Worldwide	
+1030469	Q7102329	OFG Bancorp	
+1030471	Q7876045	UTStarcom	UT斯达康
+1030894	Q225440	Celestica	天弘科技
+1031203	Q5611081	Group 1 Automotive	
+1031296	Q1419248	FirstEnergy	
+1032208	Q7449804	Sempra	
+1032220	Q6795931	Maximus Inc.	
+1033767	Q143616	United Microelectronics Corporation	聯華電子
+1034054	Q7388926	SBA Communications	
+1034670	Q787044	Autoliv	美安 (汽車設備)
+1035002	Q1283291	Valero Energy	瓦莱罗能源
+1035267	Q2743863	Intuitive Surgical	直覺手術
+1035443	Q48739877	Alexandria Real Estate Equities	
+1035983	Q5151691	Comfort Systems USA	
+1037038	Q1641437	Ralph Lauren Corporation	拉夫·劳伦马球
+1037461	Q4835754	BJ's Wholesale Club	BJ批发俱乐部
+1037540	Q4844439	BXP, Inc.	
+1037646	Q680186	Mettler Toledo	梅特勒-托利多
+1037868	Q470317	Ametek	
+1037976	Q1703389	JLL (company)	仲量联行
+1038074	Q2286044	Silicon Labs	芯科实验室
+1038683	Q170614	Ryanair	瑞安航空
+1039065	Q7073021	OSI Systems	
+1039684	Q11074156	Oneok	
+1039765	Q645708	ING Group	ING
+1040130	Q7171526	PetMed Express	
+1040161	Q17141691	Pixelworks	
+1040829	Q7385192	Ryman Hospitality Properties	
+1040971	Q7391016	SL Green Realty	
+1041024	Q17131128	Rockwell Medical	
+1041061	Q668737	Yum! Brands	百胜餐饮集团
+1041657	Q7280957	Urban One	
+1041803	Q7242563	PriceSmart	
+1042046	Q4743779	American Financial Group	
+1043000	Q5035662	Sonida Senior Living	
+1043219	Q16828730	Annaly Capital Management	
+1043277	Q931200	C. H. Robinson	
+1043509	Q7561788	Sonic Automotive	
+1045450	Q48977470	EPR Properties	
+1045609	Q16983765	Prologis	
+1045810	Q182477	Nvidia	英伟达
+1045986	Q5470333	Formula Systems	
+1046179	Q713418	TSMC	台積電
+1046257	Q8273105	Ingredion	
+1047127	Q472536	Amkor Technology	安靠科技
+1047862	Q1127536	Consolidated Edison	聯合愛迪生
+1048268	Q6042841	Integrated Electrical Services	
+1048286	Q1141173	Marriott International	萬豪國際
+1048477	Q4914632	BioMarin Pharmaceutical	拜瑪林製藥
+1048695	Q3029296	F5, Inc.	F5网络公司
+1048911	Q459477	FedEx	聯邦快遞
+1049108	Q1235669	Dollar Thrifty Automotive Group	道樂·蘇立夫提租車集團
+1049659	Q400384	Companhia Siderúrgica Nacional	巴西國家鋼鐵公司
+1050377	Q7118693	PC Connection	
+1050441	Q5324991	EagleBank	
+1050446	Q1192211	MicroStrategy	微策略
+1050797	Q1112588	Columbia Sportswear	美國哥倫比亞運動服裝公司
+1050915	Q7268886	Quanta Services	
+1051470	Q5189320	Crown Castle	
+1053507	Q4745263	American Tower	
+1053706	Q5013834	CRA International	
+1056288	Q5440684	Federated Hermes	
+1056358	Q3372572	Mannatech	
+1057352	Q16988748	CoStar Group	科斯塔集團
+1057877	Q5987232	Idacorp	
+1058090	Q465751	Chipotle Mexican Grill	奇波雷墨西哥燒烤
+1058290	Q1107035	Cognizant	高知特
+1058811	Q10534742	Immersion Corporation	
+1059556	Q675585	Moody's Corporation	穆迪
+1060391	Q7314415	Republic Services	
+1060822	Q5047083	Carter's	
+1061219	Q5380346	Enterprise Products	
+1061574	Q1798370	CGI Inc.	CGI集團
+1061894	Q1524197	Gildan	杰丹
+1061983	Q30283314	Cytokinetics	
+1062579	Q460446	Amdocs	
+1062822	Q6537727	Lexicon Pharmaceuticals	
+1063761	Q2287759	Simon Property Group	
+1065088	Q58024	EBay	EBay
+1065280	Q116452644	Netflix, Inc.	
+1065696	Q20711490	LKQ Corporation	
+1067294	Q4492609	Cracker Barrel	
+1067701	Q7889101	United Rentals	
+1067983	Q217583	Berkshire Hathaway	波克夏·哈薩威
+1068851	Q7250893	Prosperity Bancshares	
+1069202	Q224751	Lennox International	雷诺士国际
+1069258	Q16858667	Kratos Defense & Security Solutions	
+1070081	Q7120959	PTC Therapeutics	
+1070304	Q906055	Orix	歐力士
+1070494	Q4671580	Acadia Pharmaceuticals	
+1070750	Q1630559	Host Hotels & Resorts	
+1070985	Q1135278	CoreCivic	美國矯正公司
+1071371	Q806206	Bancolombia	
+1071739	Q5059102	Centene Corporation	
+1075124	Q1141267	Thomson Reuters	汤森路透
+1075531	Q18674747	Booking Holdings	Booking Holdings
+1077183	Q48976818	NeoGenomics	
+1078075	Q6998317	NetScout Systems	
+1078271	Q2034659	Extreme Networks	
+1083269	Q686785	Transocean	泛洋鑽探
+1084201	Q3485048	Sinovac Biotech	科兴生物
+1084961	Q5375543	Encore Capital Group	
+1086222	Q415598	Akamai Technologies	阿卡迈科技
+1088856	Q15734041	Corcept Therapeutics	
+1089063	Q5272601	Dick's Sporting Goods	迪克体育用品
+1089113	Q190464	HSBC	滙豐
+1089872	Q5516980	Gaia, Inc.	
+1090012	Q1206980	Devon Energy	
+1090425	Q3216588	Lamar Advertising Company	
+1090727	Q155026	United Parcel Service	联合包裹服务
+1090872	Q393762	Agilent Technologies	安捷倫科技
+1090875	Q502509	Smith & Nephew	施樂輝
+1091223	Q6786571	Materialise NV	
+1091667	Q2961234	Charter Communications	特許通訊
+1092699	Q17082992	SPS Commerce	
+1093557	Q15109865	Dexcom	德康医疗
+1093691	Q7205253	Plug Power	普拉格能源
+1094285	Q7696127	Teledyne Technologies	
+1094366	Q2907743	Radware	
+1094517	Q53268	Toyota	丰田汽车
+1095073	Q1381973	Everest Group	
+1096343	Q6770621	Markel Group	
+1097149	Q30272258	Align Technology	艾利科技
+1097362	Q835456	Sun Life Financial	永明金融
+1097864	Q1671509	Onsemi	安森美
+1098146	Q17074260	Patriot National Bancorp	
+1098972	Q4692116	Agenus	
+1099160	Q4876829	Beasley Broadcast Group	
+1099219	Q607131	MetLife	大都會人壽保險
+1099590	Q950419	MercadoLibre	美卡多
+1099800	Q16966841	Edwards Lifesciences	爱德华生命科学
+1100682	Q5082076	Charles River Laboratories	查尔斯河实验室
+1101239	Q851641	Equinix	Equinix
+1101302	Q5380128	Entegris	
+1103838	Q1653258	ICICI Bank	ICICI银行
+1103982	Q12857502	Mondelez International	亿滋国际
+1107843	Q7268802	Qualys	
+1108109	Q5154770	Community Health Systems	
+1108524	Q941127	Salesforce	赛富时
+1109357	Q1383669	Exelon	艾索倫電力公司
+1110646	Q196259	NetEase	网易
+1110803	Q2068984	Illumina, Inc.	因美纳
+1111711	Q1984481	NiSource	
+1111928	Q5973024	IPG Photonics	
+1113169	Q3511946	T. Rowe Price	普徕仕
+1113232	Q4830196	Axcelis Technologies	
+1113809	Q1002992	Build-A-Bear Workshop	
+1114700	Q3118234	Grupo Financiero Galicia	
+1114995	Q4041316	Impinj	
+1116132	Q56273715	Tapestry, Inc.	泰佩思琦
+1119083	Q6863447	Mind CTI	
+1119639	Q210047	Petrobras	巴西石油
+1119769	Q5063615	Ceragon	
+1120193	Q1472929	Nasdaq, Inc.	
+1120914	Q7118809	PDF Solutions	
+1121404	Q158205	Sanofi	赛诺菲
+1121484	Q17182243	Oil States International	
+1122904	Q979690	Netgear	网件
+1123360	Q5570544	Global Payments	
+1123494	Q16994890	Harvard Bioscience	
+1123799	Q1364176	Wipro	威普罗
+1124198	Q653581	Fluor Corporation	
+1126328	Q3403513	Principal Financial Group	美國信安金融集團
+1126956	Q6468754	Spire Inc.	
+1128928	Q5462295	Flowers Foods	
+1129928	Q13529450	Oncolytics Biotech	
+1130310	Q1053560	CenterPoint Energy	
+1131383	Q2331913	Stantec	
+1131399	Q212322	GSK plc	葛蘭素史克
+1132597	Q1424293	Itaú Unibanco	伊塔烏聯合銀行
+1133311	Q7836120	Travelzoo	
+1133421	Q329953	Northrop Grumman	诺斯洛普·格鲁门
+1135951	Q908961	Dr. Reddy's Laboratories	
+1136869	Q203552	Zimmer Biomet	捷迈邦美
+1136893	Q1411295	FIS (company)	
+1137774	Q2114414	Prudential Financial	保德信金融
+1137789	Q705392	Seagate Technology	希捷科技
+1138118	Q1023013	CBRE Group	世邦魏理仕
+1140536	Q21189883	Willis Towers Watson	韦莱韬悦
+1140625	Q1776022	Equinor	挪威国家石油公司
+1140859	Q470156	Cencora	美源伯根
+1141391	Q489921	Mastercard	万事达卡
+1142417	Q7020906	Nexstar Media Group	
+1144215	Q4677870	Acuity Brands	
+1144519	Q1009458	Bunge Global	邦吉公司
+1144800	Q2448801	TransAlta	
+1144967	Q631047	HDFC Bank	
+1144980	Q4803735	Asbury Automotive Group	
+1156039	Q677488	Elevance Health	Elevance Health
+1156375	Q1023876	CME Group	芝加哥商品交易所集團
+1157408	Q6324302	Stride, Inc.	
+1158172	Q734779	Comscore	
+1158324	Q1106938	Cogent Communications	Cogent通信
+1158449	Q4686051	Advance Auto Parts	
+1158780	Q7205567	Pluri Inc.	
+1160106	Q1152764	Lloyds Banking Group	劳埃德银行集团
+1161125	Q2882085	Banco de Chile	智利银行
+1161728	Q6715705	MGE Energy	
+1163165	Q214763	ConocoPhillips	康菲公司
+1163653	Q1295105	Nomura Holdings	野村控股
+1164727	Q1785405	Newmont	紐蒙特黃金公司
+1164863	Q16013760	Enpro Industries	
+1166003	Q8042415	XPO, Inc.	XPO物流
+1166691	Q1113804	Comcast	康卡斯特
+1167379	Q684825	Alcon	愛爾康
+1169561	Q5152058	Commvault	
+1170010	Q5037190	CarMax	
+1171264	Q625713	BHP	必和必拓
+1171759	Q7304886	Red Robin	Red Robin
+1173514	Q19876423	Hyster-Yale Materials Handling	
+1174850	Q24960003	Nicolet Bankshares	
+1174922	Q2274089	Wynn Resorts	永利度假村
+1175454	Q16838618	Corpay	
+1176309	Q28760388	Oramed	
+1177394	Q7662493	Synnex	
+1177609	Q5455836	Five Below	
+1177702	Q7399844	Saia	
+1178670	Q16974682	Alnylam Pharmaceuticals	艾拉倫
+1178819	Q105760370	Alamos Gold	
+1179929	Q6896175	Molina Healthcare	
+1180262	Q572948	Herbalife	賀寶芙
+1181412	Q193701	SpaceX	SpaceX
+1185348	Q19868026	PRA Group	
+1200375	Q5140275	Codexis	
+1207179	Q5578424	Golar LNG	
+1212545	Q106238038	Western Alliance Bancorporation	
+1219601	Q5189378	Crown Holdings	
+1224608	Q5162777	CNO Financial Group	
+1227636	Q7002474	Neuronetics	
+1230245	Q3389022	Piper Sandler Companies	
+1232524	Q16255113	Jazz Pharmaceuticals	
+1237831	Q18344949	Globus Medical	
+1243429	Q27893	ArcelorMittal	安賽樂米塔爾
+1258602	Q6990264	Nelnet	
+1259314	Q4789079	Ares Management	
+1260221	Q7833612	TransDigm Group	
+1261333	Q5287613	Docusign	DocuSign
+1261654	Q7894082	Universal Technical Institute	
+1262039	Q2749364	Fortinet	Fortinet
+1262823	Q17326957	Westlake Corporation	
+1262976	Q22121865	Cimpress	
+1263043	Q491325	Shinhan Financial Group	
+1267238	Q4810399	Assurant	
+1274494	Q1138888	First Solar	
+1276187	Q5376999	Energy Transfer Equity	
+1276520	Q1502712	Genworth Financial	
+1278027	Q54953653	B&G Foods	
+1280058	Q4922539	Blackbaud	
+1280452	Q22058448	Monolithic Power Systems	
+1281761	Q917131	Regions Financial Corporation	
+1282637	Q17562023	NewMarket Corporation	
+1283699	Q3511885	T-Mobile US	T-Mobile美国
+1284812	Q115056594	Cohen & Steers	
+1285785	Q7752327	The Mosaic Company	
+1286139	Q6517346	LegalZoom	
+1286681	Q839466	Domino's	達美樂披薩
+1288469	Q6794502	MaxLinear	
+1289308	Q1341588	EnerSys	
+1289419	Q1389504	Morningstar, Inc.	晨星公司
+1289460	Q7707945	Texas Roadhouse	德州鲜切牛排 (餐厅)
+1289490	Q5422162	Extra Space Storage	
+1289848	Q17086972	Huron Consulting Group	
+1290943	Q7945867	W. P. Carey	
+1295947	Q7241774	Prestige Consumer Healthcare	
+1297996	Q5275969	Digital Realty	里瑞通
+1298675	Q5192200	CubeSmart	
+1299130	Q2069106	Pacific Biosciences	PacBio
+1299709	Q4937270	Axos Financial	
+1300514	Q1506045	Las Vegas Sands	拉斯維加斯金沙集團
+1302215	Q1410137	Houlihan Lokey	华利安
+1306830	Q547450	Celanese	塞拉尼斯
+1306965	Q154950	Shell plc	殼牌
+1307954	Q851361	Huntsman Corporation	亨斯迈
+1308547	Q261288	Dolby	杜比實驗室
+1309402	Q5603070	Green Plains	
+1314727	Q3492619	Sonos	Sonos
+1315098	Q67186598	Roblox Corporation	
+1316835	Q27686100	Builders FirstSource	
+1318008	Q8075252	Zumiez	
+1318484	Q5122438	Citi Trends	
+1318605	Q478214	Tesla, Inc.	特斯拉公司
+1319161	Q21077	Warner Music Group	華納音樂集團
+1320854	Q5501354	FreightCar America	
+1321655	Q2047336	Palantir	帕蘭泰爾
+1324404	Q905806	CF Industries	
+1324424	Q8085893	Expedia Group	智遊網集團
+1326160	Q1264404	Duke Energy	
+1326801	Q380	Meta Platforms	Meta Platforms
+1327567	Q7128508	Palo Alto Networks	派拓网络
+1327688	Q7095328	Ooma	
+1327811	Q8034666	Workday, Inc.	Workday
+1329099	Q14772	Baidu	百度
+1331520	Q28402394	Home BancShares	
+1331875	Q5446791	Fidelity National Financial	
+1333986	Q4655171	Equitable Holdings	
+1334036	Q926699	Crocs	卡駱馳
+1335258	Q1061903	Live Nation Entertainment	理想國演藝
+1335730	Q166621	Mizuho Financial Group	瑞穗金融集團
+1336917	Q2031485	Under Armour	安德玛
+1336920	Q502132	Leidos	
+1338940	Q121002697	Perion Network	
+1340677	Q7516654	Silvercorp Metals	
+1341439	Q19900	Oracle Corporation	甲骨文公司
+1345016	Q2299611	Yelp	Yelp
+1347426	Q2335199	Banco Macro	
+1349436	Q7415751	SandRidge Energy	
+1350593	Q16982326	Mueller Water Products	
+1356090	Q30282590	Precigen	
+1357615	Q596499	KBR, Inc.	KBR公司
+1360214	Q22079529	Harrow, Inc.	
+1361113	Q19903773	Varonis Systems	
+1361538	Q20714950	Primoris Services Corporation	
+1362004	Q5969562	ICF International	
+1364954	Q5089544	Chegg	切格公司
+1365135	Q861042	Western Union	西联汇款
+1368458	Q7405065	Sally Beauty Holdings	
+1368622	Q919300	AeroVironment	宇航环境公司
+1370450	Q17087372	Willdan Group	
+1370637	Q1353939	Etsy	Etsy
+1370946	Q7114736	Owens Corning	
+1371285	Q7848008	Trupanion	
+1372612	Q4951483	Box, Inc.	Box公司
+1372920	Q13631921	New Oriental	新东方教育科技集团
+1373715	Q7455653	ServiceNow	
+1377630	Q6971495	National CineMedia	
+1377789	Q4828605	Aviat Networks	
+1378239	Q5612176	Grupo Aeroportuario Centro Norte	
+1383312	Q4972280	Broadridge Financial Solutions	
+1384905	Q7334682	RingCentral	
+1385157	Q663452	TE Connectivity	泰科电子
+1386278	Q16975278	Green Dot Corporation	
+1390777	Q589288	BNY	纽约梅隆银行
+1392380	Q5554922	Gevo	
+1393052	Q24204493	Veeva Systems	Veeva系統
+1393311	Q1156045	Public Storage	
+1393818	Q880942	Blackstone Inc.	黑石集团
+1395213	Q2843192	Edenor	
+1396009	Q1685287	Vulcan Materials Company	
+1397911	Q6459734	LPL Financial	
+1400891	Q477993	IHeartMedia	清晰頻道通信公司
+1401257	Q20708639	Forum Energy Technologies	
+1401667	Q28877490	Puma Biotechnology	
+1402057	Q1023155	CDW	CDW
+1402436	Q7392916	SS&C Technologies	
+1403161	Q328840	Visa Inc.	Visa公司
+1403568	Q7880076	Ulta Beauty	Ulta美妆
+1404655	Q5926631	HubSpot	
+1404912	Q1570773	KKR & Co.	科尔伯格-克拉维斯-罗伯茨
+1405495	Q6044894	InterDigital	
+1408075	Q5597139	Graphic Packaging	
+1408198	Q768773	MSCI	明晟
+1409970	Q6522340	Happen Bank	借貸俱樂部
+1410636	Q467238	American Water Works	
+1412408	Q7188106	Phreesia	
+1413329	Q1852556	Philip Morris International	菲利普莫里斯国际
+1413447	Q1155668	NXP Semiconductors	恩智浦半导体
+1419612	Q187212	SolarEdge	
+1421461	Q6058618	Intrepid Potash	
+1425205	Q85769888	Iovance Biotherapeutics	
+1425287	Q28406599	Workhorse Group	
+1433195	Q25831370	AppFolio	
+1433270	Q39046155	Antero Resources	
+1433642	Q119844805	Hamilton Lane	
+1434621	Q6522339	LendingTree	
+1437226	Q52876645	Mastech Digital	
+1437578	Q4967421	Bright Horizons	
+1438133	Q22121872	Tandem Diabetes Care	
+1438231	Q5275736	Digimarc	
+1439222	Q16824426	Agios Pharmaceuticals	
+1441236	Q5130952	Clearwater Paper	
+1441683	Q56273983	Appian Corporation	
+1441816	Q4546965	MongoDB Inc.	
+1442145	Q7921370	Verisk Analytics	
+1443669	Q17152492	Protolabs	
+1445305	Q18156998	Workiva	
+1446847	Q16997309	Ironwood Pharmaceuticals	
+1447028	Q17747021	Arbutus Biopharma	
+1447669	Q7858039	Twilio	Twilio
+1451809	Q55360040	SiTime	
+1456346	Q5484477	Franco-Nevada	
+1458891	Q7045708	Noble Corporation	
+1458962	Q28154806	Mindbody Inc.	
+1462120	Q20708193	Live Oak Bank	
+1463101	Q17012234	Enphase Energy	
+1464790	Q108670343	BRC Group Holdings	
+1466258	Q1663044		英格索兰
+1466593	Q7109415	Otter Tail Corporation	
+1467373	Q338825	Accenture	埃森哲
+1467858	Q81965	General Motors	通用汽车
+1468091	Q1562826	Veon (company)	VEON
+1468174	Q1425063	Hyatt	凱悅酒店集團
+1468327	Q7313510	Rent the Runway	
+1469367	Q7638158	Sunrun	
+1471055	Q2882087	Santander Brasil	
+1474735	Q5531627	Generac	
+1475922	Q7243481	Primerica	
+1477333	Q4778915	Cloudflare	Cloudflare
+1477449	Q20715093	Teladoc Health	
+1477815	Q18636413	Sweetgreen	Sweetgreen
+1478242	Q305473	IQVIA	艾昆纬
+1481513	Q20182011	JinkoSolar	晶科能源
+1481792	Q7268255	Quad (company)	
+1482512	Q55614037	Hudson Pacific Properties	
+1483994	Q15926208	H World Group Limited	华住集团
+1484778	Q105751519	ThredUp	
+1486957	Q4836852	BWX Technologies	
+1489393	Q899255	LyondellBasell	
+1490281	Q852787	Groupon	Groupon
+1492165	Q7239836	Preferred Bank	
+1492691	Q6422289	Knight-Swift	
+1493594	Q17109447	MACOM Technology Solutions	
+1494259	Q17050423	CarGurus	
+1495320	Q7920749	Vera Bradley	
+1499543	Q121001340	Noah Holdings	诺亚控股
+1499620	Q96407440	TAL Education Group	好未来
+1499832	Q7830269	Townsquare Media	
+1500435	Q733482	GoPro	GoPro
+1501585	Q7257522	Huntington Ingalls Industries	亨廷顿·英格尔斯工业
+1504008	Q4855887	BankUnited	
+1504379	Q1287771	Caesarstone	
+1504776	Q7968882	Warby Parker	
+1505065	Q2913953	Brainsway	
+1506307	Q931032	Kinder Morgan	
+1507605	Q60749208	MARA Holdings	
+1508475	Q25230554	21Vianet	世纪互联 (北京)
+1510295	Q458363	Marathon Petroleum	
+1510593	Q15915960	Xunlei	迅雷网络技术
+1511737	Q7876533	Ubiquiti	Ubiquiti
+1512499	Q91387266	Lindblad Expeditions	
+1512673	Q110778747	Block, Inc.	Block公司
+1513761	Q60767471	Norwegian Cruise Line Holdings	
+1513845	Q47120756	Nebius Group	
+1514416	Q4854759	Bandwidth Inc.	
+1516513	Q5303699	Doximity	
+1516899	Q16968189	Yatra (company)	
+1517302	Q41590812	Artisan Partners	
+1517396	Q14705393	Solidscape	
+1517413	Q34045622	Fastly	Fastly
+1518023	Q2108251	Precision Drilling	
+1520504	Q431757	Volaris	沃拉里斯航空
+1521332	Q643626	Aptiv	德尔福汽车
+1524025	Q7802889	Tillys	
+1524358	Q6772994	Marriott Vacations Worldwide	
+1524472	Q3146975	Xylem Inc.	赛莱默
+1524566	Q18394708	Wealthfront	
+1526520	Q1770710	Tripadvisor	貓途鷹
+1527166	Q926806	The Carlyle Group	凯雷集团
+1528396	Q5615528	Guidewire Software	
+1529192	Q19854317	Vipshop	唯品会
+1530950	Q27988145	Post Holdings	
+1530979	Q18534725	The Honest Company	美國誠實公司
+1534504	Q16979157	PBF Energy	
+1534701	Q1656230	Phillips 66	
+1535527	Q24890758	CrowdStrike	CrowdStrike
+1535929	Q5972276	Voya Financial	
+1537054	Q27065	Gogo Inflight Internet	Gogo机上因特网
+1538379	Q28133993	Ibotta	
+1539838	Q65091423	Diamondback Energy	響尾蛇能源公司
+1543151	Q780442	Uber	優步
+1545772	Q24110304	Brookfield Property Partners	
+1546066	Q7161915	Pembina Pipeline	
+1546417	Q4928282	Bloomin' Brands	
+1547459	Q17146520	Vitamin Cottage Natural Grocers	
+1549346	Q3482689	Shutterstock	Shutterstock
+1549802	Q3598926	JD.com	京东集团
+1551152	Q14662364	AbbVie	艾伯维
+1551182	Q48872	Eaton Corporation	伊顿公司
+1552033	Q7833641	TransUnion	
+1555280	Q8073337	Zoetis	硕腾
+1556593	Q124054377	Rithm Capital	
+1559720	Q63327	Airbnb	爱彼迎
+1561550	Q16248637	Datadog	数据狗
+1562401	Q20979194	American Homes 4 Rent	
+1562463	Q5453106	First Internet Bank	
+1564408	Q27022329	Snap Inc.	色拉布
+1564708	Q14289857	News Corp	新闻集团
+1568100	Q48989804	PagerDuty	
+1568651	Q24204297	Oscar Health	
+1569345	Q18636409	Sprinklr	
+1569650	Q20708654	Bank OZK	
+1570827	Q121816947	Victory Capital	
+1571123	Q14993631	Science Applications International Corporation	
+1571949	Q841458	Intercontinental Exchange	洲际交易所集团
+1573221	Q65090792	The RealReal	
+1573516	Q19604459	Murphy USA	
+1575515	Q7581369	Sprouts Farmers Market	
+1576427	Q2814507	Criteo	
+1576942	Q18385610	Stitch Fix	Stitch Fix
+1577526	Q104081972	C3 AI	
+1577552	Q1359568	Alibaba Group	阿里巴巴集团
+1578732	Q6757974	Marcus & Millichap	
+1579091	Q22909236	Instacart	
+1579241	Q16738121	Allegion	
+1579877	Q23090931	Outfront Media	
+1580670	Q6458324	LGI Homes	
+1580808	Q16157155	A10 Networks	睿科網路
+1580864	Q23680003	Vroom, Inc.	
+1583708	Q104844406	SentinelOne	
+1584509	Q625708	Aramark	爱玛客
+1585064	Q5446775	F&G	
+1585364	Q2916497	Perrigo	
+1585521	Q17460900	Zoom Communications	Zoom (公司)
+1585689	Q1057464	Hilton Worldwide	希爾頓全球酒店集團
+1587732	Q16983192	One Gas	
+1590584	Q17153461	Civeo Corporation	
+1590714	Q18228597	Element Solutions	
+1590895	Q18636524	Caesars Entertainment	
+1590955	Q17084959	Paycom	
+1591698	Q7156760	Paylocity	
+1592386	Q7934906	Virtu Financial	
+1594805	Q7501150	Shopify	Shopify
+1595761	Q12010467	Weibo Corporation	
+1596532	Q2861324	Arista Networks	Arista Networks
+1596967	Q16953039	Moelis & Company	
+1597033	Q4376955	Sabre Corporation	
+1601046	Q17551096	Keysight	是德科技
+1601712	Q18387139	Synchrony Financial	
+1603015	Q25339988	Via Transportation	
+1604028	Q60745531	Advanced Drainage Systems	
+1604821	Q6968762	Natera	
+1606835	Q28444592	OneMain Financial	
+1609253	Q60742531	California Resources Corporation	
+1610520	Q193199	UBS	瑞银集团
+1611647	Q5503081	Freshpet	
+1613103	Q642189	Medtronic	美敦力
+1613780	Q5204430	DBV Technologies	
+1614178	Q8053341	Yext	
+1615165	Q96413806	Veritone	
+1616262	Q7355878	Rocky Mountain Chocolate	
+1616707	Q3540193	Wayfair	
+1616862	Q26215536	Axalta	艾仕得
+1617553	Q8072594	ZipRecruiter	ZipRecruiter
+1617640	Q8071921	Zillow	Zillow
+1618732	Q16959629	Nutanix	Nutanix
+1625791	Q6432445	Kornit Digital	
+1626115	Q23680081	PJT Partners	
+1627281	Q2943995	Cellectis	
+1627475	Q3344170	Upwork	Upwork
+1630805	Q797609	Babcock & Wilcox	巴布柯克-威爾科斯公司
+1632790	Q1200840	Energizer	劲量
+1636222	Q8025339	Wingstop	Wingstop
+1637207	Q7201095	Planet Fitness	
+1637459	Q19681433	Kraft Heinz	卡夫亨氏
+1639723	Q39055049	Navan, Inc.	
+1639825	Q56276186	Peloton Interactive	
+1640428	Q28405655	EverQuote	
+1642896	Q79543668	Samsara (company)	
+1645590	Q19923099	Hewlett Packard Enterprise	慧與科技
+1646972	Q2831861	Albertsons	艾伯森
+1647639	Q7899307	Upstart Holdings	
+1650164	Q25025312	Toast, Inc.	
+1650372	Q757307	Atlassian	Atlassian
+1650664	Q23131313	Editas Medicine	
+1651562	Q499962	Coursera	Coursera
+1652044	Q20800404	Alphabet Inc.	Alphabet
+1652130	Q54621387	Intellia Therapeutics	
+1655210	Q18205509	Beyond Meat	超越肉類公司
+1657853	Q18349283	Hertz Car Sales	
+1659166	Q27919383	Fortive	
+1660134	Q55627388	Okta, Inc.	Okta
+1660280	Q55948312	Tenable, Inc.	
+1662991	Q85800542	Sezzle	
+1665300	Q78203110	Phunware	
+1666134	Q28222794	BlackLine Systems	
+1666700	Q221062	DuPont	杜邦
+1667313	Q17091060	Zedge	
+1668717	Q128738	AB InBev	安海斯-布希英博集團
+1669811	Q65086808	Donnelley Financial Solutions	
+1670541	Q26832896	Adient	安道拓
+1670592	Q22026369	Yeti Holdings	
+1671933	Q60744565	The Trade Desk	
+1674416	Q104480207	CRISPR Therapeutics	
+1674862	Q725634	Ashland Global	亚什兰集团
+1674910	Q16531742	Valvoline	
+1675149	Q135325	Alcoa	美国铝业公司
+1677250	Q10876705	ZTO Express	中通快递
+1679273	Q3216600	Lamb Weston	蓝威斯顿
+1679788	Q16972754	Coinbase	Coinbase
+1682852	Q17081612	Moderna	莫德纳
+1683541	Q47500199	Aurora Cannabis	極光大麻
+1685040	Q39052929	Brighthouse Financial	
+1687932	Q64448268	J.Jill	
+1688568	Q28782856	DXC Technology	
+1690680	Q7018524	Newmark Group	
+1691421	Q37019245	Lemonade, Inc.	檸檬水公司
+1692063	Q7431894	Schneider National	
+1692115	Q7571280	Southwest Gas	
+1692819	Q104158381	Vistra Corp.	
+1697862	Q63152908	Argenx	
+1699031	Q104875961	Grail, Inc.	
+1701605	Q804353	Baker Hughes	贝克休斯
+1703056	Q290680	ADT Inc.	
+1703399	Q93520415	Sea Ltd	冬海集团
+1704711	Q5509271	Funko	
+1704715	Q96375437	Alpha Metallurgical Resources	
+1705110	Q4763176	Angi Inc.	
+1707753	Q22074922	Elastic (company)	
+1707925	Q682759	Linde plc	林德集团
+1708055	Q54871457	Ribbon Communications	
+1709048	Q691592	GlobalFoundries	格芯
+1711269	Q7987107	Evergy	
+1713683	Q8074786	Zscaler	Zscaler
+1714174	Q24204272	Burford Capital	
+1722482	Q104842834	Avantor	
+1722608	Q15913890	IQIYI	爱奇艺
+1722684	Q8040120	Wyndham Hotels & Resorts	温德姆酒店集团
+1723128	Q16996714	Amneal Pharmaceuticals	
+1726173	Q4906978	Biglari Holdings	
+1730168	Q790060	Broadcom	博通有限
+1731348	Q60480286	Tilray	
+1734722	Q55080120	UiPath	UiPath
+1736946	Q60740820	Arlo Technologies	
+1737706	Q1477156	Seadrill	
+1739940	Q642271	The Cigna Group	信諾
+1744489	Q7414	The Walt Disney Company	华特迪士尼公司
+1747079	Q65062134	Bally's Corporation	
+1748790	Q460307	Amcor	
+1751788	Q62739842	Dow Inc.	
+1754301	Q60238941	Fox Corporation	福斯公司
+1754581	Q96378897	Futu	富途
+1755672	Q63197674	Corteva	
+1756708	Q17061030	Jumia	
+1757898	Q80947821	Steris	
+1759509	Q17077936	Lyft	来福车
+1760965	Q96386259	Kontoor Brands	
+1766502	Q28130158	Chewy (company)	Chewy
+1768267	Q111387693	Cerence	
+1770450	Q152433	Xerox	施乐
+1773383	Q25048844	Dynatrace	
+1773751	Q64363662	Hims & Hers Health	
+1776985	Q30256699	BioNTech	BioNTech
+1777393	Q5176149	ChargePoint	
+1781335	Q1134069	Otis Worldwide	奧的斯電梯公司
+1783180	Q731912	Carrier Global	开利全球公司
+1783879	Q18155123	Robinhood (company)	羅賓漢 (公司)
+1786352	Q18205529	Bill.com	
+1786842	Q101209850	Vontier	
+1787425	Q96186528	XP Inc.	
+1791863	Q4974587	Brookfield Renewable Partners	
+1792044	Q101983981	Viatris	晖致
+1792789	Q20714323	DoorDash	DoorDash
+1794515	Q8074134	ZoomInfo	
+1805284	Q105887484	Rocket Companies	
+1810019	Q2990586	Rackspace Technology	Rackspace
+1811414	Q99036143	QuantumScape	
+1816017	Q19877982	Spire Global	
+1816590	Q56481140	Compass Pathways	
+1820953	Q65085822	Affirm Holdings	
+1823945	Q114795591	Blue Owl Capital	
+1824502	Q109369035	Archer Aviation	阿彻航空
+1824920	Q47462183	IonQ	IonQ
+1828108	Q101606525	Aurora Innovation	
+1828365	Q105965623		雾芯科技
+1830043	Q21233433	Bumble	Bumble
+1830214	Q29026065	Ginkgo Bioworks	
+1831631	Q65117079	LoanDepot	
+1833835	Q1977666	Paysafe	
+1834584	Q12620655	Coupang	酷澎
+1835724	Q15898172	Zhihu	知乎
+1835830	Q106631196	Klaviyo	
+1836833	Q17085620	Planet Labs	行星實驗室
+1840502	Q18154756	Taboola	
+1843586	Q10605824	Oatly	歐特力
+1846576	Q55611365	Figs (company)	
+1848739	Q141708809	GDEV	
+1851003	Q8069710	Zeta Global	
+1855612	Q20873932	Grab Holdings	Grab
+1856437	Q332477	Victoria's Secret	维多利亚的秘密
+1856525	Q65066106	Core & Main	
+1857154	Q1192805	Krispy Kreme	Krispy Kreme
+1857475	Q492747	Dole plc	都樂食品公司
+1858681	Q619121	Apollo Global Management	阿波羅全球管理
+1866581	Q5317253	Dutch Bros Coffee	荷兰兄弟咖啡
+1868995	Q5119048	CI&T	
+1869198	Q6545004	Life Time, Inc.	
+1874097	Q21177770		Cyngn
+1889539	Q115803672	Corebridge Financial	
+1899123	Q133042901	Bitdeer	
+1900304	Q112860932	Haleon	赫力昂
+1937653	Q16968498	Zymeworks	
+1964738	Q124795355	Solventum	
+1999001	Q127324768	Six Flags	六旗遊樂園
+2004711	Q96314827	Bending Spoons	
+2044255	Q140361256		Antalpha
+2047148	Q135187635	CTW Inc.	
+2130357	Q116758847	Anthropic	Anthropic

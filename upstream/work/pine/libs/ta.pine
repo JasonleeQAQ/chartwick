@@ -1,0 +1,268 @@
+//@version=6
+// Indicators under the names public scripts import from a library "ta" that
+// is not in the language. Written for OpenBar from the published formulas;
+// nothing is taken from another library's source.
+library("ta")
+
+// Averages. Those with a 2 take a length that changes from bar to bar and
+// begin with the first value.
+
+smoothed(float source, float part) =>
+    var float kept = na
+    kept := na(kept) ? source : na(source) ? kept : part * source + (1 - part) * kept
+    kept
+
+export ema2(float source, float length) =>
+    smoothed(source, 2 / (math.max(length, 1) + 1))
+
+export rma2(float source, float length) =>
+    smoothed(source, 1 / math.max(length, 1))
+
+export atr2(float length) =>
+    rma2(ta.tr(true), length)
+
+export dema(float source, simple int length) =>
+    once = ta.ema(source, length)
+    2 * once - ta.ema(once, length)
+
+export dema2(float source, float length) =>
+    once = ema2(source, length)
+    2 * once - ema2(once, length)
+
+export tema(float source, simple int length) =>
+    once = ta.ema(source, length)
+    twice = ta.ema(once, length)
+    3 * (once - twice) + ta.ema(twice, length)
+
+export tema2(float source, float length) =>
+    once = ema2(source, length)
+    twice = ema2(once, length)
+    3 * (once - twice) + ema2(twice, length)
+
+export trima(float source, simple int length) =>
+    ta.sma(ta.sma(source, math.ceil(length / 2)), math.floor(length / 2) + 1)
+
+export trima2(float source, int length) =>
+    ta.sma(ta.sma(source, math.ceil(length / 2)), math.floor(length / 2) + 1)
+
+// T3, Tim Tillson: three times a double average with a volume factor.
+overshoot(float source, simple int length, float vf) =>
+    once = ta.ema(source, length)
+    once * (1 + vf) - ta.ema(once, length) * vf
+
+export t3(float source, simple int length, float vf = 0.7) =>
+    overshoot(overshoot(overshoot(source, length, vf), length, vf), length, vf)
+
+export t3Alt(float source, simple int length, float vf = 0.7) =>
+    t3(source, length, vf)
+
+// Fractal adaptive average, John Ehlers.
+export frama(float source, simple int length) =>
+    half = math.max(math.floor(length / 2), 1)
+    late = (ta.highest(high, half) - ta.lowest(low, half)) / half
+    early = (ta.highest(high, half)[half] - ta.lowest(low, half)[half]) / half
+    whole = (ta.highest(high, 2 * half) - ta.lowest(low, 2 * half)) / (2 * half)
+    dimension = late > 0 and early > 0 and whole > 0 ? (math.log(late + early) - math.log(whole)) / math.log(2) : 1
+    smoothed(source, math.max(math.min(math.exp(-4.6 * (dimension - 1)), 1), 0.01))
+
+export rms(float source, simple int length) =>
+    math.sqrt(ta.sma(source * source, length))
+
+// Oscillators.
+
+export ao() =>
+    ta.sma(hl2, 5) - ta.sma(hl2, 34)
+
+export aroon(simple int length) =>
+    [100 * (ta.highestbars(high, length + 1) + length) / length, 100 * (ta.lowestbars(low, length + 1) + length) / length]
+
+export coppock(float source, simple int longLength, simple int shortLength, simple int smoothLength) =>
+    ta.wma(ta.roc(source, longLength) + ta.roc(source, shortLength), smoothLength)
+
+export dm(simple int length) =>
+    up = ta.sma(math.max(high - high[1], 0), length)
+    down = ta.sma(math.max(low[1] - low, 0), length)
+    up / (up + down)
+
+export eom(simple int length, float div = 10000) =>
+    ta.sma(volume == 0 ? 0 : div * ta.change(hl2) * (high - low) / volume, length)
+
+// Fisher transform, John Ehlers.
+export ft(float source, simple int length) =>
+    top = ta.highest(source, length)
+    bottom = ta.lowest(source, length)
+    place = top == bottom ? 0.0 : (source - bottom) / (top - bottom) - 0.5
+    var float v = 0.0
+    var float f = 0.0
+    if not na(top)
+        v := math.max(math.min(0.66 * place + 0.67 * v, 0.999), -0.999)
+        f := 0.5 * math.log((1 + v) / (1 - v)) + 0.5 * f
+    na(top) ? na : f
+
+export ift(float source) =>
+    (math.exp(2 * source) - 1) / (math.exp(2 * source) + 1)
+
+// The Hilbert transform as a sum of seven bars, John Ehlers.
+export ht(float source) =>
+    0.0962 * source + 0.5769 * nz(source[2]) - 0.5769 * nz(source[4]) - 0.0962 * nz(source[6])
+
+export pzo(simple int length) =>
+    100 * ta.ema(math.sign(ta.change(close)) * close, length) / ta.ema(close, length)
+
+export vzo(simple int length) =>
+    100 * ta.ema(math.sign(ta.change(close)) * volume, length) / ta.ema(volume, length)
+
+export szo(float source, simple int length) =>
+    100 * tema(math.sign(ta.change(source)), length) / length
+
+// Schaff trend cycle: twice a stochastic of the difference of two averages.
+export stc(float source, simple int fast, simple int slow, simple int cycle, simple int d1, simple int d2) =>
+    trend = ta.ema(source, fast) - ta.ema(source, slow)
+    first = ta.ema(nz(fixnan(ta.stoch(trend, trend, trend, cycle))), d1)
+    second = ta.ema(nz(fixnan(ta.stoch(first, first, first, cycle))), d2)
+    math.max(math.min(second, 100), 0)
+
+export stochFull(simple int periodK, simple int smoothK, simple int periodD) =>
+    k = ta.sma(ta.stoch(close, high, low, periodK), smoothK)
+    [k, ta.sma(k, periodD)]
+
+export stochRsi(simple int lengthRsi, simple int periodK, simple int smoothK, simple int periodD, float source = close) =>
+    rsi = ta.rsi(source, lengthRsi)
+    k = ta.sma(ta.stoch(rsi, rsi, rsi, periodK), smoothK)
+    [k, ta.sma(k, periodD)]
+
+export uo(simple int fastLen, simple int midLen, simple int slowLen) =>
+    under = math.min(low, close[1])
+    bought = close - under
+    span = math.max(high, close[1]) - under
+    fast = math.sum(bought, fastLen) / math.sum(span, fastLen)
+    mid = math.sum(bought, midLen) / math.sum(span, midLen)
+    slow = math.sum(bought, slowLen) / math.sum(span, slowLen)
+    100 * (4 * fast + 2 * mid + slow) / 7
+
+export vhf(float source, simple int length) =>
+    (ta.highest(source, length) - ta.lowest(source, length)) / math.sum(math.abs(ta.change(source)), length)
+
+export vi(simple int length) =>
+    span = math.sum(ta.tr(true), length)
+    [math.sum(math.abs(high - low[1]), length) / span, math.sum(math.abs(low - high[1]), length) / span]
+
+// Random walk index, Michael Poulos: how far the price went beside what
+// chance would give, the most of the lengths from 2 on.
+export rwi(simple int length) =>
+    float up = 0
+    float down = 0
+    for n = 2 to math.max(length, 2)
+        reach = 0.0
+        for i = 1 to n
+            reach += nz(math.max(high[i], close[i + 1]) - math.min(low[i], close[i + 1]), high[i] - low[i])
+        chance = reach / n * math.sqrt(n)
+        up := math.max(up, nz((high - low[n]) / chance))
+        down := math.max(down, nz((high[n] - low) / chance))
+    [up, down]
+
+// Trends and stops.
+
+export ichimoku(simple int conLength, simple int baseLength, simple int senkouLength) =>
+    conversion = (ta.highest(high, conLength) + ta.lowest(low, conLength)) / 2
+    base = (ta.highest(high, baseLength) + ta.lowest(low, baseLength)) / 2
+    [conversion, base, (conversion + base) / 2, (ta.highest(high, senkouLength) + ta.lowest(low, senkouLength)) / 2]
+
+// Two stops that only move towards the price, until it has gone through them.
+// The one on the other side of the trend is the line; 1 is a falling trend.
+bands(float factor, float width, bool wicks) =>
+    var float above = na
+    var float below = na
+    var bool falling = true
+    reachUp = wicks ? high : close
+    reachDown = wicks ? low : close
+    room = factor * width
+    if na(above) or hl2 + room < above or reachUp[1] > above
+        above := hl2 + room
+    if na(below) or hl2 - room > below or reachDown[1] < below
+        below := hl2 - room
+    if na(width[1])
+        falling := true
+    else if falling
+        falling := not (reachUp > above)
+    else
+        falling := reachDown < below
+    [falling ? above : below, falling ? 1 : -1]
+
+export supertrend(float factor, simple int atrLength, simple bool wicks = false) =>
+    bands(factor, ta.atr(atrLength), wicks)
+
+export supertrend2(float factor, float atrLength, simple bool wicks = false) =>
+    bands(factor, atr2(atrLength), wicks)
+
+trail(float source, float width) =>
+    var bool up = true
+    var float best = na
+    var float stop = na
+    if na(best)
+        best := source
+        stop := source - width
+    else
+        best := up ? math.max(best, source) : math.min(best, source)
+        stop := up ? math.max(stop, best - width) : math.min(stop, best + width)
+        if up ? source < stop : source > stop
+            up := not up
+            best := source
+            stop := up ? source - width : source + width
+    [stop, up]
+
+export vStop(float source, simple int atrLength, float atrFactor) =>
+    trail(source, nz(ta.atr(atrLength) * atrFactor, ta.tr(true)))
+
+export vStop2(float source, float atrLength, float atrFactor) =>
+    trail(source, atr2(atrLength) * atrFactor)
+
+// Sums and changes.
+
+export highestSince(bool cond, float source = high) =>
+    var float most = na
+    most := cond ? source : math.max(nz(most, source), source)
+    most
+
+export lowestSince(bool cond, float source = low) =>
+    var float least = na
+    least := cond ? source : math.min(nz(least, source), source)
+    least
+
+export changePercent(float newValue, float oldValue) =>
+    100 * (newValue - oldValue) / oldValue
+
+// A year has 365 days.
+export cagr(int entryTime, float entryPrice, int exitTime, float exitPrice) =>
+    years = (exitTime - entryTime) / 31536000000.0
+    years > 0 ? 100 * (math.pow(exitPrice / entryPrice, 1 / years) - 1) : na
+
+// Volume by the direction of smaller bars: an estimate, not the order flow.
+
+signedVolumes(simple string lowerTimeframe) =>
+    request.security_lower_tf(syminfo.tickerid, lowerTimeframe, close > open or close == open and close >= close[1] ? volume : -volume)
+
+export requestUpAndDownVolume(simple string lowerTimeframe) =>
+    parts = signedVolumes(lowerTimeframe)
+    float up = parts.size() > 0 ? 0 : na
+    float down = up
+    for v in parts
+        if v > 0
+            up += v
+        else
+            down += v
+    [up, down, up + down]
+
+export requestVolumeDelta(simple string lowerTimeframe, simple string cumulativePeriod = "") =>
+    parts = signedVolumes(lowerTimeframe)
+    var float sum = 0
+    if cumulativePeriod == "" or timeframe.change(cumulativePeriod)
+        sum := 0
+    float first = parts.size() > 0 ? sum : na
+    float most = first
+    float least = first
+    for v in parts
+        sum += v
+        most := math.max(most, sum)
+        least := math.min(least, sum)
+    [first, most, least, na(first) ? na : sum]

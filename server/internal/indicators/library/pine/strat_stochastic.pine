@@ -1,0 +1,37 @@
+//@id strat_stochastic
+//@name.en Stochastic Slow Strategy
+//@name.zh 慢速随机策略
+//@short Stoch Strat
+//@category strategies
+//@aliases strategy slow stochastic K D cross 策略 随机指标 KD 金叉
+//@desc.en Trades the crossings of %K and %D that happen in the oversold and overbought zones.
+//@desc.zh 只在超卖、超买区内按 %K 与 %D 的交叉交易。
+//@formula slow %K = SMA(stoch 14, 3), %D = SMA(%K, 3); long when %K crosses above %D with %K < 20, short when it crosses below with %K > 80
+//@source G. C. Lane, "Lane's Stochastics", Stocks & Commodities (1984)
+//@version=6
+strategy("Stochastic Slow Strategy", "Stoch Strat", overlay = true, initial_capital = 100000, default_qty_type = strategy.percent_of_equity, default_qty_value = 100, commission_type = strategy.commission.percent, commission_value = 0.05, margin_long = 0, margin_short = 0)
+len = input.int(14, "%K length", minval = 1, maxval = 1000, step = 1)
+smoothK = input.int(3, "%K smoothing", minval = 1, maxval = 500, step = 1)
+smoothD = input.int(3, "%D smoothing", minval = 1, maxval = 500, step = 1)
+low_ = input.float(20.0, "Oversold", minval = 0, maxval = 100, step = 1)
+high_ = input.float(80.0, "Overbought", minval = 0, maxval = 100, step = 1)
+sides = input.string("Both", "Trade direction", options = ["Both", "Long only", "Short only"])
+// Turns the position round; with one direction only, the other signal just closes.
+turn(bool up, bool down) =>
+    if up
+        if sides == "Short only"
+            strategy.close("Short")
+        else
+            strategy.entry("Long", strategy.long)
+    if down
+        if sides == "Long only"
+            strategy.close("Long")
+        else
+            strategy.entry("Short", strategy.short)
+k = ta.sma(ta.stoch(close, high, low, len), smoothK)
+d = ta.sma(k, smoothD)
+up = ta.crossover(k, d)
+down = ta.crossunder(k, d)
+turn(up and k < low_, down and k > high_)
+plot(k, "%K", color = #2962ff, display = display.data_window)
+plot(d, "%D", color = #ff6d00, display = display.data_window)

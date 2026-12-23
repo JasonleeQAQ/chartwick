@@ -1,0 +1,257 @@
+//@id patterns_all
+//@name.en All Candlestick Patterns
+//@name.zh 全部 K 线形态
+//@short Patterns
+//@category patterns
+//@aliases candlestick patterns all recognition K线形态 蜡烛图 全部形态 识别 吞没 锤子 十字星
+//@desc.en Marks 44 candlestick patterns in one go, each with its letters; hover a label for the names.
+//@desc.zh 一次标出 44 种 K 线形态的缩写，悬停标签可看名称。
+//@formula the rules of the single pattern scripts
+//@source S. Nison, Japanese Candlestick Charting Techniques (1991); G. L. Morris, Candlestick Charting Explained (2006)
+//@version=6
+indicator("All Candlestick Patterns", "Patterns", overlay = true, max_labels_count = 500)
+eps = close * 1e-9 // keeps equal prices equal in spite of rounding
+body = math.abs(close - open)
+top = math.max(open, close) // upper end of the body
+foot = math.min(open, close) // lower end of the body
+mid = (open + close) / 2
+span = high - low
+upper = high - top // upper shadow
+lower = foot - low // lower shadow
+white = close > open
+black = close < open
+usual = ta.sma(body, 10)[1] // mean body of the ten bars before
+long = body > usual + eps
+small = body <= usual + eps
+doji = span > 0 and body <= span * 0.05 + eps
+noUpper = upper <= span * 0.05 + eps
+noLower = lower <= span * 0.05 + eps
+fullBody = long and upper <= body * 0.05 + eps and lower <= body * 0.05 + eps
+hammerLike = small and not doji and lower >= 2 * body - eps and upper <= span * 0.1 + eps
+starLike = small and not doji and upper >= 2 * body - eps and lower <= span * 0.1 + eps
+trendRule = input.string("SMA50", "Trend filter", options = ["SMA50", "SMA50, SMA200", "None"], tooltip = "Reversal patterns count only after the move they turn: close against its 50-bar average, or that and the 50-bar against the 200-bar average, on the pattern's first bar.")
+sma50 = ta.sma(close, 50)
+sma200 = ta.sma(close, 200)
+rising = trendRule == "None" or close > sma50 + eps and (trendRule == "SMA50" or sma50 > sma200 + eps)
+falling = trendRule == "None" or close < sma50 - eps and (trendRule == "SMA50" or sma50 < sma200 - eps)
+showBullish = input.bool(true, "Show bullish patterns")
+showBearish = input.bool(true, "Show bearish patterns")
+showNeutral = input.bool(true, "Show neutral patterns")
+on1 = input.bool(true, "Abandoned baby", group = "Patterns")
+on2 = input.bool(true, "Dark cloud cover", group = "Patterns")
+on3 = input.bool(true, "Doji", group = "Patterns")
+on4 = input.bool(true, "Doji star", group = "Patterns")
+on5 = input.bool(true, "Tasuki gap", group = "Patterns")
+on6 = input.bool(true, "Dragonfly and gravestone doji", group = "Patterns")
+on7 = input.bool(true, "Engulfing", group = "Patterns")
+on8 = input.bool(true, "Morning and evening star", group = "Patterns")
+on9 = input.bool(true, "Three methods", group = "Patterns")
+on10 = input.bool(true, "Window", group = "Patterns")
+on11 = input.bool(true, "Hammer and hanging man", group = "Patterns")
+on12 = input.bool(true, "Harami", group = "Patterns")
+on13 = input.bool(true, "Inverted hammer and shooting star", group = "Patterns")
+on14 = input.bool(true, "Kicking", group = "Patterns")
+on15 = input.bool(true, "Long shadows", group = "Patterns")
+on16 = input.bool(true, "Marubozu", group = "Patterns")
+on17 = input.bool(true, "On neck", group = "Patterns")
+on18 = input.bool(true, "Piercing", group = "Patterns")
+on19 = input.bool(true, "Spinning top", group = "Patterns")
+on20 = input.bool(true, "Three crows and soldiers", group = "Patterns")
+on21 = input.bool(true, "Tri-star", group = "Patterns")
+on22 = input.bool(true, "Tweezer", group = "Patterns")
+int bullCount = 0
+string bullText = ""
+string bullNames = ""
+int bearCount = 0
+string bearText = ""
+string bearNames = ""
+int flatCount = 0
+string flatText = ""
+string flatNames = ""
+if on1 and falling[2] and black[2] and long[2] and doji[1] and high[1] < low[2] - eps and white and low > high[1] + eps
+    bullCount += 1
+    bullText += (bullText == "" ? "" : "\n") + "AB"
+    bullNames += (bullNames == "" ? "" : "\n") + "Abandoned Baby – Bullish"
+if on1 and rising[2] and white[2] and long[2] and doji[1] and low[1] > high[2] + eps and black and high < low[1] - eps
+    bearCount += 1
+    bearText += (bearText == "" ? "" : "\n") + "AB"
+    bearNames += (bearNames == "" ? "" : "\n") + "Abandoned Baby – Bearish"
+if on2 and rising[1] and white[1] and long[1] and black and open >= close[1] - eps and close < mid[1] - eps and close > open[1] + eps
+    bearCount += 1
+    bearText += (bearText == "" ? "" : "\n") + "DCC"
+    bearNames += (bearNames == "" ? "" : "\n") + "Dark Cloud Cover – Bearish"
+if on3 and doji and not noUpper and not noLower
+    flatCount += 1
+    flatText += (flatText == "" ? "" : "\n") + "D"
+    flatNames += (flatNames == "" ? "" : "\n") + "Doji"
+if on4 and falling[1] and black[1] and long[1] and doji and top < foot[1] - eps
+    bullCount += 1
+    bullText += (bullText == "" ? "" : "\n") + "DS"
+    bullNames += (bullNames == "" ? "" : "\n") + "Doji Star – Bullish"
+if on4 and rising[1] and white[1] and long[1] and doji and foot > top[1] + eps
+    bearCount += 1
+    bearText += (bearText == "" ? "" : "\n") + "DS"
+    bearNames += (bearNames == "" ? "" : "\n") + "Doji Star – Bearish"
+if on5 and falling[2] and black[2] and long[2] and black[1] and top[1] < foot[2] - eps and white and open < open[1] - eps and open > close[1] + eps and close > open[1] + eps and close < close[2] - eps
+    bearCount += 1
+    bearText += (bearText == "" ? "" : "\n") + "DTG"
+    bearNames += (bearNames == "" ? "" : "\n") + "Downside Tasuki Gap – Bearish"
+if on6 and doji and noUpper and not noLower
+    bullCount += 1
+    bullText += (bullText == "" ? "" : "\n") + "DD"
+    bullNames += (bullNames == "" ? "" : "\n") + "Dragonfly Doji – Bullish"
+if on7 and falling[1] and black[1] and white and long and open <= close[1] + eps and close >= open[1] - eps and body > body[1] + eps
+    bullCount += 1
+    bullText += (bullText == "" ? "" : "\n") + "BE"
+    bullNames += (bullNames == "" ? "" : "\n") + "Engulfing – Bullish"
+if on7 and rising[1] and white[1] and black and long and open >= close[1] - eps and close <= open[1] + eps and body > body[1] + eps
+    bearCount += 1
+    bearText += (bearText == "" ? "" : "\n") + "BE"
+    bearNames += (bearNames == "" ? "" : "\n") + "Engulfing – Bearish"
+if on8 and rising[2] and white[2] and long[2] and doji[1] and foot[1] > top[2] + eps and black and long and close < mid[2] - eps
+    bearCount += 1
+    bearText += (bearText == "" ? "" : "\n") + "EDS"
+    bearNames += (bearNames == "" ? "" : "\n") + "Evening Doji Star – Bearish"
+if on8 and rising[2] and white[2] and long[2] and small[1] and not doji[1] and foot[1] > top[2] + eps and black and long and close < mid[2] - eps
+    bearCount += 1
+    bearText += (bearText == "" ? "" : "\n") + "ES"
+    bearNames += (bearNames == "" ? "" : "\n") + "Evening Star – Bearish"
+if on9 and falling[4] and black[4] and long[4] and white[3] and small[3] and white[2] and small[2] and white[1] and small[1] and math.max(high[1], high[2], high[3]) < high[4] - eps and math.min(low[1], low[2], low[3]) > low[4] + eps and black and long and close < close[4] - eps
+    bearCount += 1
+    bearText += (bearText == "" ? "" : "\n") + "FTM"
+    bearNames += (bearNames == "" ? "" : "\n") + "Falling Three Methods – Bearish"
+if on10 and falling[1] and high < low[1] - eps
+    bearCount += 1
+    bearText += (bearText == "" ? "" : "\n") + "FW"
+    bearNames += (bearNames == "" ? "" : "\n") + "Falling Window – Bearish"
+if on6 and doji and noLower and not noUpper
+    bearCount += 1
+    bearText += (bearText == "" ? "" : "\n") + "GD"
+    bearNames += (bearNames == "" ? "" : "\n") + "Gravestone Doji – Bearish"
+if on11 and falling and hammerLike
+    bullCount += 1
+    bullText += (bullText == "" ? "" : "\n") + "H"
+    bullNames += (bullNames == "" ? "" : "\n") + "Hammer – Bullish"
+if on11 and rising and hammerLike
+    bearCount += 1
+    bearText += (bearText == "" ? "" : "\n") + "HM"
+    bearNames += (bearNames == "" ? "" : "\n") + "Hanging Man – Bearish"
+if on12 and falling[1] and black[1] and long[1] and white and small and not doji and top <= top[1] + eps and foot >= foot[1] - eps
+    bullCount += 1
+    bullText += (bullText == "" ? "" : "\n") + "BH"
+    bullNames += (bullNames == "" ? "" : "\n") + "Harami – Bullish"
+if on12 and rising[1] and white[1] and long[1] and black and small and not doji and top <= top[1] + eps and foot >= foot[1] - eps
+    bearCount += 1
+    bearText += (bearText == "" ? "" : "\n") + "BH"
+    bearNames += (bearNames == "" ? "" : "\n") + "Harami – Bearish"
+if on12 and falling[1] and black[1] and long[1] and doji and top <= top[1] + eps and foot >= foot[1] - eps
+    bullCount += 1
+    bullText += (bullText == "" ? "" : "\n") + "HC"
+    bullNames += (bullNames == "" ? "" : "\n") + "Harami Cross – Bullish"
+if on12 and rising[1] and white[1] and long[1] and doji and top <= top[1] + eps and foot >= foot[1] - eps
+    bearCount += 1
+    bearText += (bearText == "" ? "" : "\n") + "HC"
+    bearNames += (bearNames == "" ? "" : "\n") + "Harami Cross – Bearish"
+if on13 and falling and starLike
+    bullCount += 1
+    bullText += (bullText == "" ? "" : "\n") + "IH"
+    bullNames += (bullNames == "" ? "" : "\n") + "Inverted Hammer – Bullish"
+if on14 and black[1] and fullBody[1] and white and fullBody and low > high[1] + eps
+    bullCount += 1
+    bullText += (bullText == "" ? "" : "\n") + "K"
+    bullNames += (bullNames == "" ? "" : "\n") + "Kicking – Bullish"
+if on14 and white[1] and fullBody[1] and black and fullBody and high < low[1] - eps
+    bearCount += 1
+    bearText += (bearText == "" ? "" : "\n") + "K"
+    bearNames += (bearNames == "" ? "" : "\n") + "Kicking – Bearish"
+if on15 and span > 0 and lower >= span * 0.75 - eps
+    bullCount += 1
+    bullText += (bullText == "" ? "" : "\n") + "LLS"
+    bullNames += (bullNames == "" ? "" : "\n") + "Long Lower Shadow – Bullish"
+if on15 and span > 0 and upper >= span * 0.75 - eps
+    bearCount += 1
+    bearText += (bearText == "" ? "" : "\n") + "LUS"
+    bearNames += (bearNames == "" ? "" : "\n") + "Long Upper Shadow – Bearish"
+if on16 and black and fullBody
+    bearCount += 1
+    bearText += (bearText == "" ? "" : "\n") + "MB"
+    bearNames += (bearNames == "" ? "" : "\n") + "Marubozu Black – Bearish"
+if on16 and white and fullBody
+    bullCount += 1
+    bullText += (bullText == "" ? "" : "\n") + "MW"
+    bullNames += (bullNames == "" ? "" : "\n") + "Marubozu White – Bullish"
+if on8 and falling[2] and black[2] and long[2] and doji[1] and top[1] < foot[2] - eps and white and long and close > mid[2] + eps
+    bullCount += 1
+    bullText += (bullText == "" ? "" : "\n") + "MDS"
+    bullNames += (bullNames == "" ? "" : "\n") + "Morning Doji Star – Bullish"
+if on8 and falling[2] and black[2] and long[2] and small[1] and not doji[1] and top[1] < foot[2] - eps and white and long and close > mid[2] + eps
+    bullCount += 1
+    bullText += (bullText == "" ? "" : "\n") + "MS"
+    bullNames += (bullNames == "" ? "" : "\n") + "Morning Star – Bullish"
+if on17 and falling[1] and black[1] and long[1] and white and small and open < low[1] - eps and math.abs(close - low[1]) <= usual * 0.05 + eps
+    bearCount += 1
+    bearText += (bearText == "" ? "" : "\n") + "ON"
+    bearNames += (bearNames == "" ? "" : "\n") + "On Neck – Bearish"
+if on18 and falling[1] and black[1] and long[1] and white and open <= close[1] + eps and close > mid[1] + eps and close < open[1] - eps
+    bullCount += 1
+    bullText += (bullText == "" ? "" : "\n") + "P"
+    bullNames += (bullNames == "" ? "" : "\n") + "Piercing – Bullish"
+if on9 and rising[4] and white[4] and long[4] and black[3] and small[3] and black[2] and small[2] and black[1] and small[1] and math.max(high[1], high[2], high[3]) < high[4] - eps and math.min(low[1], low[2], low[3]) > low[4] + eps and white and long and close > close[4] + eps
+    bullCount += 1
+    bullText += (bullText == "" ? "" : "\n") + "RTM"
+    bullNames += (bullNames == "" ? "" : "\n") + "Rising Three Methods – Bullish"
+if on10 and rising[1] and low > high[1] + eps
+    bullCount += 1
+    bullText += (bullText == "" ? "" : "\n") + "RW"
+    bullNames += (bullNames == "" ? "" : "\n") + "Rising Window – Bullish"
+if on13 and rising and starLike
+    bearCount += 1
+    bearText += (bearText == "" ? "" : "\n") + "SS"
+    bearNames += (bearNames == "" ? "" : "\n") + "Shooting Star – Bearish"
+if on19 and black and small and not doji and upper > body + eps and lower > body + eps
+    flatCount += 1
+    flatText += (flatText == "" ? "" : "\n") + "STB"
+    flatNames += (flatNames == "" ? "" : "\n") + "Spinning Top Black"
+if on19 and white and small and not doji and upper > body + eps and lower > body + eps
+    flatCount += 1
+    flatText += (flatText == "" ? "" : "\n") + "STW"
+    flatNames += (flatNames == "" ? "" : "\n") + "Spinning Top White"
+if on20 and rising[2] and black[2] and long[2] and black[1] and long[1] and black and long and close[1] < close[2] - eps and close < close[1] - eps and open[1] <= open[2] + eps and open[1] >= close[2] - eps and open <= open[1] + eps and open >= close[1] - eps and lower[2] <= span[2] * 0.2 + eps and lower[1] <= span[1] * 0.2 + eps and lower <= span * 0.2 + eps
+    bearCount += 1
+    bearText += (bearText == "" ? "" : "\n") + "3BC"
+    bearNames += (bearNames == "" ? "" : "\n") + "Three Black Crows – Bearish"
+if on20 and falling[2] and white[2] and long[2] and white[1] and long[1] and white and long and close[1] > close[2] + eps and close > close[1] + eps and open[1] >= open[2] - eps and open[1] <= close[2] + eps and open >= open[1] - eps and open <= close[1] + eps and upper[2] <= span[2] * 0.2 + eps and upper[1] <= span[1] * 0.2 + eps and upper <= span * 0.2 + eps
+    bullCount += 1
+    bullText += (bullText == "" ? "" : "\n") + "3WS"
+    bullNames += (bullNames == "" ? "" : "\n") + "Three White Soldiers – Bullish"
+if on21 and falling[2] and doji[2] and doji[1] and doji and top[1] < foot[2] - eps and top[1] < foot - eps
+    bullCount += 1
+    bullText += (bullText == "" ? "" : "\n") + "3S"
+    bullNames += (bullNames == "" ? "" : "\n") + "Tri-Star – Bullish"
+if on21 and rising[2] and doji[2] and doji[1] and doji and foot[1] > top[2] + eps and foot[1] > top + eps
+    bearCount += 1
+    bearText += (bearText == "" ? "" : "\n") + "3S"
+    bearNames += (bearNames == "" ? "" : "\n") + "Tri-Star – Bearish"
+if on22 and falling[1] and black[1] and long[1] and white and math.abs(low - low[1]) <= usual * 0.05 + eps
+    bullCount += 1
+    bullText += (bullText == "" ? "" : "\n") + "TB"
+    bullNames += (bullNames == "" ? "" : "\n") + "Tweezer Bottom – Bullish"
+if on22 and rising[1] and white[1] and long[1] and black and math.abs(high - high[1]) <= usual * 0.05 + eps
+    bearCount += 1
+    bearText += (bearText == "" ? "" : "\n") + "TT"
+    bearNames += (bearNames == "" ? "" : "\n") + "Tweezer Top – Bearish"
+if on5 and rising[2] and white[2] and long[2] and white[1] and foot[1] > top[2] + eps and black and open > open[1] + eps and open < close[1] - eps and close < open[1] - eps and close > close[2] + eps
+    bullCount += 1
+    bullText += (bullText == "" ? "" : "\n") + "UTG"
+    bullNames += (bullNames == "" ? "" : "\n") + "Upside Tasuki Gap – Bullish"
+if showBullish and bullCount > 0
+    label.new(bar_index, low, bullText, style = label.style_label_up, color = color.new(#26a69a, 20), textcolor = color.white, size = size.tiny, tooltip = bullNames)
+if showBearish and bearCount > 0
+    label.new(bar_index, high, bearText, style = label.style_label_down, color = color.new(#ef5350, 20), textcolor = color.white, size = size.tiny, tooltip = bearNames)
+if showNeutral and flatCount > 0 and not (showBearish and bearCount > 0)
+    label.new(bar_index, high, flatText, style = label.style_label_down, color = color.new(#787b86, 20), textcolor = color.white, size = size.tiny, tooltip = flatNames)
+plot(bullCount, "Bullish patterns", display = display.data_window)
+plot(bearCount, "Bearish patterns", display = display.data_window)
+plot(flatCount, "Neutral patterns", display = display.data_window)
+alertcondition(bullCount > 0, "Bullish pattern", "A bullish candlestick pattern")
+alertcondition(bearCount > 0, "Bearish pattern", "A bearish candlestick pattern")

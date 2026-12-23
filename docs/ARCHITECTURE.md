@@ -1,0 +1,497 @@
+# Chartwick: architecture
+
+How the parts are cut and what they expect of each other. Change an interface here together with the code.
+
+## 0. Principles
+- One module owns one thing; features talk through `core/` (events, commands, store) and never import each other's internals.
+- Everything a user can trigger is a **command**; toolbar buttons, menus, hotkeys and the palette only run commands.
+- Everything that changes the chart or drawings goes through the **undo stack**.
+- Everything the user makes is stored on the **server** (state or docs store) and synced to other tabs over the WebSocket.
+- First paint loads only: core, one chart, watchlist. Everything else (`import()`): editor, dialogs, market pages, tester.
+- All user-visible text goes through `t()` with `en` and `zh` in the feature's own message file.
+- No UI framework. Plain TypeScript + DOM helpers from `ui/`. No inline event handlers, no inline `<script>`, no `eval`
+  (CSP is `script-src 'self'`). Text from the network or the user enters the DOM with `textContent`, never `innerHTML`.
+
+## 1. Front-end layout (`web/src`)
+```
+main.ts                 boot only: auth check → workspace
+app/        boot.ts, features.ts (what is registered at the start), later.ts (what comes after the first bars), complete.ts,
+            shell.ts, topbar.ts, dock.ts, panel-menu.ts (right and bottom panels), statusbar.ts,
+            slots.ts (left toolbar), session.ts, search.ts (symbol search and command palette), shortcuts.ts, look.ts (theme, language)
+core/       events.ts  commands.ts  contextmenu.ts  hotkeys.ts  undo.ts  store.ts  docs.ts  i18n.ts  equal.ts  format.ts  time.ts
+net/        api.ts  ws.ts  market.ts (the tab's one socket)  types.ts (wire types only)
+ui/         dom.ts  dialog.ts  settings-dialog.ts (fetched by `settingsDialog()` of dialog.ts)  menu.ts  contextmenu.ts (mouse, long press, keyboard)  popover.ts  tabs.ts  form.ts  colorpicker.ts  toast.ts  icons.ts  table.ts  splitter.ts
+chart/      controller.ts  target.ts (what lies under a point)  menus.ts  data.ts  timemap.ts  panes.ts  settings.ts  theme.ts  legend.ts  plugins.ts
+            types/  (one file per chart type)   transforms/ (heikin-ashi, renko, …)   plugins/ (countdown, price lines, compare, events, …)
+layout/     grid.ts (1–16 cells)  workspace.ts (load/save/sync)
+drawing/    model.ts registry.ts manager.ts geometry.ts hittest.ts render.ts toolbar.ts settings.ts objecttree.ts tools/*.ts
+indicators/ manager.ts data.ts render.ts layer.ts draw/ catalog.ts settings.ts templates.ts native/
+panels/     registry.ts + one folder per panel (watchlist, alerts, details, news, objecttree, datawindow, …)
+features/   replay/ paper/ tester/ pine/ screener/ heatmap/ calendar/ … (each lazy loaded, each registers commands + panels)
+styles/     tokens.css base.css + one css per module, imported by that module
+```
+Rule of thumb: ≤ 500 lines per file.
+
+## 2. Core contracts
+```ts
+// core/events.ts
+export class Emitter<M extends object> { on<K extends keyof M>(k: K, fn: (v: M[K]) => void): Unsub; emit<K extends keyof M>(k: K, v: M[K]): void; clear(): void }
+
+// core/commands.ts
+export interface Command { id: string;                       // 'chart.type.renko', 'drawing.tool.trendline'
+  title: string;                                             // i18n key
+  category: 'chart'|'drawing'|'indicator'|'layout'|'alert'|'panel'|'replay'|'trade'|'file'|'view'|'help';
+  icon?: string; keys?: string[];                            // 'Alt+T', 'Mod+Z', '.' (Mod = Ctrl or Cmd)
+  when?: () => boolean; checked?: () => boolean; hidden?: boolean; run(arg?: unknown): void | Promise<void> }
+export const commands: { register(c: Command | Command[]): Unsub; run(id: string, arg?: unknown): void; get(id): Command|undefined; list(): Command[] }
+
+// core/undo.ts        one stack per layout; entries hold both directions
+export interface UndoEntry { label: string; undo(): void; redo(): void; mergeKey?: string }  // same mergeKey within 500 ms collapses
+export class UndoStack { push(e: UndoEntry): void; undo(): void; redo(): void; group(label: string, fn: () => void): void; canUndo; canRedo; events }
+
+// core/docs.ts        typed client of the server document store (section 4)
+export interface Doc<T> { id: string; rev: number; updatedAt: number; data: T }
+export class DocStore { list<T>(kind): Promise<Doc<T>[]>; get<T>(kind, id): Promise<Doc<T>|null>;
+  put<T>(kind, id, data: T, opts?: { debounceMs?: number }): Promise<Doc<T>>;        // coalesces; retries once on 409 with merge()
+  del(kind, id): Promise<void>; onChange(kind, fn: (id: string, rev: number, remote: boolean) => void): Unsub }
+
+// core/store.ts       user state (watchlists, prefs, active layout); immutable updates, debounced save, remote sync
+export const store: { get(): AppState; update(fn: (s: AppState) => void): void; subscribe(sel, fn): Unsub }
+export const prefs: { get<T>(key: string, dflt: T): T; set(key: string, v: unknown): void; on(key, fn): Unsub }  // free-form, server-side
+
+// core/i18n.ts
+export function t(key: string, vars?: Record<string, string|number>): string; export function addMessages(m: { en: Record<string,string>; zh: Record<string,string> }): void
+```
+
+## 3. Chart contracts
+```ts
+// chart/controller.ts — one instance per cell; owns one Lightweight Charts instance
+export interface ChartCellState { id: string; symbol: string; tf: string; type: ChartTypeId; typeOptions?: Record<string, unknown>;
+  session?: 'rth'|'eth'; settings?: Partial<ChartSettings>; scale?: ScaleState; compares?: CompareState[]; indicators: IndicatorInstance[]; range?: {from:number;to:number} }
+export class ChartController {
+  readonly id: string; readonly root: HTMLElement; readonly lwc: IChartApi; readonly events: Emitter<ChartEvents>;
+  readonly data: ChartData;      // source bars + display bars (after the chart-type transform); load older / newer, live updates, cut-off for replay
+  readonly time: TimeMap;        // unix sec ⇄ logical index ⇄ x, also beyond the last bar
+  readonly panes: PaneManager;   // stable pane ids ('main', 'ind:<key>'), price ⇄ y per pane, anchor series per pane
+  readonly settings: SettingsHandle; info: SymbolInfo | null;
+  mainSeries(): AnySeries;
+  setSymbol(s: string): Promise<void>; setTF(tf: string): Promise<void>; setType(t: ChartTypeId, opts?): void;
+  goTo(sec: number): Promise<void>; setVisibleTimeRange(from: number, to: number): Promise<void>;
+  use(plugin: ChartPlugin): Unsub; snapshot(): ChartCellState; destroy(): void }
+export interface ChartEvents { bars: {reason:'load'|'older'|'live'|'type'|'replay'}; symbol: string; tf: string; crosshair: CrosshairInfo|null; range: {from:number;to:number}; settings: void; theme: void; click: PointerInfo; dblclick: PointerInfo; contextmenu: PointerInfo; panes: void; state: void }
+export interface ChartPlugin { id: string; attach(c: ChartController): void | Unsub }
+// chart/types/*.ts
+export interface ChartTypeDef { id: ChartTypeId; title: string; icon: string; group: number;
+  transform?(src: Bar[], opts, ctx: { tickSize: number; atr(n: number): number }): DisplayBar[];   // Renko, Kagi, … ; DisplayBar keeps srcFrom/srcTo times
+  incremental?: …; create(c: ChartController): MainSeriesHandle; options: OptionSpec[] }
+```
+- **Synthetic time**: price-based types can make several bars from one source bar. Lightweight Charts needs strictly
+  ascending unique times, so display bar time = source time + k seconds (k small); `TimeMap.label(t)` maps back for the axis,
+  crosshair and drawings. Drawings always store real source times.
+- **TimeMap** interpolates between bars and extrapolates beyond the last bar by the median spacing of recent bars, so anchors
+  in the future and on other intervals work.
+- Replay (`features/replay`): `c.replay` is a `ReplayGate`; `time` is the present. `ChartData` holds nothing that opens then or later
+  (`setCutoff`), `BarLoader` does not ask for it nor subscribe, and the replay brings the next bars through `data.applyLive`, so that
+  chart types, indicators and plugins treat them as live ones. Whoever fetches something for a chart by himself must end at
+  `c.replay.time`; whoever shows live prices on a chart must not while `c.replay` is set. Compared symbols
+  do load up to today; `CompareView.barAt` and `last` only give bars that have ended by then, and event marks and labels ask `c.replay` too.
+
+### Plugins as built (`web/src/chart`)
+```ts
+registerChartPlugin(() => new MyPlugin());        // every chart gets one, also those on screen; or controller.use(plugin) for one chart
+interface ChartPlugin { id; attach(c: ChartController): void | Unsub; snapshot?(): Partial<ChartCellState> }
+
+c.panes.attachPrimitive(paneId, primitive): Unsub  // survives series and chart-type changes; pane ids: MAIN = 'main', 'ind:<key>'
+c.panes.rects(): {id, left, top, width, height}[]   // relative to c.root
+c.panes.priceToY(pane, price) / yToPrice(pane, y)   // y inside the pane; null while the pane has no scale
+c.time.timeToX(sec) / xToTime(x) / snapX(x)         // source time, also beyond the last bar
+
+c.pointer.use(handler, { order }): Unsub            // smaller order is asked first: active tool 0, drawings 10, lines 20, others 50
+interface PointerHandler { clicks?; down?(p, ev): boolean /* true = whole gesture is mine, the chart does not see it */;
+  move?; up?; cancel?; hover?(p | null): string | null /* cursor */; menu?(p): boolean /* true = right click used up, no menu */ }
+c.addHitTester({ order: HIT.drawing, test(p) => Hit | null }): Unsub   // decides menu target, cursor and double click
+interface Hit { target: MenuTarget; ids?; data?; title?; cursor?; open? /* command run on double click */ }
+c.undo.push({ label, undo, redo })                  // one stack per workspace; cleared when charts are destroyed
+```
+- Hit testers feed the context menu: a drawing answers `{target: 'drawing', ids: [id]}` (several selected: `'drawings'`), and
+  `contextMenus.register('drawing', provider)` supplies the items. `p.touch` asks for a wider tolerance.
+- Buttons laid over the canvas carry `data-over-chart`; pointer handlers do not see their events.
+- Left toolbar: `leftToolbar.register({id, order, create(host)})` in `app/slots.ts`; it takes no room while empty
+  (`expected` keeps the room free until the tools have loaded).
+- Object tree: `panels.register({id: 'objects', area: 'right', …})` in `panels/registry.ts`; the basic one lists series and
+  indicators and is extended with `objectTree.addSource(...)`.
+
+- **Second scales**: a pane has at most two visible price scales, one per side (Lightweight Charts draws no more); further series go on
+  hidden overlay scales ("no scale"). `c.scales.second('main')` names the second one and every `ScaleControl` method takes either name.
+  A plugin with series there says so with `c.scales.claimSecond(owner, list)`; the other side's axis shows while anything is on it.
+- **Panes several features use**: `c.panes.claim(owner, { panes, anchor? })`, then `c.panes.prune()` after removing a series; a pane goes when
+  nobody claims it.
+- **Compared symbols** (`chart/compare/`): `comparesOf(c)`; bars are matched to the main series by time, daily and longer ones by date.
+- **Hours** (`chart/sessions.ts`): `clockOf(c.info)` knows trading days, pre/post market, US holidays and short days, and when a bar ends.
+- **Months of a future** (`chart/futures.ts`, `market/backup_contracts.go`): `CME:NQ2!` is the month after the one `CME:NQ` had at the end of the day before, so that no bar
+  changes once it was shown. `Backup.Rolls` finds the days by comparing a continuous series with the single contracts.
+- **Event marks** (`chart/events/`): `eventSources.add({ id, load(symbol, signal) })` puts letters on the time axis. News and the economic
+  calendar register here; a kind without a switch in `events.*` is always shown.
+
+### Chart types and transforms as built (`web/src/chart/types`, `web/src/chart/transforms`)
+```ts
+interface ChartTypeDef { id; title; icon; group; defaults: Values; options: OptionSpec[];
+  transform?(options): Transform;            // source bars → display bars; without it both are the same
+  create(c): MainSeriesHandle;
+  ownVolume?: boolean;                       // the volume columns stay away
+  readable?: number }                        // px per bar to zoom to when the user chooses it; leaving it zooms back
+interface Transform { (src, ctx: TransformContext): DisplayBar[]; detail?(): string /* legend */; kept?(): number }
+interface TransformContext { tickSize; atr(n); fresh: boolean /* other bars or options: forget everything */; session(sec): number }
+```
+- `kept()` says how many display bars are the same as after the last call, so a tick costs the same however long the history is.
+  Price-based types are written as a `Machine` (`transforms/incremental.ts`): `step` takes a finished source bar in, `open`
+  shows what is forming; the newest source bar is replayed on a copy with every tick.
+- The time of an element is that of the first source bar in it. It does not move while the element forms. `DisplayBar.ghost`
+  marks a projection, `last` the present price where it is not the close.
+- Box sizes are chosen once per load, not per tick. The other choices are in the header of each transform.
+
+### Profiles (`web/src/chart/profile`, import from `profile/index.ts`)
+```ts
+computeProfile(bars, { rows? | rowSize?, valueArea? }): Profile | null      // null: no volume
+drawProfile(ctx, profile, rect: ProfileRect, style: ProfileStyle)           // bitmap context, lengths in CSS px + hpr/vpr
+developing(bars, opts, everySeconds): { time, poc, vah, val }[]
+computeAvwap(bars, anchorTime, { source? }): { start, points: { time, value, dev }[], timeOnly }; avwapBand(point, times, mode)
+const { source, release } = useBarSource(chart);                            // one per chart, shared
+source.get(from, to): { bars, tf, loading }; source.onChange(fn); source.problem()   // problem: i18n key, '' when there is volume
+```
+- `source.get` gives the finest interval that covers the span with about 6,000 bars at most, the chart's own bars until those
+  have come (`loading`), live volume on top, and nothing after the replay position. Ask again after `onChange`.
+- Volume is spread evenly over a bar's low–high; a bar counts as bought when it closed at or above its open. The footprint is
+  therefore an **estimate** and says so on the chart. `ProfileBar.buy` is used where a source has it; `/api/bars` does not
+  send it (Binance has it, the server's disk cache drops it).
+
+### What a script draws (`web/src/indicators`)
+
+- `data.ts` holds a run's result and merges live updates into it (rules in docs/API.md); `styles.ts` puts the user's choices of the style tab on it;
+  `bar-colors.ts` gives `barcolor()` to the main series.
+- `render.ts` (IndicatorView) owns invisible line series, one per plot, for the price scale, labels and autoscale. A `Layer` (`layer.ts`, a series primitive)
+  paints the plots and drawings of an indicator on canvas with `draw/*.ts`: only what is in view, in the order `explicit_plot_zorder` and `behind_chart` ask for. Tables have a layer of their
+  own, placed in the pane. `tipAt` finds what has a tooltip under the pointer.
+- `manager.ts` runs and subscribes, `manager-edits.ts` has all changes that can be undone. Indicators whose source is a plot of another one run after it
+  (`sources.ts` keeps rings out). A source can also be a price of another symbol (key `symbol:…`): a small script with `request.security` stands in for it. Alerts are
+  not offered on indicators with such sources or a longer interval (`isPlain`), as the server judges them on prices; scripts that read the visible range run again 400 ms after the view has moved.
+
+### Pine editor (`web/src/features/pine`)
+
+- First bundle: `commands.ts`, `menus.ts`, `host.ts` (what commands need of the editor; `pineHost.ready()` waits for it), `drafts.ts`, `starters.ts`. All else loads with the panel.
+- `panel.ts` joins the parts: `editor.ts` (CodeMirror), `drawer.ts` (problems, console, profiler), `reference-panel.ts`, `history.ts`, `open-dialog.ts`. `lang/` is free of the DOM and
+  of CodeMirror's view: tokens, formatter, converter, scanner of names, line difference.
+- Keys pressed in the panel do not reach the chart's shortcuts. The text in the editor is kept in the browser (`chartwick.pine.draft`) until it is saved.
+- The panel is `movable` (`panels.move`): right, bottom, floating or filling the window. The address `#pine` opens the app with the editor filling the window.
+
+### Native indicators (`web/src/indicators/native`)
+An `IndicatorInstance` whose `id` begins with `native:` is computed in the browser: the server neither runs nor watches it,
+so it has no source, no alerts and no pane of its own. `inputs` holds the options that differ from the defaults.
+```ts
+registerNative({ id: 'native:vrvp', name /* i18n */, alias, defaults, tabs: SettingsTab[], initial?(c), detail(values), create(c, host): NativeView })
+interface NativeView { tf; loading; problem(): string; hit(p); legend(index); restyle(); destroy() }
+```
+Everything else (list, order, hiding, copy, undo, layouts, object tree) is the `IndicatorManager`'s, as for scripts.
+`manager.setOptions(key, patch)` changes options as one undo step.
+
+### Paper trading (`web/src/features/paper`, `server/internal/paper`)
+- The server does all the matching; the page only shows accounts. `paper` (`service.ts`) keeps them, fed by the `paper` message;
+  `paper.forChart(c)` is the account a chart trades with: that of the replay while `c.replay` is set, otherwise the chosen one.
+- In a replay the page sends the bars it goes through (`replay.ts`); orders are filled by those only. `replay.guard` is asked before
+  the replay goes back or ends.
+- For other features: `commands.run('paper.at', {chart, price, side})` places the order that waits at a price, `paper.order`
+  opens the ticket (`{side, type, limit, stop, …}`), and `paper.fromPosition` takes `{side: 'long' | 'short', entry, stop, target, qty}`.
+- Menus: groups in `chart.*`, and `positionLine`, `orderLine`, `execution`, `paper.row`, `paper.header`, `paper.account`. The lines are DOM labels
+  placed by a series primitive; their hit tester answers before drawings.
+- `commands.forbid((id, arg) => boolean)` switches commands off for a time: a replay does it to alerts of its charts.
+
+### Depth ladder (`web/src/features/depth`, `server/internal/hub/depth.go`)
+- For symbols whose exchange gives its order book to everybody: the coins. `provider.DepthProvider` says which; the panel says for the others why there is none.
+- One connection per symbol for all pages, only while a page shows the panel (`sub_depth`). The hub puts the levels into rows of the step a page asks for.
+- After a break the book is gone until a new one is there, and so are prices beyond what the exchange tells: they are marked as unknown, not as empty.
+- Orders go through `quick` and `ask` of paper trading. Menus: `depth.row`, `depth.head`; an own order in a row has `orderLine`.
+
+### Drawings
+```ts
+export interface Anchor { t: number; p: number }                       // unix sec (source time), price in the pane's scale
+export interface Drawing { id: string; tool: string; pane: string; points: Anchor[]; style: Record<string, unknown>; text?: string;
+  locked?: boolean; hidden?: boolean; name?: string; group?: string; z: number; visibility?: IntervalVisibility; sync?: 'none'|'layout'|'global'; createdAt: number }
+export interface ToolDef { id: string; title: string; icon: string; group: ToolGroupId; keys?: string[];
+  points: number | 'path' | 'freehand';                                // clicks needed; 'path' ends on double click / Enter
+  defaults: Record<string, unknown>; props: OptionSpec[];              // drives the settings dialog, quick toolbar and templates
+  constrain?(pts: Anchor[], i: number, ctx: GeoCtx, shift: boolean): Anchor[];
+  geometry(d: Drawing, ctx: GeoCtx): Shape[];                          // pure; screen-space primitives (line, ray, poly, arc, rect, text, path, fill)
+  stats?(d: Drawing, ctx: GeoCtx): string[] }
+```
+- A tool is data + one pure `geometry()` function. Rendering, hit testing, handles, dragging, magnet, selection, undo, clone,
+  templates, visibility, persistence are generic and live in `drawing/`. A new tool = one entry, no new event code.
+- Rendering: one series primitive per pane; hit testing from the same `Shape[]`.
+- Stored in docs kind `drawings`, id = `<layoutId>~<symbol>` (`global~<symbol>` for sync = global).
+- Volume by price (`tools/profile.ts`) counts with `chart/profile/engine.ts`, as the indicators do. `ctx.volume` (one per chart) gives the finest bars the
+  server has for a range with at most 6,000 of them, coarser ones where those do not go back that far, and the chart's own while a drawing is dragged (it asks
+  for better ones once it has stood still for 250 ms). A tool that computes something keeps it by `ctx.version` and answers `[]` first when it is out of sight.
+- `mainOnly` tools are not made in the panes of indicators; `levels(d, ctx)` are prices by name, each to be copied or to get an alert.
+
+### Context menus
+Everything a right click, a long press (500 ms), `Shift+F10` or the menu key opens goes through one registry. A menu entry runs a command
+with an argument; there is no other way to give it behaviour.
+```ts
+contextMenus.register('chart.empty', (x) => [            // or a list of targets; several features add to one menu
+  { id: 'price', order: 20, items: [                      // sections with the same id become one, sorted by order, separated by lines
+    x.price !== undefined && { command: 'price.copy', arg: { chart: x.chart, price: x.price }, label: 'menu.copyPrice', vars: {…} },
+    { label: 'menu.scale', submenu: [ {command: …}, 'separator', … ] } ] } ])
+menuTarget(el, () => ({ target: 'watchlist.row', ids: [symbol], data, title }))   // what a DOM element is about; the innermost wins
+c.addHitTester({ order: HIT.drawing, test: (p) => ({ target: 'drawing', ids }) })  // what a point of the chart is about
+contextMenus.sections(ctx)                               // the same sections for another place, e.g. the object tree
+```
+- **Adding a provider**: register the commands, then the provider, both in the feature's `registerXxx()`; return an unsubscribe that
+  undoes both. The label is an i18n key; `checked`, `disabled` (`when`) and the shortcut come from the command, called with the entry's
+  `arg`. An entry whose command does not exist is left out, and a section or submenu without entries disappears.
+- `MenuContext` carries the chart, pane, exact price (rounded to the tick) and time under the pointer. For a new kind of object add its
+  name to `MenuTarget`.
+- Section orders in use: reset scale 5 · view, symbol, open 10 · price 20 · alert, trade 30 · clipboard, place 40 · watchlist 45 · objects 50 ·
+  look 60 · cell 65 · pane 70 · copy 75 · template, about 80 · remove 90 · settings 100.
+- Fields and links keep the browser's menu. An editor with a `menuTarget` of its own (Pine) shows ours for the mouse only.
+- `contextmenu-zh` opens every menu in Chinese and fails on an entry without a Chinese text (names the user gave are listed there).
+- **Spec**: `web/e2e/checks.mjs` says for every command id what clicking it has to change. `clickEvery` opens the menu, clicks every
+  entry, compares and undoes; an entry without a check fails the spec.
+
+### Watchlist
+- **First screen** (`app/features.ts`): `panel.ts`, `rows.ts` (only lines near the visible ones are in the page), `live.ts` (quotes of what
+  is on screen, 140 at most, asked for anew only when scrolling rests), `model.ts` (pure: the lines), `service.ts` (reading).
+- **Later** (`app/later.ts`): `moves.ts` (pure: moves, where a drop goes); `edits.ts` is the only place that changes lists. Every change is one undo step that keeps the lists before and
+  after; undoing does the way back again on what the lists are now, so what another device has changed since stays. `interact.ts` (choosing, keys) and `drag.ts` attach to the list
+  through `watchView`; `lists-dialog.ts` loads on opening.
+- A symbol is in a list once, so rows are named by their symbol. A first section with the name `''` holds the symbols above the first heading.
+- **Two devices**: the server refuses a save that is based on an old state (`tag`, docs/API.md). `core/store.ts` then takes the stored state and
+  `core/merge.ts` does on it what was done here: single symbols added, removed, moved, sections likewise. A save that found no connection is
+  sent again by itself; until then it is also in `localStorage` (`core/unsaved.ts`), for a page that is closed meanwhile. Recent and favourite lists are `prefs` `watch.recent` and `watch.favorites`.
+- **How it looks** is a `Look` (`view.ts`): columns, grid, lines, heads, and `finish` for what is beside the name. `panel.ts` has a plain one;
+  `display.ts` brings that of the user (`settings.ts`, `prefs` `watch.view`: columns, widths, group, table or cards, parts of a row).
+  Order by a column and groups by currency, type or exchange are `arrange.ts` (pure): they change what is shown, never the list, so rows cannot
+  be dragged meanwhile. The order lasts as long as the page and belongs to one list.
+- Notes belong to `panels/notes`; a row only shows a mark and the hover card the text.
+- `facts.ts` asks `GET /api/symbol?symbols=` for name, exchange, hours and delay of the rows in the page, in one request; it never makes the
+  server ask a source. Volume is only shown where the quote brings it (`vol`).
+- **Flags**: `prefs` `watch.flags`, colour → symbols. `watchlists.get('flag:red')` makes a list of them, and `edits` writes a change of such a
+  list back as flags; it has no sections, labels or name of its own. The open one is `prefs` `watch.flagList`, so `activeWatchlist` always names
+  a real list (the release before knows no other).
+- **Files** (`transfer.ts`, `import-dialog.ts`): names are written with the exchange (`ticker` of `/api/symbol`) and read back by the server;
+  what it does not know is listed before anything is imported.
+- Texts needed for the first picture are in `messages.ts`, all others in `later-messages.ts`, `display-messages.ts`, `import-messages.ts`.
+
+**Symbol details** (`panels/details/`), a panel and, on a desktop, a part below the watchlist (`below.ts`; whether and how high is kept per device).
+`view.ts` follows the active chart and is loaded when first shown.
+- A block (`block.ts`) gives its `body`, `source` and `date` from what `book.ts` knows of the symbol, or `'wait'`, `'failed'`, or null: then it is not there.
+  A new one goes into `BLOCKS` (`settings.ts`) and the list in `blocks.ts`. It is drawn again only when something it has read changes; `tick` writes the live price into it.
+- `c.item(el, () => ({label, value, price?, date?, tf?}))` makes an element a value: the menu `details.block` then copies it, sets an alert at its price, goes to its date.
+- The figures come from `server/internal/stats` (`/api/stats…`), which reads the bars of the store and keeps nothing.
+- One block is a `Room` (`room.ts`), in the panel and in the large view (`large.ts`, command `details.enlarge` `{symbol, block}`). There `c.large` is set and a
+  block shows all it has, with its figures as a `sheet()`. `oldNote(date)` marks figures older than 15 months.
+
+### Figures of the economy (`server/internal/macro`)
+
+- `Store.Figure(ctx, country, name)` serves `request.economic`: ten monthly figures of the US by the names scripts use, asked for when a script wants them, at
+  most every six hours, and kept in `cache/macro/us.json`. Every value has the moment from which it counts, so that a past bar does not know it too early.
+
+### Market pages (`web/src/features/markets`, `server/internal/markets`)
+- `commands.ts` is all that `app/later.ts` loads; `page.ts` comes with the first opening. The page is a child of `.shell` over the tools and the
+  charts: the panels at the right stay and follow the stock that is chosen. Commands with an argument (`actions.ts`) and the menus (`menus.ts`)
+  are registered only while the page is there.
+- A tab is a `View` (`el`, `refresh`, `destroy`). The screener is `screener.ts` + `grid.ts` (asks for 100 rows at a time, keeps only the rows near
+  the visible ones in the page) + `bar.ts`; the heatmap is one canvas (`heatmap.ts`), laid out by `treemap.ts` and coloured by `scale.ts`.
+- What is asked for and shown is one `Screen` (`model.ts`, pure): `prefs` `markets.screen`, a saved one is a document of kind `screener`.
+  `markets.heat` has the settings of the heatmap. Both are read with care: another version may have written them.
+- The server filters, sorts and pages (`/api/markets/stocks`). It reads its sources only while somebody asks: `data.ts` asks once a minute, and
+  only while the page can be seen.
+- The pages show one of three markets: `market.now` (`market.ts`) has its columns, sets, screens and kinds. A view is made anew for another market;
+  `screen`, `heat` and `floor` (`state.ts`) then read that market's own `prefs` (`markets.screen.funds`). `mt('key')` takes `key@funds` where there is one.
+- On the server ETFs are a second `markets.Store` with the stocks' as its twin: they take turns at the same hosts and a refusal counts for both. Coins
+  are a `CoinTable`. All three answer the same `Query`; `lists` sums a table up for the movers (`movers.ts`).
+- A coin without a pair in dollars has the symbol `COIN:<id>`: `hasChart` is false and its menu has nothing that needs a chart.
+- **Technical columns** (`technical.go`, figures in `internal/stats/figures.go`, page in `technical*.ts`): RSI to candlestick patterns come out of 640
+  daily bars a stock, which `days_read.go` keeps in `cache/markets/days`, one file of 14 KB each (`days.go`), read only when a figure is worked out.
+  The past is read once from a `DaySource` (Tencent, `days_web.go`): one stock every 20 s, the largest first, not within 10 s of a chart's request to
+  the same host (`provider.UseOf`), and not for a day after any refusal. Each later day is put on from the table's own quotes, two hours after the
+  close, as the volumes of some stocks lack up to a third of the day's before that (`allTraded`; the table is read once more then); a dividend shows in the quote's close before, and scales the days kept. What cannot be so explained, or a day that was missed, marks the
+  stock: it has **no** values until its days have been read again. While a session runs the figures are of its bar so far, made of the quote.
+  Nothing is read while nobody has looked at the table for 30 days.
+- A new technical column: a field of `stats.Figures`, a line in `technicals` (`technical.go`), its kind, group and ranges in `technical.ts`, two texts;
+  `technical.test.ts` fails while one is missing, and `scripts/check-figures.py` should work it out a second time. The bits and codes of the
+  patterns (`stats.Patterns`) are stored in saved screens: add at the end, never change one.
+- A condition on a value a stock does not have is not met; the reply counts such stocks (`unknown`) and the page says so.
+- **Pine screener** (tab `pine`; `scan*.ts`, server `internal/indicators/scan*.go`): one script worked out for many symbols, `/api/scans`. The server gives
+  every column of every symbol (each plot on the last two bars, each shape and alert as "how many bars ago"); conditions, order and columns are the
+  page's (`scan-model.ts`, pure), so changing them asks nothing. `scan-state.ts` has the one `scanner` with the last result, which outlives the page, and
+  `prefs` `markets.scan`: what is run over what, and per indicator its conditions, order and columns. A result is shown only while it is `current`: of the
+  same script, inputs, stocks and interval as are set.
+- The bars of a scan are the 640 days kept for the technical columns, with the day so far; weeks are made of them. So a scan of the largest stocks asks no
+  source for anything. Only for symbols of a watchlist that are not in the table are days fetched, 100 at most, a second apart, none any more after three
+  failures in a row. Bars within the day and figures of companies are not fetched for a scan: the script gets `na` and the page says so, or the scan
+  ends when the script cannot go on without.
+- One scan runs at a time, on one thread, with a rest as long as the run after each symbol: a quarter of the two processors. It waits while a strategy
+  test runs, uses the engine's memory guard, and ends after 10 minutes of work, or 90 seconds after the last question about it.
+- What can be screened by has `scan: true` in `/api/indicators`: no strategies, no libraries, nothing without a plot, shape or alert, nothing of the
+  library that needs minutes, company figures or the visible range. `markets.scanWith` (`scan-entry.ts`) is the way in from menus.
+- `markets.Facts(ctx, symbol)` gives market value, P/E, sector and industry of one stock to other packages.
+- The third tab is the open watchlist as tables (`web/src/features/watchtable`, command `markets.list`): `model.ts` has the tables, a column being
+  `{id, unit, needs, of(x)}` over what is known of a symbol (a cell of `undefined` is not known yet, `null` is that there is none). `feed.ts` reads it with
+  the routes of the details, the visible rows first, then the first 150: three requests at a time for what the server makes itself, one for the strict
+  sources. News is asked for the first 30 symbols. `prefs` `watch.wide` has the tab, the order of each table and whether amounts are in dollars.
+- P/E has one definition everywhere: price over the diluted earnings a share of the last four quarters (`priceEarnings` in `markets/earnings.go`;
+  `panels/details/ratio.ts` divides by the price that is shown). Both numbers come together, from `Facts` or a row. The SEC's frames are read for
+  all companies; where they do not fit, as after a split, `Facts` asks the company's own filings (`Config.PerShare`) and the reported quarters
+  (`Config.Reported`) and keeps the answer for the table. What stands in is grey (`peFrom`), what is missing says why (`peWhy`).
+- Splits: `events.Division` and `company/splits.go`. A figure filed before a split is divided by it; the numbers of shares in later filings tell a
+  split from a spin-off.
+- Statements: `company/page.go` lays the figures of `formulas.go` out by period; the large view of the block "Financials" draws them
+  (`panels/details/statements.ts`, rows in `statement-rows.ts`, filings in `filings.ts`). An `Item` with `plots` gets "draw on the chart" in its menu.
+- `lib:financials` draws any of these figures. The dialog, the search and the favourites offer it once for each (`indicators/offers.ts`) under ids like
+  `lib:financials#Item=Net income`; `indicator.add` takes them apart. `figures.ts` must have the options of the script, which a test of the library compares.
+- A value that is not known stays empty; the heatmap leaves such a stock out and says how many.
+
+### Calendars and yields (`web/src/features/calendar`, `web/src/features/yields`; `server/internal/calendar`, `server/internal/yields`)
+- Both are tabs of the market pages (`features/markets/tabs.ts`, `CODE` in `page.ts`). `calendar/commands.ts` and `yields/commands.ts` are what
+  `app/later.ts` loads: commands, reminders and the two sources of marks. The rest comes with the first opening.
+- `calendar/view.ts` holds one `Sheet` at a time (`parts.ts`): `economic.ts`, `companies.ts` (reports and splits of the watchlists), `dividends.ts`.
+  A sheet has its tools for the bar, its rows, and `table()` for the clipboard and the CSV. Filters are `prefs` `calendar.view` (`state.ts`, read with
+  care); `goal.set({part, at})` before `markets.view` says where the page begins.
+- The source of the figures has Chinese names only. `names.ts` takes one apart (what it measures, how adjusted, compared with what) and gives the
+  English one; a name it does not know stays as it is. `about.ts` explains the main ones in our own words and names the office where that is certain.
+- A reminder is an ordinary alert at a time (`remind.ts`, `calendar.remind`): the same entry ticked again takes it back. What is known by its date only
+  is reminded of at 9:00 in New York, before the exchange opens.
+- **Marks** (`calendar/marks.ts`): sources `economic` and `news` of `chart/events`, off by default (`events.economic`, `events.news`) and asked for only
+  when their switch is on (`EventSource.wanted`). An event may have a minute (`at`), which gives it its bar within a day; `join` makes one mark of
+  several of a kind on a bar. Economic: the important ones of the symbol's country (both of a currency pair), three months back and four weeks on.
+- Server: `internal/fetch` asks one host one thing at a time and rests after a 403 or 429. `internal/calendar` keeps months, dividends and companies as
+  files in `cache/calendar`, reads only when somebody looks, reads a month again when a figure in it is due, and still shows what it has when the source
+  refuses (`state`, `next`, `more`). `internal/yields` keeps a file for each year since 1990; those that are over are read once.
+- A date of the next report that nobody announced is that of the same quarter a year ago plus 52 weeks; it is marked `guessed` and the page says so.
+
+### Backup, notifications, devices, keyboard
+- **Backup** (`web/src/features/backup`, `server/internal/backup`): the server writes and reads the file, entry by entry, and checks every entry with the
+  function its own route uses (`docs.Check`, `state.Store.Check`, `ScriptStore.CheckSaved`, `alerts.Manager.CheckSaved`); there is no second set of rules.
+  An import is asked for with the digest of the plan that was shown, so nothing else than that can happen. A new kind of document belongs into
+  `kindsOf` in `backup/file.go`, or it is in no backup. After an import the page is loaded anew (`restored.ts`); other tabs get the ordinary messages.
+- **Toasts** (`web/src/ui/toast-place.ts`) never cover a dialog, a sheet, a drawer or what has `data-keep-clear`: they take the first free corner. When none is
+  free they are at the top, two at most, and what is open gets shorter by `--toast-room`.
+- **Notifications** (`web/src/features/notices`): the bell lists the alert log and the messages of this tab. A toast is kept there when it is an error or
+  has `keep: true`; answers to a click ("copied") are not. The messages are in `sessionStorage` and go at sign-out.
+- **Devices** (`web/src/features/sessions`, `auth.Sessions`): a session has a random `id` for this; its token and the hash of it never leave the server.
+- **Keyboard** (`web/src/features/keynav`, `Alt+Z`): Tab goes through `AREAS`, arrows through the buttons of a bar. A new bar or dock of the shell is
+  added there. While it is on, what opens gets the focus and gives it back (`overlayWatch` in `ui/overlay.ts`).
+- **Currency and unit** (`web/src/chart/convert`): a chart in yen is the expression `US:AAPL*FX:USDJPY`, one of gold by the gram `CME:GC/31.1034768`.
+  The server works it out like any other and says what currency it is in (`symexpr.Money`); drawings and alerts belong to the expression. A new pair
+  or unit is a line in `model.ts`.
+- **Installed as an app** (`web/public/sw.js`, `web/src/features/install`): the service worker answers only when a page cannot be loaded, with a page of
+  its own, and shows push messages. It has no cache, and must get none: an old program or old prices would be taken for the present ones.
+- **Alerts without an open page** (`server/internal/push`, `web/src/features/push`): Web Push with the standard library. `alerts.Config.Push` gets each
+  entry whose alert has the mark; the texts of a message are made on the server, in the language of the device, so that an old worker can show
+  whatever comes. A device belongs to a session and ends with it: whoever adds a way to end sessions calls `endPush` or `keepPush` (`routes_push.go`);
+  before each message the session is looked at again. Addresses come from browsers: only those of `services` are taken, on the disk as well, and requests
+  go through `safehttp`. A click leads to `#alert=<id>` (`app/links.ts`), or by a message to the page that is open.
+
+## 3a. How to add …
+| What | Where | How |
+|---|---|---|
+| a command | the feature's `commands.ts` | `commands.register({id, title, category, icon, keys, when, checked, run})`. Palette, hotkey and shortcut list follow by themselves; `hidden: true` keeps it out of the palette (when it needs an argument) |
+| a chart type | `chart/types/<id>.ts` | a `ChartTypeDef`, listed in `chart/types/more.ts`, with its place in the menus in `ORDER` (`registry.ts`); bars that are not source bars: a `Transform` in `chart/transforms/` that fills `srcFrom/srcTo` |
+| a chart plugin | `addPlugins` in `app/later.ts` | `registerChartPlugin(() => new P())`; `attach` must also work on a chart that has its bars; `snapshot()` adds to the cell's saved state. Only what the first picture is wrong without goes into `chart/setup.ts` or `app/features.ts` |
+| a drawing tool | `drawing/tools/` | a `ToolDef`; the tool strip fills `leftToolbar` |
+| a panel | `panels/<id>/` | `panels.register({id, title, icon, area: 'right'|'bottom', order, create})`; also gives the command `panel.<id>` and its icon or tab. `create` runs on first opening: `import()` large code there. The registration stays in `app/features.ts` (icon and tab are there from the start); `later(create)` waits for `app/later.ts`. `panels.setBadge(id, text)`; `panelEntry(id)` for a menu entry that opens it, always under the same name |
+| a menu entry | the feature | see Context menus |
+| rows in the object tree | the feature | `objectTree.addSource({id, order, items(c), watch(c, changed)})`; each row names its menu target |
+| a dialog of settings | the feature | `settingsDialog` with tabs of `OptionSpec[]`; `editSettings` / `editValue` in `chart/host.ts` make it one undo step |
+| texts | the feature's `messages.ts` (see below for what the first screen has) | `defineMessages({en, zh})`, imported by the module that uses them |
+| a feature | `registerLater` in `app/later.ts` (or `app/features.ts`, see below) | call its `registerXxx()`; the returned function runs on sign-out and on a change of language, when the shell is built again |
+| an e2e spec | `web/e2e/specs/<name>.mjs` | `export default async (t) => { const page = await t.open({viewport, touch, theme, lang}); … }` |
+
+### What is loaded when
+1. **First screen:** `index` + `app/boot.ts` with all they import statically: shell, charts, indicators, watchlist. `vite build` **fails above 100 kB gzip**
+   (without the chart library; `firstScreenBudget` in `web/vite.config.ts` prints the sum and, when it is too much, the largest modules). 2026-12-23: 92 kB.
+2. **Later:** `app/later.ts`, fetched while the state and the first bars are on their way, and registered as soon as the active chart has painted them:
+   every menu and its look, the commands of charts, layouts and indicators, the rarer chart types, drawings, compared symbols, alerts and their lines, Pine commands,
+   replay, paper trading, the strategy tester's marks, navigation, events, price labels, export.
+   Until then `morePlugins.expected` is true and charts store the parts they do not know yet as they were; `commands.run` keeps a command it does not know,
+   and the dispatcher a key, until they are there, so nothing done early is lost; a menu asked for opens when all its entries are there
+   (`contextMenus.more`, `menu()` in `app/complete.ts`). `window.__chartwick` appears after it, so specs need not wait for more.
+   A tab whose replay was interrupted by a reload loads it before its charts, which would else show what comes after the replay's time.
+3. **At first use:** dialogs, panels, tables and pickers with `import()` when they are first opened.
+
+**What goes where.** Ask whether the *first drawing of a chart* is wrong without it:
+
+| | goes to |
+|---|---|
+| wrong or missing in the first picture (bars, scales, legend, volume, the frame with its buttons, the watchlist) | 1 |
+| something the user can do or that lies over the bars: commands, keys, menu entries, tools, marks, lines, a `registerXxx()` | 2, a line in `app/later.ts` |
+| something with a window, table or page of its own, and all that only it needs | 3, `import()` in the command's `run` or the panel's `create` |
+
+- **Texts follow their use.** `messages.ts` of a feature in 1 has only what the first picture shows; all others stand in `later-messages.ts`
+  (`app`, `chart`, `indicators`) or in the feature's own file. Both languages count, so 20 texts are about 1 kB. e2e `startup` fails on a key shown as text.
+- **A button in the bars** that runs a command of 2 gets its icon, title and key in `SOON` (`app/topbar.ts`), and is there from the start.
+- **A chart type** goes into `chart/types/more.ts`. A stored chart that has it waits for that part (`typesFor`); only the few in `basic.ts` never wait.
+- **A static import decides.** One ordinary import from 1 brings the whole module into the first screen; `ui/menu`, `ui/dialog` and `chart/commands` must not be imported there.
+- Look at the line "First screen" of every build. More than 1 kB for one feature needs a reason in the commit message; the limit is raised only by who leads the work.
+- **Files:** `parts()` in `web/vite.config.ts` makes one file of each step. Without it every module that a dialog shares with step 2 is a file of its own (45 requests).
+- `node web/e2e/first-chart.mjs` measures the time to the first chart, and from a right click on it to the menu, with an empty cache. 2026-12-23, median of 6 runs in turn
+  with the build before (on a machine with other work): first chart 611 → 583 ms, at 20 Mbit/s 823 → 755, at 4 Mbit/s 1490 → 1419; menu 427 → 199 ms, 571 → 186, 1169 → 306.
+
+A request the network drops is sent once more: questions in `net/api.ts` (never a change), parts of the app by `secondTry` in `web/vite.config.ts`. What is stored outlives a page that is closed (`save` in `net/api.ts`)
+as long as all of it under way is below 60 kB; a larger document changed less than a second before may lose that change.
+
+A module that is needed in 1 and only wants the type of something in 2 uses `import type` and `c.plugin<P>('id')`: one ordinary import
+brings the whole feature into the first screen. A command whose keys belong to a selected object has `keysFirst: true`, since the order of
+registration says nothing.
+
+### Nothing stored may keep the page from opening
+
+Layouts, drawings, templates and preferences come from older and newer versions, from files and from damaged disks.
+
+- **Vetting** (`core/left.ts`, `chart/vet.ts`, `layout/model.ts`): every stored value is checked against its shape before anything is made
+  of it. A value that cannot be used is left out *alone*, and is written down as a `Left {path, raw, now}`. `null` is nothing; unknown fields
+  stay as they are. A new field of the chart or layout state needs a shape there. Options are checked by their `OptionSpec`.
+- **What throws** while a chart is made is written down the same way: `ChartController.leave(path, raw, err)`. A new plugin that restores something calls it for its parts;
+  a plugin that throws in `attach` is left out as a whole.
+- **Nothing is lost:** `storedLayout()` puts each `Left` back into its place whenever the layout is stored, until the user changes that value or
+  presses "Remove it" (`layout/left.ts`, command `layout.left`). Entries that are no charts are kept in `LayoutDoc.unread`, drawings in `DrawingsDoc.unread`.
+- A chart that cannot be made at all shows a card in its cell; the state stays stored as it was. A feature that fails in `later.ts` leaves the others alone (`startPart`).
+- A start that fails shows a page with "Open without the last layout": `/?empty` opens a new layout and leaves the old one as it is.
+- Tests: `layout/damaged.test.ts` (listed cases and 250 seeded changes of a full layout, `testing/layouts.ts`), e2e `restore`.
+
+### Changes against the first version of this contract
+- `ChartCellState` also has `barSpacing` and `panes` (heights, collapsed, scale of each pane); `IndicatorInstance` has `layer: -1` (behind the bars) and `intervals: {from?, to?}`.
+- The layout document also has `sizes` (moved splitters); `charts` may hold more cells than the arrangement shows.
+- Open panels and their sizes belong to the device and stay in the browser (`localStorage`). The right side holds one panel or two, one over the other
+  (`panels.below`, `setBelow`, `swap`; not on a phone); their commands and the menu of the tabs are in `app/panel-menu.ts`.
+- A switch of the user that should stand in the chart's settings dialog although it is not of one chart goes into `sharedOptions` (`chart/settings.ts`) and gets a spec with the key `shared.<name>`.
+- `#layout=<id>` in the address opens that layout.
+- Undo entries of one workspace share one stack; it is emptied when a chart is destroyed.
+
+## 4. Server
+- `server/internal/server`: one file per feature, each with `func (s *Server) routesXxx()`; auth middleware is applied in one
+  place; a test enumerates all routes and fails if one answers without a session.
+- **Docs store** (`internal/docs`, `data/docs/<kind>/<id>.json`): `GET /api/docs/{kind}` · `GET|PUT|DELETE /api/docs/{kind}/{id}`;
+  `PUT` body `{rev, data}` → 409 `{doc}` when `rev` is not current; kinds are whitelisted with a size and count limit each;
+  total cap; atomic writes; change pushed as `{type:'doc_changed', kind, id, rev, deleted, clientId}`.
+  Kinds: `layout`, `drawings`, `drawing_template`, `indicator_template`, `chart_template`, `note`, `screener`, `misc`.
+- **State v2** (`data/state.json`): `{version:2, activeWatchlist, watchlists, prefs, activeLayout}`. Layouts move to docs kind `layout`:
+  `{name, grid, sync:{symbol,interval,crosshair,time,range,drawings}, active, charts: ChartCellState[]}`.
+  v1 → v2 runs once at start-up, first copying `state.json` to `state.v1.bak.json`; idempotent; nothing of v1 may be lost
+  (watchlists, sections, displays, layout, saved layouts, indicators with inputs and visibility, theme).
+- **WebSocket v2**: one socket per tab, many charts. `{type:'sub_chart', chart:'<cell id>', symbol, tf, session}`,
+  `{type:'unsub_chart', chart}`, `{type:'sub_indicators', chart, indicators:[…]}`; server → `bar` (routed by symbol+tf+session),
+  `indicator_update` with `chart`. Up to 16 charts per tab, 25 indicators per chart. A missing `chart` means `""`.
+- **Bars**: any interval `market.ParseInterval` accepts (canonical names: `5s 1m 45m 2h 1D 3D 1W 1M 3M`), `before`, `from`, `to`, `limit`, `session`.
+  Intervals the source lacks are grouped on the server from a smaller one.
+- **Symbol info** `GET /api/symbol?symbol=`: name, exchange, kind, currency, timezone, session hours, tick size, decimals, source, delay, hasVolume.
+- Outbound HTTP made on the user's behalf (webhooks) goes through one SSRF-safe client. Market-data clients keep a per-host rate limit and cache.
+
+## 5. Tests
+- Front end unit: `vitest` (happy-dom where DOM is needed). Pure code (transforms, geometry, time map, undo) must have unit tests.
+- Server: `go test ./...` offline with fake providers.
+- **E2E**: `server/cmd/chartwick-fixture` = the same server with a deterministic offline provider (never part of the production binary).
+  `web/e2e/run.mjs <spec…>` builds nothing, starts it on a free port with a temp data dir, does the normal setup flow, drives headless
+  Chromium with `playwright-core`, writes screenshots to `web/e2e/out/<spec>/`. Every feature adds a spec that really clicks through it.
+  Before: `make fixture` (again after server changes) and `npx vite build` in `web`; then
+  `node web/e2e/run.mjs [name…]` (`'contextmenu*'` runs all that begin so; no name runs all). `CHARTWICK_STEP=words` runs only the steps
+  whose names contain the words. `CHARTWICK_DIST=<folder>` takes the pages from another build. A console error fails a spec. In the page, `window.__chartwick` has `commands`, `workspace`, `store`, `panels`, `chart()`.

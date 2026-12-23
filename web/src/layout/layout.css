@@ -1,0 +1,282 @@
+.workspace {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.grid {
+  position: relative;
+  /* The chart library gives its pane handles a z-index of their own; panels and sheets must stay above them. */
+  isolation: isolate;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--border);
+}
+
+.cell {
+  position: absolute;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.grid.single .cell {
+  border: none;
+}
+
+.cell.active {
+  z-index: 1;
+  border-color: var(--accent);
+}
+
+.cell-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.cell-notice {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cell-notice.loading {
+  align-items: flex-end;
+  padding-bottom: 44px;
+  pointer-events: none;
+}
+
+.cell-loading {
+  padding: 4px 10px;
+  border-radius: var(--radius);
+  background: var(--raised);
+  box-shadow: var(--shadow);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+/* The numbers of the symbol before would stand beside the name of the new one. They keep their place: nothing jumps. */
+.chart-root.stale .legend-values,
+.chart-root.stale .paper-quick b {
+  visibility: hidden;
+}
+
+.chart-error-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: min(340px, calc(100% - 24px));
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--raised);
+  text-align: center;
+}
+
+.chart-error-card .icon {
+  color: var(--warn);
+}
+
+.chart-error-title {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.chart-error-detail {
+  color: var(--text-muted);
+}
+
+.chart-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.grid > .splitter {
+  position: absolute;
+  z-index: 3;
+}
+
+.grid > .splitter-x {
+  transform: translateX(-50%);
+}
+
+.grid > .splitter-y {
+  transform: translateY(-50%);
+}
+
+.grid.resizing .cell-body {
+  pointer-events: none;
+}
+
+.cell-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 32px;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.arrangement-grid {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  align-items: center;
+  gap: 4px 8px;
+  max-height: min(60vh, 460px);
+  padding: 8px 12px;
+  overflow: auto;
+}
+
+.arrangement-count {
+  color: var(--text-muted);
+  text-align: right;
+}
+
+.arrangement-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+
+.arrangement {
+  width: 34px;
+  height: 30px;
+  padding: 6px;
+  border-radius: var(--radius);
+  color: var(--text-muted);
+}
+
+.arrangement svg {
+  display: block;
+  width: 22px;
+  height: 18px;
+}
+
+.arrangement:hover {
+  background: var(--hover);
+  color: var(--text-strong);
+}
+
+.arrangement.active {
+  background: var(--active);
+  color: var(--accent-text);
+}
+
+.sync-list {
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+}
+
+.sync-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  cursor: pointer;
+}
+
+.layout-list {
+  width: min(320px, calc(100vw - 24px));
+  max-height: min(70vh, 520px);
+  overflow: auto;
+}
+
+.layout-find {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 12px 6px;
+}
+
+.layout-search {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.layout-sort {
+  flex: none;
+}
+
+.layout-star {
+  margin-left: 6px;
+  opacity: 0.45;
+}
+
+.layout-star.on {
+  color: var(--accent);
+  opacity: 1;
+}
+
+.layout-row {
+  display: flex;
+  align-items: center;
+  border-radius: 0;
+}
+
+.layout-row .menu-item {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.layout-row.active .menu-label {
+  color: var(--accent-text);
+}
+
+.left-group + .left-group {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.left-head,
+.left-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.left-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.left-list li {
+  padding: 6px 0;
+}
+
+.left-list .btn,
+.left-head .btn {
+  flex: none;
+}
+
+.left-text {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.panel-failed {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}

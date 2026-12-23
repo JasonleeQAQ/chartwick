@@ -1,0 +1,18 @@
+//@id mcginley
+//@name.en McGinley Dynamic
+//@name.zh 麦吉利动态线
+//@short McGinley
+//@category moving averages
+//@aliases McGinley Dynamic MD 均线 动态 麦吉利
+//@desc.en John McGinley's line that adjusts its own speed to the market so that it whips less than an average.
+//@desc.zh John McGinley 提出的自动调速均线，假信号较少。
+//@formula MD = MD[1] + (x - MD[1]) / (N * (x/MD[1])^4), started with the SMA of the first N values
+//@source J. R. McGinley, Journal of Technical Analysis (1991); Investopedia, "McGinley Dynamic"
+//@version=6
+indicator("McGinley Dynamic", "McGinley", overlay = true)
+len = input.int(14, "Length", minval = 1, maxval = 1000, step = 1)
+src = input.source(close, "Source")
+start = ta.sma(src, len)
+var float md = na
+md := na(md[1]) ? start : md[1] + (src - md[1]) / (len * math.pow(src / md[1], 4))
+plot(md, "McGinley Dynamic", color = #2962ff, linewidth = 2)

@@ -1,0 +1,25 @@
+//@id supertrend
+//@name.en Supertrend
+//@name.zh 超级趋势
+//@short Supertrend
+//@category trend
+//@aliases Supertrend ATR trend trailing stop Seban 超级趋势 趋势 止损
+//@desc.en A trailing line a few average true ranges away from price that changes side when price closes through it.
+//@desc.zh 与价格保持若干倍 ATR 的跟踪线，收盘穿越时翻转方向。
+//@formula bands = hl2 ± 3*ATR(10), each only moving towards price; close through the active band flips the trend
+//@source O. Seban, Tout le monde mérite d'être riche; Investopedia, "Supertrend Indicator"
+//@version=6
+indicator("Supertrend", "Supertrend", overlay = true)
+atrLen = input.int(10, "ATR length", minval = 1, maxval = 500, step = 1)
+factor = input.float(3.0, "Factor", minval = 0.01, maxval = 100, step = 0.1)
+showFill = input.bool(true, "Highlight trend")
+[line_, direction] = ta.supertrend(factor, atrLen)
+rising = direction < 0
+ready = bar_index >= atrLen - 1
+mid = plot(ohlc4, "Price middle", display = display.none)
+up = plot(ready and rising ? line_ : na, "Up trend", color = #26a69a, linewidth = 2, style = plot.style_linebr)
+dn = plot(ready and not rising ? line_ : na, "Down trend", color = #ef5350, linewidth = 2, style = plot.style_linebr)
+fill(mid, up, color = showFill ? color.new(#26a69a, 88) : na, title = "Up trend fill", fillgaps = false)
+fill(mid, dn, color = showFill ? color.new(#ef5350, 88) : na, title = "Down trend fill", fillgaps = false)
+alertcondition(direction < direction[1], "Trend turns up", "Supertrend turned up")
+alertcondition(direction > direction[1], "Trend turns down", "Supertrend turned down")

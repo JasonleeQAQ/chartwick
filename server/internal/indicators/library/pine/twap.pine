@@ -1,0 +1,29 @@
+//@id twap
+//@name.en Time Weighted Average Price
+//@name.zh 时间加权平均价
+//@short TWAP
+//@category moving averages
+//@aliases TWAP time weighted average price 时间加权 均价
+//@desc.en The running average of price since the start of the session, week, month, quarter or year, every bar counting the same.
+//@desc.zh 自本日（周、月、季、年）开始以来的均价，每根 K 线权重相同。
+//@formula TWAP = mean of ohlc4 of all bars since the anchor
+//@source Investopedia, "Time-Weighted Average Price (TWAP)"
+//@version=6
+indicator("Time Weighted Average Price", "TWAP", overlay = true)
+anchor = input.string("Session", "Anchor period", options = ["Session", "Week", "Month", "Quarter", "Year"])
+src = input.source(ohlc4, "Source")
+offset = input.int(0, "Offset", minval = -500, maxval = 500, step = 1)
+anchorStart = switch anchor
+    "Week" => timeframe.change("W")
+    "Month" => timeframe.change("M")
+    "Quarter" => timeframe.change("3M")
+    "Year" => timeframe.change("12M")
+    => timeframe.change("D")
+var float total = 0.0
+var int count = 0
+if anchorStart
+    total := 0.0
+    count := 0
+total += src
+count += 1
+plot(total / count, "TWAP", color = #2962ff, linewidth = 2, offset = offset)

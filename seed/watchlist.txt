@@ -1,0 +1,57 @@
+# The list of a first start. "## name='…'" begins a list, "### …" a section of it; one symbol a line, as other charting
+# programs write them. symbol_map.json says what a symbol is called here where no rule does.
+
+## name='Watchlist'
+### OVERVIEW
+TVC:SPX
+CME_MINI:NQ1!
+TVC:VIX
+CRYPTO:BTCUSD
+### FUNDS
+AMEX:SPY
+NASDAQ:QQQ
+AMEX:VTI
+AMEX:IWM
+AMEX:GLD
+AMEX:SLV
+### TECHNOLOGY
+NASDAQ:AAPL
+NASDAQ:MSFT
+NASDAQ:NVDA
+NASDAQ:GOOG
+NASDAQ:AMZN
+NASDAQ:META
+NASDAQ:AVGO
+NYSE:ORCL
+NASDAQ:ADBE
+NASDAQ:CSCO
+### FINANCE
+NYSE:JPM
+NYSE:BAC
+NYSE:V
+NYSE:MA
+NYSE:GS
+NYSE:AXP
+### HEALTH
+NYSE:LLY
+NYSE:JNJ
+NYSE:UNH
+NYSE:ABBV
+NYSE:MRK
+NYSE:PFE
+### CONSUMER
+NASDAQ:WMT
+NASDAQ:COST
+NYSE:PG
+NYSE:KO
+NASDAQ:PEP
+NYSE:MCD
+NYSE:NKE
+NYSE:HD
+### ENERGY AND INDUSTRY
+NYSE:XOM
+NYSE:CVX
+NYSE:CAT
+NYSE:GE
+NYSE:BA
+NASDAQ:HON

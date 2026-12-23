@@ -1,0 +1,58 @@
+//@id rci
+//@name.en Rank Correlation Index
+//@name.zh 等级相关指数
+//@short RCI
+//@category oscillators
+//@aliases RCI rank correlation index Spearman 等级相关 斯皮尔曼
+//@desc.en Whether the last N values came in rising (100) or falling (-100) order.
+//@desc.zh 最近 N 个数值是按上升（100）还是下降（−100）的次序出现。
+//@formula RCI = 100*(1 - 6*sum(d^2)/(N*(N^2 - 1))), d = rank in time - rank in price; equal prices share the mean rank
+//@source C. Spearman (1904), rank correlation; used on prices by Japanese brokers as RCI
+//@version=6
+indicator("Rank Correlation Index", "RCI", format = format.price, precision = 2)
+ma(float source, int length, string kind) =>
+    switch kind
+        "EMA" => ta.ema(source, length)
+        "SMMA (RMA)" => ta.rma(source, length)
+        "WMA" => ta.wma(source, length)
+        "VWMA" => ta.vwma(source, length)
+        => ta.sma(source, length)
+src = input.source(close, "Source")
+len = input.int(10, "Length", minval = 2, maxval = 200, step = 1)
+rci(float x, int n) =>
+    var array<float> sorted = array.new_float()
+    float out = na
+    if bar_index >= n and array.size(sorted) == n and not na(x) and not na(x[n])
+        // The window moved by one bar: the rest is still in order.
+        array.remove(sorted, array.binary_search_leftmost(sorted, x[n]))
+        array.insert(sorted, array.binary_search_rightmost(sorted, x), x)
+    else if bar_index >= n - 1
+        array.clear(sorted)
+        for k = 0 to n - 1
+            array.push(sorted, x[k])
+        array.sort(sorted)
+    if bar_index >= n - 1
+        gap = 0.0 // four times the sum of the squared rank differences
+        for k = 0 to n - 1
+            v = x[k]
+            d = array.binary_search_leftmost(sorted, v) + array.binary_search_rightmost(sorted, v) - 2 * (n - 1 - k)
+            gap += d * d
+        out := 100 * (1 - 1.5 * gap / (n * (n * n - 1.0)))
+    out
+r = rci(src, len)
+top = hline(80, "Upper band", color = #787b86, linestyle = hline.style_dashed)
+hline(0, "Middle band", color = color.new(#787b86, 50), linestyle = hline.style_dotted)
+bottom = hline(-80, "Lower band", color = #787b86, linestyle = hline.style_dashed)
+fill(top, bottom, color = color.new(#2196f3, 92), title = "Background")
+plot(r, "RCI", color = #2962ff, linewidth = 2)
+smoothType = input.string("None", "Smoothing type", options = ["None", "SMA", "SMA + Bollinger Bands", "EMA", "SMMA (RMA)", "WMA", "VWMA"], group = "Smoothing", tooltip = "Adds a moving average of the line itself.")
+smoothLen = input.int(14, "Smoothing length", minval = 1, maxval = 1000, step = 1, group = "Smoothing")
+smoothMult = input.float(2.0, "Smoothing BB StdDev", minval = 0.1, maxval = 50, step = 0.1, group = "Smoothing", tooltip = "Used by SMA + Bollinger Bands only.")
+smoothOn = smoothType != "None"
+smoothBB = smoothType == "SMA + Bollinger Bands"
+smoothLine = ma(r, smoothLen, smoothType)
+smoothDev = smoothMult * ta.stdev(r, smoothLen)
+plot(smoothOn ? smoothLine : na, "Smoothing line", color = #ff9800, display = smoothOn ? display.all : display.none)
+smoothUp = plot(smoothBB ? smoothLine + smoothDev : na, "Smoothing upper band", color = #26a69a, display = smoothBB ? display.all : display.none)
+smoothDn = plot(smoothBB ? smoothLine - smoothDev : na, "Smoothing lower band", color = #26a69a, display = smoothBB ? display.all : display.none)
+fill(smoothUp, smoothDn, color = color.new(#26a69a, 92), title = "Smoothing band fill")

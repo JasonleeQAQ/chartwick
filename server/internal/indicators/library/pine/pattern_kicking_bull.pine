@@ -1,0 +1,33 @@
+//@id pattern_kicking_bull
+//@name.en Kicking – Bullish
+//@name.zh 看涨反冲
+//@short Kicking
+//@category patterns
+//@aliases candlestick pattern kicking K线形态 蜡烛图 看涨反冲
+//@desc.en A long black candle without shadows, then a gap up to a long white one without shadows.
+//@desc.zh 光头光脚长阴线后，跳空高开走出光头光脚长阳线。
+//@formula black[1] and fullBody[1] and white and fullBody and low > high[1]
+//@source S. Nison, Japanese Candlestick Charting Techniques (1991); G. L. Morris, Candlestick Charting Explained (2006)
+//@version=6
+indicator("Kicking – Bullish", "Kicking", overlay = true, max_labels_count = 500)
+eps = close * 1e-9 // keeps equal prices equal in spite of rounding
+body = math.abs(close - open)
+top = math.max(open, close) // upper end of the body
+foot = math.min(open, close) // lower end of the body
+upper = high - top // upper shadow
+lower = foot - low // lower shadow
+white = close > open
+black = close < open
+usual = ta.sma(body, 10)[1] // mean body of the ten bars before
+long = body > usual + eps
+small = body <= usual + eps
+fullBody = long and upper <= body * 0.05 + eps and lower <= body * 0.05 + eps
+labelColor = input.color(#26a69a, "Color")
+shade = input.bool(true, "Shade the bars of the pattern")
+found = black[1] and fullBody[1] and white and fullBody and low > high[1] + eps
+if found
+    label.new(bar_index, low, "K", style = label.style_label_up, color = labelColor, textcolor = color.white, size = size.small, tooltip = "Kicking – Bullish\nA long black candle without shadows, then a gap up to a long white one without shadows.")
+bgcolor(shade and found ? color.new(labelColor, 85) : na, offset = 0, title = "Shade 1")
+bgcolor(shade and found ? color.new(labelColor, 85) : na, offset = -1, title = "Shade 2")
+plot(found ? 1 : 0, "Found", display = display.none)
+alertcondition(found, "Kicking – Bullish", "Candlestick pattern: Kicking – Bullish")

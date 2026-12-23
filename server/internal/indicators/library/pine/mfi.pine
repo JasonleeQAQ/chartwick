@@ -1,0 +1,22 @@
+//@id mfi
+//@name.en Money Flow Index
+//@name.zh 资金流量指数
+//@short MFI
+//@category volume
+//@aliases MFI money flow index volume RSI 资金流量 超买 超卖
+//@desc.en An RSI in which every bar counts by the money that changed hands.
+//@desc.zh 以成交金额加权的 RSI。
+//@formula MFI = 100*P/(P + N), P (N) = sum of x*volume over the last 14 bars on which x rose (fell), x = hlc3
+//@source G. Quong and A. Soudack, "Volume-weighted RSI: Money Flow", Stocks & Commodities, Mar 1989
+//@version=6
+indicator("Money Flow Index", "MFI", format = format.price, precision = 2)
+len = input.int(14, "Length", minval = 1, maxval = 1000, step = 1)
+src = input.source(hlc3, "Source")
+move = nz(src - src[1])
+gained = math.sum(move > 0 ? src * volume : 0, len)
+lost = math.sum(move < 0 ? src * volume : 0, len)
+top = hline(80, "Overbought", color = #787b86, linestyle = hline.style_dashed)
+hline(50, "Middle band", color = color.new(#787b86, 50), linestyle = hline.style_dotted)
+bottom = hline(20, "Oversold", color = #787b86, linestyle = hline.style_dashed)
+fill(top, bottom, color = color.new(#7e57c2, 90), title = "Background")
+plot(gained + lost == 0 ? 50 : 100 * gained / (gained + lost), "MF", color = #7e57c2, linewidth = 2)

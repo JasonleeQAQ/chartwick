@@ -1,0 +1,29 @@
+//@id fisher
+//@name.en Fisher Transform
+//@name.zh 费舍尔变换
+//@short Fisher
+//@category oscillators
+//@aliases Fisher transform Ehlers 费舍尔 变换 转折
+//@desc.en Turns the place of price in its range into a bell-shaped measure with sharp turning points.
+//@desc.zh 把价格在区间中的位置变换成近似正态分布，使转折更尖锐。
+//@formula v = 0.66*((hl2 - low9)/(high9 - low9) - 0.5) + 0.67*v[1], held within ±0.999; F = 0.5*ln((1 + v)/(1 - v)) + 0.5*F[1]; trigger = F[1]
+//@source J. F. Ehlers, "Using the Fisher Transform", Stocks & Commodities, Nov 2002
+//@version=6
+indicator("Fisher Transform", "Fisher", format = format.price, precision = 2)
+len = input.int(9, "Length", minval = 1, maxval = 1000, step = 1)
+src = input.source(hl2, "Source")
+hi = ta.highest(src, len)
+lo = ta.lowest(src, len)
+place = hi == lo ? 0.0 : (src - lo) / (hi - lo) - 0.5
+var float v = 0.0
+var float f = 0.0
+if not na(hi)
+    v := math.max(math.min(0.66 * place + 0.67 * v, 0.999), -0.999)
+    f := 0.5 * math.log((1 + v) / (1 - v)) + 0.5 * f
+hline(1.5, "Level 1.5", color = color.new(#ef5350, 40), linestyle = hline.style_dotted)
+hline(0.75, "Level 0.75", color = color.new(#787b86, 40), linestyle = hline.style_dotted)
+hline(0, "Zero", color = #787b86, linestyle = hline.style_dashed)
+hline(-0.75, "Level -0.75", color = color.new(#787b86, 40), linestyle = hline.style_dotted)
+hline(-1.5, "Level -1.5", color = color.new(#ef5350, 40), linestyle = hline.style_dotted)
+plot(na(hi) ? na : f, "Fisher", color = #2962ff, linewidth = 2)
+plot(na(hi[1]) ? na : f[1], "Trigger", color = #ff6d00)

@@ -1,0 +1,16 @@
+//@id mass_index
+//@name.en Mass Index
+//@name.zh 质量指数
+//@short Mass
+//@category volatility
+//@aliases mass index Dorsey reversal bulge 质量指数 梅斯线 反转
+//@desc.en Rises when bars get taller compared with their recent average, which often comes before a reversal.
+//@desc.zh K 线高低差相对其均值扩大时上升，常先于反转出现。
+//@formula sum(EMA(R, 9)/EMA(EMA(R, 9), 9), 10), R = high - low
+//@source D. Dorsey, "The Mass Index", Stocks & Commodities, Jun 1992
+//@version=6
+indicator("Mass Index", "Mass", format = format.price, precision = 4)
+len = input.int(10, "Length", minval = 1, maxval = 500, step = 1)
+emaLen = input.int(9, "EMA length", minval = 1, maxval = 500, step = 1)
+e1 = ta.ema(high - low, emaLen)
+plot(math.sum(e1 / ta.ema(e1, emaLen), len), "Mass Index", color = #2962ff, linewidth = 2)

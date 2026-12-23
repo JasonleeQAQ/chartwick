@@ -1,0 +1,18 @@
+//@id hma
+//@name.en Hull Moving Average
+//@name.zh 赫尔移动平均线
+//@short HMA
+//@category moving averages
+//@aliases HMA Hull moving average 均线 船体 赫尔均线
+//@desc.en Alan Hull's average: weighted averages combined so that the line is smooth yet hardly lags.
+//@desc.zh Alan Hull 提出的均线，用几条加权均线组合，既平滑又少滞后。
+//@formula HMA = WMA(2*WMA(x, floor(N/2)) - WMA(x, N), floor(sqrt(N)))
+//@source Alan Hull, "How to reduce lag in a moving average", alanhull.com
+//@version=6
+indicator("Hull Moving Average", "HMA", overlay = true)
+len = input.int(9, "Length", minval = 2, maxval = 1000, step = 1)
+src = input.source(close, "Source")
+offset = input.int(0, "Offset", minval = -500, maxval = 500, step = 1)
+raw = 2 * ta.wma(src, int(math.floor(len / 2))) - ta.wma(src, len)
+hull = ta.wma(raw, int(math.floor(math.sqrt(len))))
+plot(hull, "HMA", color = #2962ff, linewidth = 2, offset = offset)

@@ -1,0 +1,32 @@
+//@id strat_pivot_extension
+//@name.en Pivot Extension Strategy
+//@name.zh 枢轴延伸策略
+//@short Pivot Ext
+//@category strategies
+//@aliases strategy pivot extension swing 策略 枢轴 延伸 拐点
+//@desc.en Buys once a swing low is confirmed and sells short once a swing high is, expecting the swing to go on.
+//@desc.zh 确认波段低点后做多，确认波段高点后做空，押注波段延伸。
+//@formula long when low[2] is the lowest of 4 bars before and 2 after it, short when high[2] is the highest
+//@source Swing point definition of L. Williams, Long-Term Secrets to Short-Term Trading (1999)
+//@version=6
+strategy("Pivot Extension Strategy", "Pivot Ext", overlay = true, initial_capital = 100000, default_qty_type = strategy.percent_of_equity, default_qty_value = 100, commission_type = strategy.commission.percent, commission_value = 0.05, margin_long = 0, margin_short = 0)
+left = input.int(4, "Pivot left bars", minval = 1, maxval = 100, step = 1)
+right = input.int(2, "Pivot right bars", minval = 1, maxval = 100, step = 1)
+sides = input.string("Both", "Trade direction", options = ["Both", "Long only", "Short only"])
+// Turns the position round; with one direction only, the other signal just closes.
+turn(bool up, bool down) =>
+    if up
+        if sides == "Short only"
+            strategy.close("Short")
+        else
+            strategy.entry("Long", strategy.long)
+    if down
+        if sides == "Long only"
+            strategy.close("Long")
+        else
+            strategy.entry("Short", strategy.short)
+swingLow = ta.pivotlow(low, left, right)
+swingHigh = ta.pivothigh(high, left, right)
+turn(not na(swingLow), not na(swingHigh) and na(swingLow))
+plot(swingLow, "Swing low", style = plot.style_circles, color = #26a69a, linewidth = 3, offset = -right)
+plot(swingHigh, "Swing high", style = plot.style_circles, color = #ef5350, linewidth = 3, offset = -right)

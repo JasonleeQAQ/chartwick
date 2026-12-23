@@ -1,0 +1,28 @@
+//@id visible_average
+//@name.en Visible Average Price
+//@name.zh 可见区均价
+//@short Visible Avg
+//@category moving averages
+//@aliases visible average price range 可见均价 可视范围 均价
+//@desc.en The average price of the bars now on the screen, worked out again whenever the view moves.
+//@desc.zh 当前屏幕内 K 线的平均价，视图移动后重新计算。
+//@formula mean of x over the bars whose time is inside the visible range
+//@source Arithmetic mean over the visible bars
+//@needs visible_range
+//@version=6
+indicator("Visible Average Price", "Visible Avg", overlay = true)
+src = input.source(close, "Source")
+showLabel = input.bool(true, "Show label")
+visible = time >= chart.left_visible_bar_time and time <= chart.right_visible_bar_time
+var float total = 0.0
+var int count = 0
+var int firstBar = na
+if visible
+    total += src
+    count += 1
+    firstBar := na(firstBar) ? bar_index : firstBar
+plot(count > 0 ? total / count : na, "Average so far", color = #ff9800, display = display.none)
+if barstate.islast and count > 0
+    line.new(firstBar, total / count, bar_index, total / count, color = #ff9800, width = 2)
+    if showLabel
+        label.new(bar_index, total / count, "Avg " + str.tostring(total / count, format.mintick), style = label.style_label_lower_right, color = #ff9800, textcolor = color.white, size = size.small)

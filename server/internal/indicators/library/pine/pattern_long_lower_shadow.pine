@@ -1,0 +1,28 @@
+//@id pattern_long_lower_shadow
+//@name.en Long Lower Shadow – Bullish
+//@name.zh 长下影线
+//@short Long Lower Shadow
+//@category patterns
+//@aliases candlestick pattern long lower shadow K线形态 蜡烛图 长下影线
+//@desc.en At least three quarters of the bar is its lower shadow.
+//@desc.zh 下影线至少占整根 K 线的四分之三。
+//@formula span > 0 and lower >= span * 0.75
+//@source S. Nison, Japanese Candlestick Charting Techniques (1991); G. L. Morris, Candlestick Charting Explained (2006)
+//@version=6
+indicator("Long Lower Shadow – Bullish", "Long Lower Shadow", overlay = true, max_labels_count = 500)
+eps = close * 1e-9 // keeps equal prices equal in spite of rounding
+body = math.abs(close - open)
+foot = math.min(open, close) // lower end of the body
+span = high - low
+lower = foot - low // lower shadow
+white = close > open
+usual = ta.sma(body, 10)[1] // mean body of the ten bars before
+small = body <= usual + eps
+labelColor = input.color(#26a69a, "Color")
+shade = input.bool(true, "Shade the bars of the pattern")
+found = span > 0 and lower >= span * 0.75 - eps
+if found
+    label.new(bar_index, low, "LLS", style = label.style_label_up, color = labelColor, textcolor = color.white, size = size.small, tooltip = "Long Lower Shadow – Bullish\nAt least three quarters of the bar is its lower shadow.")
+bgcolor(shade and found ? color.new(labelColor, 85) : na, offset = 0, title = "Shade")
+plot(found ? 1 : 0, "Found", display = display.none)
+alertcondition(found, "Long Lower Shadow – Bullish", "Candlestick pattern: Long Lower Shadow – Bullish")

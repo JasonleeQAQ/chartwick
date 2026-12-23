@@ -1,0 +1,76 @@
+//@id zigzag
+//@name.en Zig Zag
+//@name.zh 之字转向
+//@short ZigZag
+//@category trend
+//@aliases ZigZag swing reversal deviation 之字 转向 波段 折线
+//@desc.en Straight lines between the swing points that matter, leaving out moves smaller than a chosen percentage.
+//@desc.zh 连接重要拐点的折线，忽略小于设定百分比的波动。
+//@formula swing = extreme of depth/2 bars on each side; kept when it differs from the last swing by at least the deviation, 5 %
+//@source A. Merrill, Filtered Waves (1977); StockCharts ChartSchool, "ZigZag"
+//@version=6
+indicator("Zig Zag", "ZigZag", overlay = true, max_lines_count = 500, max_labels_count = 500)
+deviation = input.float(5.0, "Price deviation for reversals (%)", minval = 0.00001, maxval = 100, step = 0.5)
+depth = input.int(10, "Pivot legs", minval = 2, maxval = 500, step = 1)
+showPrice = input.bool(true, "Display reversal price")
+showVolume = input.bool(true, "Display cumulative volume")
+showChange = input.bool(true, "Display reversal price change")
+extendLast = input.bool(true, "Extend to last bar")
+// Swing points: a high (or low) beyond every bar on both sides of it. A swing the
+// same way as the last one replaces it when it goes further; one the other way
+// counts when the move is large enough.
+half = math.max(int(depth / 2), 1)
+swingHigh = ta.pivothigh(high, half, half)
+swingLow = ta.pivotlow(low, half, half)
+var array<int> pX = array.new_int()
+var array<float> pY = array.new_float()
+var array<int> pD = array.new_int()
+addSwing(float y, int d, float need) =>
+    n = array.size(pX)
+    if n > 0 and array.get(pD, math.max(n - 1, 0)) == d
+        if (y - array.get(pY, n - 1)) * d > 0
+            array.set(pX, n - 1, bar_index - half)
+            array.set(pY, n - 1, y)
+            2
+        else
+            0
+    else if n == 0 or math.abs(y - array.get(pY, math.max(n - 1, 0))) >= need
+        array.push(pX, bar_index - half)
+        array.push(pY, y)
+        array.push(pD, d)
+        1
+    else
+        0
+var array<line> legs = array.new_line()
+var array<label> tags = array.new_label()
+var line tip = na
+allVolume = ta.cum(volume)
+caption() =>
+    n = array.size(pX)
+    y = array.get(pY, n - 1)
+    before = n > 1 ? array.get(pY, math.max(n - 2, 0)) : na
+    from_ = n > 1 ? bar_index - array.get(pX, math.max(n - 2, 0)) : bar_index
+    to_ = bar_index - array.get(pX, n - 1)
+    (showPrice ? str.tostring(y, format.mintick) : "") + (showChange and n > 1 ? " (" + str.tostring((y - before) / before * 100, "0.00") + "%)" : "") + (showVolume ? "\n" + str.tostring(allVolume[to_] - nz(allVolume[from_]), format.volume) : "")
+mark(int what) =>
+    if what > 0
+        n = array.size(pX)
+        x = array.get(pX, n - 1)
+        y = array.get(pY, n - 1)
+        top = array.get(pD, n - 1) == 1
+        if what == 1
+            if n > 1
+                array.push(legs, line.new(array.get(pX, n - 2), array.get(pY, n - 2), x, y, color = #2962ff, width = 2))
+            array.push(tags, label.new(x, y, "", style = top ? label.style_label_down : label.style_label_up, color = color.new(#2962ff, 100), textcolor = top ? #26a69a : #ef5350, size = size.small))
+        else if n > 1
+            line.set_xy2(array.last(legs), x, y)
+        label.set_xy(array.last(tags), x, y)
+        label.set_text(array.last(tags), caption())
+if not na(swingHigh)
+    mark(addSwing(swingHigh, 1, array.size(pY) == 0 ? 0.0 : deviation / 100 * array.last(pY)))
+if not na(swingLow)
+    mark(addSwing(swingLow, -1, array.size(pY) == 0 ? 0.0 : deviation / 100 * array.last(pY)))
+if barstate.islast and extendLast and array.size(pX) > 0
+    line.delete(tip)
+    tip := line.new(array.last(pX), array.last(pY), bar_index, close, color = #2962ff, width = 2, style = line.style_dashed)
+plot(array.size(pY) > 0 ? array.last(pY) : na, "Last swing", display = display.data_window)

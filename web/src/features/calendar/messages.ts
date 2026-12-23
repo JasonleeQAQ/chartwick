@@ -1,0 +1,43 @@
+import { defineMessages } from '../../core/i18n';
+
+/** Of the commands and of the marks on the chart; the pages have their own. */
+export default defineMessages({
+  en: {
+    'mkt.tab.calendar': 'Calendar',
+    'mkt.calendar': 'Economic calendar',
+    'cal.earnings': 'Earnings of the watchlist',
+    'cal.dividends': 'Dividend calendar',
+    'cal.remind': 'Remind me',
+    'cal.remind.at': 'At that time',
+    'cal.remind.before': '{n} minutes before',
+    'cal.remind.day': 'One day before',
+    'cal.remind.thatDay': 'That day, before the open',
+    'cal.remind.dayBefore': 'The day before',
+    'cal.remind.weekBefore': 'A week before',
+    'cal.remind.made': 'Reminder set: {name}',
+    'cal.open': 'Show in the calendar',
+    'cal.marks': 'Marks on the chart',
+    'cal.mark.many': '{n} figures',
+    'cal.mark.head': 'actual / forecast / previous',
+    'cal.mark.news': '{n} headlines',
+  },
+  zh: {
+    'mkt.tab.calendar': '日历',
+    'mkt.calendar': '经济日历',
+    'cal.earnings': '自选股财报日历',
+    'cal.dividends': '股息日历',
+    'cal.remind': '提醒我',
+    'cal.remind.at': '公布时',
+    'cal.remind.before': '提前 {n} 分钟',
+    'cal.remind.day': '提前一天',
+    'cal.remind.thatDay': '当天开盘前',
+    'cal.remind.dayBefore': '前一天',
+    'cal.remind.weekBefore': '一周前',
+    'cal.remind.made': '已设提醒：{name}',
+    'cal.open': '在日历里看',
+    'cal.marks': '在图上标记',
+    'cal.mark.many': '{n} 项数据',
+    'cal.mark.head': '公布 / 预测 / 前值',
+    'cal.mark.news': '{n} 条新闻',
+  },
+});

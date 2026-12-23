@@ -1,0 +1,320 @@
+package auth
+
+import (
+	"cmp"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"chartwick/internal/fsutil"
+)
+
+type sessionRecord struct {
+	TokenHash  string `json:"tokenHash"`
+	CreatedAt  int64  `json:"createdAt"`
+	ExpiresAt  int64  `json:"expiresAt"`
+	LastUsedAt int64  `json:"lastUsedAt,omitempty"`
+	// ID names the session to the user. It is random: nothing about the token
+	// can be learnt from it.
+	ID string `json:"id,omitempty"`
+	// Agent and Address are the browser and the network it was last used from.
+	Agent   string `json:"agent,omitempty"`
+	Address string `json:"address,omitempty"`
+	movedAt int64  // when these were written last: a phone changes networks often
+}
+
+type sessionsFile struct {
+	Sessions []sessionRecord `json:"sessions"`
+}
+
+func (m *Manager) loadSessions() error {
+	data, err := os.ReadFile(m.sessionsPath)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read sessions.json: %w", err)
+	}
+	var sf sessionsFile
+	if err := json.Unmarshal(data, &sf); err != nil {
+		return fmt.Errorf("parse sessions.json: %w", err)
+	}
+	now := m.now().Unix()
+	idleSec := int64(m.idleTTL / time.Second)
+	for _, s := range sf.Sessions {
+		if s.LastUsedAt == 0 {
+			s.LastUsedAt = s.CreatedAt
+		}
+		if s.ID == "" { // of an earlier version
+			s.ID = newSessionID()
+		}
+		if s.TokenHash != "" && s.ExpiresAt > now && (now-s.LastUsedAt) < idleSec {
+			m.sessions[s.TokenHash] = s
+		}
+	}
+	return nil
+}
+
+func (m *Manager) saveSessionsLocked() error {
+	now := m.now().Unix()
+	idleSec := int64(m.idleTTL / time.Second)
+	list := make([]sessionRecord, 0, len(m.sessions))
+	for k, s := range m.sessions {
+		if s.LastUsedAt == 0 {
+			s.LastUsedAt = s.CreatedAt
+		}
+		if s.ExpiresAt <= now || (now-s.LastUsedAt) >= idleSec {
+			delete(m.sessions, k)
+			continue
+		}
+		list = append(list, s)
+	}
+	data, err := json.MarshalIndent(sessionsFile{Sessions: list}, "", "  ")
+	if err != nil {
+		return err
+	}
+	return fsutil.WriteFileAtomic(m.sessionsPath, data)
+}
+
+// Authenticate checks the request's session cookie.
+func (m *Manager) Authenticate(r *http.Request) bool {
+	c, err := r.Cookie(m.SessionCookieName())
+	if err != nil || c.Value == "" {
+		return false
+	}
+	from := &origin{agent: agentOf(r), address: m.ClientIP(r)}
+	return m.valid(hashToken(c.Value), from)
+}
+
+// origin is what a request says of the device it comes from.
+type origin struct{ agent, address string }
+
+const maxAgent = 300
+
+// agentOf is the name the browser gives itself, without anything that could
+// not be shown.
+func agentOf(r *http.Request) string {
+	s := strings.Map(func(c rune) rune {
+		if c < ' ' || c > '~' {
+			return -1
+		}
+		return c
+	}, r.UserAgent())
+	return s[:min(len(s), maxAgent)]
+}
+
+// SessionHashFromRequest returns the SHA-256 hex hash of the session cookie
+// on r, or "" if absent.
+func (m *Manager) SessionHashFromRequest(r *http.Request) string {
+	c, err := r.Cookie(m.SessionCookieName())
+	if err != nil || c.Value == "" {
+		return ""
+	}
+	return hashToken(c.Value)
+}
+
+// ValidSession checks whether token is a valid, unexpired, non-idle session.
+func (m *Manager) ValidSession(token string) bool {
+	if token == "" {
+		return false
+	}
+	return m.ValidSessionHash(hashToken(token))
+}
+
+// ValidSessionHash checks whether a hashed session token is still valid and
+// not past either absolute expiry or idle timeout.
+func (m *Manager) ValidSessionHash(h string) bool { return m.valid(h, nil) }
+
+// valid also notes where the session is used from, unless from is nil.
+func (m *Manager) valid(h string, from *origin) bool {
+	if h == "" {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	rec, ok := m.sessions[h]
+	if !ok {
+		return false
+	}
+	now := m.now().Unix()
+	if rec.LastUsedAt == 0 {
+		rec.LastUsedAt = rec.CreatedAt
+	}
+	idleSec := int64(m.idleTTL / time.Second)
+	if rec.ExpiresAt <= now || (now-rec.LastUsedAt) >= idleSec {
+		delete(m.sessions, h)
+		_ = m.saveSessionsLocked()
+		return false
+	}
+	// Refresh idle timestamp, persisting to disk at most once per 5 minutes.
+	moved := from != nil && (rec.Address != from.address || rec.Agent != from.agent)
+	if now-rec.LastUsedAt >= 300 || moved && (rec.Address == "" || now-rec.movedAt >= 300) {
+		rec.LastUsedAt = now
+		if moved {
+			rec.Agent, rec.Address, rec.movedAt = from.agent, from.address, now
+		}
+		m.sessions[h] = rec
+		_ = m.saveSessionsLocked()
+	}
+	return true
+}
+
+// Session is a signed-in browser as its user sees it: neither the token nor
+// its hash is part of it.
+type Session struct {
+	ID         string `json:"id"`
+	CreatedAt  int64  `json:"createdAt"`
+	LastUsedAt int64  `json:"lastUsedAt"`
+	ExpiresAt  int64  `json:"expiresAt"`
+	Agent      string `json:"agent"`
+	Address    string `json:"address"`
+	Current    bool   `json:"current"`
+	// Online is whether it has a page open.
+	Online bool `json:"online"`
+}
+
+// Sessions lists the sessions that are valid, that of r first, then by their
+// last use. online has the hashes of those with a page open.
+func (m *Manager) Sessions(r *http.Request, online map[string]bool) []Session {
+	current := m.SessionHashFromRequest(r)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now, idleSec := m.now().Unix(), int64(m.idleTTL/time.Second)
+	out := make([]Session, 0, len(m.sessions))
+	for h, s := range m.sessions {
+		used := max(s.LastUsedAt, s.CreatedAt)
+		if s.ExpiresAt <= now || now-used >= idleSec {
+			continue
+		}
+		out = append(out, Session{
+			ID: s.ID, CreatedAt: s.CreatedAt, LastUsedAt: used, ExpiresAt: min(s.ExpiresAt, used+idleSec),
+			Agent: s.Agent, Address: s.Address, Current: h == current, Online: online[h],
+		})
+	}
+	slices.SortFunc(out, func(a, b Session) int {
+		if a.Current != b.Current {
+			return cmp.Compare(b2i(b.Current), b2i(a.Current))
+		}
+		return cmp.Or(cmp.Compare(b.LastUsedAt, a.LastUsedAt), cmp.Compare(b.CreatedAt, a.CreatedAt), cmp.Compare(a.ID, b.ID))
+	})
+	return out
+}
+
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// SessionID is the id of the session of r, "" when it has none.
+func (m *Manager) SessionID(r *http.Request) string {
+	h := m.SessionHashFromRequest(r)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.sessions[h].ID
+}
+
+// TokenSessionID is the id of the session with this token, "" for none.
+func (m *Manager) TokenSessionID(token string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.sessions[hashToken(token)].ID
+}
+
+// SessionEnds is when the session with this id ends if it is not used again,
+// false when it has ended.
+func (m *Manager) SessionEnds(id string) (time.Time, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, s := range m.sessions {
+		if id == "" || s.ID != id {
+			continue
+		}
+		ends := min(s.ExpiresAt, max(s.LastUsedAt, s.CreatedAt)+int64(m.idleTTL/time.Second))
+		return time.Unix(ends, 0), ends > m.now().Unix()
+	}
+	return time.Time{}, false
+}
+
+// EndSession ends the session with this id and returns its hash, or "" when
+// there is none.
+func (m *Manager) EndSession(id string) (hash string, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for h, s := range m.sessions {
+		if id != "" && s.ID == id {
+			delete(m.sessions, h)
+			if err := m.saveSessionsLocked(); err != nil {
+				m.sessions[h] = s
+				return "", err
+			}
+			return h, nil
+		}
+	}
+	return "", nil
+}
+
+func newSessionID() string {
+	var b [8]byte
+	_, _ = rand.Read(b[:]) // never fails
+	return hex.EncodeToString(b[:])
+}
+
+// Logout invalidates the session for the given token and returns its hash.
+func (m *Manager) Logout(token string) (string, error) {
+	if token == "" {
+		return "", nil
+	}
+	h := hashToken(token)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.sessions[h]; ok {
+		delete(m.sessions, h)
+		return h, m.saveSessionsLocked()
+	}
+	return h, nil
+}
+
+// LogoutAll invalidates every active session across all browsers/devices.
+func (m *Manager) LogoutAll() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	clear(m.sessions)
+	return m.saveSessionsLocked()
+}
+
+func (m *Manager) createSessionLocked() (string, error) {
+	buf := make([]byte, 32) // 256-bit random token
+	if _, err := rand.Read(buf); err != nil {
+		return "", fmt.Errorf("generate session token: %w", err)
+	}
+	token := base64.RawURLEncoding.EncodeToString(buf)
+	now := m.now()
+	rec := sessionRecord{
+		TokenHash:  hashToken(token),
+		CreatedAt:  now.Unix(),
+		ExpiresAt:  now.Add(SessionTTL).Unix(),
+		LastUsedAt: now.Unix(),
+		ID:         newSessionID(),
+	}
+	m.sessions[rec.TokenHash] = rec
+	if err := m.saveSessionsLocked(); err != nil {
+		delete(m.sessions, rec.TokenHash)
+		return "", err
+	}
+	return token, nil
+}
+
+func hashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}

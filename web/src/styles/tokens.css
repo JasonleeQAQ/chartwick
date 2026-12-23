@@ -1,0 +1,69 @@
+/* Design tokens. Modules use these names only, never raw colours. */
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #131722;
+  --panel: #161a25;
+  --panel-alt: #1e222d;
+  --raised: #1e222d;
+  --field: #131722;
+  --hover: #252a38;
+  --active: #2a3350;
+  --border: #2a2e39;
+  --border-strong: #434651;
+  --text: #d1d4dc;
+  --text-strong: #f0f3fa;
+  --text-muted: #868993;
+  --accent: #2962ff;
+  --accent-text: #5b8cff;
+  --accent-hover: #1e53e5;
+  --on-accent: #ffffff;
+  --up: #089981;
+  --down: #f23645;
+  --warn: #f59e0b;
+  --up-soft: rgba(8, 153, 129, 0.18);
+  --down-soft: rgba(242, 54, 69, 0.16);
+  --accent-soft: rgba(41, 98, 255, 0.18);
+  --legend-bg: rgba(19, 23, 34, 0.62);
+  --scrim: rgba(0, 0, 0, 0.5);
+  --tip-bg: #363a45;
+  --shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --panel: #ffffff;
+  --panel-alt: #f3f5fa;
+  --raised: #ffffff;
+  --field: #ffffff;
+  --hover: #eef1f8;
+  --active: #dfe8ff;
+  --border: #e0e3eb;
+  --border-strong: #b8bcc8;
+  --text: #131722;
+  --text-strong: #000000;
+  --text-muted: #6a6d78;
+  --accent-text: #2962ff;
+  --legend-bg: rgba(255, 255, 255, 0.78);
+  --scrim: rgba(19, 23, 34, 0.35);
+  --tip-bg: #2a2e39;
+  --shadow: 0 6px 24px rgba(19, 23, 34, 0.18);
+}
+
+:root {
+  --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', 'PingFang SC',
+    'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  --radius: 4px;
+  --radius-lg: 6px;
+  --bar: 40px;
+  --rail: 44px;
+  --status: 30px;
+  --z-legend: 4;
+  --z-drawer: 40;
+  --z-overlay: 60;
+  --z-toast: 90;
+  --z-menu: 95;
+  --z-tip: 100;
+}

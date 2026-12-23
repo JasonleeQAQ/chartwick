@@ -1,0 +1,32 @@
+//@id obv
+//@name.en On Balance Volume
+//@name.zh 能量潮
+//@short OBV
+//@category volume
+//@aliases OBV on balance volume Granville 能量潮 净额成交量
+//@desc.en A running total that adds the volume of rising bars and takes off that of falling ones.
+//@desc.zh 上涨加成交量、下跌减成交量的累计值。
+//@formula OBV = OBV[1] + sign(close - close[1])*volume
+//@source J. Granville, Granville's New Key to Stock Market Profits (1963)
+//@version=6
+indicator("On Balance Volume", "OBV", format = format.volume)
+ma(float source, int length, string kind) =>
+    switch kind
+        "EMA" => ta.ema(source, length)
+        "SMMA (RMA)" => ta.rma(source, length)
+        "WMA" => ta.wma(source, length)
+        "VWMA" => ta.vwma(source, length)
+        => ta.sma(source, length)
+total = ta.cum(math.sign(nz(close - close[1])) * volume)
+plot(total, "OnBalanceVolume", color = #2962ff, linewidth = 2)
+smoothType = input.string("None", "Smoothing type", options = ["None", "SMA", "SMA + Bollinger Bands", "EMA", "SMMA (RMA)", "WMA", "VWMA"], group = "Smoothing", tooltip = "Adds a moving average of the line itself.")
+smoothLen = input.int(14, "Smoothing length", minval = 1, maxval = 1000, step = 1, group = "Smoothing")
+smoothMult = input.float(2.0, "Smoothing BB StdDev", minval = 0.1, maxval = 50, step = 0.1, group = "Smoothing", tooltip = "Used by SMA + Bollinger Bands only.")
+smoothOn = smoothType != "None"
+smoothBB = smoothType == "SMA + Bollinger Bands"
+smoothLine = ma(total, smoothLen, smoothType)
+smoothDev = smoothMult * ta.stdev(total, smoothLen)
+plot(smoothOn ? smoothLine : na, "Smoothing line", color = #ff9800, display = smoothOn ? display.all : display.none)
+smoothUp = plot(smoothBB ? smoothLine + smoothDev : na, "Smoothing upper band", color = #26a69a, display = smoothBB ? display.all : display.none)
+smoothDn = plot(smoothBB ? smoothLine - smoothDev : na, "Smoothing lower band", color = #26a69a, display = smoothBB ? display.all : display.none)
+fill(smoothUp, smoothDn, color = color.new(#26a69a, 92), title = "Smoothing band fill")

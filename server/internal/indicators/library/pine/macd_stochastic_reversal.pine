@@ -1,0 +1,27 @@
+//@id macd_stochastic_reversal
+//@name.en MACD Stochastic Reversal
+//@name.zh MACD 随机反转信号
+//@short MACD Reversal
+//@category trend
+//@aliases reversal tabs MACD stochastic 反转 信号
+//@desc.en Marks where the MACD line crosses zero while a slow stochastic is still stretched the other way.
+//@desc.zh MACD 线穿越零轴、而慢速随机指标仍处于反向极端区时打标记。
+//@formula buy: MACD(12, 26) crosses above 0 with SMA(stochastic(70), 10) < 30; sell: crosses below 0 with it > 70
+//@source R. Booker's public description of the Reversal Tabs
+//@version=6
+indicator("MACD Stochastic Reversal", "MACD Reversal", overlay = true)
+src = input.source(close, "Source")
+fastLen = input.int(12, "MACD fast length", minval = 1, maxval = 500, step = 1)
+slowLen = input.int(26, "MACD slow length", minval = 1, maxval = 500, step = 1)
+stochLen = input.int(70, "Stochastic length", minval = 1, maxval = 500, step = 1)
+smoothK = input.int(10, "Stochastic smoothing", minval = 1, maxval = 100, step = 1)
+overbought = input.float(70.0, "Overbought", minval = 50, maxval = 100, step = 1)
+oversold = input.float(30.0, "Oversold", minval = 0, maxval = 50, step = 1)
+macd = ta.ema(src, fastLen) - ta.ema(src, slowLen)
+k = ta.sma(ta.stoch(close, high, low, stochLen), smoothK)
+buy = ta.crossover(macd, 0) and k < oversold
+sell = ta.crossunder(macd, 0) and k > overbought
+plotshape(buy, "Buy", style = shape.triangleup, location = location.belowbar, color = #26a69a, size = size.small)
+plotshape(sell, "Sell", style = shape.triangledown, location = location.abovebar, color = #ef5350, size = size.small)
+alertcondition(buy, "Bullish reversal", "MACD crossed above zero from an oversold stochastic")
+alertcondition(sell, "Bearish reversal", "MACD crossed below zero from an overbought stochastic")

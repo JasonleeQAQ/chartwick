@@ -1,0 +1,32 @@
+//@id pattern_spinning_top_black
+//@name.en Spinning Top Black
+//@name.zh 黑色陀螺线
+//@short Spinning Top Black
+//@category patterns
+//@aliases candlestick pattern spinning top black K线形态 蜡烛图 黑色陀螺线
+//@desc.en A small black body with longer shadows on both sides.
+//@desc.zh 小阴线实体，上下影线均长于实体。
+//@formula black and small and not doji and upper > body and lower > body
+//@source S. Nison, Japanese Candlestick Charting Techniques (1991); G. L. Morris, Candlestick Charting Explained (2006)
+//@version=6
+indicator("Spinning Top Black", "Spinning Top Black", overlay = true, max_labels_count = 500)
+eps = close * 1e-9 // keeps equal prices equal in spite of rounding
+body = math.abs(close - open)
+top = math.max(open, close) // upper end of the body
+foot = math.min(open, close) // lower end of the body
+span = high - low
+upper = high - top // upper shadow
+lower = foot - low // lower shadow
+white = close > open
+black = close < open
+usual = ta.sma(body, 10)[1] // mean body of the ten bars before
+small = body <= usual + eps
+doji = span > 0 and body <= span * 0.05 + eps
+labelColor = input.color(#787b86, "Color")
+shade = input.bool(true, "Shade the bars of the pattern")
+found = black and small and not doji and upper > body + eps and lower > body + eps
+if found
+    label.new(bar_index, low, "STB", style = label.style_label_up, color = labelColor, textcolor = color.white, size = size.small, tooltip = "Spinning Top Black\nA small black body with longer shadows on both sides.")
+bgcolor(shade and found ? color.new(labelColor, 85) : na, offset = 0, title = "Shade")
+plot(found ? 1 : 0, "Found", display = display.none)
+alertcondition(found, "Spinning Top Black", "Candlestick pattern: Spinning Top Black")

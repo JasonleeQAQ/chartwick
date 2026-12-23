@@ -1,0 +1,18 @@
+//@id dmi
+//@name.en Directional Movement Index
+//@name.zh 动向指标
+//@short DMI
+//@category trend
+//@aliases DMI ADX DI+ DI- directional movement Wilder 动向 趋向 DMI
+//@desc.en Two lines that weigh upward against downward movement, and the ADX that tells how strong the trend is.
+//@desc.zh +DI 与 −DI 比较上下动向，ADX 表示趋势强弱。
+//@formula ±DI = 100*RMA(±DM, 14)/RMA(TR, 14); ADX = 100*RMA(|+DI - -DI| / (+DI + -DI), 14)
+//@source J. W. Wilder, New Concepts in Technical Trading Systems (1978)
+//@version=6
+indicator("Directional Movement Index", "DMI", format = format.price, precision = 2)
+adxLen = input.int(14, "ADX smoothing", minval = 1, maxval = 500, step = 1)
+diLen = input.int(14, "DI length", minval = 1, maxval = 500, step = 1)
+[plus, minus, adx] = ta.dmi(diLen, adxLen)
+plot(adx, "ADX", color = #f50057, linewidth = 2)
+plot(plus, "+DI", color = #2962ff)
+plot(minus, "-DI", color = #ff6d00)

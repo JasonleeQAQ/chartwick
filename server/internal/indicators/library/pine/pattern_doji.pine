@@ -1,0 +1,33 @@
+//@id pattern_doji
+//@name.en Doji
+//@name.zh 十字星
+//@short Doji
+//@category patterns
+//@aliases candlestick pattern doji K线形态 蜡烛图 十字星
+//@desc.en Open and close are nearly equal, with a shadow on both sides.
+//@desc.zh 开收盘几乎相等，上下都有影线。
+//@formula doji and not noUpper and not noLower
+//@source S. Nison, Japanese Candlestick Charting Techniques (1991); G. L. Morris, Candlestick Charting Explained (2006)
+//@version=6
+indicator("Doji", "Doji", overlay = true, max_labels_count = 500)
+eps = close * 1e-9 // keeps equal prices equal in spite of rounding
+body = math.abs(close - open)
+top = math.max(open, close) // upper end of the body
+foot = math.min(open, close) // lower end of the body
+span = high - low
+upper = high - top // upper shadow
+lower = foot - low // lower shadow
+white = close > open
+usual = ta.sma(body, 10)[1] // mean body of the ten bars before
+small = body <= usual + eps
+doji = span > 0 and body <= span * 0.05 + eps
+noUpper = upper <= span * 0.05 + eps
+noLower = lower <= span * 0.05 + eps
+labelColor = input.color(#787b86, "Color")
+shade = input.bool(true, "Shade the bars of the pattern")
+found = doji and not noUpper and not noLower
+if found
+    label.new(bar_index, low, "D", style = label.style_label_up, color = labelColor, textcolor = color.white, size = size.small, tooltip = "Doji\nOpen and close are nearly equal, with a shadow on both sides.")
+bgcolor(shade and found ? color.new(labelColor, 85) : na, offset = 0, title = "Shade")
+plot(found ? 1 : 0, "Found", display = display.none)
+alertcondition(found, "Doji", "Candlestick pattern: Doji")

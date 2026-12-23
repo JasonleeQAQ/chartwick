@@ -1,0 +1,30 @@
+//@id bollinger
+//@name.en Bollinger Bands
+//@name.zh 布林带
+//@short BB
+//@category bands & channels
+//@aliases BOLL BB Bollinger Bands volatility envelope 布林带 布林线 保利加通道
+//@desc.en A moving average with a band a chosen number of standard deviations above and below it.
+//@desc.zh 均线上下各加若干倍标准差形成的通道。
+//@formula basis = MA(x, 20); bands = basis ± 2*stdev(x, 20), population standard deviation
+//@source J. Bollinger, Bollinger on Bollinger Bands (2001)
+//@version=6
+indicator("Bollinger Bands", "BB", overlay = true)
+ma(float source, int length, string kind) =>
+    switch kind
+        "EMA" => ta.ema(source, length)
+        "SMMA (RMA)" => ta.rma(source, length)
+        "WMA" => ta.wma(source, length)
+        "VWMA" => ta.vwma(source, length)
+        => ta.sma(source, length)
+len = input.int(20, "Length", minval = 1, maxval = 2000, step = 1)
+maType = input.string("SMA", "Basis MA type", options = ["SMA", "EMA", "SMMA (RMA)", "WMA", "VWMA"])
+src = input.source(close, "Source")
+mult = input.float(2.0, "StdDev", minval = 0.001, maxval = 50, step = 0.1)
+offset = input.int(0, "Offset", minval = -500, maxval = 500, step = 1)
+basis = ma(src, len, maType)
+dev = mult * ta.stdev(src, len)
+plot(basis, "Basis", color = #ff6d00, offset = offset)
+p1 = plot(basis + dev, "Upper", color = #2962ff, offset = offset)
+p2 = plot(basis - dev, "Lower", color = #2962ff, offset = offset)
+fill(p1, p2, color = color.new(#2962ff, 93), title = "Background")

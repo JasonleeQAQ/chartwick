@@ -1,0 +1,23 @@
+//@id bias
+//@name.en BIAS
+//@name.zh 乖离率
+//@short BIAS
+//@category oscillators
+//@aliases BIAS deviation from moving average 乖离率 偏离 均线
+//@desc.en The percentage by which price stands above or below three of its moving averages.
+//@desc.zh 价格偏离三条均线的百分比。
+//@formula BIAS(N) = 100*(x - SMA(x, N))/SMA(x, N), N = 6, 12, 24
+//@source The usual BIAS definition of Chinese charting software
+//@version=6
+indicator("BIAS", "BIAS", format = format.price, precision = 2)
+src = input.source(close, "Source")
+len1 = input.int(6, "Length 1", minval = 1, maxval = 1000, step = 1)
+len2 = input.int(12, "Length 2", minval = 1, maxval = 1000, step = 1)
+len3 = input.int(24, "Length 3", minval = 1, maxval = 1000, step = 1)
+bias(n) =>
+    m = ta.sma(src, n)
+    100 * (src - m) / m
+hline(0, "Zero", color = #787b86, linestyle = hline.style_dashed)
+plot(bias(len1), "BIAS 1", color = #2962ff)
+plot(bias(len2), "BIAS 2", color = #ff9800)
+plot(bias(len3), "BIAS 3", color = #d500f9)

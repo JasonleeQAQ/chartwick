@@ -1,0 +1,93 @@
+.chart-strip {
+  flex: none;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.replay-bar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 38px;
+  padding: 0 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.replay-bar > * {
+  flex: none;
+}
+
+.replay-bar > .spacer {
+  flex: 1 1 8px;
+}
+
+.replay-title {
+  display: inline-flex;
+  flex: 0 1 auto;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  color: var(--text-strong);
+}
+
+.replay-title .icon {
+  flex: none;
+  color: var(--accent);
+}
+
+.replay-time {
+  padding: 0 8px;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.replay-play .icon {
+  fill: currentColor;
+}
+
+.replay-pick {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  bottom: 0;
+  border-left: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--bg) 62%, transparent);
+  pointer-events: none;
+}
+
+.replay-pick-label {
+  position: absolute;
+  top: 40%;
+  left: 6px;
+  padding: 3px 8px;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.replay-pick-label.flip {
+  right: calc(100% + 8px);
+  left: auto;
+}
+
+@media (max-width: 700px) {
+  .replay-bar {
+    padding: 0 4px;
+  }
+
+  .replay-close {
+    position: sticky;
+    right: 0;
+    background: var(--panel);
+  }
+
+  .replay-title span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}

@@ -1,0 +1,117 @@
+//@id pivots_standard
+//@name.en Pivot Points Standard
+//@name.zh 标准枢轴点
+//@short Pivots
+//@category trend
+//@aliases pivot points floor traditional Fibonacci Woodie classic DeMark Camarilla support resistance 枢轴点 支撑 阻力 斐波那契 卡玛利拉
+//@desc.en Support and resistance levels worked out from the previous day, week, month, quarter or year, in six variants.
+//@desc.zh 由上一日（周、月、季、年）价格算出的支撑阻力位，共六种算法。
+//@formula P = (H + L + C)/3, R1 = 2P - L, S1 = 2P - H, R2 = P + (H - L) …; Fibonacci, Woodie, Classic, DM and Camarilla as in docs/INDICATORS.md
+//@source J. J. Murphy ch. 16; T. DeMark, The New Science of Technical Analysis; StockCharts ChartSchool, "Pivot Points"
+//@version=6
+indicator("Pivot Points Standard", "Pivots", overlay = true, max_lines_count = 500, max_labels_count = 500)
+kind = input.string("Traditional", "Type", options = ["Traditional", "Fibonacci", "Woodie", "Classic", "DM", "Camarilla"])
+frame = input.string("Auto", "Pivots timeframe", options = ["Auto", "Daily", "Weekly", "Monthly", "Quarterly", "Yearly"], tooltip = "Auto: daily up to 15 minutes, weekly on other intraday charts, monthly on daily charts, yearly above.")
+back = input.int(15, "Number of pivots back", minval = 1, maxval = 40, step = 1)
+showLabels = input.bool(true, "Show labels")
+showPrices = input.bool(true, "Show prices")
+tf = switch frame
+    "Daily" => "D"
+    "Weekly" => "W"
+    "Monthly" => "M"
+    "Quarterly" => "3M"
+    "Yearly" => "12M"
+    => timeframe.isintraday ? (timeframe.in_seconds() <= 900 ? "D" : "W") : timeframe.isdaily ? "M" : "12M"
+var float curO = na
+var float curH = na
+var float curL = na
+var float curC = na
+var float preO = na
+var float preH = na
+var float preL = na
+var float preC = na
+newPeriod = timeframe.change(tf)
+if newPeriod
+    preO := curO
+    preH := curH
+    preL := curL
+    preC := curC
+    curO := open
+    curH := high
+    curL := low
+else
+    curH := math.max(curH, high)
+    curL := math.min(curL, low)
+curC := close
+span = preH - preL
+dmX = preC > preO ? 2 * preH + preL + preC : preC < preO ? preH + 2 * preL + preC : preH + preL + 2 * preC
+p = switch kind
+    "Woodie" => (preH + preL + 2 * curO) / 4
+    "DM" => dmX / 4
+    => (preH + preL + preC) / 3
+up(k) =>
+    switch kind
+        "Fibonacci" => k == 1 ? p + 0.382 * span : k == 2 ? p + 0.618 * span : k == 3 ? p + span : na
+        "Woodie" => k == 1 ? 2 * p - preL : k == 2 ? p + span : k == 3 ? preH + 2 * (p - preL) : k == 4 ? preH + 2 * (p - preL) + span : na
+        "Classic" => k == 1 ? 2 * p - preL : k <= 4 ? p + (k - 1) * span : na
+        "DM" => k == 1 ? dmX / 2 - preL : na
+        "Camarilla" => k == 1 ? preC + 1.1 * span / 12 : k == 2 ? preC + 1.1 * span / 6 : k == 3 ? preC + 1.1 * span / 4 : k == 4 ? preC + 1.1 * span / 2 : preH / preL * preC
+        => k == 1 ? 2 * p - preL : k == 2 ? p + span : (k - 1) * p + preH - (k - 1) * preL
+down(k) =>
+    switch kind
+        "Fibonacci" => k == 1 ? p - 0.382 * span : k == 2 ? p - 0.618 * span : k == 3 ? p - span : na
+        "Woodie" => k == 1 ? 2 * p - preH : k == 2 ? p - span : k == 3 ? preL - 2 * (preH - p) : k == 4 ? preL - 2 * (preH - p) - span : na
+        "Classic" => k == 1 ? 2 * p - preH : k <= 4 ? p - (k - 1) * span : na
+        "DM" => k == 1 ? dmX / 2 - preH : na
+        "Camarilla" => k == 1 ? preC - 1.1 * span / 12 : k == 2 ? preC - 1.1 * span / 6 : k == 3 ? preC - 1.1 * span / 4 : k == 4 ? preC - 1.1 * span / 2 : 2 * preC - preH / preL * preC
+        => k == 1 ? 2 * p - preH : k == 2 ? p - span : (k - 1) * p + preL - (k - 1) * preH
+r1 = up(1)
+r2 = up(2)
+r3 = up(3)
+r4 = up(4)
+r5 = up(5)
+s1 = down(1)
+s2 = down(2)
+s3 = down(3)
+s4 = down(4)
+s5 = down(5)
+var array<line> lines = array.new_line()
+var array<label> texts = array.new_label()
+draw(float y, string name, color c) =>
+    line ln = na
+    label tx = na
+    if not na(y)
+        ln := line.new(bar_index, y, bar_index, y, color = c)
+        if showLabels or showPrices
+            tx := label.new(bar_index, y, (showLabels ? name : "") + (showPrices ? " (" + str.tostring(y, format.mintick) + ")" : ""), style = label.style_label_right, color = color.new(c, 100), textcolor = c, size = size.small)
+    array.push(lines, ln)
+    array.push(texts, tx)
+    if array.size(lines) > back * 11
+        line.delete(array.shift(lines))
+        label.delete(array.shift(texts))
+if newPeriod and not na(preH)
+    draw(p, "P", #ff9800)
+    draw(r1, "R1", #ef5350)
+    draw(s1, "S1", #26a69a)
+    draw(r2, "R2", #ef5350)
+    draw(s2, "S2", #26a69a)
+    draw(r3, "R3", #ef5350)
+    draw(s3, "S3", #26a69a)
+    draw(r4, "R4", #ef5350)
+    draw(s4, "S4", #26a69a)
+    draw(r5, "R5", #ef5350)
+    draw(s5, "S5", #26a69a)
+else if array.size(lines) >= 11
+    for k = array.size(lines) - 11 to array.size(lines) - 1
+        line.set_x2(array.get(lines, k), bar_index)
+plot(p, "P", color = #ff9800, display = display.data_window)
+plot(r1, "R1", color = #ef5350, display = display.data_window)
+plot(s1, "S1", color = #26a69a, display = display.data_window)
+plot(r2, "R2", color = #ef5350, display = display.data_window)
+plot(s2, "S2", color = #26a69a, display = display.data_window)
+plot(r3, "R3", color = #ef5350, display = display.data_window)
+plot(s3, "S3", color = #26a69a, display = display.data_window)
+plot(r4, "R4", color = #ef5350, display = display.data_window)
+plot(s4, "S4", color = #26a69a, display = display.data_window)
+plot(r5, "R5", color = #ef5350, display = display.data_window)
+plot(s5, "S5", color = #26a69a, display = display.data_window)

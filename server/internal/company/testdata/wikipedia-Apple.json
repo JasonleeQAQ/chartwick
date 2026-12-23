@@ -1,0 +1,16 @@
+{
+ "batchcomplete": true,
+ "query": {
+  "pages": [
+   {
+    "pageid": 856,
+    "ns": 0,
+    "title": "Apple Inc.",
+    "extract": "Apple Inc. is an American company that makes telephones, computers and watches. This text was written for the test and is not the article's.\nIt has a second paragraph, too.",
+    "pageprops": {
+     "wikibase_item": "Q312"
+    }
+   }
+  ]
+ }
+}

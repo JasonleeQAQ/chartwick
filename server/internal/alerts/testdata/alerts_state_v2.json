@@ -1,0 +1,44 @@
+{
+ "version": 2,
+ "states": {
+  "seed-1|TVC:SPX": {
+   "of": "3lgnkdi5mni60",
+   "c": [
+    {
+     "i": true,
+     "l": 6331.25,
+     "r": 7100.5,
+     "r2": 7100.5
+    }
+   ],
+   "seen": true,
+   "last": 6331.25
+  },
+  "seed-2|TVC:SPX": {
+   "of": "3kipqv8wy6vu3",
+   "c": [
+    {
+     "i": true,
+     "l": 6331.25,
+     "r": 7080.25,
+     "r2": 7080.25
+    }
+   ],
+   "seen": true,
+   "last": 6331.25
+  },
+  "seed-3|TVC:SPX": {
+   "of": "3mtt5ags9qupq",
+   "c": [
+    {
+     "i": true,
+     "l": 6331.25,
+     "r": 7150.75,
+     "r2": 7150.75
+    }
+   ],
+   "seen": true,
+   "last": 6331.25
+  }
+ }
+}

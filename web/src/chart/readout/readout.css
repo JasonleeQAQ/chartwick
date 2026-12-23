@@ -1,0 +1,112 @@
+.readout {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  font-size: 12px;
+}
+
+.readout-group {
+  padding: 8px 12px;
+}
+
+.readout-group + .readout-group {
+  border-top: 1px solid var(--border);
+}
+
+.readout-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.readout-title i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.readout-title span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.readout-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  line-height: 20px;
+}
+
+.readout-row span {
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.readout-row b {
+  flex: none;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.readout-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: var(--z-legend);
+  min-width: 150px;
+  max-width: 260px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--raised) 94%, transparent);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.readout-card[hidden] {
+  display: none;
+}
+
+.readout-card .readout-group {
+  padding: 5px 9px;
+}
+
+.readout-card .readout-row {
+  line-height: 17px;
+}
+
+.dialog.table-dialog {
+  width: min(960px, calc(100vw - 32px));
+}
+
+.data-table {
+  max-height: min(70vh, 640px);
+  overflow: auto;
+  outline: none;
+}
+
+.data-table td,
+.data-table th {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.data-table .up {
+  color: var(--up);
+}
+
+.data-table .down {
+  color: var(--down);
+}
+
+.data-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+}

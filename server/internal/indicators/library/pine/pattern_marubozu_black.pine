@@ -1,0 +1,32 @@
+//@id pattern_marubozu_black
+//@name.en Marubozu Black – Bearish
+//@name.zh 光头光脚阴线
+//@short Marubozu Black
+//@category patterns
+//@aliases candlestick pattern marubozu black K线形态 蜡烛图 光头光脚阴线
+//@desc.en A long black body with next to no shadows.
+//@desc.zh 几乎没有影线的长阴线。
+//@formula black and fullBody
+//@source S. Nison, Japanese Candlestick Charting Techniques (1991); G. L. Morris, Candlestick Charting Explained (2006)
+//@version=6
+indicator("Marubozu Black – Bearish", "Marubozu Black", overlay = true, max_labels_count = 500)
+eps = close * 1e-9 // keeps equal prices equal in spite of rounding
+body = math.abs(close - open)
+top = math.max(open, close) // upper end of the body
+foot = math.min(open, close) // lower end of the body
+upper = high - top // upper shadow
+lower = foot - low // lower shadow
+white = close > open
+black = close < open
+usual = ta.sma(body, 10)[1] // mean body of the ten bars before
+long = body > usual + eps
+small = body <= usual + eps
+fullBody = long and upper <= body * 0.05 + eps and lower <= body * 0.05 + eps
+labelColor = input.color(#ef5350, "Color")
+shade = input.bool(true, "Shade the bars of the pattern")
+found = black and fullBody
+if found
+    label.new(bar_index, high, "MB", style = label.style_label_down, color = labelColor, textcolor = color.white, size = size.small, tooltip = "Marubozu Black – Bearish\nA long black body with next to no shadows.")
+bgcolor(shade and found ? color.new(labelColor, 85) : na, offset = 0, title = "Shade")
+plot(found ? 1 : 0, "Found", display = display.none)
+alertcondition(found, "Marubozu Black – Bearish", "Candlestick pattern: Marubozu Black – Bearish")

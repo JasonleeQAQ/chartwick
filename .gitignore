@@ -1,0 +1,11 @@
+/data/
+node_modules
+web/dist/
+web/e2e/out/
+server/web-dist/
+server/ind-dist/
+/bin/
+/dist/
+__pycache__/
+.env
+*.log

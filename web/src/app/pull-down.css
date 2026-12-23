@@ -1,0 +1,49 @@
+@media (max-width: 700px) and (hover: none) {
+  .menu-sheet-title,
+  .menu-sheet-grip,
+  .dialog-head,
+  .dock-right .panel-head {
+    touch-action: none;
+  }
+
+  /* The bar that says: this can be pulled */
+  .menu-sheet,
+  .dialog {
+    position: relative;
+  }
+
+  .menu-sheet::before,
+  .dialog::before,
+  .dock-right::before {
+    position: absolute;
+    top: 5px;
+    left: 50%;
+    z-index: 1;
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--border-strong);
+    content: '';
+    pointer-events: none;
+    translate: -50% 0;
+  }
+
+  .menu-sheet-grip {
+    flex: none;
+    height: 16px;
+  }
+
+  .menu-sheet:not(.pulled),
+  .dialog:not(.pulled),
+  .dock-right:not(.pulled) {
+    transition: translate 0.15s ease-out;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-sheet,
+  .dialog,
+  .dock-right {
+    transition: none !important;
+  }
+}

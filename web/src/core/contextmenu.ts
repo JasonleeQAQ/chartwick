@@ -1,0 +1,341 @@
+import type { ChartController } from '../chart/controller';
+import { commands as defaultCommands, type CommandRegistry } from './commands';
+import type { Unsub } from './events';
+import { t } from './i18n';
+
+export type MenuTarget =
+  | 'chart.empty'
+  | 'chart.series'
+  | 'chart.priceAxis'
+  | 'chart.timeAxis'
+  | 'chart.pane'
+  /** The "+" at the price scale */
+  | 'chart.plus'
+  | 'chart.event'
+  | 'indicator'
+  | 'legend.symbol'
+  | 'legend.indicator'
+  | 'compare'
+  | 'drawing'
+  | 'drawings'
+  | 'alertLine'
+  | 'orderLine'
+  /** Fill mark on a bar */
+  | 'execution'
+  | 'paper.account'
+  | 'paper.row'
+  | 'paper.header'
+  | 'replay.bar'
+  | 'positionLine'
+  | 'strategy'
+  /** Arrow of a simulated order on the chart */
+  | 'strategy.mark'
+  | 'strategy.trade'
+  | 'strategy.header'
+  | 'strategy.chart'
+  | 'strategy.trial'
+  | 'watchlist.row'
+  /** Several rows chosen together */
+  | 'watchlist.rows'
+  | 'watchlist.section'
+  | 'watchlist.header'
+  /** The lists alone, for the symbol of the chart */
+  | 'watchlist.pick'
+  /** A list in the dialog of all lists */
+  | 'watchlist.item'
+  /** A value or a whole block of the symbol's details */
+  | 'details.block'
+  | 'objectTree.item'
+  | 'layout.cell'
+  | 'layout.group'
+  | 'layout.tab'
+  | 'layout.item'
+  | 'pine.editor'
+  | 'pine.script'
+  | 'pine.console'
+  | 'pine.problem'
+  | 'alert.item'
+  | 'alert.logRow'
+  | 'alert.list'
+  /** A file on the server from before a restore */
+  | 'backup.kept'
+  /** A message under the bell */
+  | 'notice'
+  /** A signed-in device */
+  | 'session'
+  /** A device that gets alerts without an open page */
+  | 'push.device'
+  | 'panel.tab'
+  /** A price of the depth ladder, and what lies above its rows */
+  | 'depth.row'
+  | 'depth.head'
+  /** A stock in the screener or the heatmap */
+  | 'markets.stock'
+  | 'markets.header'
+  /** A column of the Pine screener */
+  | 'scan.header'
+  /** The heading of a sector, and what lies between the tiles */
+  | 'markets.heat'
+  | 'markets.stocks'
+  | 'markets.refresh'
+  | 'markets.list'
+  | 'markets.group'
+  /** A row, a column and a part of the pictures of the watchlist's table */
+  | 'watchTable.row'
+  | 'watchTable.header'
+  | 'watchTable.share'
+  /** A figure about the economy, a company with a date, and the list of them */
+  | 'calendar.event'
+  | 'calendar.company'
+  | 'calendar.list'
+  /** The pictures of the Treasury yields */
+  | 'yields.chart';
+
+export interface MenuContext {
+  target: MenuTarget;
+  chart?: ChartController;
+  pane?: string;
+  /** Exact price at the pointer, rounded to the tick */
+  price?: number;
+  time?: number;
+  ids?: string[];
+  data?: unknown;
+  /** What the menu is about; heading of the sheet on phones */
+  title?: string;
+  /** Opened on the object's line in the object tree, not on the chart */
+  fromTree?: boolean;
+  x: number;
+  y: number;
+  origin: 'mouse' | 'touch' | 'keyboard';
+}
+
+interface ItemLook {
+  /** i18n key or text; the command's own title when missing */
+  label?: string;
+  vars?: Record<string, string | number>;
+  icon?: string;
+  hint?: string;
+  /** Colour of the icon */
+  color?: string;
+  checked?: boolean;
+  disabled?: boolean;
+  danger?: boolean;
+  /** One of several entries of the same command: its shortcut means none of them. */
+  variant?: boolean;
+  /** For lists of choices: the menu stays open after a click. */
+  keepOpen?: boolean;
+  /** Drawn as a switch at the right */
+  toggle?: boolean;
+}
+
+/** An entry runs a registered command. There is no other way to add behaviour. */
+export interface CommandEntry extends ItemLook {
+  command: string;
+  /** Carries the context, e.g. `{symbol, price}` */
+  arg?: unknown;
+}
+
+export interface SubmenuEntry extends ItemLook {
+  label: string;
+  submenu: Array<ContextEntry | 'separator'>;
+}
+
+/** A heading over the entries that follow */
+export interface HeaderEntry {
+  header: string;
+  vars?: Record<string, string | number>;
+}
+
+/** Colours side by side in one line; the label of each is its tooltip. */
+export interface SwatchesEntry {
+  swatches: CommandEntry[];
+}
+
+export type ContextEntry = CommandEntry | SubmenuEntry | HeaderEntry | SwatchesEntry;
+
+export interface MenuSection {
+  /** Sections with the same id, from any provider, become one. */
+  id: string;
+  order: number;
+  items: Array<ContextEntry | null | false | undefined>;
+}
+
+export type MenuProvider = (ctx: MenuContext) => MenuSection[];
+
+/** What a renderer gets: only entries that work, with final texts. */
+export interface ResolvedItem {
+  id: string;
+  label: string;
+  icon?: string;
+  keys?: string;
+  hint?: string;
+  color?: string;
+  checked?: boolean;
+  disabled: boolean;
+  danger: boolean;
+  keepOpen?: boolean;
+  toggle?: boolean;
+  /** Whether it is checked at this moment, for menus that stay open */
+  now?(): boolean | undefined;
+  submenu?: ResolvedMenu;
+  /** A promise when it takes its time */
+  run(): unknown;
+}
+
+export type ResolvedMenu = Array<ResolvedItem | 'separator' | { header: string } | { swatches: ResolvedItem[] }>;
+
+export type MenuRenderer = (ctx: MenuContext, items: ResolvedMenu) => void;
+
+/** Something that can be clicked, or a submenu */
+export const isItem = (x: ResolvedMenu[number]): x is ResolvedItem => typeof x === 'object' && 'run' in x;
+
+export class ContextMenus {
+  private providers: Array<{ targets: MenuTarget[]; fn: MenuProvider; order: number }> = [];
+  private renderer: MenuRenderer | null = null;
+
+  constructor(private readonly registry: CommandRegistry = defaultCommands) {}
+
+  /** `order` decides whose items come first inside a shared section. */
+  register(
+    target: MenuTarget | MenuTarget[],
+    provider: MenuProvider,
+    opts: { order?: number } = {},
+  ): Unsub {
+    const entry = {
+      targets: Array.isArray(target) ? target : [target],
+      fn: provider,
+      order: opts.order ?? 0,
+    };
+    this.providers.push(entry);
+    this.providers.sort((a, b) => a.order - b.order);
+    return () => {
+      this.providers = this.providers.filter((p) => p !== entry);
+    };
+  }
+
+  setRenderer(fn: MenuRenderer | null): void {
+    this.renderer = fn;
+  }
+
+  /** Merged sections with separators between them; nothing in the result is a dead entry. */
+  build(ctx: MenuContext): ResolvedMenu {
+    const out: ResolvedMenu = [];
+    for (const s of this.sections(ctx)) {
+      const items = this.resolve(s.items);
+      if (items.length === 0) continue;
+      if (out.length > 0) out.push('separator');
+      out.push(...items);
+    }
+    return out;
+  }
+
+  /** What the providers of a target offer, merged by id and in order. */
+  sections(ctx: MenuContext): MenuSection[] {
+    const sections = new Map<string, MenuSection>();
+    for (const p of this.providers) {
+      if (!p.targets.includes(ctx.target)) continue;
+      let list: MenuSection[];
+      try {
+        list = p.fn(ctx);
+      } catch (err) {
+        // One broken feature must not take the whole menu away.
+        console.error(`menu provider for "${ctx.target}" failed`, err);
+        continue;
+      }
+      for (const s of list) {
+        const known = sections.get(s.id);
+        if (known) known.items = [...known.items, ...s.items];
+        else sections.set(s.id, { ...s });
+      }
+    }
+    return Array.from(sections.values()).sort((a, b) => a.order - b.order);
+  }
+
+  /** Set while providers are still being loaded: a menu asked for by then opens once it has all its entries. */
+  more: Promise<unknown> | null = null;
+  private asked: MenuContext | null = null;
+
+  /** Shows the menu; false when there is nothing to show. */
+  open(ctx: MenuContext): boolean {
+    if (this.more) {
+      if (!this.asked) void this.more.then(() => this.asked && this.open(this.asked)).finally(() => (this.asked = null));
+      this.asked = ctx;
+      return true;
+    }
+    const items = this.build(ctx);
+    if (items.length === 0 || !this.renderer) return false;
+    this.renderer(ctx, items);
+    return true;
+  }
+
+  private resolve(items: Array<ContextEntry | 'separator' | null | false | undefined>): ResolvedMenu {
+    const out: ResolvedMenu = [];
+    /** A heading waits for something to stand over. */
+    let header: { header: string } | null = null;
+    for (const it of items) {
+      if (!it) continue;
+      if (it === 'separator') {
+        if (out.length > 0 && out.at(-1) !== 'separator') out.push(it);
+        header = null;
+        continue;
+      }
+      if ('header' in it) {
+        header = { header: t(it.header, it.vars) };
+        continue;
+      }
+      if ('swatches' in it) {
+        const swatches = it.swatches.map((x) => this.resolveCommand(x)).filter((x) => x !== null);
+        if (swatches.length === 0) continue;
+        if (header) out.push(header);
+        header = null;
+        out.push({ swatches });
+        continue;
+      }
+      const r = 'submenu' in it ? this.resolveSub(it) : this.resolveCommand(it);
+      if (!r) continue;
+      if (header) out.push(header);
+      header = null;
+      out.push(r);
+    }
+    while (out.at(-1) === 'separator') out.pop();
+    return out;
+  }
+
+  private resolveSub(it: SubmenuEntry): ResolvedItem | null {
+    const submenu = this.resolve(it.submenu);
+    // One where nothing can be chosen is as dead as an empty one.
+    if (!submenu.some((x) => (isItem(x) ? !x.disabled : typeof x === 'object' && 'swatches' in x))) return null;
+    return {
+      id: it.label,
+      label: t(it.label, it.vars),
+      icon: it.icon,
+      hint: it.hint,
+      color: it.color,
+      checked: it.checked,
+      disabled: it.disabled ?? false,
+      danger: it.danger ?? false,
+      submenu,
+      run: () => undefined,
+    };
+  }
+
+  private resolveCommand(it: CommandEntry): ResolvedItem | null {
+    const c = this.registry.get(it.command);
+    if (!c) return null;
+    return {
+      id: it.command,
+      label: t(it.label ?? c.title, it.vars),
+      icon: it.icon ?? c.icon,
+      keys: it.variant ? undefined : c.keys?.[0],
+      hint: it.hint,
+      color: it.color,
+      checked: it.checked ?? c.checked?.(it.arg),
+      disabled: it.disabled ?? !this.registry.enabled(it.command, it.arg),
+      danger: it.danger ?? false,
+      ...(it.keepOpen || it.toggle ? { keepOpen: true, toggle: it.toggle, now: () => it.checked ?? c.checked?.(it.arg) } : {}),
+      run: () => this.registry.start(it.command, it.arg),
+    };
+  }
+}
+
+export const contextMenus = new ContextMenus();

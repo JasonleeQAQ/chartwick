@@ -1,0 +1,20 @@
+//@id strat_channel_breakout
+//@name.en Channel Breakout Strategy
+//@name.zh 通道突破策略
+//@short Channel Breakout
+//@category strategies
+//@aliases strategy channel breakout Donchian stop reverse 策略 通道 突破 唐奇安
+//@desc.en Always in the market: turns long above the highest high and short below the lowest low of the last bars.
+//@desc.zh 始终持仓：突破近期最高价转多，跌破最低价转空。
+//@formula buy stop at highest(high, 5) + tick, sell stop at lowest(low, 5) - tick, renewed on every bar
+//@source R. D. Donchian's channel rule; J. J. Murphy, Technical Analysis of the Financial Markets
+//@version=6
+strategy("Channel Breakout Strategy", "Channel Breakout", overlay = true, initial_capital = 100000, default_qty_type = strategy.percent_of_equity, default_qty_value = 100, commission_type = strategy.commission.percent, commission_value = 0.05, margin_long = 0, margin_short = 0)
+len = input.int(5, "Length", minval = 1, maxval = 1000, step = 1)
+top = ta.highest(high, len)
+bottom = ta.lowest(low, len)
+if not na(top)
+    strategy.entry("Long", strategy.long, stop = top + syminfo.mintick)
+    strategy.entry("Short", strategy.short, stop = bottom - syminfo.mintick)
+plot(top, "Upper", color = #26a69a)
+plot(bottom, "Lower", color = #ef5350)

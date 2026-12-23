@@ -1,0 +1,30 @@
+//@id ppo
+//@name.en Price Oscillator
+//@name.zh 价格振荡百分比
+//@short PPO
+//@category momentum
+//@aliases PPO percentage price oscillator 价格振荡 百分比 MACD
+//@desc.en The MACD expressed as a percentage of the slow average, so that different prices can be compared.
+//@desc.zh 以慢线百分比表示的 MACD，便于不同价位之间比较。
+//@formula PPO = 100*(EMA(x, 12) - EMA(x, 26))/EMA(x, 26); signal = EMA(PPO, 9)
+//@source G. Appel; StockCharts ChartSchool, "Percentage Price Oscillator (PPO)"
+//@version=6
+indicator("Price Oscillator", "PPO", format = format.price, precision = 2)
+fastLen = input.int(12, "Short length", minval = 1, maxval = 1000, step = 1)
+slowLen = input.int(26, "Long length", minval = 1, maxval = 1000, step = 1)
+sigLen = input.int(9, "Signal length", minval = 1, maxval = 500, step = 1)
+src = input.source(close, "Source")
+oscType = input.string("EMA", "Oscillator MA type", options = ["EMA", "SMA"])
+sigType = input.string("EMA", "Signal MA type", options = ["EMA", "SMA"])
+avg(float x, int n, string kind) =>
+    e = ta.ema(x, n)
+    s = ta.sma(x, n)
+    kind == "SMA" ? s : e
+slow = avg(src, slowLen, oscType)
+ppo = 100 * (avg(src, fastLen, oscType) - slow) / slow
+signal = avg(ppo, sigLen, sigType)
+hist = ppo - signal
+hline(0, "Zero line", color = color.new(#787b86, 50))
+plot(hist, "Histogram", style = plot.style_columns, color = hist >= 0 ? (hist > nz(hist[1]) ? #26a69a : #80cbc4) : (hist > nz(hist[1]) ? #ef9a9a : #ef5350))
+plot(ppo, "PPO", color = #2962ff, linewidth = 2)
+plot(signal, "Signal line", color = #ff6d00, linewidth = 2)

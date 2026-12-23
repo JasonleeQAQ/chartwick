@@ -1,0 +1,277 @@
+.dt-dialog {
+  width: min(980px, 100%);
+  height: min(760px, 88vh);
+  max-height: 88vh;
+}
+
+.dt-large {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 8px;
+  overflow: hidden auto;
+  outline: none;
+  font-size: 13px;
+}
+
+.dt-large .dt-lines {
+  columns: 2;
+  column-gap: 40px;
+}
+
+.dt-large .dt-line {
+  break-inside: avoid;
+  line-height: 28px;
+}
+
+.dt-large .dt-gauges {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.dt-large .dt-gauge.all {
+  order: 0;
+  grid-column: auto;
+}
+
+.dt-large .dt-vote-tables {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 40px;
+}
+
+.dt-large .dt-about,
+.dt-large .dt-news-title {
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.dt-large .dt-read {
+  min-height: 0;
+  margin-bottom: 10px;
+  font-size: 12px;
+}
+
+.dt-large .dt-months {
+  width: 100%;
+  margin-top: 14px;
+}
+
+.dt-large .dt-months tr > th:first-child,
+.dt-sheet tr > th:first-child {
+  background: var(--raised);
+}
+
+.dt-sheet {
+  margin-top: 12px;
+}
+
+.dt-sheet table {
+  border-collapse: collapse;
+  min-width: 100%;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dt-sheet th,
+.dt-sheet td {
+  height: 28px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 400;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.dt-sheet th {
+  color: var(--text-muted);
+}
+
+.dt-sheet tr > th:first-child {
+  position: sticky;
+  z-index: 1;
+  left: 0;
+  text-align: left;
+}
+
+.dt-sheet .faint {
+  color: var(--text-muted);
+}
+
+.dt-sheet tbody tr:hover > * {
+  background: var(--hover);
+}
+
+/* Figures pass below the names, so these stay opaque. */
+.dt-sheet tbody tr:hover > th:first-child {
+  background: linear-gradient(var(--hover), var(--hover)), var(--raised);
+}
+
+@media (max-width: 700px) {
+  .dt-dialog {
+    height: 100%;
+    max-height: 100%;
+  }
+
+  .dt-large {
+    padding: 0;
+  }
+
+  .dt-large .dt-lines {
+    columns: 1;
+  }
+
+  .dt-large .dt-gauges {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .dt-large .dt-gauge.all {
+    order: -1;
+    grid-column: 1 / -1;
+  }
+
+  .dt-large .dt-vote-tables {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
+
+/* Statements */
+.dt-st-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 2px 0 8px;
+}
+
+.dt-st-tools .dt-chips {
+  margin: 0;
+}
+
+.dt-valuation {
+  margin-bottom: 14px;
+}
+
+.dt-st-picture .dt-read {
+  margin: 4px 0 0;
+}
+
+.dt-statement td small {
+  display: block;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  line-height: 13px;
+}
+
+.dt-statement td small.up {
+  color: var(--up);
+}
+
+.dt-statement td small.down {
+  color: var(--down);
+}
+
+.dt-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.dt-statement th.part .dt-row {
+  padding-left: 22px;
+}
+
+.dt-row-name {
+  overflow: hidden;
+  max-width: 260px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.dt-row-name:hover,
+.dt-statement tr.on .dt-row-name {
+  color: var(--accent);
+}
+
+.dt-fold {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-left: -4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.dt-fold .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.dt-fold.open .icon {
+  transform: rotate(90deg);
+}
+
+.dt-filing {
+  display: grid;
+  grid-template-columns: 84px 1fr auto 84px;
+  gap: 12px;
+  align-items: center;
+  min-height: 30px;
+  padding: 3px 6px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-size: 12.5px;
+  text-decoration: none;
+}
+
+.dt-filing:hover {
+  background: var(--hover);
+}
+
+.dt-filing b {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.dt-filing-of,
+.dt-filing time {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.dt-filing time {
+  text-align: right;
+}
+
+@media (max-width: 700px) {
+  .dt-row-name {
+    max-width: 118px;
+    min-height: 34px;
+    white-space: normal;
+  }
+
+  .dt-fold {
+    width: 30px;
+    height: 34px;
+  }
+
+  .dt-filing {
+    grid-template-columns: 70px 1fr 78px;
+    gap: 8px;
+    min-height: 44px;
+  }
+
+  .dt-filing-of {
+    display: none;
+  }
+}

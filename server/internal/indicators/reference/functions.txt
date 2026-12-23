@@ -1,0 +1,321 @@
+alert|void|Raises an alert with a message made on this bar.|以本根 K 线生成的文字触发警报。
+alertcondition|void|Offers a condition that alerts can be made from.|声明一个可以用来建警报的条件。
+array.abs|array|The absolute value of every element, as a new array.|每个元素取绝对值，返回新数组。
+array.avg|float|Mean of the elements.|元素的平均值。
+array.binary_search|int|Index of a value in a sorted array, -1 when it is not there.|在升序数组里二分查找，找不到返回 -1。
+array.binary_search_leftmost|int|Index of the first match in a sorted array, or of the element just below.|升序数组里第一个相等元素的位置；没有时返回比它小的最后一个的位置。
+array.binary_search_rightmost|int|Index of the last match in a sorted array, or of the element just above.|升序数组里最后一个相等元素的位置；没有时返回比它大的第一个的位置。
+array.clear|void|Removes all elements.|清空数组。
+array.concat|array|Appends the elements of the second array to the first.|把第二个数组的元素接到第一个后面。
+array.copy|array|A new array with the same elements.|复制出一个新数组。
+array.covariance|float|Covariance of two arrays of one length.|两个等长数组的协方差。
+array.every|bool|True when no element is false.|所有元素都为真时返回 true。
+array.fill|void|Writes one value into a stretch of the array.|把一段元素都设为同一个值。
+array.first|element|The first element.|第一个元素。
+array.from|array|An array of the values given.|用给出的值建数组。
+array.get|element|The element at an index; a negative one counts from the end.|取某个位置的元素，负数从末尾数。
+array.includes|bool|True when the value is in the array.|数组里是否有这个值。
+array.indexof|int|Index of the first equal element, -1 for none.|第一个相等元素的位置，没有返回 -1。
+array.insert|void|Puts a value in before the index.|在某个位置前插入一个值。
+array.join|string|The elements as one text with a separator between them.|用分隔符把元素连成文字。
+array.last|element|The last element.|最后一个元素。
+array.lastindexof|int|Index of the last equal element, -1 for none.|最后一个相等元素的位置，没有返回 -1。
+array.max|float|The largest element, or the nth largest.|最大的元素，或第 n 大的。
+array.median|float|Middle value of the elements.|元素的中位数。
+array.min|float|The smallest element, or the nth smallest.|最小的元素，或第 n 小的。
+array.mode|float|The value met most often, the smallest of several.|出现最多的值，有几个时取最小的。
+array.new|array|A new array of a type, as array.new<float>(5, 0).|建某个类型的数组，如 array.new<float>(5, 0)。
+array.percentile_linear_interpolation|float|Value below which a percentage of the elements lies, interpolated.|百分位数，两个元素之间按比例取值。
+array.percentile_nearest_rank|float|Percentile that is always one of the elements.|百分位数，取最接近的元素本身。
+array.percentrank|float|Percentage of the elements not above the one at an index.|不大于某个元素的元素所占百分比。
+array.pop|element|Takes the last element off and returns it.|取出并删掉最后一个元素。
+array.push|void|Adds a value at the end.|在末尾加一个值。
+array.range|float|Largest element minus the smallest.|最大值减最小值。
+array.remove|element|Takes out the element at an index and returns it.|取出并删掉某个位置的元素。
+array.reverse|void|Turns the order round.|把顺序倒过来。
+array.set|void|Changes the element at an index.|改写某个位置的元素。
+array.shift|element|Takes the first element off and returns it.|取出并删掉第一个元素。
+array.size|int|Number of elements.|元素个数。
+array.slice|array|A window on part of the array: changes in it show in both.|数组的一段视图，两边的改动互相可见。
+array.some|bool|True when at least one element is true.|至少有一个元素为真时返回 true。
+array.sort|void|Sorts in place, ascending unless told otherwise.|就地排序，默认升序。
+array.sort_indices|array|The indices that would put the elements in order.|按顺序排列元素所需的下标数组。
+array.standardize|array|Every element as its distance from the mean in standard deviations.|每个元素减平均值再除以标准差。
+array.stdev|float|Standard deviation of the elements.|元素的标准差。
+array.sum|float|Sum of the elements.|元素之和。
+array.unshift|void|Adds a value at the beginning.|在开头加一个值。
+array.variance|float|Variance of the elements.|元素的方差。
+barcolor|void|Colors the bars of the chart.|给图表的 K 线上色。
+bgcolor|void|Colors the background behind a bar.|给某根 K 线的背景上色。
+bool|bool|Turns a value into true or false.|转成布尔值。
+box.new|box|Draws a rectangle between two corners, with text if wanted.|在两个角之间画矩形，可以带文字。
+color|color|A color given as na, or one with a transparency (version 4).|把 na 当作颜色，或（第 4 版）给颜色加透明度。
+color.b|float|Blue part of a color, 0 to 255.|颜色的蓝色分量，0 到 255。
+color.from_gradient|color|A color between two, by where a value lies between two others.|按数值在两个界限之间的位置，在两种颜色间取色。
+color.g|float|Green part of a color, 0 to 255.|颜色的绿色分量，0 到 255。
+color.new|color|A color with another transparency, 0 solid to 100 invisible.|改变颜色的透明度，0 不透明，100 全透明。
+color.r|float|Red part of a color, 0 to 255.|颜色的红色分量，0 到 255。
+color.rgb|color|A color of red, green and blue, with a transparency if wanted.|用红绿蓝三个分量配色，可加透明度。
+color.t|float|Transparency of a color, 0 to 100.|颜色的透明度，0 到 100。
+dayofmonth|int|Day of the month of a time.|某个时间是几号。
+dayofweek|int|Day of the week of a time, Sunday is 1.|某个时间是星期几，星期日为 1。
+fill|void|Shades the space between two plots or two levels.|填充两条线或两条水平线之间的区域。
+fixnan|series|The value, or the last one that was not na.|值为 na 时用之前最近的非 na 值。
+float|float|Turns a value into a number with decimals.|转成小数。
+hline|hline|A level drawn across the whole pane.|横贯整个窗格的水平线。
+hour|int|Hour of a time.|某个时间的小时。
+iff|series|One of two values by a condition (old versions; use ? :).|按条件二选一（旧版本用法，现在写 ? :）。
+indicator|void|Declares the script an indicator and sets how it is shown.|声明这是指标，并设置显示方式。
+input|input|A setting whose kind follows from its default.|设置项，种类由默认值决定。
+input.bool|bool|A checkbox in the settings.|设置里的勾选框。
+input.color|color|A color to pick in the settings.|设置里可选的颜色。
+input.enum|enum|A list of the members of an enum.|用枚举成员做选项的下拉框。
+input.float|float|A number with decimals in the settings.|设置里的小数。
+input.int|int|A whole number in the settings.|设置里的整数。
+input.price|float|A price, which can be picked by a click on the chart.|价格，可以在图表上点选。
+input.session|string|Hours of a session, as 0930-1600.|交易时段，如 0930-1600。
+input.source|float|A price series to pick, or a plot of another indicator.|选择数据源：某种价格，或另一个指标的线。
+input.string|string|A text, or one of several options.|文字，或几个选项之一。
+input.symbol|string|A symbol to search for.|可搜索的品种。
+input.text_area|string|Text of several lines.|多行文字。
+input.time|int|A moment, which can be picked by a click on the chart.|时间点，可以在图表上点选。
+input.timeframe|string|A timeframe to pick.|可选的周期。
+int|int|Cuts a number down to its whole part.|取整数部分。
+label.new|label|Draws a label with text at a bar and a price.|在某根 K 线和价格处画带文字的标签。
+library|void|Declares the script a library whose exports others import.|声明这是库，供其他脚本导入。
+line.new|line|Draws a line between two points.|在两点之间画线。
+line.get_price|float|Price of the line at a bar, also beyond its ends.|线（含延长部分）在某根 K 线处的价格。
+linefill.new|linefill|Shades the space between two lines.|填充两条线之间的区域。
+linefill.get_line1|line|The first line of the fill.|填充的第一条线。
+linefill.get_line2|line|The second line of the fill.|填充的第二条线。
+linefill.set_color|void|Changes the color of the fill.|改变填充颜色。
+log.error|void|Writes an error to the console; {0} stands for the first value.|向控制台写一条错误，{0} 代表第一个值。
+log.info|void|Writes a message to the console; {0} stands for the first value.|向控制台写一条信息，{0} 代表第一个值。
+log.warning|void|Writes a warning to the console; {0} stands for the first value.|向控制台写一条警告，{0} 代表第一个值。
+map.clear|void|Removes all pairs.|清空字典。
+map.contains|bool|True when the key is there.|是否有这个键。
+map.copy|map|A new map with the same pairs.|复制出一个新字典。
+map.get|value|The value of a key, na when it is not there.|取键对应的值，没有时为 na。
+map.keys|array|The keys, in the order they were put in.|所有键，按放入顺序。
+map.new|map|A new map, as map.new<string, float>().|建字典，如 map.new<string, float>()。
+map.put|value|Sets the value of a key and returns the one before.|设置键的值，返回原来的值。
+map.put_all|void|Copies every pair of another map.|把另一个字典的内容全部放进来。
+map.remove|value|Takes a key out and returns its value.|删掉一个键并返回它的值。
+map.size|int|Number of pairs.|键值对的个数。
+map.values|array|The values, in the order of the keys.|所有值，与键同序。
+math.abs|float|Distance from zero.|绝对值。
+math.acos|float|Arc cosine, in radians.|反余弦，单位弧度。
+math.asin|float|Arc sine, in radians.|反正弦，单位弧度。
+math.atan|float|Arc tangent, in radians.|反正切，单位弧度。
+math.avg|float|Mean of the values given.|给出的几个值的平均。
+math.ceil|int|Rounds up to a whole number.|向上取整。
+math.cos|float|Cosine of an angle in radians.|余弦，角度为弧度。
+math.exp|float|e to a power.|e 的幂。
+math.floor|int|Rounds down to a whole number.|向下取整。
+math.log|float|Natural logarithm.|自然对数。
+math.log10|float|Logarithm to base 10.|以 10 为底的对数。
+math.max|float|The largest of the values.|几个值中最大的。
+math.min|float|The smallest of the values.|几个值中最小的。
+math.pow|float|A base to a power.|乘方。
+math.random|float|A random number between two bounds; a seed repeats the row.|两个界限之间的随机数，给种子可以重现。
+math.round|float|Rounds to the nearest, to some decimals if wanted.|四舍五入，可指定小数位。
+math.round_to_mintick|float|Rounds to the nearest price the symbol can have.|四舍五入到最小变动价位。
+math.sign|float|1, 0 or -1 by the sign of the number.|按正负返回 1、0、-1。
+math.sin|float|Sine of an angle in radians.|正弦，角度为弧度。
+math.sqrt|float|Square root.|平方根。
+math.sum|float|Sum of the last bars' values.|最近若干根 K 线的值之和。
+math.tan|float|Tangent of an angle in radians.|正切，角度为弧度。
+math.todegrees|float|Radians to degrees.|弧度转角度。
+math.toradians|float|Degrees to radians.|角度转弧度。
+matrix.add_col|void|Puts a column in, from an array or empty.|插入一列，可用数组填充。
+matrix.add_row|void|Puts a row in, from an array or empty.|插入一行，可用数组填充。
+matrix.avg|float|Mean of all elements.|全部元素的平均值。
+matrix.col|array|A column as an array.|把某一列取成数组。
+matrix.columns|int|Number of columns.|列数。
+matrix.concat|matrix|Adds the rows of the second matrix below the first.|把第二个矩阵的行接在第一个下面。
+matrix.copy|matrix|A new matrix with the same elements.|复制出一个新矩阵。
+matrix.det|float|Determinant of a square matrix.|方阵的行列式。
+matrix.diff|matrix|Difference with another matrix or a number.|与另一个矩阵或一个数相减。
+matrix.eigenvalues|array|Eigenvalues of a square matrix.|方阵的特征值。
+matrix.eigenvectors|matrix|Eigenvectors of a square matrix, in columns.|方阵的特征向量，按列排。
+matrix.elements_count|int|Number of elements.|元素总数。
+matrix.fill|void|Writes one value into a block of the matrix.|把一块区域设为同一个值。
+matrix.get|element|The element in a row and a column.|取某行某列的元素。
+matrix.inv|matrix|Inverse of a square matrix.|方阵的逆矩阵。
+matrix.is_antidiagonal|bool|True when all off the second diagonal is zero.|副对角线以外是否全为零。
+matrix.is_antisymmetric|bool|True when the transpose is the negative.|转置是否等于其相反数。
+matrix.is_binary|bool|True when all elements are 0 or 1.|元素是否都是 0 或 1。
+matrix.is_diagonal|bool|True when all off the main diagonal is zero.|主对角线以外是否全为零。
+matrix.is_identity|bool|True for ones on the diagonal and zeros elsewhere.|是否为单位矩阵。
+matrix.is_square|bool|True when it has as many rows as columns.|行数与列数是否相等。
+matrix.is_stochastic|bool|True when every row, or every column, sums to 1.|每行（或每列）之和是否为 1。
+matrix.is_symmetric|bool|True when it equals its transpose.|是否与转置相等。
+matrix.is_triangular|bool|True when all on one side of the diagonal is zero.|对角线一侧是否全为零。
+matrix.is_zero|bool|True when all elements are zero.|元素是否全为零。
+matrix.kron|matrix|Kronecker product of two matrices.|两个矩阵的克罗内克积。
+matrix.max|float|The largest element.|最大的元素。
+matrix.median|float|Middle value of all elements.|全部元素的中位数。
+matrix.min|float|The smallest element.|最小的元素。
+matrix.mode|float|The value met most often.|出现最多的值。
+matrix.mult|matrix|Product with a matrix, an array or a number.|与矩阵、数组或数相乘。
+matrix.new|matrix|A new matrix, as matrix.new<float>(2, 3, 0).|建矩阵，如 matrix.new<float>(2, 3, 0)。
+matrix.pinv|matrix|Pseudoinverse, which any matrix has.|伪逆矩阵，任何矩阵都有。
+matrix.pow|matrix|The matrix multiplied by itself some times.|矩阵自乘若干次。
+matrix.rank|int|Number of independent rows.|矩阵的秩。
+matrix.remove_col|array|Takes a column out and returns it.|删掉一列并返回它。
+matrix.remove_row|array|Takes a row out and returns it.|删掉一行并返回它。
+matrix.reshape|void|Gives the elements other numbers of rows and columns.|改变行列数，元素不变。
+matrix.reverse|void|Turns the order of rows and columns round.|把行和列的顺序都倒过来。
+matrix.row|array|A row as an array.|把某一行取成数组。
+matrix.rows|int|Number of rows.|行数。
+matrix.set|void|Changes the element in a row and a column.|改写某行某列的元素。
+matrix.sort|void|Sorts the rows by the values of a column.|按某一列的值给行排序。
+matrix.submatrix|matrix|A block of the matrix as a new one.|取一块区域作为新矩阵。
+matrix.sum|matrix|Sum with another matrix or a number.|与另一个矩阵或一个数相加。
+matrix.swap_columns|void|Exchanges two columns.|交换两列。
+matrix.swap_rows|void|Exchanges two rows.|交换两行。
+matrix.trace|float|Sum of the main diagonal.|主对角线之和。
+matrix.transpose|matrix|Rows and columns exchanged, as a new matrix.|行列互换后的新矩阵。
+max_bars_back|void|Says how far back a series is read.|声明序列会往回读多少根。
+minute|int|Minute of a time.|某个时间的分钟。
+month|int|Month of a time.|某个时间的月份。
+na|bool|True when the value is missing.|值是否缺失（na）。
+nz|series|The value, or zero or another one in place of na.|值为 na 时换成 0 或指定的值。
+plot|plot|Draws a series as a line, columns, an area and more.|把一列数值画成线、柱、面积等。
+plotarrow|void|Arrows up for positive values and down for negative ones, longer for larger.|正值画向上箭头，负值向下，数值越大箭头越长。
+plotbar|void|Draws open, high, low and close as bars.|用开高低收画美国线。
+plotcandle|void|Draws open, high, low and close as candles.|用开高低收画蜡烛。
+plotchar|void|Puts a character on the bars where a condition holds.|在条件成立的 K 线上放一个字符。
+plotshape|void|Puts a shape on the bars where a condition holds.|在条件成立的 K 线上放一个图形。
+polyline.new|polyline|Draws a path through an array of points, curved or closed if wanted.|把一组点连成折线，可以弯曲或闭合。
+request.currency_rate|float|Rate from one currency to another.|两种货币之间的汇率。
+request.dividends|float|Dividends of a stock.|股票的分红。
+request.earnings|float|Earnings per share, reported or expected.|每股收益，公布值或预期值。
+request.economic|float|An economic figure of a country.|某个国家的经济数据。
+request.financial|float|A figure of a company's statements.|公司财报中的某个数据。
+request.footprint|footprint|Volume traded at each price within a bar.|每根 K 线内各价位的成交量。
+request.quandl|float|Data of a provider that no longer exists.|已停用的数据来源。
+request.security|series|Works an expression out on another symbol or timeframe.|在另一个品种或周期上计算表达式。
+request.security_lower_tf|array|The values of an expression on the smaller bars within each bar.|每根 K 线内更小周期上的各个值，作为数组。
+request.seed|series|Works an expression out on data of a repository.|在代码仓库的数据上计算表达式。
+request.splits|float|Splits of a stock.|股票的拆合股。
+runtime.error|void|Stops the script with a message.|停止脚本并显示错误信息。
+second|int|Second of a time.|某个时间的秒数。
+str.contains|bool|True when the text has the other in it.|文字里是否包含另一段文字。
+str.endswith|bool|True when the text ends with the other.|文字是否以另一段结尾。
+str.format|string|Puts values in the places {0}, {1} … of a text.|把值填进文字里的 {0}、{1}……。
+str.format_time|string|A time written by a pattern, as yyyy-MM-dd HH:mm.|按格式写出时间，如 yyyy-MM-dd HH:mm。
+str.length|int|Number of characters.|字符数。
+str.lower|string|The text in small letters.|转成小写。
+str.match|string|The first part that fits a regular expression.|第一处符合正则表达式的内容。
+str.pos|int|Where the other text begins, na when it does not occur.|另一段文字开始的位置，没有时为 na。
+str.repeat|string|The text several times over, with a separator if wanted.|把文字重复几次，可加分隔符。
+str.replace|string|Replaces one occurrence of a text.|替换某一次出现的文字。
+str.replace_all|string|Replaces every occurrence of a text.|替换所有出现的文字。
+str.split|array|The parts between separators.|按分隔符拆成数组。
+str.startswith|bool|True when the text begins with the other.|文字是否以另一段开头。
+str.substring|string|The part between two positions.|取两个位置之间的一段。
+str.tonumber|float|Reads a number from a text, na when it is none.|把文字读成数，不是数时为 na。
+str.tostring|string|A value as text, in a format if wanted.|把值写成文字，可指定格式。
+str.trim|string|The text without the spaces around it.|去掉两端空白。
+str.upper|string|The text in capitals.|转成大写。
+strategy|void|Declares the script a strategy, with its capital, costs and order sizes.|声明这是策略，并设置资金、费用和下单数量。
+strategy.cancel|void|Withdraws the waiting orders with an id.|撤掉某个编号的挂单。
+strategy.cancel_all|void|Withdraws all waiting orders.|撤掉所有挂单。
+strategy.close|void|Leaves the position opened under an id, at market.|按市价平掉某个编号的持仓。
+strategy.close_all|void|Leaves the whole position at market.|按市价全部平仓。
+strategy.convert_to_account|float|An amount of the symbol's currency in the account's.|把品种货币的金额换成账户货币。
+strategy.convert_to_symbol|float|An amount of the account's currency in the symbol's.|把账户货币的金额换成品种货币。
+strategy.default_entry_qty|float|Size an entry without one would have at a price.|不写数量时，按某个价格开仓的数量。
+strategy.entry|void|Orders an entry; it turns an opposite position round.|开仓下单，遇到反向持仓会反手。
+strategy.exit|void|Orders a target, a stop or a trailing stop for a position.|给持仓挂止盈、止损或移动止损。
+strategy.order|void|Orders a buy or a sale that just adds to the position.|直接买入或卖出，与现有持仓相加。
+strategy.risk.allow_entry_in|void|Lets entries be made in one direction only.|只允许某个方向开仓。
+strategy.risk.max_cons_loss_days|void|Stops trading after so many losing days in a row.|连续亏损若干天后停止交易。
+strategy.risk.max_drawdown|void|Stops trading after so large a drawdown.|回撤达到上限后停止交易。
+strategy.risk.max_intraday_filled_orders|void|Limits the orders filled in a day.|限制每天成交的订单数。
+strategy.risk.max_intraday_loss|void|Stops trading for the day after so large a loss.|当天亏损达到上限后停止交易。
+strategy.risk.max_position_size|void|Limits the size of the position.|限制持仓大小。
+string|string|Takes a value, such as na, as text.|把值（如 na）当作文字。
+syminfo.prefix|string|The exchange in a symbol, before the colon.|品种代码里冒号前的交易所。
+syminfo.ticker|string|A symbol without its exchange.|去掉交易所的品种代码。
+ta.alma|float|Moving average with bell-shaped weights that lean to the newest bars.|权重呈钟形、偏向最近数据的移动平均。
+ta.atr|float|Average true range: how far bars usually move.|平均真实波幅，衡量波动大小。
+ta.barssince|int|Bars since a condition last held.|距条件上次成立过了几根 K 线。
+ta.bb|[float, float, float]|Bollinger bands: the middle, upper and lower line.|布林带：中轨、上轨、下轨。
+ta.bbw|float|Width of the Bollinger bands against the middle line.|布林带相对中轨的宽度。
+ta.cci|float|Distance from the average in mean deviations (CCI).|价格偏离均值的程度（CCI）。
+ta.change|series|Difference with the value some bars ago.|与若干根之前的差。
+ta.cmo|float|Balance of gains and losses, -100 to 100 (Chande).|涨跌动量之比，-100 到 100（钱德动量）。
+ta.cog|float|Center of gravity of the last values.|最近若干个值的重心。
+ta.correlation|float|How alike two series move, -1 to 1.|两列数值的相关系数，-1 到 1。
+ta.cross|bool|True when two series cross, either way.|两列数值是否相交，不分方向。
+ta.crossover|bool|True when the first series rises above the second.|第一列是否上穿第二列。
+ta.crossunder|bool|True when the first series falls below the second.|第一列是否下穿第二列。
+ta.cum|float|Sum of all values so far.|从开始到现在的累计和。
+ta.dev|float|Mean distance from the average.|与均值的平均偏差。
+ta.dmi|[float, float, float]|Directional movement: +DI, -DI and ADX.|动向指标：+DI、-DI、ADX。
+ta.ema|float|Moving average that weighs new values more (EMA).|越新权重越大的指数移动平均（EMA）。
+ta.falling|bool|True when the value is below all of the last ones.|当前值是否低于之前若干根的每一个。
+ta.highest|float|Highest value of the last bars.|最近若干根的最高值。
+ta.highestbars|int|Offset of the bar with the highest value, zero or negative.|最高值所在 K 线的偏移，为零或负数。
+ta.hma|float|Hull moving average: smooth and quick.|赫尔移动平均，平滑且反应快。
+ta.kc|[float, float, float]|Keltner channel: the middle, upper and lower line.|肯特纳通道：中轨、上轨、下轨。
+ta.kcw|float|Width of the Keltner channel against the middle line.|肯特纳通道相对中轨的宽度。
+ta.linreg|float|End of the straight line that fits the last values best.|最近若干个值线性回归的终点。
+ta.lowest|float|Lowest value of the last bars.|最近若干根的最低值。
+ta.lowestbars|int|Offset of the bar with the lowest value, zero or negative.|最低值所在 K 线的偏移，为零或负数。
+ta.macd|[float, float, float]|MACD line, its signal line and the difference.|MACD 线、信号线和两者之差。
+ta.max|float|Highest value since the beginning.|从开始到现在的最大值。
+ta.median|float|Middle value of the last bars.|最近若干根的中位数。
+ta.mfi|float|Money flow index: RSI weighed by volume.|资金流量指标，带成交量的 RSI。
+ta.min|float|Lowest value since the beginning.|从开始到现在的最小值。
+ta.mode|float|Value met most often in the last bars.|最近若干根里出现最多的值。
+ta.mom|float|Difference with the value some bars ago (momentum).|与若干根之前的差（动量）。
+ta.percentile_linear_interpolation|float|Percentile of the last bars, interpolated.|最近若干根的百分位数，按比例插值。
+ta.percentile_nearest_rank|float|Percentile of the last bars, one of their values.|最近若干根的百分位数，取其中一个值。
+ta.percentrank|float|Percentage of the last values not above this one.|最近若干个值中不大于当前值的百分比。
+ta.pivot_point_levels|array|Pivot levels P, R1, S1 … counted from an anchor.|从锚点起算的枢轴位 P、R1、S1……。
+ta.pivothigh|float|A high above the bars on both sides, known some bars later.|两侧都更低的高点，要过几根才确认。
+ta.pivotlow|float|A low below the bars on both sides, known some bars later.|两侧都更高的低点，要过几根才确认。
+ta.range|float|Highest minus lowest value of the last bars.|最近若干根最大值与最小值之差。
+ta.rci|float|Correlation of the order of prices with that of time.|价格排名与时间排名的相关程度（RCI）。
+ta.rising|bool|True when the value is above all of the last ones.|当前值是否高于之前若干根的每一个。
+ta.rma|float|Slow moving average as RSI uses it (Wilder).|RSI 所用的慢速移动平均（威尔德）。
+ta.roc|float|Change against some bars ago, in percent.|相对若干根之前的变化百分比。
+ta.rsi|float|Strength of gains against losses, 0 to 100 (RSI).|涨幅相对跌幅的强弱，0 到 100（RSI）。
+ta.sar|float|Parabolic stop that closes in on the price.|逐渐靠近价格的抛物线止损（SAR）。
+ta.sma|float|Plain mean of the last values.|最近若干个值的简单平均。
+ta.stdev|float|Standard deviation of the last values.|最近若干个值的标准差。
+ta.stoch|float|Where a value lies between the last low and high, 0 to 100.|当前值在最近高低区间中的位置，0 到 100（随机指标 K）。
+ta.supertrend|[float, float]|Trend line that follows the price, and its direction (below 0 is up).|跟随价格的趋势线及方向（小于 0 为上涨）。
+ta.swma|float|Average of four values weighed 1, 2, 2, 1.|四个值按 1、2、2、1 加权的平均。
+ta.tr|float|True range: the bar's range with any gap to the last close.|真实波幅：本根高低差，含与前收的跳空。
+ta.tsi|float|Momentum smoothed twice, -1 to 1 (TSI).|两次平滑的动量，-1 到 1（TSI）。
+ta.valuewhen|series|The value when a condition held the nth time back.|条件倒数第 n 次成立时的值。
+ta.variance|float|Variance of the last values.|最近若干个值的方差。
+ta.vwap|float|Average price weighed by volume since an anchor.|从锚点起按成交量加权的均价。
+ta.vwma|float|Moving average weighed by volume.|按成交量加权的移动平均。
+ta.wma|float|Moving average with weights that rise evenly.|权重均匀递增的移动平均。
+ta.wpr|float|Where the close lies below the last high, -100 to 0 (Williams).|收盘价距最近高点的位置，-100 到 0（威廉指标）。
+table.cell|void|Fills a cell with text and sets its look.|填写单元格的文字和样式。
+table.clear|void|Empties a block of cells.|清空一块单元格。
+table.merge_cells|void|Joins a block of cells into one.|合并一块单元格。
+table.new|table|A table at a corner or a side of the pane.|在窗格的角或边放一张表格。
+ticker.heikinashi|string|The symbol with Heikin Ashi bars, for request.security.|平均 K 线版的品种，供 request.security 使用。
+ticker.inherit|string|A symbol with the session and adjustment of another.|沿用另一品种时段和复权设置的品种。
+ticker.kagi|string|The symbol with Kagi bars, for request.security.|卡吉图版的品种，供 request.security 使用。
+ticker.linebreak|string|The symbol with line break bars, for request.security.|新价线版的品种，供 request.security 使用。
+ticker.modify|string|The symbol with another session or adjustment.|改变时段或复权的品种。
+ticker.new|string|A symbol made of an exchange and a code.|用交易所和代码组成品种。
+ticker.pointfigure|string|The symbol with point and figure bars, for request.security.|点数图版的品种，供 request.security 使用。
+ticker.renko|string|The symbol with Renko bricks, for request.security.|砖形图版的品种，供 request.security 使用。
+ticker.standard|string|The symbol with its usual bars.|使用普通 K 线的品种。
+time|int|When the bar of a timeframe opens, na outside a session.|某个周期的 K 线开盘时间，时段之外为 na。
+time_close|int|When the bar of a timeframe closes, na outside a session.|某个周期的 K 线收盘时间，时段之外为 na。
+timeframe.change|bool|True on the first bar of a new period of a timeframe.|是否进入某个周期的新一根。
+timeframe.from_seconds|string|The timeframe of a number of seconds.|秒数对应的周期。
+timeframe.in_seconds|int|Length of a timeframe in seconds.|周期的秒数。
+timestamp|int|The time of a date, in milliseconds.|日期对应的毫秒时间戳。
+weekofyear|int|Week of the year of a time.|某个时间是一年中的第几周。
+year|int|Year of a time.|某个时间的年份。

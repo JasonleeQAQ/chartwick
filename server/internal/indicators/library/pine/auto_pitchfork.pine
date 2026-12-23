@@ -1,0 +1,80 @@
+//@id auto_pitchfork
+//@name.en Auto Pitchfork
+//@name.zh 自动安德鲁叉
+//@short Auto Pitchfork
+//@category trend
+//@aliases Andrews pitchfork median line Schiff 安德鲁 叉 中线 音叉
+//@desc.en Andrews' median line and its parallels, drawn by itself on the last three swing points.
+//@desc.zh 在最近三个拐点上自动画出安德鲁叉的中线与平行线。
+//@formula median line from P1 through the middle of P2 and P3; parallels at k = 0.5 and 1 of the distance to P2 and P3; Schiff variants move P1 half way to P2
+//@source A. H. Andrews, Action-Reaction course; T. Morge, Trading with Median-Lines (2003)
+//@version=6
+indicator("Auto Pitchfork", "Auto Pitchfork", overlay = true)
+deviation = input.float(3.0, "Deviation (ATRs)", minval = 0.1, maxval = 50, step = 0.5, tooltip = "How many average true ranges a move needs to count as a swing.")
+depth = input.int(10, "Depth", minval = 2, maxval = 500, step = 1)
+kind = input.string("Original", "Type", options = ["Original", "Schiff", "Modified Schiff"])
+showInner = input.bool(true, "Show 0.5 lines")
+// Swing points: a high (or low) beyond every bar on both sides of it. A swing the
+// same way as the last one replaces it when it goes further; one the other way
+// counts when the move is large enough.
+half = math.max(int(depth / 2), 1)
+swingHigh = ta.pivothigh(high, half, half)
+swingLow = ta.pivotlow(low, half, half)
+var array<int> pX = array.new_int()
+var array<float> pY = array.new_float()
+var array<int> pD = array.new_int()
+addSwing(float y, int d, float need) =>
+    n = array.size(pX)
+    if n > 0 and array.get(pD, math.max(n - 1, 0)) == d
+        if (y - array.get(pY, n - 1)) * d > 0
+            array.set(pX, n - 1, bar_index - half)
+            array.set(pY, n - 1, y)
+            2
+        else
+            0
+    else if n == 0 or math.abs(y - array.get(pY, math.max(n - 1, 0))) >= need
+        array.push(pX, bar_index - half)
+        array.push(pY, y)
+        array.push(pD, d)
+        1
+    else
+        0
+need = nz(ta.atr(10)) * deviation
+if not na(swingHigh)
+    addSwing(swingHigh, 1, need)
+if not na(swingLow)
+    addSwing(swingLow, -1, need)
+var array<line> lines = array.new_line()
+if barstate.islast and array.size(pX) > 2
+    for l in lines
+        line.delete(l)
+    array.clear(lines)
+    n = array.size(pX)
+    xA = array.get(pX, n - 3)
+    yA = array.get(pY, n - 3)
+    xB = array.get(pX, n - 2)
+    yB = array.get(pY, n - 2)
+    xC = array.get(pX, n - 1)
+    yC = array.get(pY, n - 1)
+    x0 = kind == "Modified Schiff" ? (xA + xB) / 2.0 : float(xA)
+    y0 = kind == "Original" ? yA : (yA + yB) / 2
+    mx = (xB + xC) / 2.0
+    my = (yB + yC) / 2
+    slope = (my - y0) / (mx - x0)
+    x1 = int(math.floor(x0))
+    y1 = y0 + slope * (x1 - x0)
+    middle = line.new(x1, y1, bar_index, y0 + slope * (bar_index - x0), color = #ef5350, width = 2, extend = extend.right)
+    top = line.new(xB, yB, bar_index, yB + slope * (bar_index - xB), color = #2962ff, extend = extend.right)
+    bottom = line.new(xC, yC, bar_index, yC + slope * (bar_index - xC), color = #2962ff, extend = extend.right)
+    array.push(lines, middle)
+    array.push(lines, top)
+    array.push(lines, bottom)
+    array.push(lines, line.new(xB, yB, xC, yC, color = #787b86))
+    if showInner
+        fromTop = (yB - (y0 + slope * (xB - x0))) / 2
+        fromBottom = (yC - (y0 + slope * (xC - x0))) / 2
+        array.push(lines, line.new(xB, y0 + slope * (xB - x0) + fromTop, bar_index, y0 + slope * (bar_index - x0) + fromTop, color = #43a047, extend = extend.right))
+        array.push(lines, line.new(xC, y0 + slope * (xC - x0) + fromBottom, bar_index, y0 + slope * (bar_index - x0) + fromBottom, color = #43a047, extend = extend.right))
+    linefill.new(middle, top, color.new(#2962ff, 92))
+    linefill.new(middle, bottom, color.new(#2962ff, 92))
+plot(array.size(pY) > 0 ? array.last(pY) : na, "Last swing", display = display.data_window)

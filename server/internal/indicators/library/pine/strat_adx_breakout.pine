@@ -1,0 +1,39 @@
+//@id strat_adx_breakout
+//@name.en ADX Breakout
+//@name.zh ADX 突破
+//@short ADX Breakout
+//@category strategies
+//@aliases ADX breakout box quiet market strategy 突破 策略 箱体 趋势强度
+//@desc.en While the ADX is low it waits for price to leave the box of the last bars, with target and stop measured in box heights.
+//@desc.zh ADX 低位时等待价格突破近期箱体，止盈止损按箱体高度的倍数设定。
+//@formula when flat and ADX(14) < 18: buy stop one tick above the 20-bar high, sell stop one tick below the 20-bar low; target 1.0 and stop 0.5 box heights from the box edge
+//@source Published descriptions of Rob Booker's ADX Breakout method; Wilder (1978) for the ADX
+//@version=6
+strategy("ADX Breakout", "ADX Breakout", overlay = true, initial_capital = 100000, default_qty_type = strategy.percent_of_equity, default_qty_value = 100, commission_type = strategy.commission.percent, commission_value = 0.05, margin_long = 0, margin_short = 0)
+smooth = input.int(14, "ADX smoothing", minval = 1, maxval = 500, step = 1)
+diLen = input.int(14, "DI length", minval = 1, maxval = 500, step = 1)
+level = input.float(18.0, "ADX below", minval = 0, maxval = 100, step = 0.5)
+boxLen = input.int(20, "Box bars", minval = 1, maxval = 500, step = 1)
+gain = input.float(1.0, "Target, box heights", minval = 0.1, maxval = 20, step = 0.1)
+risk = input.float(0.5, "Stop, box heights", minval = 0.1, maxval = 20, step = 0.1)
+[plus, minus, adx] = ta.dmi(diLen, smooth)
+top = ta.highest(high, boxLen)
+bottom = ta.lowest(low, boxLen)
+height = top - bottom
+tick = syminfo.mintick
+if strategy.position_size == 0
+    if adx < level
+        strategy.entry("Long", strategy.long, stop = top + tick)
+        strategy.exit("Long exit", "Long", stop = top - risk * height, limit = top + gain * height)
+        strategy.entry("Short", strategy.short, stop = bottom - tick)
+        strategy.exit("Short exit", "Short", stop = bottom + risk * height, limit = bottom - gain * height)
+    else
+        strategy.cancel("Long")
+        strategy.cancel("Short")
+else
+    strategy.cancel(strategy.position_size > 0 ? "Short" : "Long")
+quiet = adx < level
+p1 = plot(quiet ? top : na, "Box top", color = #2962ff, style = plot.style_linebr)
+p2 = plot(quiet ? bottom : na, "Box bottom", color = #2962ff, style = plot.style_linebr)
+fill(p1, p2, color = color.new(#2962ff, 92), title = "Box fill")
+plot(adx, "ADX", color = #f50057, display = display.data_window)

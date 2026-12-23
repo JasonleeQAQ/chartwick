@@ -1,0 +1,23 @@
+//@id envelope
+//@name.en Moving Average Envelope
+//@name.zh 均线包络线
+//@short Env
+//@category bands & channels
+//@aliases ENV envelope percent band 包络线 百分比 通道
+//@desc.en A moving average with lines a fixed percentage above and below it.
+//@desc.zh 均线上下各偏移固定百分比的两条线。
+//@formula basis = MA(x, 20); bands = basis * (1 ± 10/100)
+//@source J. J. Murphy, Technical Analysis of the Financial Markets, ch. 9
+//@version=6
+indicator("Moving Average Envelope", "Env", overlay = true)
+len = input.int(20, "Length", minval = 1, maxval = 2000, step = 1)
+percent = input.float(10.0, "Percent", minval = 0, maxval = 100, step = 0.1)
+src = input.source(close, "Source")
+useEma = input.bool(false, "Exponential")
+basisE = ta.ema(src, len)
+basisS = ta.sma(src, len)
+basis = useEma ? basisE : basisS
+plot(basis, "Basis", color = #ff6d00)
+p1 = plot(basis * (1 + percent / 100), "Upper", color = #2962ff)
+p2 = plot(basis * (1 - percent / 100), "Lower", color = #2962ff)
+fill(p1, p2, color = color.new(#2962ff, 94), title = "Background")

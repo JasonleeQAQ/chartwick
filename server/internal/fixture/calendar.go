@@ -1,0 +1,122 @@
+package fixture
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"strconv"
+	"time"
+
+	announced "chartwick/internal/calendar"
+	"chartwick/internal/yields"
+)
+
+// CalendarSource makes up figures about the economy, dividends and yields.
+type CalendarSource struct{ P *Provider }
+
+// figure is a series: every month on a day, or every week with day 0.
+type figure struct {
+	key, country, name, topic, unit string
+	period                          string
+	day, hour, minute, level        int
+	value, step                     float64
+}
+
+var figures = []figure{
+	{"US111017", "US", "CPI同比", "prices", "%", "month", 10, 13, 30, 3, 3.0, 0.1},
+	{"US111018", "US", "核心CPI同比", "prices", "%", "month", 10, 13, 30, 3, 2.8, 0.1},
+	{"US121058", "US", "非农就业人口变动", "jobs", "万人", "month", 4, 13, 30, 3, 15, 2.5},
+	{"US121050", "US", "失业率", "jobs", "%", "month", 4, 13, 30, 3, 4.1, 0.1},
+	{"US171206", "US", "零售销售环比", "consumer", "%", "month", 16, 13, 30, 2, 0.3, 0.2},
+	{"US121055", "US", "首次申请失业救济人数", "jobs", "万人", "week", 0, 13, 30, 2, 19, 0.4},
+	{"US141126", "US", "EIA原油库存变动", "energy", "万桶", "week", 0, 15, 30, 1, -120, 90},
+	{"US131079", "US", "贸易帐", "trade", "亿美元", "month", 17, 13, 30, 1, -620, 25},
+	{"EA111951", "EU", "调和CPI同比", "prices", "%", "month", 17, 10, 0, 3, 2.2, 0.1},
+	{"GB191001", "GB", "央行政策利率", "rates", "%", "month", 17, 12, 0, 3, 4, 0},
+	{"JP111739", "JP", "东京CPI同比", "prices", "%", "month", 24, 23, 30, 2, 2.9, 0.1},
+	{"CN151359", "CN", "官方制造业PMI", "business", "", "month", 28, 1, 30, 3, 50.2, 0.2},
+	{"VN999999", "VN", "稀土出口配额", "trade", "", "month", 18, 3, 0, 1, 7, 1}, // has no English name
+}
+
+func (s CalendarSource) Economic(_ context.Context, from, to time.Time) ([]announced.Event, error) {
+	now := s.P.Now()
+	var out []announced.Event
+	for d := from.UTC().Truncate(24 * time.Hour); !d.After(to); d = d.AddDate(0, 0, 1) {
+		for i, f := range figures {
+			at := d.Add(time.Duration(f.hour)*time.Hour + time.Duration(f.minute)*time.Minute)
+			if f.day != d.Day() && (f.day != 0 || d.Weekday() != time.Thursday) || at.Before(from) || at.After(to) {
+				continue
+			}
+			n := int(d.Unix()/86_400)/7 + i
+			value := func(k int) string {
+				v := f.value + f.step*float64((k*5)%7-3)
+				return strconv.FormatFloat(math.Round(v*100)/100, 'f', -1, 64)
+			}
+			e := announced.Event{
+				ID: fmt.Sprintf("%d%02d", d.Unix()/86_400, i), At: at.Unix(), Country: f.country, Key: f.key, Name: f.name, Period: f.period, Level: f.level, Topic: f.topic, Unit: f.unit,
+				Previous: value(n - 4), Forecast: value(n + 2),
+			}
+			if f.period == "week" {
+				of := d.AddDate(0, 0, -5)
+				e.Of, e.Title, e.Previous = of.Format(time.DateOnly), fmt.Sprintf("%d月%d日当周%s", int(of.Month()), of.Day(), f.name), value(n-1)
+			} else {
+				of := time.Date(d.Year(), d.Month()-1, 1, 0, 0, 0, 0, time.UTC)
+				e.Of, e.Title = of.Format(time.DateOnly), fmt.Sprintf("%d月%s", int(of.Month()), f.name)
+			}
+			if f.unit != "" && f.unit != "%" {
+				e.Title += "(" + f.unit + ")"
+			}
+			if !at.After(now) {
+				e.Actual = value(n)
+			}
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
+func (s CalendarSource) ThisWeek(context.Context) ([]announced.Event, error) { return nil, nil }
+
+func (s CalendarSource) Dividends(_ context.Context, from string) ([]announced.Dividend, error) {
+	day := func(n int) string { return s.P.Now().UTC().AddDate(0, 0, n).Format(time.DateOnly) }
+	var out []announced.Dividend
+	for i, x := range []struct {
+		code, name string
+		in         int
+		amount     float64
+		yearly     int
+	}{
+		{"JPM", "摩根大通", -2, 1.5, 4}, {"KO", "可口可乐", 0, 0.53, 4}, {"MSFT", "微软", 1, 0.91, 4}, {"AAPL", "苹果", 1, 0.26, 4}, {"LTCX", "LTC Properties Inc", 2, 0.19, 12},
+		{"WMT", "沃尔玛", 5, 0.25, 4}, {"PG", "宝洁", 6, 1.06, 4}, {"XOM", "埃克森美孚", 12, 1.03, 4}, {"COST", "好市多", 13, 15, 0},
+	} {
+		d := announced.Dividend{Symbol: "US:" + x.code, Name: x.name, Ex: day(x.in), Record: day(x.in), Paid: day(x.in + 14), Declared: day(x.in - 30 - i), Amount: x.amount, Currency: "USD", Yearly: x.yearly, Special: x.yearly == 0}
+		if d.Ex >= from {
+			out = append(out, d)
+		}
+	}
+	return out, nil
+}
+
+// Year is a curve that was upside down from 2022 to 2024.
+func (s CalendarSource) Year(_ context.Context, y int) ([]yields.Day, error) {
+	now := s.P.Now()
+	lengths := []float64{1. / 12, 1.5 / 12, 2. / 12, .25, 4. / 12, .5, 1, 2, 3, 5, 7, 10, 20, 30}
+	var out []yields.Day
+	for d := time.Date(y, 1, 2, 21, 0, 0, 0, time.UTC); d.Year() == y && !d.After(now); d = d.AddDate(0, 0, 1) {
+		if d.Weekday() == time.Saturday || d.Weekday() == time.Sunday {
+			continue
+		}
+		t := float64(d.Unix()) / (365.25 * 86_400)
+		slope := 0.35 + 0.45*math.Sin(t/1.6+0.55)
+		row := yields.Day{Date: d.Format(time.DateOnly), Values: make([]*float64, len(lengths))}
+		for i, years := range lengths {
+			if i == 1 && y < 2025 {
+				continue
+			}
+			v := math.Round((3.6+0.6*math.Sin(t/2.3)+slope*math.Log(years+1)+0.03*math.Sin(t*40+years))*100) / 100
+			row.Values[i] = &v
+		}
+		out = append(out, row)
+	}
+	return out, nil
+}

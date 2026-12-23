@@ -1,0 +1,142 @@
+import { commands } from '../../core/commands';
+import { contextMenus, type ContextEntry, type MenuProvider } from '../../core/contextmenu';
+import { shortSymbol } from '../../core/format';
+import { workspace } from '../../layout/workspace';
+import { addToMenu, flagMenu } from '../../panels/watchlist/menus';
+import { pageCommands } from './actions';
+import { sectorName } from './format';
+import { hasChart } from './coins';
+import { colName, market, mt } from './market';
+import { isNumber, setIds } from './model';
+import { moverMenus } from './movers-menus';
+import { REFRESHES } from './refreshes';
+import { screenCommands } from './screen-actions';
+import type { View } from './page';
+import { heat, HEAT_PART_IDS, heatParts, SPANS, type HeatPart } from './state';
+import type { TabId } from './tabs';
+import { isTechnical } from './technical';
+import { groupEntries } from './technical-view';
+import type { StockRow } from './types';
+
+const cmd = (command: string, arg?: unknown, look: object = {}): ContextEntry => ({ command, arg, ...look });
+
+/** The charts of the layout by place, when there are several. */
+const chartsMenu = (symbol: string): ContextEntry | false => {
+  const places = workspace.places();
+  return (
+    places.length > 1 && {
+      label: 'layout.openIn',
+      icon: 'layout',
+      submenu: places.map((p, to) => cmd('markets.chart', { symbol, to }, { label: 'layout.place', icon: '', vars: { n: to + 1, symbol: shortSymbol(p.symbol), tf: p.tf } })),
+    }
+  );
+};
+
+const ICONS: Record<HeatPart, string> = { set: 'list', size: 'maximize', color: 'eye', group: 'layers', palette: 'template', title: '', value: '' };
+const heatItems = (): ContextEntry[] => [
+  ...HEAT_PART_IDS.map((part) => ({
+    label: mt(`heat.${part}`),
+    icon: ICONS[part],
+    submenu: heatParts()[part].map((value) => cmd('markets.heat', { [part]: value }, { label: mt(`heat.${part}.${value}`) })),
+  })),
+  {
+    label: 'heat.span',
+    icon: 'scale',
+    submenu: [...SPANS[heat.get().color]].sort((a, b) => a - b).map((span) => cmd('markets.heat', { span }, { label: heat.get().color === 'relVolume' ? `${span}×` : `${span}%` })),
+  },
+];
+const pictureItems = (): ContextEntry[] => [cmd('markets.heatSave'), cmd('markets.heatCopy')];
+const zoomItems = (sector: string | undefined): Array<ContextEntry | false> => [
+  heat.get().only !== '' ? cmd('markets.heat', { only: '' }, { label: mt('heat.back'), icon: 'chevron-left', checked: false }) : Boolean(sector) && cmd('markets.heat', { only: sector }, { label: mt('heat.zoom'), icon: 'treemap', checked: false }),
+  cmd('markets.toScreener', { sector }),
+];
+
+/** Of a coin nobody trades here for dollars: it has no symbol to do anything with. */
+const bareMenu = (row: StockRow, sector: string, from: TabId): ReturnType<MenuProvider> => [
+  { id: 'edit', order: 50, items: [cmd('markets.copyRow', { row })] },
+  { id: 'look', order: 60, items: from === 'heatmap' ? [...zoomItems(sector), ...heatItems()] : [cmd(from === 'movers' ? 'markets.toScreener' : 'markets.sector', { sector, tab: from }, { label: 'mkt.only.sector', vars: { name: sectorName(sector) } })] },
+  { id: 'picture', order: 80, items: from === 'heatmap' ? pictureItems() : [] },
+];
+
+const stockMenu: MenuProvider = (x) => {
+  const { row, from } = x.data as { row: StockRow; from: TabId };
+  const { symbol } = row;
+  const a = { symbol };
+  const sector = row.sector ?? 'other';
+  const onMap = from === 'heatmap';
+  if (!hasChart(symbol)) return bareMenu(row, sector, from);
+  return [
+    { id: 'flag', order: 5, items: [cmd('watchlist.flag', a), flagMenu([symbol])] },
+    { id: 'open', order: 10, items: [cmd('markets.chart', a), chartsMenu(symbol), cmd('markets.newCell', a), cmd('symbol.openTab', a), cmd('symbol.info', a)] },
+    { id: 'alert', order: 30, items: [cmd('alert.create', { symbol, price: row.price }), cmd('markets.compare', a)] },
+    { id: 'place', order: 40, items: [addToMenu([symbol])] },
+    { id: 'edit', order: 50, items: [cmd('note.edit', a), cmd('symbol.copy', a), from !== 'pine' && !onMap && cmd('markets.copyRow', { row })] },
+    { id: 'look', order: 60, items: onMap ? [...zoomItems(sector), ...heatItems()] : [from !== 'pine' && cmd(from === 'movers' ? 'markets.toScreener' : 'markets.sector', { sector, tab: from }, { label: 'mkt.only.sector', vars: { name: sectorName(sector) } })] },
+    { id: 'picture', order: 80, items: onMap ? pictureItems() : [] },
+  ];
+};
+
+const columnEntry = (c: string): ContextEntry => cmd('markets.column', { column: c }, { label: colName(c), icon: '', keepOpen: true });
+
+const headerMenu: MenuProvider = (x) => {
+  const { column } = x.data as { column: string };
+  const own = column !== 'symbol';
+  return [
+    { id: 'sort', order: 10, items: [cmd('markets.sort', { column, up: true }, { label: 'mkt.sort.up', icon: 'arrow-up' }), cmd('markets.sort', { column, up: false }, { label: 'mkt.sort.down', icon: 'arrow-down' })] },
+    { id: 'filter', order: 20, items: [isNumber(column) && cmd('markets.condition', { column })] },
+    {
+      id: 'place',
+      order: 40,
+      items: [
+        own && cmd('markets.columnMove', { column, by: -1 }, { icon: 'chevron-left' }),
+        own && cmd('markets.columnMove', { column, by: 1 }, { label: 'mkt.column.right', icon: 'chevron-right' }),
+        own && cmd('markets.columnMove', { column, by: -99 }, { label: 'mkt.column.first' }),
+        own && cmd('markets.columnMove', { column, by: 99 }, { label: 'mkt.column.last' }),
+        { label: 'mkt.columns', icon: 'cols', submenu: [...market.now.columns.filter((c) => !isTechnical(c)).map(columnEntry), ...(market.now.numbers.some(isTechnical) ? groupEntries(columnEntry) : [])] },
+        ...setIds(market.now).map((set) => cmd('markets.columnSet', { set }, { label: `mkt.set.${set}` })),
+      ],
+    },
+    { id: 'look', order: 60, items: [cmd('markets.asHeatmap'), cmd('markets.bar', undefined, { toggle: true })] },
+    { id: 'file', order: 80, items: [cmd('markets.export')] },
+    { id: 'remove', order: 90, items: [own && cmd('markets.column', { column }, { checked: false, danger: true })] },
+  ];
+};
+
+/** Several rows of the table */
+const stocksMenu: MenuProvider = (x) => {
+  const all = x.ids ?? [];
+  const symbols = all.filter(hasChart);
+  if (symbols.length === 0) return [];
+  return [
+    { id: 'flag', order: 5, items: [cmd('watchlist.flag', { symbols }), flagMenu(symbols)] },
+    { id: 'alert', order: 30, items: [cmd('markets.compareAll', { symbols })] },
+    { id: 'place', order: 40, items: [addToMenu(symbols)] },
+    { id: 'edit', order: 50, items: [cmd('markets.copySymbols', { symbols })] },
+  ];
+};
+
+const refreshMenu: MenuProvider = () => [
+  { id: 'open', order: 10, items: [cmd('markets.refresh')] },
+  { id: 'look', order: 60, items: REFRESHES.map((seconds) => cmd('markets.every', { seconds }, { label: `mkt.every.${seconds}` })) },
+];
+
+const heatMenu: MenuProvider = (x) => [
+  { id: 'open', order: 10, items: zoomItems((x.data as { sector?: string }).sector) },
+  { id: 'look', order: 60, items: heatItems() },
+  { id: 'picture', order: 80, items: pictureItems() },
+];
+
+/** Menus and commands of the page, as long as it is open */
+export function registerPageMenus(view: () => View | null): () => void {
+  const off = [
+    commands.register(pageCommands(view)),
+    commands.register(screenCommands(view)),
+    contextMenus.register('markets.stocks', stocksMenu),
+    contextMenus.register('markets.refresh', refreshMenu),
+    contextMenus.register('markets.stock', stockMenu),
+    contextMenus.register('markets.header', headerMenu),
+    contextMenus.register('markets.heat', heatMenu),
+    ...moverMenus(),
+  ];
+  return () => off.forEach((f) => f());
+}

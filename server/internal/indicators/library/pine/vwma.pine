@@ -1,0 +1,16 @@
+//@id vwma
+//@name.en Volume Weighted Moving Average
+//@name.zh 成交量加权移动平均线
+//@short VWMA
+//@category moving averages
+//@aliases VWMA volume weighted moving average 均线 量加权
+//@desc.en A moving average in which each bar counts in proportion to its volume.
+//@desc.zh 每根 K 线按成交量占比计入的均线。
+//@formula VWMA = sum(x*volume, N) / sum(volume, N)
+//@source S. B. Achelis, Technical Analysis from A to Z, "Moving Averages"
+//@version=6
+indicator("Volume Weighted Moving Average", "VWMA", overlay = true)
+len = input.int(20, "Length", minval = 1, maxval = 2000, step = 1)
+src = input.source(close, "Source")
+offset = input.int(0, "Offset", minval = -500, maxval = 500, step = 1)
+plot(ta.vwma(src, len), "VWMA", color = #2962ff, linewidth = 2, offset = offset)

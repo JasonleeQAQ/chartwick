@@ -1,0 +1,17 @@
+//@id psar
+//@name.en Parabolic SAR
+//@name.zh 抛物线转向
+//@short SAR
+//@category trend
+//@aliases SAR PSAR parabolic stop and reverse Wilder 抛物线 停损 转向 止损
+//@desc.en Wilder's dots that trail price ever closer and jump to the other side when price touches them.
+//@desc.zh 威尔德的抛物线止损点，逐步逼近价格，被触及后翻转到另一侧。
+//@formula SAR = SAR[1] + AF*(EP - SAR[1]); AF starts at 0.02, +0.02 at each new extreme EP, at most 0.2; never inside the last two bars
+//@source J. W. Wilder, New Concepts in Technical Trading Systems (1978)
+//@version=6
+indicator("Parabolic SAR", "SAR", overlay = true)
+start = input.float(0.02, "Start", minval = 0, maxval = 10, step = 0.01)
+inc = input.float(0.02, "Increment", minval = 0, maxval = 10, step = 0.01)
+maximum = input.float(0.2, "Max value", minval = 0, maxval = 10, step = 0.01)
+sar = ta.sar(start, inc, maximum)
+plot(sar, "ParabolicSAR", style = plot.style_cross, color = sar < close ? #26a69a : #ef5350)

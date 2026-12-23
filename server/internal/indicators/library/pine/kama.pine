@@ -1,0 +1,25 @@
+//@id kama
+//@name.en Kaufman Adaptive Moving Average
+//@name.zh 考夫曼自适应移动平均线
+//@short KAMA
+//@category moving averages
+//@aliases KAMA AMA Kaufman adaptive efficiency ratio 均线 自适应 考夫曼
+//@desc.en An average that speeds up when price moves in one direction and almost stops when it only makes noise.
+//@desc.zh 趋势明确时加快、震荡时几乎不动的自适应均线。
+//@formula ER = |x - x[N]| / sum(|x - x[1]|, N); c = (ER*(2/(F+1) - 2/(S+1)) + 2/(S+1))^2; KAMA = KAMA[1] + c*(x - KAMA[1])
+//@source P. J. Kaufman, Trading Systems and Methods, "Kaufman's Adaptive Moving Average"
+//@version=6
+indicator("Kaufman Adaptive Moving Average", "KAMA", overlay = true)
+len = input.int(10, "Length", minval = 1, maxval = 1000, step = 1)
+fastLen = input.int(2, "Fast EMA length", minval = 1, maxval = 200, step = 1)
+slowLen = input.int(30, "Slow EMA length", minval = 1, maxval = 500, step = 1)
+src = input.source(close, "Source")
+offset = input.int(0, "Offset", minval = -500, maxval = 500, step = 1)
+path = math.sum(math.abs(src - src[1]), len)
+efficiency = path == 0 ? 0.0 : math.abs(src - src[len]) / path
+fastest = 2 / (fastLen + 1)
+slowest = 2 / (slowLen + 1)
+speed = math.pow(efficiency * (fastest - slowest) + slowest, 2)
+var float kama = na
+kama := na(path) ? na : na(kama[1]) ? src : kama[1] + speed * (src - kama[1])
+plot(kama, "KAMA", color = #2962ff, linewidth = 2, offset = offset)

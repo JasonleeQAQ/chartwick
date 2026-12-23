@@ -1,0 +1,27 @@
+//@id ichimoku
+//@name.en Ichimoku Cloud
+//@name.zh 一目均衡图
+//@short Ichimoku
+//@category bands & channels
+//@aliases Ichimoku Kinko Hyo cloud kumo tenkan kijun senkou chikou 一目均衡表 云图 转换线 基准线
+//@desc.en Five lines from the middle of recent ranges, with the shaded cloud between the two leading spans drawn into the future.
+//@desc.zh 由近期高低中值构成的五条线，先行带之间的云层向未来平移。
+//@formula conversion = mid(9); base = mid(26); span A = (conversion + base)/2 and span B = mid(52), both 25 bars ahead; lagging = close 25 bars back; mid(n) = (highest high + lowest low)/2
+//@source G. Hosoda (1969); StockCharts ChartSchool, "Ichimoku Cloud"
+//@version=6
+indicator("Ichimoku Cloud", "Ichimoku", overlay = true)
+convLen = input.int(9, "Conversion line length", minval = 1, maxval = 1000, step = 1)
+baseLen = input.int(26, "Base line length", minval = 1, maxval = 1000, step = 1)
+spanLen = input.int(52, "Leading span B length", minval = 1, maxval = 1000, step = 1)
+shift = input.int(26, "Displacement", minval = 1, maxval = 500, step = 1, tooltip = "Counts the current bar, so 26 moves the spans 25 bars.")
+mid(n) => (ta.highest(high, n) + ta.lowest(low, n)) / 2
+conversion = mid(convLen)
+base = mid(baseLen)
+spanA = (conversion + base) / 2
+spanB = mid(spanLen)
+plot(conversion, "Conversion line", color = #2962ff)
+plot(base, "Base line", color = #b71c1c)
+plot(close, "Lagging span", color = #43a047, offset = 1 - shift)
+p1 = plot(spanA, "Leading span A", color = #66bb6a, offset = shift - 1)
+p2 = plot(spanB, "Leading span B", color = #ef5350, offset = shift - 1)
+fill(p1, p2, color = spanA > spanB ? color.new(#43a047, 85) : color.new(#f44336, 85), title = "Cloud")

@@ -1,0 +1,41 @@
+//@id strat_ma_cross
+//@name.en Two Moving Averages Strategy
+//@name.zh 双均线交叉策略
+//@short 2MA Strat
+//@category strategies
+//@aliases strategy two moving averages golden cross fast slow 策略 双均线 金叉 死叉 回测
+//@desc.en Follows the crossings of a fast and a slow moving average.
+//@desc.zh 跟随快慢两条均线的金叉与死叉。
+//@formula long when SMA(9) crosses above SMA(18), short when it crosses below; filled at the next open
+//@source J. J. Murphy, Technical Analysis of the Financial Markets, ch. 9, "double crossover method"
+//@version=6
+strategy("Two Moving Averages Strategy", "2MA Strat", overlay = true, initial_capital = 100000, default_qty_type = strategy.percent_of_equity, default_qty_value = 100, commission_type = strategy.commission.percent, commission_value = 0.05, margin_long = 0, margin_short = 0)
+ma(float source, int length, string kind) =>
+    switch kind
+        "EMA" => ta.ema(source, length)
+        "SMMA (RMA)" => ta.rma(source, length)
+        "WMA" => ta.wma(source, length)
+        "VWMA" => ta.vwma(source, length)
+        => ta.sma(source, length)
+fastLen = input.int(9, "Fast length", minval = 1, maxval = 1000, step = 1)
+slowLen = input.int(18, "Slow length", minval = 1, maxval = 1000, step = 1)
+src = input.source(close, "Source")
+kind = input.string("SMA", "MA type", options = ["SMA", "EMA", "SMMA (RMA)", "WMA", "VWMA"])
+sides = input.string("Both", "Trade direction", options = ["Both", "Long only", "Short only"])
+// Turns the position round; with one direction only, the other signal just closes.
+turn(bool up, bool down) =>
+    if up
+        if sides == "Short only"
+            strategy.close("Short")
+        else
+            strategy.entry("Long", strategy.long)
+    if down
+        if sides == "Long only"
+            strategy.close("Long")
+        else
+            strategy.entry("Short", strategy.short)
+fast = ma(src, fastLen, kind)
+slow = ma(src, slowLen, kind)
+turn(ta.crossover(fast, slow), ta.crossunder(fast, slow))
+plot(fast, "Fast MA", color = #26a69a, linewidth = 2)
+plot(slow, "Slow MA", color = #ff6d00, linewidth = 2)

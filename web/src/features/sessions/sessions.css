@@ -1,0 +1,61 @@
+.sessions-dialog {
+  width: min(520px, 100vw - 24px);
+}
+
+.sessions {
+  margin-bottom: 12px;
+}
+
+.session-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.session-row > .icon {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  color: var(--text-muted);
+}
+
+.session-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.session-text strong {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--text-strong);
+}
+
+.session-text .muted {
+  font-size: 12px;
+}
+
+.session-tag {
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--up-soft);
+  color: var(--up);
+  font-weight: 400;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.session-tag.this {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.session-row .btn {
+  flex: none;
+}

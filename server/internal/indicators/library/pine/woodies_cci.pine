@@ -1,0 +1,27 @@
+//@id woodies_cci
+//@name.en Woodies CCI
+//@name.zh 伍迪 CCI
+//@short Woodies CCI
+//@category oscillators
+//@aliases Woodie CCI turbo trend zero line 伍迪 顺势 涡轮
+//@desc.en A 14-bar and a fast 6-bar CCI over bars that change colour once the slow one has held a side of zero for six bars.
+//@desc.zh 14 期 CCI 与 6 期快速 CCI，柱体在同侧连续六根后变色表示趋势确立。
+//@formula CCI(14) and turbo CCI(6); bar grey for 1 to 4 bars on a side of zero, orange on the 5th, green or red from the 6th
+//@source K. Wood ("Woodie"), Woodies CCI Club rules; Lambert (1980) for CCI
+//@version=6
+indicator("Woodies CCI", "Woodies CCI", format = format.price, precision = 2)
+turboLen = input.int(6, "CCI turbo length", minval = 1, maxval = 500, step = 1)
+cciLen = input.int(14, "CCI 14 length", minval = 1, maxval = 500, step = 1)
+src = input.source(hlc3, "Source")
+turbo = ta.cci(src, turboLen)
+cci = ta.cci(src, cciLen)
+var int held = 0
+held := na(cci) ? 0 : cci >= 0 ? (held > 0 ? held + 1 : 1) : (held < 0 ? held - 1 : -1)
+barCol = math.abs(held) < 5 ? #9e9e9e : math.abs(held) == 5 ? #ff9800 : held > 0 ? #26a69a : #ef5350
+hline(100, "Hundred line", color = #787b86, linestyle = hline.style_dashed)
+hline(0, "Zero line", color = #787b86)
+hline(-100, "Minus line", color = #787b86, linestyle = hline.style_dashed)
+plot(cci, "CCI histogram", style = plot.style_histogram, linewidth = 2, color = barCol)
+plot(turbo, "CCI turbo", color = #26a69a)
+plot(cci, "CCI 14", color = #ef5350, linewidth = 2)
+plot(held, "Bars on this side", display = display.data_window)

@@ -1,0 +1,30 @@
+//@id strat_keltner
+//@name.en Keltner Channel Strategy
+//@name.zh 肯特纳通道策略
+//@short KC Strat
+//@category strategies
+//@aliases strategy Keltner channel breakout 策略 肯特纳 通道 突破
+//@desc.en After a close outside the channel it enters when the next bars go past that bar, and drops the order when price is back at the middle.
+//@desc.zh 收盘突破通道后，价格再越过该 K 线极值才进场；回到中线则撤单。
+//@formula close crosses above EMA(20) + 2*ATR(10): buy stop at high + tick until close < EMA(20); short mirrored
+//@source C. W. Keltner, How to Make Money in Commodities (1960); L. B. Raschke's ATR version
+//@version=6
+strategy("Keltner Channel Strategy", "KC Strat", overlay = true, initial_capital = 100000, default_qty_type = strategy.percent_of_equity, default_qty_value = 100, commission_type = strategy.commission.percent, commission_value = 0.05, margin_long = 0, margin_short = 0)
+len = input.int(20, "Length", minval = 1, maxval = 1000, step = 1)
+mult = input.float(2.0, "Multiplier", minval = 0.001, maxval = 50, step = 0.1)
+atrLen = input.int(10, "ATR length", minval = 1, maxval = 1000, step = 1)
+src = input.source(close, "Source")
+avg = ta.ema(src, len)
+width = mult * ta.atr(atrLen)
+if ta.crossover(src, avg + width)
+    strategy.entry("Long", strategy.long, stop = high + syminfo.mintick)
+else if src < avg
+    strategy.cancel("Long")
+if ta.crossunder(src, avg - width)
+    strategy.entry("Short", strategy.short, stop = low - syminfo.mintick)
+else if src > avg
+    strategy.cancel("Short")
+plot(avg, "Basis", color = #ff6d00)
+p1 = plot(avg + width, "Upper", color = #2962ff)
+p2 = plot(avg - width, "Lower", color = #2962ff)
+fill(p1, p2, color = color.new(#2196f3, 95), title = "Background")

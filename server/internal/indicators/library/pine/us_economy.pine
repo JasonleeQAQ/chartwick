@@ -1,0 +1,27 @@
+//@id us_economy
+//@name.en US Economy
+//@name.zh 美国经济数据
+//@short US economy
+//@category other
+//@aliases CPI inflation unemployment payrolls jobs PPI macro economic 通胀 物价 失业率 非农 就业 宏观 经济
+//@desc.en A monthly figure of the US economy (prices, inflation, jobs) as a step line, each from the day it was out.
+//@desc.zh 以阶梯线显示美国的一项月度经济数据（物价、通胀、就业），从公布之日起算。
+//@formula the last value that was out before the bar ended
+//@source US Bureau of Labor Statistics, public data interface
+//@needs economy
+//@version=6
+indicator("US Economy", "US economy", precision = 2)
+item = input.string("Inflation, % in a year", "Figure", options = ["Inflation, % in a year", "Core inflation, % in a year", "Inflation, % in a month", "Consumer prices", "Core consumer prices", "Producer prices", "Unemployment rate, %", "Participation rate, %", "Unemployed", "New jobs in a month"])
+code = switch item
+    "Core inflation, % in a year" => "CIR"
+    "Inflation, % in a month" => "IRMM"
+    "Consumer prices" => "CPI"
+    "Core consumer prices" => "CCPI"
+    "Producer prices" => "PPI"
+    "Unemployment rate, %" => "UR"
+    "Participation rate, %" => "LPR"
+    "Unemployed" => "UP"
+    "New jobs in a month" => "NFP"
+    => "IRYY"
+value = request.economic("US", code, ignore_invalid_symbol = true)
+plot(value, "Value", color = #2962ff, linewidth = 2, style = plot.style_stepline)

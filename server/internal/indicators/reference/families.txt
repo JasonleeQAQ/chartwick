@@ -1,0 +1,46 @@
+adjustment.|string|Price adjustment for ticker.new().|ticker.new() 的复权方式。
+alert.freq_|string|How often alert() may fire.|alert() 的触发频率。
+backadjustment.|string|Adjustment of continuous futures.|连续合约的换月复权方式。
+barmerge.gaps_|bool|Whether request.*() leaves na between values.|request.*() 的数值之间是否留空。
+barmerge.lookahead_|bool|Whether request.*() gives values before their bar has closed.|request.*() 是否在 K 线收盘前就给值。
+box.all|array|All boxes the script has drawn.|脚本画出的所有矩形。
+color.|color|Named color.|预设颜色。
+currency.|string|Currency code.|货币代码。
+dayofweek.|int|Day of the week.|星期几。
+display.|int|Where a plot shows.|绘图显示的位置。
+dividends.|string|Which dividend request.dividends() gives.|request.dividends() 取哪种分红。
+earnings.|string|Which figure request.earnings() gives.|request.earnings() 取哪个数值。
+extend.|string|Which way a line or a box goes on.|线或矩形的延伸方向。
+font.|string|Font of a text.|文字字体。
+format.|string|Format of numbers.|数字格式。
+hline.style_|int|Line style of hline().|hline() 的线型。
+input.|string|Kind of input() in version 4.|第 4 版 input() 的种类。
+label.all|array|All labels the script has drawn.|脚本画出的所有标签。
+label.style_|string|Shape of a label.|标签的形状。
+line.all|array|All lines the script has drawn.|脚本画出的所有线。
+line.style_|string|Style of a line or a border.|线或边框的线型。
+linefill.all|array|All fills between lines.|所有线间填充。
+location.|string|Where plotshape() and plotchar() put their marks.|plotshape()、plotchar() 的标记位置。
+order.|int|Order of sorting.|排序方向。
+plot.linestyle_|int|Solid, dashed or dotted line of plot().|plot() 的实线、虚线或点线。
+plot.style_|int|How plot() draws its values.|plot() 的绘制方式。
+polyline.all|array|All polylines the script has drawn.|脚本画出的所有折线。
+position.|string|Place of a table in the pane.|表格在窗格中的位置。
+scale.|string|Price scale the script uses.|脚本使用的价格轴。
+session.|string|Session of ticker.new().|ticker.new() 的交易时段。
+settlement_as_close.|string|Whether the settlement price is the close.|是否用结算价作收盘价。
+shape.|string|Mark that plotshape() draws.|plotshape() 的图形。
+size.|string|Size of a text or a mark.|文字或标记的大小。
+splits.|string|Part of the ratio request.splits() gives.|request.splits() 取比例的哪一部分。
+strategy.commission.|string|What the commission is counted by.|手续费的计算方式。
+strategy.direction.|string|Directions allowed for entries.|允许开仓的方向。
+strategy.oca.|string|What a filled order does to the others of its group.|组内一单成交后对其他单的处理。
+strategy.|string|Setting of strategy() and its orders.|strategy() 及其订单的设置值。
+syminfo.recommendations_|float|Analysts' recommendations.|分析师评级数量。
+syminfo.target_price_|float|Analysts' price targets.|分析师目标价。
+table.all|array|All tables the script has made.|脚本建立的所有表格。
+text.align_|string|Alignment of a text.|文字对齐方式。
+text.format_|int|Bold or italic text; they can be added.|粗体或斜体，可以相加。
+text.wrap_|int|Whether a text in a box is broken into lines.|矩形里的文字是否换行。
+xloc.|string|Whether x is a bar's number or a time.|横坐标是 K 线序号还是时间。
+yloc.|string|Whether a label is at its price or next to the bar.|标签在价格处还是在 K 线旁。

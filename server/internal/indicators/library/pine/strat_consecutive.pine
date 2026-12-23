@@ -1,0 +1,33 @@
+//@id strat_consecutive
+//@name.en Consecutive Up/Down Strategy
+//@name.zh 连涨连跌策略
+//@short Up/Down Strat
+//@category strategies
+//@aliases strategy consecutive up down bars streak 策略 连涨 连跌
+//@desc.en Goes long after a run of rising closes and short after a run of falling ones.
+//@desc.zh 连续上涨若干根后做多，连续下跌若干根后做空。
+//@formula long when close > close[1] three bars running, short when close < close[1] three bars running
+//@source Streak rule described in L. Connors and C. Alvarez, Short Term Trading Strategies That Work (2008), here with the trend
+//@version=6
+strategy("Consecutive Up/Down Strategy", "Up/Down Strat", overlay = true, initial_capital = 100000, default_qty_type = strategy.percent_of_equity, default_qty_value = 100, commission_type = strategy.commission.percent, commission_value = 0.05, margin_long = 0, margin_short = 0)
+upLen = input.int(3, "Consecutive bars up", minval = 1, maxval = 100, step = 1)
+downLen = input.int(3, "Consecutive bars down", minval = 1, maxval = 100, step = 1)
+sides = input.string("Both", "Trade direction", options = ["Both", "Long only", "Short only"])
+// Turns the position round; with one direction only, the other signal just closes.
+turn(bool up, bool down) =>
+    if up
+        if sides == "Short only"
+            strategy.close("Short")
+        else
+            strategy.entry("Long", strategy.long)
+    if down
+        if sides == "Long only"
+            strategy.close("Long")
+        else
+            strategy.entry("Short", strategy.short)
+var int ups = 0
+var int downs = 0
+ups := close > close[1] ? ups + 1 : 0
+downs := close < close[1] ? downs + 1 : 0
+turn(ups >= upLen, downs >= downLen)
+plot(ups - downs, "Streak", color = #787b86, display = display.data_window)

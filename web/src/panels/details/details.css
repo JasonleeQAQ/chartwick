@@ -1,0 +1,546 @@
+.dt {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden auto;
+  outline: none;
+  font-size: 12px;
+}
+
+.dt-below {
+  display: flex;
+  flex: 0 0 var(--dt-size, 320px);
+  min-height: 0;
+  /* The head of the list and some of its rows stay, however low the window. */
+  max-height: max(0px, 100% - 170px);
+}
+
+.dt-edge {
+  flex: none;
+}
+
+.dt-block {
+  padding: 8px 12px 10px;
+}
+
+.dt-block + .dt-block {
+  border-top: 1px solid var(--border);
+}
+
+.dt-head {
+  display: flex;
+  align-items: center;
+  min-height: 26px;
+  margin-bottom: 4px;
+}
+
+.dt-block[data-block='price'] {
+  position: relative;
+}
+
+.dt-block[data-block='price'] > .dt-head {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+}
+
+.dt-title {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dt-large-btn {
+  color: var(--text-muted);
+}
+
+.dt-menu {
+  margin-right: -4px;
+  color: var(--text-muted);
+}
+
+.dt-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding-right: 28px;
+  color: var(--text-strong);
+  line-height: 20px;
+}
+
+.dt-name b {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dt-name .logo {
+  align-self: center;
+}
+
+.dt-name > span:not(.logo) {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dt-price {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  margin: 6px 10px 0 0;
+}
+
+.dt-last {
+  color: var(--text-strong);
+  font-size: 24px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 30px;
+}
+
+.dt-cur {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.dt-chg {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dt-state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.dt-state .market-dot {
+  margin: 0;
+}
+
+.dt-note {
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.dt-old {
+  margin-bottom: 6px;
+  padding-left: 7px;
+  border-left: 2px solid var(--warn);
+  color: var(--text);
+}
+
+.dt-note .wl-late {
+  margin-right: 6px;
+}
+
+.dt-source {
+  margin-top: 8px;
+  color: var(--text-muted);
+  font-size: 10.5px;
+}
+
+.dt-wait {
+  padding: 6px 0;
+  color: var(--text-muted);
+}
+
+/* Ranges */
+.dt-range + .dt-range {
+  margin-top: 12px;
+}
+
+.dt-range-text {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-muted);
+}
+
+.dt-range-text b {
+  color: var(--text);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.dt-track {
+  position: relative;
+  height: 4px;
+  margin: 5px 5px 6px;
+  border-radius: 2px;
+  background: var(--border);
+}
+
+.dt-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.dt-mark {
+  position: absolute;
+  top: -3px;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  border: 2px solid var(--panel);
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* Lines of label and value */
+.dt-line,
+.dt-vote {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  line-height: 22px;
+}
+
+.dt-line span,
+.dt-vote span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dt-line b,
+.dt-vote b {
+  flex: none;
+  color: var(--text);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.dt-line:hover,
+.dt-vote:hover {
+  background: var(--hover);
+}
+
+/* Performance */
+.dt-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.dt-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  padding: 7px 2px;
+  border-radius: var(--radius);
+  background: var(--panel-alt);
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.dt-tile b {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+}
+
+.dt-tile[data-sign='up'] {
+  background: var(--up-soft);
+}
+
+.dt-tile[data-sign='up'] b {
+  color: var(--up);
+}
+
+.dt-tile[data-sign='down'] {
+  background: var(--down-soft);
+}
+
+.dt-tile[data-sign='down'] b {
+  color: var(--down);
+}
+
+/* Choices */
+.dt-chips {
+  display: flex;
+  gap: 2px;
+  margin-bottom: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.dt-chips.wrap {
+  flex-wrap: wrap;
+  margin: 6px 0 0;
+}
+
+.dt-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  min-height: 24px;
+  padding: 0 7px;
+  border-radius: var(--radius);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.dt-chip:hover {
+  background: var(--hover);
+}
+
+.dt-chip.on {
+  background: var(--active);
+  color: var(--text-strong);
+}
+
+.dt-chip i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.dt-more {
+  margin-top: 8px;
+}
+
+/* Rating */
+.dt-block[data-block='rating'] .dt-chips {
+  gap: 0;
+  justify-content: space-between;
+}
+
+.dt-block[data-block='rating'] .dt-chip {
+  padding: 0 4px;
+}
+
+.dt-gauges {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 6px;
+}
+
+.dt-gauge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  text-align: center;
+}
+
+.dt-gauge.all {
+  order: -1;
+  grid-column: 1 / -1;
+}
+
+.dt-dial {
+  width: 100%;
+  max-width: 120px;
+}
+
+.dt-gauge.all .dt-dial {
+  max-width: 190px;
+}
+
+.dt-arc {
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-width: 7;
+  opacity: 0.35;
+}
+
+.dt-arc.strongSell,
+.dt-arc.sell {
+  stroke: var(--down);
+}
+
+.dt-arc.buy,
+.dt-arc.strongBuy {
+  stroke: var(--up);
+}
+
+.dt-arc.on {
+  opacity: 1;
+}
+
+.dt-needle {
+  stroke: var(--text-strong);
+  stroke-linecap: round;
+  stroke-width: 2;
+}
+
+.dt-pin {
+  fill: var(--text-strong);
+}
+
+.dt-grade {
+  font-size: 13px;
+}
+
+.dt-gauge.all .dt-grade {
+  font-size: 16px;
+}
+
+.dt-grade.strongSell,
+.dt-grade.sell {
+  color: var(--down);
+}
+
+.dt-grade.buy,
+.dt-grade.strongBuy {
+  color: var(--up);
+}
+
+.dt-gauge-name {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.dt-counts {
+  display: flex;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 10.5px;
+}
+
+.dt-counts > span {
+  display: flex;
+  flex-direction: column;
+}
+
+.dt-counts b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.dt-votes {
+  margin-top: 8px;
+}
+
+.dt-sub {
+  color: var(--text-strong);
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.dt-vote span:first-child {
+  flex: 1 1 auto;
+}
+
+.dt-vote span:last-child {
+  flex: none;
+  width: 48px;
+  text-align: right;
+}
+
+/* Seasons */
+.dt-seasons {
+  display: block;
+  touch-action: pan-y;
+}
+
+.dt-seasons text {
+  fill: var(--text-muted);
+  font-size: 10px;
+}
+
+.dt-grid {
+  stroke: var(--border);
+}
+
+.dt-zero {
+  stroke: var(--border-strong);
+}
+
+.dt-cross {
+  stroke: var(--text-muted);
+  stroke-dasharray: 3 3;
+}
+
+.dt-year {
+  fill: none;
+  stroke-linejoin: round;
+}
+
+.dt-when {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.dt-year-value:empty {
+  display: none;
+}
+
+.dt-year-value {
+  font-variant-numeric: tabular-nums;
+}
+
+.dt-scroll {
+  overflow-x: auto;
+}
+
+.dt-months {
+  border-collapse: separate;
+  border-spacing: 1px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.dt-months th {
+  padding: 2px 4px;
+  color: var(--text-muted);
+  font-weight: 400;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.dt-months tr > th:first-child {
+  position: sticky;
+  z-index: 1;
+  left: 0;
+  background: var(--panel);
+  text-align: left;
+}
+
+.dt-months td {
+  min-width: 36px;
+  height: 22px;
+  padding: 0 4px;
+  border-radius: 2px;
+  text-align: right;
+}
+
+.dt-months .running {
+  outline: 1px dashed var(--border-strong);
+  outline-offset: -1px;
+}
+
+.dt-months .total {
+  font-weight: 600;
+}
+
+@media (max-width: 700px) {
+  .dt-chip {
+    min-height: 34px;
+    padding: 0 11px;
+  }
+
+  .dt-line,
+  .dt-vote {
+    line-height: 28px;
+  }
+}

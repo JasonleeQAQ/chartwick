@@ -1,0 +1,17 @@
+//@id awesome
+//@name.en Awesome Oscillator
+//@name.zh 动量震荡指标
+//@short AO
+//@category momentum
+//@aliases AO awesome oscillator Bill Williams 动量震荡 威廉
+//@desc.en A fast minus a slow average of bar midpoints, green while it rises and red while it falls.
+//@desc.zh K 线中点价的快慢均线差，上升为绿、下降为红。
+//@formula AO = SMA(hl2, 5) - SMA(hl2, 34)
+//@source B. Williams, New Trading Dimensions (1998)
+//@version=6
+indicator("Awesome Oscillator", "AO", format = format.price, precision = 2)
+fastLen = input.int(5, "Fast length", minval = 1, maxval = 500, step = 1)
+slowLen = input.int(34, "Slow length", minval = 1, maxval = 1000, step = 1)
+ao = ta.sma(hl2, fastLen) - ta.sma(hl2, slowLen)
+plot(ao, "AO", style = plot.style_columns, color = ao >= nz(ao[1]) ? #26a69a : #ef5350)
+alertcondition(ta.cross(ao, 0), "Crosses zero", "The Awesome Oscillator crossed zero")

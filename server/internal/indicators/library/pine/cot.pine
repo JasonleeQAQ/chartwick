@@ -1,0 +1,19 @@
+//@id cot
+//@name.en Commitments of Traders
+//@name.zh 持仓报告 (COT)
+//@short COT
+//@category other
+//@aliases COT commitments of traders CFTC futures speculators commercials 持仓报告 商业 投机 净持仓
+//@desc.en The net futures position of large speculators, commercials and small traders from the weekly CFTC report.
+//@desc.zh CFTC 每周报告中大型投机者、商业机构与散户的期货净持仓。
+//@formula net = long contracts - short contracts of each group
+//@source U.S. CFTC, Commitments of Traders, legacy futures-only report
+//@needs security_symbol derivs
+//@version=6
+indicator("Commitments of Traders", "COT", format = format.volume)
+code = input.string("088691", "CFTC contract code", tooltip = "088691 gold, 067651 crude oil, 13874A E-mini S&P 500, 099741 euro, 133741 bitcoin.")
+net(string group) => request.security("COT:" + code + "_" + group + "_NET", timeframe.period, close, ignore_invalid_symbol = true)
+hline(0, "Zero", color = #787b86, linestyle = hline.style_dashed)
+plot(net("NONCOMMERCIAL"), "Large speculators", color = #26a69a, style = plot.style_stepline, linewidth = 2)
+plot(net("COMMERCIAL"), "Commercials", color = #ef5350, style = plot.style_stepline, linewidth = 2)
+plot(net("NONREPORTABLE"), "Small traders", color = #2962ff, style = plot.style_stepline)

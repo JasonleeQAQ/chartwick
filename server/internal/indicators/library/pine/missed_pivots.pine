@@ -1,0 +1,52 @@
+//@id missed_pivots
+//@name.en Missed Pivot Points
+//@name.zh 错过的枢轴点
+//@short Missed Pivots
+//@category trend
+//@aliases missed pivot points untouched 错过 未触及 枢轴
+//@desc.en Daily, weekly and monthly pivots that price did not reach in their own period, drawn on until it does.
+//@desc.zh 当期未被触及的日、周、月枢轴价，一直延长到被触及为止。
+//@formula P = (H + L + C)/3 of the previous period; kept when no bar of the period has low <= P <= high, ended by the first later bar that has
+//@source R. Booker's public description of Missed Pivot Points; Murphy ch. 16 for the pivot
+//@version=6
+indicator("Missed Pivot Points", "Missed Pivots", overlay = true, max_lines_count = 500)
+onD = input.bool(true, "Daily pivots")
+onW = input.bool(true, "Weekly pivots")
+onM = input.bool(true, "Monthly pivots")
+missed(string tf, bool on, color c) =>
+    var float hi = na
+    var float lo = na
+    var float pivot = na
+    var int from_ = na
+    var bool touched = false
+    var array<line> waiting = array.new_line()
+    var array<float> prices = array.new_float()
+    fresh = timeframe.change(tf)
+    if fresh
+        if on and not na(pivot) and not touched and timeframe.in_seconds(tf) >= timeframe.in_seconds()
+            array.push(waiting, line.new(from_, pivot, bar_index, pivot, color = c, width = 2))
+            array.push(prices, pivot)
+        pivot := (hi + lo + close[1]) / 3
+        hi := high
+        lo := low
+        from_ := bar_index
+        touched := false
+    else
+        hi := math.max(hi, high)
+        lo := math.min(lo, low)
+    touched := touched or low <= pivot and pivot <= high
+    k = array.size(waiting) - 1
+    while k >= 0
+        line.set_x2(array.get(waiting, k), bar_index)
+        y = array.get(prices, k)
+        if low <= y and y <= high
+            array.remove(waiting, k)
+            array.remove(prices, k)
+        k -= 1
+    array.size(waiting)
+d = missed("D", onD, #2962ff)
+w = missed("W", onW, #ff9800)
+m = missed("M", onM, #ab47bc)
+plot(d, "Daily pivots waiting", display = display.data_window)
+plot(w, "Weekly pivots waiting", display = display.data_window)
+plot(m, "Monthly pivots waiting", display = display.data_window)

@@ -1,0 +1,16 @@
+//@id smma
+//@name.en Smoothed Moving Average
+//@name.zh 平滑移动平均线
+//@short SMMA
+//@category moving averages
+//@aliases SMMA RMA Wilder smoothed moving average 均线 平滑均线 威尔德
+//@desc.en Wilder's smoothing: an exponential average with the slow factor 1/N.
+//@desc.zh 威尔德平滑法，系数为 1/N 的指数均线。
+//@formula SMMA = (SMMA[1]*(N-1) + x) / N, started with the SMA of the first N values
+//@source J. W. Wilder, New Concepts in Technical Trading Systems (1978)
+//@version=6
+indicator("Smoothed Moving Average", "SMMA", overlay = true)
+len = input.int(7, "Length", minval = 1, maxval = 2000, step = 1)
+src = input.source(close, "Source")
+offset = input.int(0, "Offset", minval = -500, maxval = 500, step = 1)
+plot(ta.rma(src, len), "SMMA", color = #673ab7, linewidth = 2, offset = offset)

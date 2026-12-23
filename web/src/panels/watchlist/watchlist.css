@@ -1,0 +1,213 @@
+.wl-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 6px;
+  border-radius: var(--radius);
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.wl-name:hover {
+  background: var(--hover);
+}
+
+.wl-name-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-name .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.wl-cols,
+.wl-row {
+  display: grid;
+  grid-template-columns: var(--wl-grid, minmax(0, 1fr) 74px 62px);
+  align-items: center;
+  column-gap: 8px;
+  padding: 0 12px 0 18px;
+}
+
+.wl-cols {
+  flex: none;
+  height: 24px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.wl-cols > span:not(:first-child),
+.wl-row > .wl-price,
+.wl-row > .wl-chg,
+.wl-row > .wl-abs,
+.wl-row > .wl-vol,
+.wl-row > .wl-ext {
+  overflow: hidden;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-scroll {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  /* Lines come and go above the visible ones; the list keeps its place by itself. */
+  overflow-anchor: none;
+  outline: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.wl-gap {
+  flex: none;
+}
+
+.wl-row {
+  position: relative;
+  min-width: var(--wl-min, 0);
+  height: 28px;
+  background: linear-gradient(var(--wl-state, transparent), var(--wl-state, transparent)), linear-gradient(var(--wl-base, transparent), var(--wl-base, transparent)), var(--panel);
+  cursor: pointer;
+}
+
+.wl-row:hover {
+  --wl-state: var(--hover);
+}
+
+.wl-row.active {
+  --wl-base: var(--active);
+}
+
+.wl-row.picked {
+  --wl-state: var(--accent-soft);
+}
+
+.wl-row:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.wl-sym {
+  /* Stays while wide columns scroll sideways */
+  position: sticky;
+  z-index: 1;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  height: 100%;
+  margin-left: -18px;
+  padding-left: 18px;
+  background: inherit;
+  color: var(--text-strong);
+}
+
+.wl-logo {
+  margin-right: 2px;
+}
+
+.wl-code {
+  flex: 0 1 auto;
+}
+
+.wl-code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-price {
+  border-radius: 2px;
+}
+
+.wl-acts {
+  position: absolute;
+  right: 6px;
+  display: none;
+  border-radius: var(--radius);
+  background: var(--raised);
+}
+
+.wl-row:hover .wl-acts,
+.wl-sec-header:hover .wl-acts,
+.wl-sec-header:focus-within .wl-acts {
+  display: flex;
+}
+
+.wl-sec-arrow {
+  display: flex;
+}
+
+.wl-sec-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  transform: translateX(var(--wl-x, 0));
+  display: flex;
+  align-items: center;
+  height: 26px;
+  background: var(--panel);
+}
+
+.wl-sec-toggle {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 8px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.wl-sec-toggle .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.wl-sec-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-sec-count {
+  opacity: 0.7;
+}
+
+.wl-held {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* A tap must not land on a button that was not there before; the menu has what these do. */
+@media (hover: none) {
+  .wl-row .wl-acts {
+    display: none !important;
+  }
+
+  .wl-row {
+    height: 40px;
+    /* Sideways is ours: it opens what a row offers. */
+    touch-action: pan-y;
+  }
+
+  .wl-sec-header {
+    height: 34px;
+  }
+}

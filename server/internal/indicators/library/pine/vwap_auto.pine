@@ -1,0 +1,43 @@
+//@id vwap_auto
+//@name.en VWAP Auto Anchored
+//@name.zh 自动锚定 VWAP
+//@short Auto VWAP
+//@category bands & channels
+//@aliases AVWAP auto anchored VWAP highest high lowest low volume 自动锚定 均价 最高点 最低点
+//@desc.en A VWAP that starts itself: at each new N-bar high, low or volume record, or with a period that suits the chart's interval.
+//@desc.zh 自动选择起点的 VWAP：每逢 N 根内新高、新低或最大成交量重新起算，或按图表周期自动取时段。
+//@formula VWAP from the last bar at which high = highest(high, N) (or low = lowest(low, N), volume = highest(volume, N)); auto: session under 1 h, week under 1 day, quarter on daily, year above
+//@source B. Shannon, Maximum Trading Gains with Anchored VWAP (2023)
+//@version=6
+indicator("VWAP Auto Anchored", "Auto VWAP", overlay = true)
+anchor = input.string("Auto", "Anchor", options = ["Auto", "Highest high", "Lowest low", "Highest volume"])
+len = input.int(100, "Record length", minval = 2, maxval = 2000, step = 1, tooltip = "Bars a high, low or volume must beat to become the anchor.")
+src = input.source(hlc3, "Source")
+showBands = input.bool(true, "Show bands")
+mult = input.float(1.0, "Bands multiplier", minval = 0, maxval = 50, step = 0.1)
+autoStart = timeframe.isintraday ? (timeframe.in_seconds() < 3600 ? timeframe.change("D") : timeframe.change("W")) : timeframe.isdaily ? timeframe.change("3M") : timeframe.change("12M")
+highStart = ta.highestbars(high, len) == 0
+lowStart = ta.lowestbars(low, len) == 0
+volStart = ta.highestbars(volume, len) == 0
+start = switch anchor
+    "Highest high" => highStart
+    "Lowest low" => lowStart
+    "Highest volume" => volStart
+    => autoStart
+var float weight = 0.0
+var float average = na
+var float spread = 0.0
+if start
+    weight := 0.0
+    average := src
+    spread := 0.0
+weight += volume
+step = src - average
+average += weight == 0 ? 0 : step * volume / weight
+spread += volume * step * (src - average)
+dev = mult * math.sqrt(math.max(spread, 0) / weight)
+plot(average, "VWAP", color = start ? na : #2962ff, linewidth = 2, style = plot.style_linebr)
+p1 = plot(showBands ? average + dev : na, "Upper band", color = start ? na : #43a047, style = plot.style_linebr, display = showBands ? display.all : display.none)
+p2 = plot(showBands ? average - dev : na, "Lower band", color = start ? na : #43a047, style = plot.style_linebr, display = showBands ? display.all : display.none)
+fill(p1, p2, color = color.new(#43a047, 94), title = "Band fill")
+plotshape(start and anchor != "Auto", "Anchor", style = shape.circle, location = location.belowbar, color = #2962ff, size = size.tiny)

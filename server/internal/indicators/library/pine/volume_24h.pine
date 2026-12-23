@@ -1,0 +1,20 @@
+//@id volume_24h
+//@name.en 24-hour Volume
+//@name.zh 24 小时成交额
+//@short 24h Vol
+//@category volume
+//@aliases 24h volume rolling turnover crypto 24小时 成交额 滚动
+//@desc.en The money traded over the last 24 hours, rolling, in the symbol's quote currency.
+//@desc.zh 滚动 24 小时成交金额，以报价货币计。
+//@formula sum of volume*close of the bars that began less than 24 hours ago
+//@source Rolling sum, as crypto exchanges publish it
+//@version=6
+indicator("24-hour Volume", "24h Vol", format = format.volume)
+hours_ = input.int(24, "Hours", minval = 1, maxval = 720, step = 1)
+span = hours_ * 3600000
+all_ = ta.cum(volume * close)
+var int first = 0 // the oldest bar still inside
+while time - time[bar_index - first] >= span
+    first += 1
+full = time - time[bar_index] + timeframe.in_seconds() * 1000 >= span
+plot(full ? all_ - (first > 0 ? all_[bar_index - first + 1] : 0) : na, "Turnover", style = plot.style_columns, color = color.new(#2962ff, 40))

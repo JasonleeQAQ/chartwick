@@ -1,0 +1,29 @@
+//@id connors_rsi
+//@name.en Connors RSI
+//@name.zh 康纳斯 RSI
+//@short CRSI
+//@category oscillators
+//@aliases CRSI Connors RSI streak percent rank 康纳斯 连涨 连跌 百分位
+//@desc.en The mean of a short RSI, the RSI of the up and down streak, and the rank of the last change.
+//@desc.zh 短期 RSI、连涨连跌天数的 RSI 与涨跌幅百分位三者的平均。
+//@formula (RSI(close, 3) + RSI(streak, 2) + percent rank(ROC(1), 100))/3; rank = share of the 100 earlier changes that are not above the last
+//@source L. Connors and C. Alvarez, An Introduction to ConnorsRSI (2012)
+//@version=6
+indicator("Connors RSI", "CRSI", format = format.price, precision = 2)
+src = input.source(close, "Source")
+rsiLen = input.int(3, "RSI length", minval = 1, maxval = 500, step = 1)
+streakLen = input.int(2, "UpDown length", minval = 1, maxval = 500, step = 1)
+rankLen = input.int(100, "ROC length", minval = 1, maxval = 1000, step = 1)
+var float streak = 0.0
+streak := src > src[1] ? (streak > 0 ? streak + 1 : 1) : src < src[1] ? (streak < 0 ? streak - 1 : -1) : 0
+change_ = ta.roc(src, 1)
+rank = 0
+for k = 1 to rankLen
+    if change_[k] <= change_
+        rank += 1
+percent = na(change_[rankLen]) ? na : 100.0 * rank / rankLen
+top = hline(70, "Upper band", color = #787b86, linestyle = hline.style_dashed)
+hline(50, "Middle band", color = color.new(#787b86, 50), linestyle = hline.style_dotted)
+bottom = hline(30, "Lower band", color = #787b86, linestyle = hline.style_dashed)
+fill(top, bottom, color = color.new(#2196f3, 92), title = "Background")
+plot((ta.rsi(src, rsiLen) + ta.rsi(streak, streakLen) + percent) / 3, "CRSI", color = #2962ff, linewidth = 2)

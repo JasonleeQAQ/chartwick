@@ -1,0 +1,38 @@
+//@id strat_ma_price
+//@name.en Moving Average Cross Strategy
+//@name.zh 价格穿越均线策略
+//@short MA Cross Strat
+//@category strategies
+//@aliases strategy moving average cross price SMA 策略 均线 穿越 回测
+//@desc.en Buys when the close goes above its moving average and sells short when it goes below.
+//@desc.zh 收盘价上穿均线做多，下穿做空。
+//@formula long when close crosses above SMA(close, 9), short when it crosses below; filled at the next open
+//@source J. J. Murphy, Technical Analysis of the Financial Markets, ch. 9
+//@version=6
+strategy("Moving Average Cross Strategy", "MA Cross Strat", overlay = true, initial_capital = 100000, default_qty_type = strategy.percent_of_equity, default_qty_value = 100, commission_type = strategy.commission.percent, commission_value = 0.05, margin_long = 0, margin_short = 0)
+ma(float source, int length, string kind) =>
+    switch kind
+        "EMA" => ta.ema(source, length)
+        "SMMA (RMA)" => ta.rma(source, length)
+        "WMA" => ta.wma(source, length)
+        "VWMA" => ta.vwma(source, length)
+        => ta.sma(source, length)
+len = input.int(9, "Length", minval = 1, maxval = 1000, step = 1)
+src = input.source(close, "Source")
+kind = input.string("SMA", "MA type", options = ["SMA", "EMA", "SMMA (RMA)", "WMA", "VWMA"])
+sides = input.string("Both", "Trade direction", options = ["Both", "Long only", "Short only"])
+// Turns the position round; with one direction only, the other signal just closes.
+turn(bool up, bool down) =>
+    if up
+        if sides == "Short only"
+            strategy.close("Short")
+        else
+            strategy.entry("Long", strategy.long)
+    if down
+        if sides == "Long only"
+            strategy.close("Long")
+        else
+            strategy.entry("Short", strategy.short)
+avg = ma(src, len, kind)
+turn(ta.crossover(close, avg), ta.crossunder(close, avg))
+plot(avg, "MA", color = #2962ff, linewidth = 2)

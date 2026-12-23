@@ -1,0 +1,111 @@
+.tree {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 4px 0;
+  overflow: auto;
+}
+
+.tree-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px 0 12px;
+  cursor: default;
+}
+
+.tree-row > .icon {
+  width: 16px;
+  height: 16px;
+  color: var(--text-muted);
+}
+
+.tree-row:hover {
+  background: var(--hover);
+}
+
+.tree-row.selected {
+  background: var(--active);
+}
+
+.tree-search {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tree-search .field {
+  width: 100%;
+}
+
+.tree-fold {
+  display: flex;
+  flex: none;
+  width: 16px;
+  margin: 0 -4px 0 -6px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.tree-fold .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.tree-name {
+  flex: 1 1 auto;
+  width: 0;
+  height: 24px;
+}
+
+.tree-row.drop-before {
+  box-shadow: inset 0 2px var(--accent);
+}
+
+.tree-row.drop-after {
+  box-shadow: inset 0 -2px var(--accent);
+}
+
+.tree-row.drop-into {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.tree-row.off .tree-title {
+  color: var(--text-muted);
+}
+
+.tree-title {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-acts {
+  display: flex;
+  visibility: hidden;
+}
+
+.tree-row:hover .tree-acts,
+.tree-row:focus-within .tree-acts,
+.tree-acts .keep {
+  visibility: visible;
+}
+
+.tree-sep {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--border);
+}
+
+@media (hover: none) {
+  .tree-row {
+    height: 40px;
+  }
+
+  .tree-acts {
+    visibility: visible;
+  }
+}

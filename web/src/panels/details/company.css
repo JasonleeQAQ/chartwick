@@ -1,0 +1,180 @@
+/* The price outside the regular hours */
+.dt-ext {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.dt-ext b {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.dt-ext[hidden] {
+  display: none;
+}
+
+/* Columns: reports, earnings, dividends */
+.dt-columns {
+  display: block;
+  touch-action: pan-y;
+}
+
+.dt-columns text {
+  fill: var(--text-muted);
+  font-size: 10px;
+}
+
+/* The whole height of a column answers, not only what is drawn of it. */
+.dt-col > :not(.dt-hit) {
+  pointer-events: none;
+}
+
+.dt-hit {
+  fill: transparent;
+}
+
+.dt-col:hover .dt-hit {
+  fill: var(--hover);
+}
+
+.dt-columns .s1 {
+  fill: var(--accent);
+}
+
+.dt-columns .s2 {
+  fill: #ff9800;
+}
+
+.dt-columns .s3 {
+  fill: #26a69a;
+}
+
+.dt-columns .faint {
+  opacity: 0.45;
+}
+
+.dt-columns .guess {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 1.5;
+}
+
+.dt-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin-bottom: 4px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.dt-legend i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 5px;
+  border-radius: 2px;
+}
+
+.dt-legend .s1 {
+  background: var(--accent);
+}
+
+.dt-legend .s2 {
+  background: #ff9800;
+}
+
+.dt-legend .s3 {
+  background: #26a69a;
+}
+
+.dt-legend .guess {
+  border: 1.5px solid var(--text-muted);
+  border-radius: 50%;
+}
+
+.dt-read {
+  min-height: 32px;
+  margin-top: 4px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+}
+
+/* News */
+.dt-news {
+  display: block;
+  margin: 0 -12px;
+  padding: 6px 12px;
+  color: var(--text);
+  text-decoration: none;
+  -webkit-touch-callout: none;
+}
+
+.dt-news:hover {
+  background: var(--hover);
+}
+
+.dt-news-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+
+.dt-news-from {
+  display: block;
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Profile */
+.dt-about {
+  margin: 0;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.dt-about.cut {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.dt-link {
+  color: var(--accent);
+  text-decoration: none;
+  -webkit-touch-callout: none;
+}
+
+.dt-link:hover {
+  text-decoration: underline;
+}
+
+.dt-who {
+  margin-top: 6px;
+}
+
+.dt-who .dt-line span {
+  flex: none;
+}
+
+.dt-who .dt-line b {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 17px;
+  padding: 2.5px 0;
+  text-align: right;
+}

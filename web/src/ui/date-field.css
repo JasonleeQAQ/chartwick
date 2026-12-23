@@ -1,0 +1,24 @@
+.date-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.date-field .datetime {
+  flex: 1;
+  padding-inline-end: 34px;
+}
+
+.date-field .icon-btn {
+  position: absolute;
+  inset-inline-end: 2px;
+}
+
+/* Only its calendar is wanted; that opens beside it. */
+.date-field .date-native {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 30px;
+  opacity: 0;
+  pointer-events: none;
+}

@@ -1,0 +1,38 @@
+//@id pattern_hammer
+//@name.en Hammer – Bullish
+//@name.zh 锤子线
+//@short Hammer
+//@category patterns
+//@aliases candlestick pattern hammer K线形态 蜡烛图 锤子线
+//@desc.en After a fall, a small body at the top of a bar with a long lower shadow.
+//@desc.zh 下跌之后，小实体位于顶部且下影线很长。
+//@formula hammerLike; downtrend before
+//@source S. Nison, Japanese Candlestick Charting Techniques (1991); G. L. Morris, Candlestick Charting Explained (2006)
+//@version=6
+indicator("Hammer – Bullish", "Hammer", overlay = true, max_labels_count = 500)
+eps = close * 1e-9 // keeps equal prices equal in spite of rounding
+body = math.abs(close - open)
+top = math.max(open, close) // upper end of the body
+foot = math.min(open, close) // lower end of the body
+span = high - low
+upper = high - top // upper shadow
+lower = foot - low // lower shadow
+white = close > open
+usual = ta.sma(body, 10)[1] // mean body of the ten bars before
+long = body > usual + eps
+small = body <= usual + eps
+doji = span > 0 and body <= span * 0.05 + eps
+hammerLike = small and not doji and lower >= 2 * body - eps and upper <= span * 0.1 + eps
+trendRule = input.string("SMA50", "Trend filter", options = ["SMA50", "SMA50, SMA200", "None"], tooltip = "Reversal patterns count only after the move they turn: close against its 50-bar average, or that and the 50-bar against the 200-bar average, on the pattern's first bar.")
+sma50 = ta.sma(close, 50)
+sma200 = ta.sma(close, 200)
+rising = trendRule == "None" or close > sma50 + eps and (trendRule == "SMA50" or sma50 > sma200 + eps)
+falling = trendRule == "None" or close < sma50 - eps and (trendRule == "SMA50" or sma50 < sma200 - eps)
+labelColor = input.color(#26a69a, "Color")
+shade = input.bool(true, "Shade the bars of the pattern")
+found = falling and hammerLike
+if found
+    label.new(bar_index, low, "H", style = label.style_label_up, color = labelColor, textcolor = color.white, size = size.small, tooltip = "Hammer – Bullish\nAfter a fall, a small body at the top of a bar with a long lower shadow.")
+bgcolor(shade and found ? color.new(labelColor, 85) : na, offset = 0, title = "Shade")
+plot(found ? 1 : 0, "Found", display = display.none)
+alertcondition(found, "Hammer – Bullish", "Candlestick pattern: Hammer – Bullish")

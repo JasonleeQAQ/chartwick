@@ -1,0 +1,16 @@
+//@id wma
+//@name.en Weighted Moving Average
+//@name.zh 加权移动平均线
+//@short WMA
+//@category moving averages
+//@aliases WMA weighted moving average linear 均线 加权均线
+//@desc.en An average whose weights fall in a straight line from N for the newest value to 1 for the oldest.
+//@desc.zh 权重从最新的 N 线性递减到最旧的 1 的均线。
+//@formula WMA = sum(x[i] * (N-i), i = 0…N-1) / (N*(N+1)/2)
+//@source J. J. Murphy, Technical Analysis of the Financial Markets, ch. 9
+//@version=6
+indicator("Weighted Moving Average", "WMA", overlay = true)
+len = input.int(9, "Length", minval = 1, maxval = 2000, step = 1)
+src = input.source(close, "Source")
+offset = input.int(0, "Offset", minval = -500, maxval = 500, step = 1)
+plot(ta.wma(src, len), "WMA", color = #2962ff, linewidth = 2, offset = offset)
