@@ -140,6 +140,15 @@
     overflow-x: auto;
     scrollbar-width: none;
   }
+
+  .ind-row {
+    min-height: 44px;
+  }
+
+  /* The name needs the room more. */
+  .ind-row-meta {
+    display: none;
+  }
 }
 
 .chip {
@@ -165,12 +174,63 @@
 }
 
 .ind-settings {
-  width: min(660px, 100%);
+  width: min(740px, 100%);
 }
 
-.ind-settings .form-controls {
-  flex-wrap: wrap;
-  justify-content: flex-end;
+/* All of one plot in one line, as far as there is room */
+.ind-settings [data-tab='style'] .form-row {
+  grid-template-columns: minmax(110px, 1fr) auto;
+}
+
+.ind-settings [data-tab='style'] select {
+  max-width: 122px;
+}
+
+.ind-settings [data-tab='style'] .form-controls {
+  gap: 6px;
+}
+
+/* On a phone the name stands over its fields, which share one line. */
+@media (max-width: 600px) {
+  .ind-settings [data-tab='style'] .form-row:has(select ~ select) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    padding-bottom: 8px;
+  }
+
+  .ind-settings [data-tab='style'] .form-row:has(select ~ select) .form-controls {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+  }
+
+  .ind-settings [data-tab='style'] .form-row:has(select ~ select) select {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+}
+
+/* The first input of every row in one column, however many share the row */
+.ind-settings [data-tab='inputs'] .form-row:not(.wide) {
+  grid-template-columns: minmax(min-content, 36%) minmax(0, 1fr);
+}
+
+/* With names between them the fields need the room, and stand in no column anyway. */
+.ind-settings [data-tab='inputs'] .form-row:has(.form-inline ~ .form-inline) {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.ind-settings [data-tab='inputs'] .form-controls {
+  justify-content: flex-start;
+}
+
+.form-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.form-inline[hidden] {
+  display: none;
 }
 
 .form-inline-label {
@@ -190,6 +250,11 @@
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
+}
+
+/* Chinese may break after every character: the name keeps room for four beside the two times of day. */
+.form-row:has(.ind-session) {
+  grid-template-columns: minmax(4em, 1fr) auto;
 }
 
 .ind-session .days {

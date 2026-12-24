@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -32,7 +33,9 @@ type world struct {
 	answer   func(path string) int
 	now      time.Time
 	sessions map[string]time.Time
-	hold     chan struct{} // when set, answers wait for it
+	hold     chan struct{}            // when set, answers wait for it
+	stall    map[string]chan struct{} // the same for one path
+	timeout  time.Duration
 }
 
 type message struct {
@@ -49,6 +52,9 @@ func newWorld(t *testing.T) *world {
 		w.mu.Lock()
 		w.got = append(w.got, message{r.URL.Path, r.Header, r.Host, body})
 		code, hold := w.answer(r.URL.Path), w.hold
+		if c, ok := w.stall[r.URL.Path]; ok {
+			hold = c
+		}
 		w.mu.Unlock()
 		if hold != nil {
 			<-hold
@@ -99,7 +105,7 @@ func (w *world) open() *Manager {
 			return at, ok && at.After(w.now)
 		},
 		Client: safehttp.New(safehttp.Config{
-			Resolver: w, RootTLS: &tls.Config{InsecureSkipVerify: true}, PerHost: safehttp.Rate{Burst: 1000}, Total: safehttp.Rate{Burst: 1000},
+			Timeout: w.timeout, Resolver: w, RootTLS: &tls.Config{InsecureSkipVerify: true}, PerHost: safehttp.Rate{Burst: 1000}, Total: safehttp.Rate{Burst: 1000},
 			Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
 				return (&net.Dialer{}).DialContext(ctx, network, w.srv.Listener.Addr().String())
 			},
@@ -387,5 +393,178 @@ func TestAQuietAlertComesWithoutASound(t *testing.T) {
 	}
 	if n := manyNote([]Alert{quiet, loud}, "en"); n.Silent || !n.urgent {
 		t.Errorf("a loud one among them: %+v", n)
+	}
+}
+
+// A push service that does not answer is given up after a while; the other
+// devices do not wait for it, and it is tried again with the next alert.
+func TestASlowPushService(t *testing.T) {
+	w := newWorld(t)
+	w.timeout = 100 * time.Millisecond
+	free := make(chan struct{})
+	w.stall = map[string]chan struct{}{"/fcm/send/slow": free}
+	m := w.open()
+	slow, quick := newBrowser(t), newBrowser(t)
+	w.session("slow", 48*time.Hour)
+	w.session("quick", 48*time.Hour)
+	must(t, m.Set("slow", slow.subscription(google+"slow"), false))
+	must(t, m.Set("quick", quick.subscription(google+"quick"), false))
+	device := func(id string) Device {
+		for _, d := range m.Devices() {
+			if d.ID == id {
+				return d
+			}
+		}
+		t.Fatalf("%s is gone", id)
+		return Device{}
+	}
+	until := func(what string, ok func() bool) {
+		t.Helper()
+		for range 1000 {
+			if ok() {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatal(what)
+	}
+	m.Tell(Alert{ID: "1"})
+	until("the quick one waits", func() bool { return device("quick").SentAt > 0 })
+	until("the slow one is never given up", func() bool { return device("slow").Error == safehttp.ClassTimeout })
+	if n := len(w.wait(4)); n != 4 { // one to the quick one, three tries
+		t.Errorf("%d messages", n)
+	}
+	close(free)
+	m.Tell(Alert{ID: "2"})
+	until("not tried again", func() bool { d := device("slow"); return d.SentAt > 0 && d.Error == "" })
+}
+
+// A watchlist's alert that fired for many symbols: one message takes the place
+// of that about the first, without a second sound.
+func TestOneMessageForManySymbols(t *testing.T) {
+	w := newWorld(t)
+	w.hold = make(chan struct{})
+	m := w.open()
+	b := newBrowser(t)
+	w.session("a", 48*time.Hour)
+	must(t, m.Set("a", b.subscription(google+"a"), false))
+	list := []Alert{{ID: "1", Name: "Big shares", Symbol: "US:SPY", Message: "SPY moving up\nmore", At: 1}, {ID: "2", Name: "Big shares", Symbol: "US:META", Message: "look at it", At: 2}}
+	first := list[0]
+	many := first
+	many.All = list
+	m.Tell(first)
+	for len(w.messages()) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	m.Tell(many)
+	close(w.hold)
+	n := b.note(t, w.wait(2)[1])
+	if n.Title != "Big shares · 2 alerts" || n.Body != "SPY moving up\nMETA · look at it" || n.Tag != "1" || n.Open != "log" || !n.Silent || n.At != 2 {
+		t.Errorf("%+v", n)
+	}
+	quiet := func(a Alert) Alert { a.Silent = true; return a }
+	for name, c := range map[string]struct {
+		a              Alert
+		silent, urgent bool
+	}{
+		"the first was heard": {many, true, true},
+		"it was not":          {Alert{All: list, unheard: true}, false, true},
+		"none is to be heard": {Alert{Silent: true, unheard: true, All: []Alert{quiet(list[0]), quiet(list[1])}}, true, false},
+	} {
+		if n := alertNote(c.a, "en"); n.Silent != c.silent || n.urgent != c.urgent {
+			t.Errorf("%s: %+v", name, n)
+		}
+	}
+	if n := manyNote([]Alert{many, {ID: "3"}}, "en"); n.Title != "3 alerts" {
+		t.Errorf("among others: %+v", n)
+	}
+}
+
+// Where the one about the first has not gone out yet it never does.
+func TestTheFirstNotSentYet(t *testing.T) {
+	w := newWorld(t)
+	w.hold = make(chan struct{})
+	m := w.open()
+	b := newBrowser(t)
+	w.session("a", 48*time.Hour)
+	must(t, m.Set("a", b.subscription(google+"a"), false))
+	m.Tell(Alert{ID: "0"})
+	for len(w.messages()) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	a := Alert{ID: "1", Symbol: "US:SPY"}
+	m.Tell(a)
+	a.All = []Alert{a, {ID: "2", Symbol: "US:META"}}
+	m.Tell(a)
+	close(w.hold)
+	if n := b.note(t, w.wait(2)[1]); n.Title != "2 alerts" || n.Silent {
+		t.Errorf("%+v", n)
+	}
+}
+
+// Where the message about the first did not arrive, the one about all is to be heard.
+func TestTheFirstDidNotArrive(t *testing.T) {
+	for name, c := range map[string]struct {
+		code   int
+		silent bool
+	}{"lost": {503, false}, "arrived": {201, true}} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			var code atomic.Int32
+			code.Store(int32(c.code))
+			w.answer = func(string) int { return int(code.Load()) }
+			m := w.open()
+			b := newBrowser(t)
+			w.session("a", 48*time.Hour)
+			must(t, m.Set("a", b.subscription(google+"a"), false))
+			a := Alert{ID: "1", Symbol: "US:SPY"}
+			m.Tell(a)
+			n := len(w.wait(map[int]int{503: 3, 201: 1}[c.code]))
+			code.Store(201)
+			a.All = []Alert{a, {ID: "2", Symbol: "US:META"}}
+			m.Tell(a)
+			if got := b.note(t, w.wait(n + 1)[n]); got.Title != "2 alerts" || got.Silent != c.silent {
+				t.Errorf("%+v", got)
+			}
+			m.Tell(a) // that one was heard
+			if got := b.note(t, w.wait(n + 2)[n+1]); !got.Silent {
+				t.Errorf("heard twice: %+v", got)
+			}
+		})
+	}
+}
+
+// What waits when the program ends still goes out, but it does not wait for long.
+func TestTheLastMessages(t *testing.T) {
+	w := newWorld(t)
+	w.hold = make(chan struct{})
+	m := w.open()
+	b := newBrowser(t)
+	w.session("a", 48*time.Hour)
+	must(t, m.Set("a", b.subscription(google+"a"), false))
+	a := Alert{ID: "1", Symbol: "US:SPY"}
+	m.Tell(a)
+	for len(w.messages()) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	a.All = []Alert{a, {ID: "2", Symbol: "US:META"}}
+	m.Tell(a)
+	time.AfterFunc(20*time.Millisecond, func() { close(w.hold) })
+	m.Close()
+	if got := w.messages(); len(got) != 2 || b.note(t, got[1]).Title != "2 alerts" {
+		t.Errorf("%d messages", len(got))
+	}
+	m.Tell(Alert{ID: "3"})
+	w.wait(2)
+
+	m = w.open()
+	m.pauses = []time.Duration{0, time.Hour}
+	w.answer = func(string) int { return 503 }
+	m.Tell(Alert{ID: "4"})
+	w.wait(3)
+	from := time.Now()
+	m.Close()
+	if d := time.Since(from); d > lastWords {
+		t.Errorf("ended after %v", d)
 	}
 }

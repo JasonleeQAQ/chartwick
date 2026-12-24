@@ -14,6 +14,7 @@ import (
 
 	"chartwick/internal/bars"
 	"chartwick/internal/company"
+	"chartwick/internal/economy"
 	"chartwick/internal/events"
 	"chartwick/internal/macro"
 	"chartwick/internal/provider"
@@ -96,6 +97,9 @@ func (d storeData) economy(ctx context.Context, q pine.ValueQuery) ([]pine.Value
 	}
 	if err != nil {
 		return nil, fmt.Errorf("no %s of %s: the source does not answer", q.Field, q.Symbol)
+	}
+	if len(list) > 0 {
+		d.banks.note(economy.BankOf(q.Symbol, q.Field))
 	}
 	out := make([]pine.Value, len(list))
 	for i, p := range list {

@@ -352,3 +352,16 @@ def _(b, i):
         below.append(stop if up else NA)
         above.append(NA if up else stop)
     return {"Stop below": below, "Stop above": above}
+
+
+@ref("asi", {"Limit move": 3.0}, {"Limit move": 300.0})
+def _(b, i):
+    swing = [0.0]
+    for j in range(1, b.n):
+        o, h, l, c, o1, c1 = b.o[j], b.h[j], b.l[j], b.c[j], b.o[j - 1], b.c[j - 1]
+        up, down, tall = abs(h - c1), abs(l - c1), h - l
+        most = max(up, down, tall)
+        # Wilder's three cases, the first that holds
+        r = (up - 0.5 * down if up == most else down - 0.5 * up if down == most else tall) + 0.25 * abs(c1 - o1)
+        swing.append(50 * ((c - c1) + 0.5 * (c - o) + 0.25 * (c1 - o1)) / r * max(up, down) / i("Limit move", 10.0) if r else 0.0)
+    return {"ASI": [math.fsum(swing[:j + 1]) for j in range(b.n)], "Swing index": swing}

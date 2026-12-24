@@ -1,5 +1,6 @@
 import { charts } from '../../chart/host';
 import { docs, type DocsApi } from '../../core/docs';
+import { missed } from '../../core/docs-later';
 import { Emitter } from '../../core/events';
 import { t } from '../../core/i18n';
 import { ApiError, CLIENT_ID, deleteDoc, getDoc, listDocs, putDoc } from '../../net/api';
@@ -39,7 +40,10 @@ interface Item {
 }
 
 interface Kept {
+  /** When the tab was there last, in ms; 0 when it has gone */
   at: number;
+  /** The same in seconds, also when it has gone: after 30 days it is not sent any more (core/unsent.ts) */
+  since?: number;
   items: Array<{ id: string; first: Portfolio | null; ops: Op[] }>;
 }
 
@@ -128,6 +132,7 @@ export class Portfolios {
         this.events.emit('changed', { id });
       } else if (!x || rev > x.rev) void this.fetch(id);
     });
+    const look = missed.on('docs', () => void this.refresh().catch(() => undefined));
     const online = (): void => void this.sendAll();
     // Whoever comes next, perhaps this page loaded anew, need not wait to see whether this tab is alive.
     const gone = (): void => this.keep(0);
@@ -137,6 +142,7 @@ export class Portfolios {
     window.addEventListener('pageshow', back);
     return () => {
       off();
+      look();
       window.removeEventListener('online', online);
       window.removeEventListener('pagehide', gone);
       window.removeEventListener('pageshow', back);
@@ -340,7 +346,7 @@ export class Portfolios {
       .map((x) => ({ id: x.id, first: x.base ? null : x.first, ops: x.ops }));
     try {
       if (items.length === 0) localStorage.removeItem(this.own);
-      else localStorage.setItem(this.own, JSON.stringify({ at, items } satisfies Kept));
+      else localStorage.setItem(this.own, JSON.stringify({ at, since: Date.now() / 1000, items } satisfies Kept));
     } catch {
       // No room or no storage: the page still has it.
     }
@@ -389,7 +395,7 @@ export class Portfolios {
           return false;
         });
         if (left.length === kept.items.length) continue;
-        if (left.length > 0) localStorage.setItem(key, JSON.stringify({ at: kept.at, items: left } satisfies Kept));
+        if (left.length > 0) localStorage.setItem(key, JSON.stringify({ ...kept, items: left } satisfies Kept));
         else localStorage.removeItem(key);
         this.keep(); // there may have been no room for both
       } catch {

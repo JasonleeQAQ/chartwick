@@ -110,6 +110,8 @@ type RunResult struct {
 	Profile     []LineCost   `json:"profile,omitempty"`
 	Session     string       `json:"session,omitempty"`
 	Lower       *LowerBars   `json:"lower,omitempty"` // of the library's estimates from smaller bars
+	// Banks are the areas whose central banks figures in it are from: US, EA …
+	Banks []string `json:"banks,omitempty"`
 	Look
 	// Rev names this result: given back in a WebSocket subscription, the
 	// first live update need only bring what changed since.
@@ -149,6 +151,7 @@ type LiveUpdate struct {
 	TF      string        `json:"tf"`
 	Session string        `json:"session,omitempty"`
 	Lower   *LowerBars    `json:"lower,omitempty"`
+	Banks   []string      `json:"banks,omitempty"`
 	Rev     int64         `json:"rev"`
 	Delta   bool          `json:"delta"` // true = tail-only bars; false = full replacement
 	T       []int64       `json:"t"`

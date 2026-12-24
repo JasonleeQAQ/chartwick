@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { contextMenus, type MenuContext } from '../core/contextmenu';
+import { showContextMenus } from './context-view';
 import { installContextMenus, menuTarget } from './contextmenu';
 import { h } from './dom';
+import { pushOverlay } from './overlay-open';
 
 let off: () => void;
 let opened: MenuContext[];
@@ -13,7 +15,8 @@ const pointer = (type: string, x: number, y: number, more: PointerEventInit = {}
 
 beforeEach(() => {
   vi.useFakeTimers();
-  off = installContextMenus();
+  const both = [installContextMenus(), showContextMenus()];
+  off = () => both.forEach((f) => f());
   opened = [];
   vi.spyOn(contextMenus, 'open').mockImplementation((ctx) => opened.push(ctx) > 0);
   box = h('div', null, h('input', { type: 'text' }));
@@ -145,4 +148,53 @@ describe('right click', () => {
     box.dispatchEvent(new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }));
     expect(opened[0]).toMatchObject({ target: 'watchlist.row', origin: 'keyboard' });
   });
+});
+
+describe('the menu key', () => {
+  const key = (el: Element = document.body): boolean => el.dispatchEvent(new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true, cancelable: true }));
+  const overlay = (className: string, dismiss = vi.fn()): { el: HTMLElement; dismiss: ReturnType<typeof vi.fn>; pop(): void } => {
+    const el = h('div', { class: className }, h('button', { type: 'button' }));
+    document.body.append(el);
+    const pop = pushOverlay({ el, dismiss: () => (dismiss(), pop()), modal: true });
+    return { el, dismiss, pop };
+  };
+
+  it('closes the menus that are open, and none is opened by the same press', () => {
+    const first = overlay('menu-pop');
+    const second = overlay('menu-pop');
+    key(box);
+    expect(first.dismiss).toHaveBeenCalledOnce();
+    expect(second.dismiss).toHaveBeenCalledOnce();
+    expect(opened).toHaveLength(0);
+  });
+
+  it('works in a dialog, for what lies in it and not for what is behind', () => {
+    const d = overlay('backdrop');
+    const row = d.el.querySelector('button') as HTMLElement;
+    menuTarget(row, () => ({ target: 'layout.item' }));
+    box.tabIndex = 0;
+    box.focus();
+    key(box);
+    expect(opened).toHaveLength(0);
+    row.focus();
+    key(row);
+    expect(opened).toMatchObject([{ target: 'layout.item', origin: 'keyboard' }]);
+    expect(d.dismiss).not.toHaveBeenCalled();
+    d.pop();
+  });
+});
+
+it('a place that shows a menu of its own counts as answered: the click of the finger is swallowed', () => {
+  const click = vi.fn();
+  const own = vi.fn(() => 'shown' as const);
+  const button = h('button', { type: 'button', on: { click } });
+  box.append(button);
+  menuTarget(button, own);
+  pointer('pointerdown', 5, 5, {}, button);
+  vi.advanceTimersByTime(520);
+  pointer('pointerup', 5, 5, {}, button);
+  button.click();
+  expect(own).toHaveBeenCalledOnce();
+  expect(click).not.toHaveBeenCalled();
+  expect(opened).toHaveLength(0);
 });

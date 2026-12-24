@@ -255,6 +255,8 @@ func (w Worth) Figure(id string) Valued {
 	switch {
 	case own:
 		out.End = r.endOf(id)
+	case id == "earnYield":
+		out.End, out.From = r.EPSEnd, r.PEFrom
 	case valued[id] != nil:
 		if id != "exDays" && id != "divYears" && id != "divShare" && id != "divYield" {
 			out.End = r.endOf(id)
@@ -276,6 +278,10 @@ func (w Worth) Figure(id string) Valued {
 	switch {
 	case id == "pe":
 		out.Why = cmp.Or(r.PEWhy, whyUnsure)
+	case id == "earnYield":
+		out.Why = cmp.Or(w.doubt, r.PEWhy, whyUnsure)
+	case id == "ptb" && w.doubt == "" && r.sheet.Has < sheetHas:
+		out.Why = whyReading // from before it had the parts
 	case id == "cap" || id == "fromHigh" || id == "fromLow":
 		out.Why = whyUnsure
 	default:

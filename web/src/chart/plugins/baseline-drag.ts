@@ -1,6 +1,6 @@
 import { t } from '../../core/i18n';
 import type { ChartController } from '../controller';
-import { editValue } from '../host';
+import { editValue } from '../edit';
 import { MAIN } from '../panes';
 import type { ChartPlugin } from '../plugins';
 import type { PointerInfo } from '../pointer';
@@ -31,6 +31,7 @@ export class BaselineDragPlugin implements ChartPlugin {
     return c.pointer.use(
       {
         clicks: true,
+        escape: true,
         hover: (p) => (p && near(p) ? 'ns-resize' : null),
         down: (p) => {
           if (p.button !== 0 || !near(p)) return false;
@@ -42,7 +43,10 @@ export class BaselineDragPlugin implements ChartPlugin {
           put(Math.max(0, Math.min(100, Math.round(100 * (1 - (p.y - top) / Math.max(1, height()))))));
         },
         up: end,
-        cancel: end,
+        cancel: () => {
+          if (before !== null) put(before);
+          before = null;
+        },
       },
       { order: 45 },
     );

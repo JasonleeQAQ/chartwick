@@ -5,13 +5,17 @@ import { getReport } from './api';
 import { portfolios } from './store';
 import { SPANS, type Portfolio, type Report, type SpanId } from './types';
 
-export const TABS = ['holdings', 'performance', 'breakdown', 'transactions'] as const;
+export const TABS = ['holdings', 'performance', 'breakdown', 'upcoming', 'transactions'] as const;
 export type Tab = (typeof TABS)[number];
 export const PLOTS = ['growth', 'value', 'fall'] as const;
 export type PlotKind = (typeof PLOTS)[number];
+/** What stands in the columns of the holdings: the position, or one of the tables of figures the watchlist has */
+export const COLS = ['position', 'price', 'financials', 'performance', 'risk', 'technical', 'earnings', 'dividends'] as const;
+export type ColsId = (typeof COLS)[number];
 export const GROUPS = ['holding', 'kind', 'industry', 'currency', 'exchange'] as const;
 export type Group = (typeof GROUPS)[number];
-export const SHAPES = ['ring', 'bars'] as const;
+/** The parts of the whole as a ring or as bars, or what each has gained */
+export const SHAPES = ['ring', 'bars', 'gains'] as const;
 export type Shape = (typeof SHAPES)[number];
 
 export interface Look {
@@ -22,12 +26,15 @@ export interface Look {
   plot: PlotKind;
   group: Group;
   shape: Shape;
+  cols: ColsId;
+  /** What the rows of the holdings stand under; 'holding' is each by itself */
+  by: Group;
   /** Holdings that are closed are listed too */
   closed: boolean;
 }
 
 const LOOK = 'portfolio.view';
-const NEW: Look = { id: '', tab: 'holdings', span: 'All', plot: 'growth', group: 'holding', shape: 'ring', closed: false };
+const NEW: Look = { id: '', tab: 'holdings', span: 'All', plot: 'growth', group: 'holding', shape: 'ring', cols: 'position', by: 'holding', closed: false };
 const one = <T>(all: readonly T[], v: unknown, or: T): T => all.find((x) => x === v) ?? or;
 
 export function getLook(): Look {
@@ -39,6 +46,8 @@ export function getLook(): Look {
     plot: one(PLOTS, v.plot, NEW.plot),
     group: one(GROUPS, v.group, NEW.group),
     shape: one(SHAPES, v.shape, NEW.shape),
+    cols: one(COLS, v.cols, NEW.cols),
+    by: one(GROUPS, v.by, NEW.by),
     closed: v.closed === true,
   };
 }

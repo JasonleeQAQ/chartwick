@@ -115,7 +115,6 @@ export default async function (t) {
     await openPine(page);
     await page.evaluate(([s, n]) => window.__chartwick.pine().reset(s, n), [source, name]);
     await run(page, 'pine.run');
-    // A strategy opens the tester over the editor.
     await page.waitForSelector('.pine-status.ok, .pine-status.error', { state: 'attached' });
     const text = await page.locator('.pine-status-text').textContent();
     t.ok(text.startsWith('On the chart'), `${name}: ${text}`);
@@ -170,11 +169,14 @@ export default async function (t) {
     const all = orders.reduce((sum, o) => ({ cash: sum.cash + (o.side === 'sell' ? 1 : -1) * o.qty * o.price - 0.001 * o.qty * o.price, size: sum.size + (o.side === 'buy' ? 1 : -1) * o.qty }), { cash: 0, size: 0 });
     t.ok(near(last.Equity, 50000 + all.cash + all.size * bars.at(-1).close), `equity ${last.Equity}, by the fills ${50000 + all.cash + all.size * bars.at(-1).close}`);
     t.equal([last.Size, last.Closed, last.Won], [all.size, summary.trades, summary.wins], 'size, closed and won trades');
-    for (const [a, b] of [[last.Net, summary.netProfit], [last.Equity, summary.equity], [last.Open, summary.openPnl], [last.Drawdown, summary.maxDrawdown], [last.Profits, summary.netProfit]]) t.ok(near(a, b), `${a} in the script, ${b} in the report`);
+    // To a script the fee of an open entry is lost already; the report counts it to the open trade.
+    const paid = pair ? 0.001 * orders.at(-1).qty * orders.at(-1).price : 0;
+    for (const [a, b] of [[last.Net, summary.netProfit - paid], [last.Equity, summary.equity], [last.Open, summary.openPnl + paid], [last.Drawdown, summary.maxDrawdown], [last.Profits, summary.netProfit]]) t.ok(near(a, b), `${a} in the script, ${b} in the report`);
     const closed = orders.slice(0, pair ? -1 : undefined).reduce((sum, o) => sum + 0.001 * o.qty * o.price, 0);
     t.ok(near(last.Fees, closed), `fees ${last.Fees}, by the fills ${closed}`);
     if (pair) t.ok(near(last.Entry, orders.at(-1).price), 'the open trade');
 
+    await page.click('.pine-result');
     await report(page);
     await t.shot(page, 'orders');
     await page.click('[data-panel="tester"] .st-tabs [data-tab="trades"]');

@@ -9,13 +9,15 @@ import { openDialog } from '../ui/dialog';
 import { h, isPhone } from '../ui/dom';
 import { icon } from '../ui/icons';
 import { moreEdges } from '../ui/more-edges';
-import { catalog, favorites } from './catalog';
+import { catalog } from './catalog';
+import { favorites } from './chosen';
 import { describe, groupIndicators, titleOf } from './catalog-groups';
 import './indicators.css';
 import { indicatorsOf } from './manager';
-import { isNative, nativeInfos } from './native/registry';
+import { nativeInfos } from './native/infos';
+import { isNative } from './native/registry';
 import './settings-messages';
-import { readVariant } from './option-names';
+import { readVariant } from './variants';
 import { ON_MAIN, symbolOf } from './sources';
 
 export interface PickerOptions {

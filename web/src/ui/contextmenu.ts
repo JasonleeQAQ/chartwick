@@ -1,7 +1,6 @@
 import { contextMenus, type MenuContext } from '../core/contextmenu';
 import type { Unsub } from '../core/events';
 import { isTypingTarget } from '../core/hotkeys';
-import { isOverlayOpen } from './overlay';
 
 export interface MenuPoint {
   x: number;
@@ -11,24 +10,25 @@ export interface MenuPoint {
   origin: MenuContext['origin'];
 }
 
-export type MenuTargetFn = (p: MenuPoint) => Omit<MenuContext, 'x' | 'y' | 'origin'> | 'none' | null;
+export type MenuTargetFn = (p: MenuPoint) => Omit<MenuContext, 'x' | 'y' | 'origin'> | 'none' | 'shown' | null;
 
 const targets = new WeakMap<Element, MenuTargetFn>();
 
 /**
  * Says what a right click, long press or the menu key on `el` (or anything inside
  * it) is about. The innermost element that answers wins; null passes on to its parents,
- * 'none' ends the search without a menu.
+ * 'none' ends the search without a menu, 'shown' says that it has opened one itself.
  */
 export function menuTarget(el: Element, fn: MenuTargetFn): Unsub {
   targets.set(el, fn);
   return () => targets.delete(el);
 }
 
-function openAt(p: MenuPoint): boolean {
+export function openAt(p: MenuPoint): boolean {
   for (let el: Element | null = p.el; el; el = el.parentElement) {
     const ctx = targets.get(el)?.(p);
     if (ctx === 'none') return false;
+    if (ctx === 'shown') return true;
     if (ctx) return contextMenus.open({ ...ctx, x: p.x, y: p.y, origin: p.origin });
   }
   return false;
@@ -38,13 +38,13 @@ function openAt(p: MenuPoint): boolean {
 const ownsPress = (el: Element, active: Element | null): boolean => el.matches('[data-own-menu]') && el !== active;
 
 /** Fields, editors and links keep the browser's own menu: copy and paste need it. An editor with its own menu gives it for the mouse only; a long press selects text there. */
-const keepsNativeMenu = (target: EventTarget | null, touch = false, active = document.activeElement): boolean =>
+export const keepsNativeMenu = (target: EventTarget | null, touch = false, active = document.activeElement): boolean =>
   (isTypingTarget(target) && !ownsPress(target as Element, active) && (touch || !targets.has((target as Element).closest('[contenteditable="true"]') ?? (target as Element)))) || Boolean((target as Element | null)?.closest?.('[data-native-menu], a[href]:not([data-own-menu])'));
 
 const HOLD_MS = 500;
 const SLOP = 8;
 
-/** Installs right click, long press and Shift+F10 / Menu key for the whole page. */
+/** Installs right click and long press for the whole page; the Menu key comes with `showContextMenus`. */
 export function installContextMenus(doc: Document = document): Unsub {
   let hold: { id: number; x: number; y: number; timer: number; el: Element } | null = null;
   /** After a long press: swallow the click, and the native menu event, of the same touch. */
@@ -120,21 +120,6 @@ export function installContextMenus(doc: Document = document): Unsub {
     openAt({ x: ev.clientX, y: ev.clientY, el: ev.target as Element, origin: 'mouse' });
   };
 
-  const onKey = (ev: KeyboardEvent): void => {
-    if (ev.key !== 'ContextMenu' && !(ev.key === 'F10' && ev.shiftKey)) return;
-    if (keepsNativeMenu(ev.target)) return;
-    ev.preventDefault();
-    if (isOverlayOpen()) return;
-    const el = doc.activeElement ?? doc.body;
-    const r = el.getBoundingClientRect();
-    openAt({
-      x: r.left + Math.min(r.width / 2, 160),
-      y: r.top + Math.min(r.height / 2, 200),
-      el,
-      origin: 'keyboard',
-    });
-  };
-
   const capture = { capture: true } as const;
   doc.addEventListener('pointerdown', onDown, capture);
   doc.addEventListener('pointermove', onMove, capture);
@@ -144,7 +129,6 @@ export function installContextMenus(doc: Document = document): Unsub {
   doc.addEventListener('selectstart', swallow, capture);
   doc.addEventListener('touchmove', swallowMove, capture);
   doc.addEventListener('contextmenu', onContextMenu);
-  doc.addEventListener('keydown', onKey);
   return () => {
     cancelHold();
     doc.removeEventListener('pointerdown', onDown, capture);
@@ -155,6 +139,5 @@ export function installContextMenus(doc: Document = document): Unsub {
     doc.removeEventListener('selectstart', swallow, capture);
     doc.removeEventListener('touchmove', swallowMove, capture);
     doc.removeEventListener('contextmenu', onContextMenu);
-    doc.removeEventListener('keydown', onKey);
   };
 }

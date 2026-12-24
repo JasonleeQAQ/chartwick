@@ -17,8 +17,10 @@ type Info struct {
 	Symbol   string `json:"symbol"`
 	Code     string `json:"code"` // what it reads as: "AAPL"
 	Name     string `json:"name"`
+	NameZh   string `json:"nameZh,omitempty"`
 	Exchange string `json:"exchange"`
-	Kind     string `json:"kind"`     // stock, future, index, fx, crypto, spread
+	Kind     string `json:"kind"` // stock, future, index, fx, crypto, spread
+	Fund     bool   `json:"fund,omitempty"`
 	Currency string `json:"currency"` // "" where it has none or it is not known
 	Timezone string `json:"timezone"` // IANA, of Hours and of the symbol's days
 	Hours    Hours  `json:"hours"`
@@ -31,9 +33,17 @@ type Info struct {
 	// Missing is "today" while the bars asked about do not have the running
 	// session.
 	Missing string `json:"missing,omitempty"`
+	// TradesFrom is the first of the bars asked about, Unix ms, whose open, high
+	// and low are sure. Left out where all are.
+	TradesFrom int64 `json:"tradesFrom,omitempty"`
+
+	// Point is what one point of price of a contract is worth, left out where it is 1.
+	Point float64 `json:"point,omitempty"`
 
 	HasVolume bool `json:"hasVolume"`
 	HasSecond bool `json:"hasSeconds"` // bars shorter than a minute
+	// Collected: its minutes are kept for good while it is on a watchlist, for the source has those of the last days only.
+	Collected bool `json:"collected,omitempty"`
 
 	// Ticker is the symbol as lists for other programs write it, with the
 	// exchange it is listed on: "NASDAQ:AAPL". Mapper.Normalize reads it.
@@ -63,6 +73,8 @@ type Hours struct {
 	Extended [][2]string `json:"extended"` // beside the regular ones
 	Weekend  bool        `json:"weekend"`  // trades on Saturday and Sunday
 	AllDay   bool        `json:"allDay"`   // 24 hours
+	// Calendar is which holidays and short days it keeps, "" where they are not known.
+	Calendar market.Calendar `json:"calendar,omitempty"`
 }
 
 // Delay is how late the source shows prices: minutes, or one of the two
@@ -146,6 +158,7 @@ func (p *Upstream) Feed(info *Info, interval string) {
 		info.HasVolume = false
 	}
 	info.Delay = Delay(math.Round(f.Delay.Minutes()))
+	info.TradesFrom = f.TradesFrom
 	if f.Missing {
 		info.Missing = "today"
 	}
@@ -237,7 +250,7 @@ func StaticInfo(sym string) (Info, error) {
 	}
 	info := Info{
 		Symbol: sym, Timezone: ZoneOf(sym), Delay: DelayUnknown, HasVolume: true,
-		Ticker: TickerOf(sym, ""), HasSecond: HasBars(sym, "1s"), Sessions: Sessions(sym), DefaultSession: DefaultSession(sym), Dividends: PaysDividends(sym), Rolls: Rolled(sym),
+		Ticker: TickerOf(sym, ""), HasSecond: HasBars(sym, "1s"), Collected: Collected(sym), Sessions: Sessions(sym), DefaultSession: DefaultSession(sym), Dividends: PaysDividends(sym), Rolls: Rolled(sym),
 		Hours: Hours{Regular: [][2]string{}, Extended: [][2]string{}},
 	}
 	prefix, _, _ := strings.Cut(sym, ":")
@@ -247,7 +260,14 @@ func StaticInfo(sym string) (Info, error) {
 	}
 
 	r := resultOf(in)
-	info.Code, info.Name, info.Kind = r.Code, r.Name, r.Kind
+	info.Code, info.Name, info.NameZh, info.Kind = r.Code, r.Name, r.NameZh, r.Kind
+	if x, ok := bestKnown()[sym]; ok && r.NameZh == "" {
+		en, zh := namesOf(x)
+		info.Name, info.NameZh, in.Fund = cmp.Or(info.Name, en), zh, in.Fund || x.Fund
+	}
+	if in.Fund { // traded like a stock: only the search tells them apart
+		info.Kind, info.Fund = "stock", true
+	}
 	info.SetTick(in.Tick)
 	v, ok := indexVenues[sym]
 	if !ok {
@@ -267,6 +287,10 @@ func StaticInfo(sym string) (Info, error) {
 		info.Hours.AllDay = true
 	case market.IsCnFuture(sym):
 		info.Currency = "CNY"
+	}
+	info.Hours.Calendar = market.CalendarOf(sym)
+	if p := PointOf(sym); p != 1 {
+		info.Point = p
 	}
 	if market.HasRolls(sym) {
 		front := strings.TrimSuffix(sym, "2!")
@@ -292,8 +316,8 @@ func (info *Info) crypto(sym string) {
 		info.Exchange, info.Source = "biquote", "biquote"
 		info.Hours = Hours{Regular: [][2]string{}, Extended: [][2]string{}}
 		info.HasVolume = false
-		if in, ok := market.InstrumentOf(sym); ok {
-			info.Name = in.Name
+		if in, ok := spotOf(sym); ok {
+			info.Kind, info.Code, info.Name, info.Currency = "fx", in.Code, in.Name, "USD"
 			info.SetTick(in.Tick)
 		}
 		return
@@ -355,7 +379,8 @@ func (p *Upstream) Info(ctx context.Context, sym string, lookup bool) (Info, err
 		return info, err
 	}
 	if in, ok := p.search.known(sym); ok {
-		info.Name = resultOf(in).Name
+		r := resultOf(in)
+		info.Name, info.NameZh, info.Fund = r.Name, r.NameZh, in.Fund
 	}
 	venue, all := p.search.venue(sym)
 	info.Exchange = cmp.Or(venue, info.Exchange)

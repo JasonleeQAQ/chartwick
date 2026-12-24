@@ -30,6 +30,12 @@ export function dayText(date: string, thisYear?: number): string {
   return getLang() === 'zh' ? `${dateText(date, thisYear)} ${name}` : `${name}, ${dateText(date, thisYear)}`;
 }
 
+/** "Wed 16", "周三 16" */
+export function shortDay(date: string): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  return `${getLang() === 'zh' ? `周${'日一二三四五六'[d.getUTCDay()]}` : DAYS.en[d.getUTCDay()].slice(0, 3)} ${d.getUTCDate()}`;
+}
+
 /** "Dec 16", "12月16日"; with the year when it is another than this one's */
 export function dateText(date: string | undefined, thisYear?: number): string {
   if (!date || !isDate(date)) return '';

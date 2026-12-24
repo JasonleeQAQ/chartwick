@@ -106,7 +106,7 @@ func TestQuietIsChecked(t *testing.T) {
 func TestAQuietAlertIsOnlyLogged(t *testing.T) {
 	b := newBench(t) // Wednesday, 10:30 in New York
 	var told []LogEntry
-	b.push = func(e LogEntry) { told = append(told, e) }
+	b.push = func(l []LogEntry) { told = append(told, l...) }
 	in := on("US:SPY", "", TriggerEvery, cond(OpCrossing, 100))
 	in.Notify = &Notify{Popup: true, Push: true, Sound: &Sound{ID: "bell"}, Webhook: &Webhook{URL: "https://example.com/hook"}}
 	a := b.create(in)
@@ -116,7 +116,7 @@ func TestAQuietAlertIsOnlyLogged(t *testing.T) {
 		t.Helper()
 		told = nil
 		price = 200 - price
-		b.at = b.at.Add(time.Minute)
+		b.setClock(b.at.Add(time.Minute))
 		got := b.OnQuote("US:SPY", price)
 		if len(got) != 1 {
 			t.Fatalf("%d fired", len(got))
@@ -166,13 +166,13 @@ func TestAQuietAlertIsOnlyLogged(t *testing.T) {
 		t.Errorf("loud for ten minutes: %+v", e)
 	}
 	b.reopen() // it is still so after a restart
-	b.push = func(e LogEntry) { told = append(told, e) }
+	b.push = func(l []LogEntry) { told = append(told, l...) }
 	if now := b.QuietNow(); now.Hushed || now.LoudUntil == 0 || now.Push != PushNone {
 		t.Errorf("%+v", now)
 	}
 	changes := 0
 	b.SetCallbacks(Callbacks{OnChanged: func() { changes++ }})
-	b.at = b.at.Add(10 * time.Minute)
+	b.setClock(b.at.Add(10 * time.Minute))
 	b.Manager.tick().Wait()
 	if changes == 0 || !b.QuietNow().Hushed || b.QuietNow().LoudUntil != 0 {
 		t.Errorf("%d changes, %+v", changes, b.QuietNow())

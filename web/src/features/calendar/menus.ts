@@ -23,8 +23,14 @@ export interface CompanyData {
   /** Its line as text */
   text: string;
   price?: number;
+  /** The row stands beside the charts, not on the page that covers them */
+  beside?: boolean;
   /** A date to come, and what happens then */
-  next?: { date: string; what: 'ex' | 'report' };
+  next?: { date: string; what: 'ex' | 'report' | 'split' };
+  /** The price analysts expect */
+  target?: number;
+  /** Where it was announced */
+  link?: string;
 }
 
 interface Arg {
@@ -34,6 +40,7 @@ interface Arg {
   level?: number;
   country?: string;
   topic?: Topic;
+  link?: string;
 }
 const read = (raw: unknown): Arg => (raw ?? {}) as Arg;
 const cmd = (command: string, arg?: unknown, look: object = {}): ContextEntry => ({ command, arg, ...look });
@@ -79,7 +86,15 @@ const pageCommands = (sheet: () => Sheet | null): Command[] => [
       else if (topic) view.set({ topics: v.topics.length === 1 && v.topics[0] === topic ? [] : [topic] });
     },
   },
-  { ...hidden, id: 'calendar.reset', title: 'cal.reset', icon: 'x', when: () => isFiltered(view.get()) || view.get().cap > 0 || view.get().mine, run: () => view.set({ ...EMPTY, zone: view.get().zone, list: view.get().list }) },
+  { ...hidden, id: 'calendar.reset', title: 'cal.reset', icon: 'x', when: () => isFiltered(view.get()) || view.get().cap > 0 || view.get().mine || view.get().shells, run: () => view.set({ ...EMPTY, zone: view.get().zone, list: view.get().list }) },
+  {
+    ...hidden,
+    id: 'calendar.source',
+    title: 'cal.source',
+    icon: 'external',
+    when: (raw) => /^https:\/\//.test(read(raw).link ?? ''),
+    run: (raw) => void window.open(read(raw).link, '_blank', 'noopener,noreferrer'),
+  },
   { ...hidden, id: 'calendar.copy', title: 'cal.copy', icon: 'copy', run: (raw) => copy(read(raw).text ?? '') },
   {
     ...hidden,
@@ -144,13 +159,13 @@ const eventMenu: MenuProvider = (x) => {
 };
 
 const companyMenu: MenuProvider = (x) => {
-  const { symbol, text, price, next } = x.data as CompanyData;
+  const { symbol, text, price, next, target, link, beside } = x.data as CompanyData;
   const a = { symbol };
   const code = shortSymbol(symbol);
   return [
     { id: 'flag', order: 5, items: [cmd('watchlist.flag', a), flagMenu([symbol])] },
-    { id: 'open', order: 10, items: [cmd('markets.chart', a), cmd('markets.newCell', a), cmd('symbol.openTab', a), cmd('symbol.info', a)] },
-    { id: 'alert', order: 30, items: [next ? remindDays({ symbol, date: next.date, name: t(`cal.remind.${next.what}`, { symbol: code, date: dateText(next.date) }) }) : null, cmd('alert.create', { symbol, price })] },
+    { id: 'open', order: 10, items: [...(beside ? [cmd('watchlist.open', a), cmd('layout.openInNewCell', a)] : [cmd('markets.chart', a), cmd('markets.newCell', a)]), cmd('symbol.openTab', a), cmd('symbol.info', a), link !== undefined && cmd('calendar.source', { link })] },
+    { id: 'alert', order: 30, items: [next ? remindDays({ symbol, date: next.date, name: t(`cal.remind.${next.what}`, { symbol: code, date: dateText(next.date) }) }) : null, cmd('alert.create', { symbol, price }), target !== undefined && cmd('alert.create', { symbol, price: target }, { label: 'cal.target.alert' }), beside && cmd('watchlist.compare', a)] },
     { id: 'place', order: 40, items: [addToMenu([symbol])] },
     { id: 'edit', order: 50, items: [cmd('symbol.copy', a), cmd('calendar.copy', { text })] },
   ];
@@ -159,7 +174,8 @@ const companyMenu: MenuProvider = (x) => {
 /** The list as a whole: a heading, or the empty place below it */
 const listMenu: MenuProvider = () => [
   { id: 'edit', order: 50, items: [cmd('calendar.copyAll')] },
-  { id: 'look', order: 60, items: [cmd('calendar.reset'), cmd('markets.refresh')] },
+  // In the bar at the right, loading again would be about the screener beside it.
+  { id: 'look', order: 60, items: [cmd('calendar.reset'), sheets[0]?.()?.el.closest('.dock') === null && cmd('markets.refresh')] },
   { id: 'file', order: 80, items: [cmd('calendar.export')] },
 ];
 

@@ -9,6 +9,7 @@ export type FetchBars = (symbol: string, tf: string, q: BarsQuery) => Promise<Ba
 const PAGE = 1000;
 /** Fetches more when fewer bars than this lie ahead: at ten a second that is half a minute. */
 const LOW = 300;
+const MOST_PAGES = 40;
 
 /** Bars of one interval from some time on, fetched ahead of the replay. */
 export class BarQueue {
@@ -26,17 +27,36 @@ export class BarQueue {
     private readonly now: () => number,
   ) {}
 
-  /** Begins with the bar `time` is in. */
-  async start(time: number): Promise<void> {
+  /** Begins with the bar `time` is in, or with the first at `since`: a bar that `time` lies in is made of all since it opened. */
+  async start(time: number, since = time): Promise<void> {
     const { symbol, tf, session } = this;
     const [before, after] = await Promise.all([
-      this.fetch(symbol, tf, { before: time, limit: 2, session }),
-      this.fetch(symbol, tf, { from: time, limit: PAGE, session }),
+      this.fetch(symbol, tf, { before: since, limit: 2, session }),
+      this.fetch(symbol, tf, { from: since, limit: PAGE, session }),
     ]);
     this.bars = [];
     this.add(before);
     this.add(after);
     this.done = !after.newer;
+    await this.reach(time);
+  }
+
+  /** Has all bars up to `time`: a month of minutes, or a weekend of one that never closes, is more than one page. */
+  async reach(time: number): Promise<void> {
+    for (let i = 0; i < MOST_PAGES && !this.done && (this.bars.at(-1)?.time ?? Infinity) < time; i++) await this.more();
+  }
+
+  /** The last bar that is complete at `time`. */
+  lastAt(time: number): Bar | undefined {
+    let i = countUntil(this.bars, time - 1) - 1;
+    while (i >= 0 && this.end(i) > time) i--;
+    return this.bars[i];
+  }
+
+  /** When the bar opened that is not over at `time`; `time` itself between two bars. */
+  opened(time: number): number {
+    const i = countUntil(this.bars, time - 1) - 1;
+    return i >= 0 && this.end(i) > time ? this.bars[i].time : time;
   }
 
   private add(res: BarsResponse): number {
@@ -46,8 +66,8 @@ export class BarQueue {
     return add.length;
   }
 
-  /** Makes sure that enough lies ahead of `time`; waits only when there is nothing. */
-  async ensure(time: number): Promise<void> {
+  /** Makes sure that enough lies ahead of `time`; waits only when there is nothing. What has come since `since` is kept. */
+  async ensure(time: number, since = time): Promise<void> {
     const ahead = this.bars.length - countUntil(this.bars, time);
     if (ahead < LOW) {
       const p = this.more();
@@ -55,7 +75,7 @@ export class BarQueue {
       else p.catch(() => undefined);
     }
     // What is far behind is not needed any more.
-    const old = countUntil(this.bars, time) - 50;
+    const old = countUntil(this.bars, since) - 50;
     if (old > 2000) this.bars = this.bars.slice(old);
   }
 
@@ -120,6 +140,13 @@ export async function firstTime(fetch: FetchBars, symbol: string, tf: string, se
   return first;
 }
 
+/** When the last bar before `time` was complete; null when nothing lies before. */
+export async function stepBefore(fetch: FetchBars, symbol: string, tf: string, session: Session | undefined, time: number): Promise<number | null> {
+  const q = new BarQueue(fetch, symbol, tf, session, () => time);
+  await q.start(time);
+  return q.bars.map((_, i) => q.end(i)).filter((t) => t < time).at(-1) ?? null;
+}
+
 /** One bar made of smaller ones. */
 export function joinBars(time: number, parts: readonly Bar[]): Bar | null {
   if (parts.length === 0) return null;
@@ -155,23 +182,32 @@ export class ReplayFeed {
   }
 
   prepare(time: number): Promise<void> {
-    this.ready ??= Promise.all([
-      this.own.start(time),
+    this.ready ??= (async () => {
+      await this.own.start(time);
       // Without small bars the replay goes on with whole ones.
-      this.fine?.start(time).catch(() => void (this.fine && (this.fine.done = true))),
-    ]).then(
-      () => undefined,
-      (err: unknown) => {
-        this.ready = null;
-        throw err;
-      },
-    );
+      await this.fine?.start(time, this.own.opened(time)).catch(() => void (this.fine && (this.fine.done = true)));
+    })().catch((err: unknown) => {
+      this.ready = null;
+      throw err;
+    });
     return this.ready;
   }
 
   async ensure(time: number): Promise<void> {
     await this.prepare(time);
-    await Promise.all([this.own.ensure(time), this.fine?.ensure(time).catch(() => undefined)]);
+    await Promise.all([this.own.ensure(time), this.fine?.ensure(time, this.own.opened(time)).catch(() => undefined)]);
+  }
+
+  async reach(time: number): Promise<void> {
+    await Promise.all([this.own.reach(time), this.fine?.reach(time).catch(() => undefined)]);
+  }
+
+  /** The day of the last step up to `time`; null when it was shorter than a day, undefined when none is known. */
+  lastDay(time: number): number | null | undefined {
+    const [a, b] = [this.own.lastAt(time), this.fine?.lastAt(time)];
+    const fine = b !== undefined && (!a || b.time >= a.time);
+    const bar = fine ? b : a;
+    return bar && (isIntraday(fine ? this.grain : this.tf) ? null : bar.time);
   }
 
   /**
@@ -244,4 +280,12 @@ export function grainsOf(tf: string): string[] {
     const s = intervalSeconds(g);
     return s < size && (size % s === 0 || tf.endsWith('M'));
   });
+}
+
+/** The longest step at which charts of all these intervals go on together: a longer bar waits for the shorter ones. */
+export function commonGrain(tfs: readonly string[]): string {
+  const fits = (g: string): boolean => tfs.every((tf) => tf === g || grainsOf(tf).includes(g));
+  const long = (a: string, b: string): number => intervalSeconds(b) - intervalSeconds(a);
+  const all = [...new Set([...tfs, ...tfs.flatMap(grainsOf)])].sort(long);
+  return all.find(fits) ?? [...tfs].sort(long).at(-1) ?? '';
 }

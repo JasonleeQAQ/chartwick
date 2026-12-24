@@ -69,7 +69,36 @@ export default async function (t) {
     await shows(page, '20s');
     await ready(page);
     t.equal([...new Set((await shot(page)).slice(1).map((b, i, l) => (i ? b.time - l[i - 1].time : 20)))], [20], 'typed: twenty seconds apart');
-    await start(page, 'BTCUSDT', '1m'); // else the stock is asked for seconds for a moment, and says it has none
+    // A share has none: its shortest interval stands in for them, until a coin comes that has them.
+    const chart = () => page.evaluate(() => { const c = window.__chartwick.chart(); return [c.symbol, c.tf, c.data.length > 100]; });
+    const asked = [];
+    page.on('request', (r) => /tf=\d+s/.test(r.url()) && asked.push(r.url()));
+    const show = async (symbol, tf) => {
+      await page.evaluate((s) => window.__chartwick.workspace.setSymbol(s), symbol);
+      await page.waitForFunction(([s, x]) => { const c = window.__chartwick.chart(); return c.symbol === s && c.tf === x && c.info?.symbol === s && !c.loading; }, [symbol, tf]);
+      await ready(page);
+    };
+    await show('US:TEST', '1m');
+    await page.waitForSelector('.toast:has-text("TEST has no bars of 20 seconds: now showing 1 minute")');
+    t.equal(await chart(), ['US:TEST', '1m', true], 'the share');
+    t.equal(await page.locator('.chart-error-card:visible').count(), 0, 'no error');
+    await t.shot(page, 'seconds-share');
+    await page.locator('.toast .icon-btn, .toast button').first().click();
+    await show('US:NVDA', '1m');
+    t.equal(await page.locator('.toast').count(), 0, 'said once, not with every share');
+    t.equal(asked.filter((u) => /US(:|%3A)/.test(u)), [], 'nobody asks for seconds of a share');
+    await page.waitForTimeout(1300);
+    await page.reload();
+    await ready(page);
+    await show('BTCUSDT', '20s');
+    await page.keyboard.press('Control+z');
+    await page.waitForFunction(() => window.__chartwick.chart().symbol === 'US:NVDA' && window.__chartwick.chart().tf === '1m');
+    // An interval he chose himself on the share stays.
+    await start(page, 'US:NVDA', '5m');
+    await show('BTCUSDT', '5m');
+    await start(page, 'US:TEST', '1D');
+    await page.evaluate(() => window.__chartwick.workspace.setInterval('5s'));
+    await page.waitForFunction(() => window.__chartwick.chart().tf === '1m');
     await start(page, 'US:TEST', '1m');
     await page.click('[data-open="intervals"]');
     await page.waitForSelector('.menu-pop [data-item="chart.interval"]');

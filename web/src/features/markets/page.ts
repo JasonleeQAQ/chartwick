@@ -9,6 +9,7 @@ import './markets.css';
 import './movers.css';
 import './tiles.css';
 import { registerPageMenus, type PageData } from './menus';
+import { Kept, returnTo } from './place';
 import './page-messages';
 import { createScreener } from './screener';
 import { market, MARKET_IDS, type MarketId } from './market';
@@ -16,7 +17,7 @@ import './movers-messages';
 import './pairs-messages';
 import './abroad-messages';
 import { isTableOnly, NAMED, nameFor, TAB_ICONS, type TabId } from './tabs';
-import { Status } from './status';
+import { Status, waiting } from './status';
 import { commands } from '../../core/commands';
 
 /** What a tab of the page is made of */
@@ -24,7 +25,15 @@ export interface View {
   el: HTMLElement;
   destroy(): void;
   refresh(): void;
+  /** Beside the chart, not on the page: what can be done to its bar has it opened first. */
+  side?: { showBar(): void };
+  /** What its list is of, where that is not told by the name of the page: another list begins at its top. */
+  place?(): string;
 }
+
+/** The lists that one comes back to where one was; the calendar and the long tables see to it themselves. */
+const LISTS = '.mv-scroll, .wd-scroll, .wt-scroll, .nw-scroll, .gr-scroll, .yld-scroll, .ec-scroll, .opt-scroll';
+const places = new Kept<number>();
 
 /** All but the screener are loaded when they are opened. */
 const VIEWS: Record<Exclude<TabId, 'screener'>, () => Promise<(status: Status) => View>> = {
@@ -56,6 +65,8 @@ export class MarketsPage {
   private readonly pages: HTMLElement;
   private view: View | null = null;
   private tab: TabId | null = null;
+  private wanted: TabId = 'start';
+  private giveUp = (): boolean => false;
   /** Counts what was asked for: code on its way for an earlier one is not shown. */
   private shown = 0;
   private readonly off: Array<() => void>;
@@ -69,7 +80,7 @@ export class MarketsPage {
       onSelect: (tab) => commands.run('markets.view', { tab }),
       onCut: (cut) => (this.pages.hidden = !cut),
     });
-    this.again = h('button', { type: 'button', class: 'icon-btn sm', tip: t('mkt.refresh'), on: { click: () => this.view?.refresh() } }, icon('refresh'));
+    this.again = h('button', { type: 'button', class: 'icon-btn sm', tip: t('mkt.refresh'), on: { click: () => this.reload() } }, icon('refresh'));
     menuTarget(this.again, () => ({ target: 'markets.refresh', title: t('mkt.every') }));
     this.el = h(
       'section',
@@ -111,9 +122,9 @@ export class MarketsPage {
     this.tabs.select(nameFor(tab));
     this.tabs.el.querySelector(`[data-tab="${nameFor(tab)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (this.tab === tab && market.id === of) return;
-    this.tab = tab;
-    this.view?.destroy();
-    this.view = null;
+    this.leave();
+    this.wanted = this.tab = tab;
+    this.el.dataset.page = tab;
     this.body.replaceChildren();
     this.status.clear();
     market.set(of);
@@ -130,9 +141,37 @@ export class MarketsPage {
     if (tab === 'screener') return this.mount(createScreener(this.status));
     const shown = ++this.shown;
     const make = VIEWS[tab]();
-    void make.then((create) => {
-      if (this.shown === shown && this.tab === tab && !this.view && this.el.isConnected) this.mount(create(this.status));
-    });
+    const fits = (): boolean => this.shown === shown && this.tab === tab && !this.view && this.el.isConnected;
+    this.body.append(waiting());
+    make.then(
+      (create) => {
+        if (fits()) this.mount(create(this.status));
+      },
+      (err: Error) => {
+        if (!fits()) return;
+        this.body.replaceChildren();
+        this.status.failed(err);
+        // Its name or the button beside it asks again.
+        this.tab = null;
+      },
+    );
+  }
+
+  private reload(): void {
+    if (this.view) this.view.refresh();
+    else if (!this.tab) commands.run('markets.view', { tab: this.wanted });
+  }
+
+  private placeOf(): string {
+    return `${this.tab} ${market.id} ${this.view?.place?.() ?? ''}`;
+  }
+
+  /** Remembers how far one was, and takes the view away. */
+  private leave(): void {
+    const list = this.view?.el.querySelector(LISTS);
+    if (!this.giveUp() && list) places.set(this.placeOf(), list.scrollTop);
+    this.view?.destroy();
+    this.view = null;
   }
 
   private openPages(): void {
@@ -144,11 +183,12 @@ export class MarketsPage {
     this.view = v;
     this.body.replaceChildren(v.el);
     v.el.querySelector<HTMLElement>('.mk-grid, .wt-scroll, .wd-scroll')?.focus({ preventScroll: true });
+    this.giveUp = returnTo(v.el, LISTS, places.get(this.placeOf()) ?? 0);
   }
 
   destroy(): void {
+    this.leave();
     this.tab = null;
-    this.view?.destroy();
     this.status.destroy();
     this.off.forEach((f) => f());
     this.el.remove();

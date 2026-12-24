@@ -91,8 +91,9 @@ if priced
         "Price to sales" => figure("TOTAL_REVENUE", "TTM", "USD") / shares
         "Price to book" => figure("BOOK_VALUE_PER_SHARE", "FQ", "USD")
         "Price to free cash flow" => figure("FREE_CASH_FLOW", "TTM", "USD") / shares
-        => 1 / shares
-    value := known and each > 0 ? price / each : na
+        => na
+    // One by the number of shares would be too small to be told from zero.
+    value := not known ? na : item == "Market value" ? price * shares : each > 0 ? price / each : na
 else
     value := figure(code, period)
 shade = value >= 0 ? #2962ff : #ef5350

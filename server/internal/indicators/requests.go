@@ -30,6 +30,7 @@ type storeData struct {
 	// lower is set for the library's estimates from smaller bars: they take the
 	// source's shortest where it has none as short as they want.
 	lower *lowerSeen
+	banks *banksSeen // nil where nobody asks
 }
 
 // Bars gives at most bars.MaxLimit bars, the newest.
@@ -174,6 +175,7 @@ func setHours(out *pine.SymbolInfo, symbol, interval string, in provider.Info) {
 		hours = append(hours, strings.ReplaceAll(h[0]+"-"+h[1], ":", ""))
 	}
 	regular := strings.Join(hours, ",")
+	out.Calendar = in.Hours.Calendar
 	if out.Weekdays = market.IsListed(base); out.Weekdays {
 		out.Trades = "0000-2400" // the most there is, but for the weekend
 	}
@@ -202,7 +204,7 @@ func symbolInfo(symbol, interval string) *pine.SymbolInfo {
 	if err != nil {
 		return &pine.SymbolInfo{Timezone: provider.ZoneOf(symbol)}
 	}
-	out := &pine.SymbolInfo{Description: in.Name, Type: in.Kind, Currency: in.Currency, Timezone: in.Timezone, VolumeType: "base"}
+	out := &pine.SymbolInfo{Description: in.Name, Type: in.Kind, Currency: in.Currency, Timezone: in.Timezone, VolumeType: "base", TellsBought: provider.TellsBought(symbol)}
 	if kind, ok := scriptKinds[in.Kind]; ok {
 		out.Type = kind
 	}

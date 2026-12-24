@@ -3,14 +3,16 @@ import type { ChartController } from '../chart/controller';
 import { argOf, chartOf, charts, type ChartArg } from '../chart/host';
 import { MAIN } from '../chart/panes';
 import { commands, type Command } from '../core/commands';
+import { shortSymbol } from '../core/format';
 import { t } from '../core/i18n';
 import { prefs } from '../core/store';
 import { objectTree } from '../panels/objecttree/tree';
+import type { Draft } from '../features/options/state';
 import { confirmDialog, promptDialog } from '../ui/dialog';
 import type { LineStyleName, Values } from '../ui/options';
 import { indicatorsOf } from '../indicators/manager';
 import { toast } from '../ui/toast';
-import { beside, copyDrawings, cutDrawings, pasteDrawings, readClip } from './clipboard';
+import { beside, copyDrawings, cutDrawings, paste, readClip } from './clipboard';
 import { moveBy, nearestSegment } from './edit';
 import './icons';
 import { drawingsOf, type DrawingManager, type OrderTo } from './manager';
@@ -19,7 +21,7 @@ import { intervalModeOf, visibilityFor, type Drawing, type IntervalMode, type Sy
 import { chooseFile } from './pictures';
 import { pictureData, takePicture } from './tools/image';
 import { isSymbolTool, openSymbols, symbolKey } from './picker';
-import { allTools, styleOf, tool, type ToolAction } from './registry';
+import { allTools, styleOf, tool, toolsReady, type ToolAction } from './registry';
 import { session } from './session';
 import { clearDefault, defaultStyle, hasUserDefault, rememberStyle, saveDefault, templates } from './templates';
 import { editText } from './texteditor';
@@ -42,6 +44,8 @@ export interface DrawArg {
   part?: string;
   /** The mouse is over a chart: a tool with one point is done there at once */
   here?: DrawingManager;
+  /** Legs of an option tried out on its page */
+  draft?: Draft;
   /** Place in the pane, for things that happen where the menu was opened */
   at?: { x: number; y: number };
 }
@@ -72,6 +76,8 @@ const about = (id: string, title: string, run: (o: On) => void | Promise<void>, 
     id: `drawing.${id}`,
     title,
     category: 'drawing',
+    // The keys are for what is selected.
+    keysFor: (raw) => ((o) => o !== null && o.ids.length === o.m.selected.length && o.ids.every(o.m.isSelected))(on(raw)),
     ...rest,
     when: (raw) => {
       const o = on(raw);
@@ -109,20 +115,23 @@ const plain = (id: string, title: string, run: (m: DrawingManager, arg: Arg) => 
   };
 };
 
-const start = (id: string): void => {
+/** Counts what was asked for: a tool that had to be fetched does not push away the one chosen after it. */
+let asked = 0;
+const start = (id: string): void | Promise<void> => {
+  const mine = ++asked;
   const prepare = tool(id)?.prepare;
   if (session.tool === id) session.setTool(null);
   else if (!prepare) session.setTool(id);
-  else void prepare().then((ready) => ready && session.setTool(id));
+  else return prepare().then((ready) => void (ready && mine === asked && session.setTool(id)));
 };
-const editable = (d: Drawing): boolean => Boolean(tool(d.tool)?.text ?? tool(d.tool)?.editPart);
+const editable = (d: Drawing, part?: string): boolean => Boolean(tool(d.tool)?.text ?? tool(d.tool)?.editPart?.(d, part));
 
 /** The keys of a level or an upright line set it where the mouse is, without a click; the button gives the tool. */
 const underMouse = (): Arg => ({ here: charts.all().map(drawingsOf).find((m) => m?.c.pointer.here()?.area === 'pane') });
 
 const toolCommands = (): Command[] =>
   allTools().filter((d) => !d.hidden).map((d) =>
-    plain(`tool.${d.id}`, d.title, (_m, { here }) => (here ? here.interact.placeHere(d.id) : start(d.id)), {
+    plain(`tool.${d.id}`, d.title, (_m, { here }) => (here ? (toolsReady([d.id])?.then(() => here.interact.placeHere(d.id)) ?? here.interact.placeHere(d.id)) : start(d.id)), {
       icon: d.icon,
       keys: d.keys,
       keysArg: d.points === 1 && d.text !== 'body' ? underMouse : undefined,
@@ -137,7 +146,10 @@ const TRADING = 'paper.hide';
 const tradingShown = (): boolean => commands.enabled(TRADING) && !commands.get(TRADING)?.checked?.();
 
 const modeCommands: Command[] = [
-  plain('cursor', 'dr.cursor', () => session.setTool(null), { icon: 'draw-cursor', on: () => session.tool === null }),
+  plain('cursor', 'dr.cursor', () => {
+    asked++;
+    session.setTool(null);
+  }, { icon: 'draw-cursor', on: () => session.tool === null }),
   plain('eraser', 'dr.eraser', () => start('eraser'), { icon: 'draw-eraser', on: () => session.tool === 'eraser' }),
   plain('zoom', 'dr.zoom', () => start('zoom'), { icon: 'draw-zoom', on: () => session.tool === 'zoom' }),
   plain('zoomBack', 'dr.zoomBack', (m) => m.interact.zoom.back(), { icon: 'zoom-out', need: (m) => m.interact.zoom.canGoBack }),
@@ -162,6 +174,7 @@ const modeCommands: Command[] = [
     need: () => session.favorites().length > 0,
     on: () => prefs.get('drawing.favbar', true),
   }),
+  plain('favbar.home', 'dr.favbar.home', () => prefs.set('drawing.favbarPos', undefined), { icon: 'refresh', hidden: true, need: () => prefs.get('drawing.favbarPos', null) !== null }),
   plain('cancel', 'dr.cancel', (m) => m.interact.escape(), { keys: ['Escape'], hidden: true, need: (m) => m.interact.busy }),
   plain('finish', 'dr.finish', (m) => m.interact.creator.finishPath(), { keys: ['Enter'], hidden: true, need: (m) => m.interact.creator.canFinish }),
 ];
@@ -186,8 +199,37 @@ function placeLine(m: DrawingManager, { tool: id, price, time, pane = MAIN }: Ar
   m.select([d.id]);
 }
 
+/** Not in a panel, whose text or rows the key is for. */
+const onChart = (): boolean => {
+  const at = document.activeElement;
+  return !at || at === document.body || at.closest('.grid, .topbar, [role=toolbar]') !== null;
+};
+
+/** The legs of the page of the options, on the chart of their symbol */
+async function placeLegs(m: DrawingManager, { draft }: Arg): Promise<void> {
+  if (!draft) return;
+  const [{ fromPayoff }, { askBills }] = await Promise.all([import('./tools/option-handover'), import('../features/options/bills'), toolsReady(['option'])]);
+  const bills = await askBills();
+  commands.run('markets.close');
+  if (m.c.symbol !== draft.symbol) charts.host?.setSymbol(draft.symbol, m.c);
+  if (session.hideAll) session.hideAll = false;
+  m.arrival.when(
+    () => {
+      if (!fromPayoff(m, draft, bills)) return void toast({ title: t('dr.opt.notDrawn'), kind: 'error' });
+      const ctx = m.context();
+      const d = m.many(m.selected)[0];
+      // A chart that was scrolled back shows its place.
+      if (ctx && d && (ctx.x(d.points[0].t) > ctx.w * 0.9 || ctx.x(d.points[0].t) < 0)) commands.run('drawing.goTo', { chart: m.c, ids: [d.id] });
+    },
+    (symbol) => toast({ title: t('dr.paste.lost', { symbol: shortSymbol(symbol) }), kind: 'error' }),
+  );
+}
+
 const listCommands: Command[] = [
+  plain('option.legs', 'dr.opt.show', placeLegs, { icon: 'draw-option', hidden: true, need: (_m, { draft }) => Boolean(draft?.legs.some((l) => l.kind !== 'asset')) }),
   plain('place', 'dr.place', placeLine, { hidden: true, need: (m, a) => m.c.data.length > 0 && (a.tool === 'vline' ? a.time : a.price) !== undefined }),
+  // Also with none to select: the key would mark all text of the page.
+  plain('selectAll', 'dr.selectAll', (m) => m.select(m.list().filter(m.isShown).map((d) => d.id)), { keys: ['Mod+A'], keysWhen: onChart }),
   plain('removeAll', 'dr.removeAll', removeAll, { icon: 'trash', need: (m) => m.removable().length > 0 }),
   plain('keepLocked', 'dr.keepLocked', () => (session.keepLocked = !session.keepLocked), { icon: 'lock', on: () => session.keepLocked }),
   plain(
@@ -209,7 +251,7 @@ const listCommands: Command[] = [
     // Onto the chart in use, not the one whose drawings are still chosen.
     const m = drawingsOf(chartOf(arg));
     const clip = readClip();
-    if (m && clip) pasteDrawings(m, clip);
+    if (m && clip) paste(m, clip);
   }, { icon: 'paste', keys: ['Mod+V'], need: () => readClip() !== null }),
 ];
 
@@ -274,14 +316,15 @@ const nudge = (key: string, bars: number, steps: number): Command =>
 
 const objectCommands: Command[] = [
   about('open', 'dr.settings', (o) => {
-    if (tool(o.d.tool)?.text === 'body' || tool(o.d.tool)?.editPart) commands.run('drawing.text', { chart: o.c, ids: o.ids, part: o.arg.part });
+    // Of a level only what is written there; a double click on its line is about the drawing.
+    if (tool(o.d.tool)?.text === 'body' || (!o.arg.part?.startsWith('level:') && tool(o.d.tool)?.editPart?.(o.d, o.arg.part))) commands.run('drawing.text', { chart: o.c, ids: o.ids, part: o.arg.part });
     else commands.run('drawing.settings', { chart: o.c, ids: o.ids });
   }, { hidden: true }),
   about('settings', 'dr.settings', async ({ m, ids, arg }) => (await import('./settings')).openDrawingSettings(m, ids, arg.tab), { icon: 'settings' }),
   about('text', 'dr.text.edit', ({ m, d, arg }) => {
     m.select([d.id]);
     editText(m, d, false, arg.part);
-  }, { icon: 'text-color', need: (o) => o.list.length === 1 && editable(o.d) && !o.d.locked && o.m.isShown(o.d) }),
+  }, { icon: 'text-color', need: (o) => o.list.length === 1 && editable(o.d, o.arg.part) && !o.d.locked && o.m.isShown(o.d) }),
   about('clone', 'dr.clone', ({ m, c, ids }) => {
     m.clone(ids, (d) => {
       const ctx = m.context(d.pane);
@@ -304,8 +347,8 @@ const objectCommands: Command[] = [
   }),
   about('dash', 'dr.lineStyle', (o) => patch(o, { dash: o.arg.dash ?? 'solid' }), { hidden: true, need: (o) => has(o, 'dash'), on: (o) => every(o, (d) => styleOf(d).dash === o.arg.dash) }),
   about('fontSize', 'dr.fontSizes', (o) => patch(o, { fontSize: o.arg.size ?? 14 }), { hidden: true, need: (o) => has(o, 'fontSize'), on: (o) => every(o, (d) => styleOf(d).fontSize === o.arg.size) }),
-  ...(['extendL', 'extendR'] as const).map((k) =>
-    about(k, `dr.${k}`, (o) => patch(o, { [k]: !styleOf(o.d)[k] }), { hidden: true, need: (o) => has(o, k), on: (o) => every(o, (d) => styleOf(d)[k]) }),
+  ...(['extendL', 'extendR', 'extendT', 'extendB'] as const).map((k) =>
+    about(k, `dr.${k}`, (o) => patch(o, { [k]: !styleOf<Values>(o.d)[k] }), { hidden: true, need: (o) => has(o, k), on: (o) => every(o, (d) => styleOf<Values>(d)[k] === true) }),
   ),
   about('movePane', 'dr.movePane', ({ m, ids, arg }) => m.movePane(ids, arg.toPane ?? MAIN), { hidden: true, need: (o) => every(o, (d) => !tool(d.tool)?.screen && !(tool(d.tool)?.mainOnly && o.arg.toPane !== MAIN)) }),
   about('goTo', 'dr.goTo', async ({ c, m, d }) => {
@@ -340,6 +383,12 @@ const objectCommands: Command[] = [
     const name = t('tool.avwap');
     commands.run('pine.open', { name, source: vwapScript(d, name) });
   }, { icon: 'code', hidden: true, need: ({ d, list }) => list.length === 1 && d.tool === 'avwap' }),
+  about('payoff', 'dr.opt.payoff', async ({ m, d }) => (await import('./tools/option-handover')).toPayoff(m, d), {
+    icon: 'options',
+    hidden: true,
+    // What is over cannot be tried out any more.
+    need: ({ d, list }) => list.length === 1 && d.tool === 'option' && Math.max(...d.points.slice(1).map((p) => p.t)) > Date.now() / 1000,
+  }),
   about('replaceImage', 'dr.image.replace', async ({ m, d }) => {
     const file = await chooseFile();
     if (!file || !(await takePicture(file))) return;

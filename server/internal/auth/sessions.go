@@ -33,7 +33,20 @@ type sessionRecord struct {
 }
 
 type sessionsFile struct {
+	// Under names the password these sessions belong to. It is missing in
+	// files of versions before.
+	Under    string          `json:"under,omitempty"`
 	Sessions []sessionRecord `json:"sessions"`
+}
+
+// name is another one for each password that is set, also for the same word
+// again, and tells nothing about it.
+func (p *passwordFile) name() string {
+	if p == nil {
+		return ""
+	}
+	sum := sha256.Sum256([]byte("sessions of " + p.Salt + p.Hash))
+	return hex.EncodeToString(sum[:8])
 }
 
 func (m *Manager) loadSessions() error {
@@ -47,6 +60,11 @@ func (m *Manager) loadSessions() error {
 	var sf sessionsFile
 	if err := json.Unmarshal(data, &sf); err != nil {
 		return fmt.Errorf("parse sessions.json: %w", err)
+	}
+	if sf.Under != "" && sf.Under != m.pass.name() {
+		// A new password ended them, but the disk took only that.
+		_ = m.endedLocked()
+		return nil
 	}
 	now := m.now().Unix()
 	idleSec := int64(m.idleTTL / time.Second)
@@ -78,11 +96,28 @@ func (m *Manager) saveSessionsLocked() error {
 		}
 		list = append(list, s)
 	}
-	data, err := json.MarshalIndent(sessionsFile{Sessions: list}, "", "  ")
+	data, err := json.MarshalIndent(sessionsFile{Under: m.pass.name(), Sessions: list}, "", "  ")
 	if err != nil {
 		return err
 	}
 	return fsutil.WriteFileAtomic(m.sessionsPath, data)
+}
+
+// endedLocked writes that sessions are over. They are, whether that works or
+// not; when it does not, it is tried until it does, as the file would bring
+// them back at the next start.
+func (m *Manager) endedLocked() error {
+	err := m.saveSessionsLocked()
+	if err != nil && !m.trying {
+		m.trying = true
+		time.AfterFunc(m.tryAgain, func() {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			m.trying = false
+			_ = m.endedLocked()
+		})
+	}
+	return err
 }
 
 // Authenticate checks the request's session cookie.
@@ -152,7 +187,7 @@ func (m *Manager) valid(h string, from *origin) bool {
 	idleSec := int64(m.idleTTL / time.Second)
 	if rec.ExpiresAt <= now || (now-rec.LastUsedAt) >= idleSec {
 		delete(m.sessions, h)
-		_ = m.saveSessionsLocked()
+		_ = m.endedLocked()
 		return false
 	}
 	// Refresh idle timestamp, persisting to disk at most once per 5 minutes.
@@ -313,7 +348,7 @@ func (m *Manager) Logout(token string) (string, error) {
 	defer m.mu.Unlock()
 	if _, ok := m.sessions[h]; ok {
 		delete(m.sessions, h)
-		return h, m.saveSessionsLocked()
+		return h, m.endedLocked()
 	}
 	return h, nil
 }
@@ -323,7 +358,7 @@ func (m *Manager) LogoutAll() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	clear(m.sessions)
-	return m.saveSessionsLocked()
+	return m.endedLocked()
 }
 
 func (m *Manager) createSessionLocked() (string, error) {

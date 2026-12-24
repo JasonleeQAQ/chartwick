@@ -71,3 +71,35 @@
     max-height: 60%;
   }
 }
+
+/* The screener beside the chart */
+.screen-side > .mk-age {
+  flex: none;
+  padding: 6px 12px 4px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.screen-side > .mk-age:empty {
+  display: none;
+}
+
+.screen-side .mk-view,
+.screen-side-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.screen-side .mk-bar {
+  flex-wrap: wrap;
+  max-height: 60%;
+}
+
+.screen-side:not(.bar-open) .mk-bar,
+.screen-side.bar-open .scan-side-what,
+.screen-side .mk-bar [data-command='markets.charts'],
+.screen-side .mk-bar [data-command='markets.beside'] {
+  display: none;
+}

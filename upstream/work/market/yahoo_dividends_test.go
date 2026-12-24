@@ -93,3 +93,45 @@ func TestBackupSplitsOnly(t *testing.T) {
 		t.Fatalf("%+v", bars)
 	}
 }
+
+// Yahoo's days have the volumes before a split in the shares of today, its
+// minutes in those of then.
+func TestYahooMinutesBeforeASplit(t *testing.T) {
+	at := func(back, hour int) int64 {
+		n := time.Now().In(newYork).AddDate(0, 0, -back)
+		return time.Date(n.Year(), n.Month(), n.Day(), hour, 30, 0, 0, newYork).Unix()
+	}
+	client := backupClient(t, func(r *http.Request) (*http.Response, error) {
+		gran, ts := r.URL.Query().Get("interval"), []int64{at(4, 9), at(3, 9), at(2, 9)}
+		if gran != "1d" {
+			ts = []int64{at(4, 10), at(3, 8), at(3, 10)}
+		}
+		price, volume := []float64{100, 100, 100}, []float64{1000, 8000, 8000}
+		if gran == "1d" {
+			volume[0] = 8000
+		}
+		b, _ := json.Marshal(map[string]any{"chart": map[string]any{"result": []any{map[string]any{
+			"meta": map[string]any{"exchangeTimezoneName": "America/New_York", "dataGranularity": gran}, "timestamp": ts,
+			"events":     map[string]any{"splits": map[string]any{"x": map[string]any{"date": at(3, 9), "numerator": 8, "denominator": 1}}},
+			"indicators": map[string]any{"quote": []any{map[string]any{"open": price, "high": price, "low": price, "close": price, "volume": volume}}},
+		}}, "error": nil}})
+		return backupReply(200, b), nil
+	})
+	y := NewYahoo(client)
+	y.ETH = true
+	raw := y
+	raw.SplitsOnly = true
+	for _, x := range []Yahoo{y, raw} {
+		for _, interval := range []string{"1d", "5m"} {
+			got, err := x.klines(context.Background(), "US:SPY", interval, 0, 3)
+			if err != nil || len(got) != 3 {
+				t.Fatalf("%s: %+v %v", interval, got, err)
+			}
+			for i, b := range got {
+				if b.V != 8000 || b.C != 100 {
+					t.Errorf("%s, bar %d: %+v", interval, i, b)
+				}
+			}
+		}
+	}
+}

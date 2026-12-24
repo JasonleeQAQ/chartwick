@@ -20,7 +20,7 @@ async function add(page, id, name, inputs) {
   if (inputs) {
     await on(page, (_c, m, want) => {
       const { key } = m.list().at(-1);
-      m.setInputs(key, Object.fromEntries(Object.entries(want).map(([title, v]) => [m.raw(key).inputs.find((i) => i.title === title).id, v])));
+      window.__chartwick.indicatorEdits().setInputs(m, key, Object.fromEntries(Object.entries(want).map(([title, v]) => [m.raw(key).inputs.find((i) => i.title === title).id, v])));
     }, inputs);
     await until(page, (want) => { const m = window.__chartwick.chart().plugin('indicators'); return want.every((v) => m.label(m.list().at(-1).key).includes(String(v))); }, Object.values(inputs));
     await settled(page, n + 1);

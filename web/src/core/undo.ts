@@ -6,6 +6,8 @@ export interface UndoEntry {
   redo(): void;
   /** Entries with the same key within 500 ms collapse into one (dragging, typing). */
   mergeKey?: string;
+  /** Called once when nobody can go back or forth over it any more: what it kept for that can go. */
+  drop?(): void;
 }
 
 const MERGE_MS = 500;
@@ -52,7 +54,7 @@ export class UndoStack {
 
   push(e: UndoEntry): void {
     // Code that runs inside undo()/redo() may call the same actions; that must not record again.
-    if (this.replaying) return;
+    if (this.replaying) return e.drop?.();
     if (this.open) {
       this.open.push(e);
       return;
@@ -65,14 +67,27 @@ export class UndoStack {
         mergeKey: e.mergeKey,
         undo: last.undo.bind(last),
         redo: e.redo.bind(e),
+        drop: () => [last, e].forEach((x) => x.drop?.()),
       };
     } else {
       this.past.push(e);
-      if (this.past.length > this.limit) this.past.shift();
+      if (this.past.length > this.limit) this.past.shift()?.drop?.();
     }
     this.lastPush = at;
-    this.future = [];
+    this.leave(this.future.splice(0));
     this.events.emit('changed', undefined);
+  }
+
+  /** Lets go of this step and of all before it, which only fit when it is taken back. */
+  forget(e: UndoEntry): void {
+    const i = this.past.indexOf(e);
+    if (i < 0) return;
+    this.leave(this.past.splice(0, i + 1));
+    this.events.emit('changed', undefined);
+  }
+
+  private leave(list: readonly UndoEntry[]): void {
+    for (const e of list) e.drop?.();
   }
 
   /** Everything pushed while fn runs becomes one entry. Nested groups join the outer one. */
@@ -97,6 +112,7 @@ export class UndoStack {
       redo: () => {
         for (const it of items) it.redo();
       },
+      drop: () => this.leave(items),
     });
   }
 
@@ -109,8 +125,7 @@ export class UndoStack {
   }
 
   clear(): void {
-    this.past = [];
-    this.future = [];
+    this.leave([...this.past.splice(0), ...this.future.splice(0)]);
     this.events.emit('changed', undefined);
   }
 

@@ -12,13 +12,13 @@ import type { Status } from '../markets/status';
 import { createChain, press, type QuoteArg } from './chain';
 import { COINS, coinOf, deribit, type CoinId } from './coins';
 import { chains, dayOf } from './data';
-import type { Leg, Side } from './model';
+import { MOST_LEGS, type Leg, type Side } from './model';
 import './options.css';
 import './page-messages';
 import type { Part } from './part';
 import { createPayoff } from './payoff';
 import { createSmile } from './smile';
-import { emptyDraft, look, MOST_LEGS, VIEWS, type ViewId } from './state';
+import { emptyDraft, look, VIEWS, type ViewId } from './state';
 
 const MAKE: Record<ViewId, () => Part> = { chain: createChain, smile: createSmile, payoff: createPayoff };
 const whichOf = (raw: unknown): string => (raw as { which?: string } | undefined)?.which ?? 'chain';
@@ -138,7 +138,7 @@ export function createOptions(status: Status): View {
     contextMenus.register('options.chart', (x) => {
       const { which } = x.data as { which: string };
       return [
-        { id: 'edit', order: 50, items: [{ command: 'options.copy', arg: { which } }] },
+        { id: 'edit', order: 50, items: [which === 'payoff' && { command: 'options.chart' }, { command: 'options.copy', arg: { which } }] },
         { id: 'file', order: 80, items: [{ command: 'options.export', arg: { which } }, which !== 'chain' && { command: 'options.picture', arg: { which } }, { command: 'markets.refresh' }] },
         which !== 'payoff' && { id: 'source', order: 95, items: [{ command: 'options.deribit', arg: false }] },
       ].filter((x) => x !== false);

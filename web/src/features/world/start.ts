@@ -18,8 +18,9 @@ import { askLine, drawLine } from '../markets/line';
 import { mt } from '../markets/market';
 import { createCards, fillBreadth, listsOf } from '../markets/movers-cards';
 import type { View } from '../markets/page';
-import type { Status } from '../markets/status';
+import { waiting as waitText, type Status } from '../markets/status';
 import { feed } from '../watchtable/feed';
+import { onChartZone, zoneNow } from '../calendar/state';
 import { mergeNews } from '../watchtable/news';
 import { registerWorldRows } from './menus';
 import { NEWS, TILES } from './places';
@@ -80,7 +81,7 @@ export function createStart(status: Status): View {
     silent.hidden = quiet.length === 0;
     setText(silent, t('world.silent', { names: quiet.join(', ') }));
   };
-  /** One after the other: the server asks its sources for each it does not have. */
+  /** One after the other: the server gives those it has to ask for one turn at a time, and refuses who does not wait. */
   const drawLines = async (): Promise<void> => {
     for (const [symbol, tile] of tiles) {
       if (gone) return;
@@ -90,7 +91,9 @@ export function createStart(status: Status): View {
   };
 
   const cards = createCards();
-  const breadth = h('div', { class: 'mv-breadth', hidden: true });
+  // As high as the lists will be: what is below them is not pushed away from under the pointer.
+  cards.el.append(...LISTS.map((_, i) => h('section', { class: 'mv-card wd-soon', 'aria-hidden': i > 0 ? 'true' : undefined }, i === 0 && waitText())));
+  const breadth = h('div', { class: 'mv-breadth' });
   const loadMovers = (): void => {
     asking?.abort();
     const own = (asking = new AbortController());
@@ -104,7 +107,8 @@ export function createStart(status: Status): View {
       },
       (err: Error) => {
         if (own.signal.aborted || isAbort(err)) return;
-        poll.answered('ok');
+        poll.failed();
+        cards.el.querySelectorAll('.wd-soon').forEach((x) => x.remove());
         status.failed(err);
       },
     );
@@ -122,17 +126,18 @@ export function createStart(status: Status): View {
     newsPart.hidden = got.some((x) => x.reply?.off);
     const list = mergeNews(got.map((x) => ({ symbol: x.symbol, list: x.reply?.data ?? [] }))).slice(0, HEADLINES);
     const waiting = got.some((x) => x.reply === undefined);
-    const now = JSON.stringify([list.map((n) => n.url), waiting]);
+    const none = waiting ? 'world.wait' : got.every((x) => x.reply === null) ? 'world.none' : 'world.news.none';
+    const now = JSON.stringify([list.map((n) => n.url), none, zoneNow()]);
     if (now === sig) return;
     sig = now;
     const values = () => list.map((n) => ({ label: newsTime(n.time), value: n.title }));
     news.replaceChildren(
       ...list.map((n) => {
         const link = outside(n.url, 'wd-headline', h('span', { class: 'wd-time' }, newsTime(n.time)), h('span', { class: 'wd-what' }, n.title, h('small', null, n.paper ?? '')));
-        itemMenu(link, { symbol: n.symbols[0], block: 'news', large: true, all: values }, () => ({ label: newsTime(n.time), value: n.title, url: n.url }));
+        itemMenu(link, () => ({ symbol: n.symbols[0], block: 'news', large: true, all: values }), () => ({ label: newsTime(n.time), value: n.title, url: n.url }));
         return link;
       }),
-      ...(list.length === 0 ? [h('p', { class: 'wd-note' }, t(waiting ? 'world.wait' : 'world.news.none'))] : [h('p', { class: 'wd-note' }, Array.from(new Set(list.map((n) => n.source))).join(', '))]),
+      ...(list.length === 0 ? [h('p', { class: 'wd-note' }, t(none))] : [h('p', { class: 'wd-note' }, Array.from(new Set(list.map((n) => n.source))).join(', '))]),
     );
   };
 
@@ -145,6 +150,7 @@ export function createStart(status: Status): View {
   const patience = window.setTimeout(paint, PATIENCE + 50);
   off.add(
     registerWorldRows(),
+    onChartZone(() => later()),
     quotes.subscribe(TILES, paint),
     feed.events.on('changed', () => later()),
     facts.events.on('changed', () => later()),

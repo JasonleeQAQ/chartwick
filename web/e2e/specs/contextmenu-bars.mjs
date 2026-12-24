@@ -82,6 +82,11 @@ export default async function (t) {
   await every('bar, two hidden', bar('.topbar > .spacer'), ['bar.all']);
   await every('an interval, others chosen', on('.tf-btn', 0), ['bar.intervals.reset']);
   await every('an interval', on('.tf-btn', 1), ['bar.interval', 'chart.interval', 'bar.hide']);
+  await t.step('an interval in the bar says that a click takes it out', async () => {
+    const all = await readMenu(page, on('.tf-btn', 1));
+    t.equal(['bar.interval', 'bar.hide'].map((id) => all.find((x) => x.id === id)?.label), ['Take 5m out of the bar', 'Hide all interval buttons'], 'names');
+    t.equal(all.find((x) => x.id === 'bar.interval').checked, null, 'no tick beside words that say what happens');
+  });
   await every('chart types', top('types'), ['bar.type', 'bar.hide']);
   await every('markets', top('markets'), (x) => x.id.startsWith('markets.'));
   await every('the theme', top('theme'), ['app.theme']);

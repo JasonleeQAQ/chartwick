@@ -18,7 +18,10 @@ describe('a list of 20,000 trades', () => {
     return g;
   };
   const shown = (el: HTMLElement): string[] => Array.from(el.querySelectorAll('.st-row'), (r) => r.textContent ?? '');
-  beforeEach(() => document.body.replaceChildren());
+  beforeEach(() => {
+    document.body.replaceChildren();
+    onRow.mockClear();
+  });
 
   it('has only the rows on the screen in the page', () => {
     const g = make();
@@ -40,6 +43,20 @@ describe('a list of 20,000 trades', () => {
     expect(onRow).toHaveBeenCalledOnce();
     g.setRows([], null);
     expect(g.el.textContent).toContain('none');
+    g.destroy();
+  });
+
+  it('has a last line that is no row, and stays when there are none', () => {
+    const g = make();
+    const foot = (): HTMLElement | null => g.el.querySelector('.st-foot');
+    g.setRows(list, null);
+    expect(foot()).toBeNull();
+    g.setFoot(list[7]);
+    expect([foot()?.textContent, foot()?.dataset.row, g.el.lastElementChild === foot()]).toEqual(['#8', undefined, true]);
+    foot()?.click();
+    expect(onRow).not.toHaveBeenCalled();
+    g.setFoot(null);
+    expect(foot()).toBeNull();
     g.destroy();
   });
 

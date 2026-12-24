@@ -5,6 +5,7 @@
 package auth
 
 import (
+	"cmp"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
@@ -49,6 +50,8 @@ var (
 	ErrBadCredential = errors.New("invalid password")
 	ErrRateLimited   = errors.New("too many login attempts; please try again later")
 	ErrNoSession     = errors.New("no such session")
+	// ErrOnlyPassword: every session is over, and there is no new one.
+	ErrOnlyPassword = errors.New("the password was changed, but the server could not store the new session; sign in with the new password")
 )
 
 // Config configures the auth manager.
@@ -68,6 +71,7 @@ type Config struct {
 	GlobalMaxTries int
 	GlobalWindow   time.Duration
 	SessionIdleTTL time.Duration
+	TryAgain       time.Duration // after sessions.json could not be written
 	ArgonTime      uint32
 	ArgonMemoryKiB uint32
 	ArgonSlots     int
@@ -104,6 +108,8 @@ type Manager struct {
 	setupCode        string
 	deviceSecret     []byte
 	sessions         map[string]sessionRecord // keyed by hex(sha256(token))
+	trying           bool                     // to write that some are over
+	tryAgain         time.Duration
 	nextAttemptID    uint64
 	ipFails          map[string][]failAttempt
 	globalFails      []failAttempt
@@ -154,6 +160,7 @@ func New(cfg Config) (*Manager, error) {
 		globMaxTries:     cfg.GlobalMaxTries,
 		globWindow:       cfg.GlobalWindow,
 		idleTTL:          cfg.SessionIdleTTL,
+		tryAgain:         cmp.Or(cfg.TryAgain, 10*time.Second),
 		argonTime:        cfg.ArgonTime,
 		argonMemoryKiB:   cfg.ArgonMemoryKiB,
 		argonSem:         make(chan struct{}, slots),
@@ -485,7 +492,12 @@ func (m *Manager) ChangePassword(session, currentPassword, newPassword, code str
 	}
 	m.pass = newPF
 	clear(m.sessions)
-	return m.createSessionLocked()
+	token, err := m.createSessionLocked()
+	if err != nil {
+		_ = m.endedLocked()
+		return "", fmt.Errorf("%w: %w", ErrOnlyPassword, err)
+	}
+	return token, nil
 }
 
 // Flush persists active sessions atomically to disk (used on graceful shutdown).

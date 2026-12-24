@@ -2,22 +2,22 @@ package fixture
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"hash/fnv"
 	"math"
 
 	"chartwick/internal/economy"
+	"chartwick/internal/fetch"
 )
 
 // WorldSource makes up the economies of all countries, the same ones on every
-// run. The office with the policy rates never answers, and some countries lack
-// some figures, as in life.
+// run. One table is never given out, one of the central banks never answers, and
+// some countries lack some figures, as in life.
 type WorldSource struct{ P *Provider }
 
 func (s WorldSource) Read(_ context.Context, x economy.Indicator) (economy.Table, error) {
-	if x.Source == economy.BIS {
-		return economy.Table{}, errors.New("made-up refusal")
+	if x.ID == "overnight" {
+		return economy.Table{}, fmt.Errorf("made up: %w", fetch.ErrNotFound) // the other tables of that office are there
 	}
 	now := s.P.Now()
 	perYear, first, last := 1, 1990, now.Year()-1
@@ -28,15 +28,22 @@ func (s WorldSource) Read(_ context.Context, x economy.Indicator) (economy.Table
 		perYear, first, last = 4, 2000*4, now.Year()*4+(int(now.Month())-1)/3-1
 	}
 	out := economy.Table{First: first, Areas: map[string]economy.Series{}, Updated: "2026-12-10"}
+	names := map[string]string{} // of the banks that answer
+	if x.Source == economy.CentralBanks {
+		names = economy.BankNames()
+		names["DE"], names["FR"] = names["EA"], names["EA"]
+		delete(names, "SE")
+	}
 	for _, code := range economy.Codes() {
 		n := number(code)
-		if (x.Step != economy.Year && n%4 != 0 && !main[code]) || (n%17 == 3 && !main[code]) {
+		whole := main[code] || names[code] != ""
+		if (x.Step != economy.Year && n%4 != 0 && !whole) || (n%17 == 3 && !whole) {
 			continue
 		}
 		r := float64(number(code+x.ID)%1000) / 1000 // of this country and figure
 		size := math.Pow(10, 5+float64(n%40)/10)    // people
 		rich := 800 * math.Pow(100, float64(n%97)/97)
-		end := last - int(n%3)*boolInt(!main[code])
+		end := last - int(n%3)*boolInt(!whole)
 		v := make(economy.Values, end-first+1)
 		for i := range v {
 			t := float64(first+i) / float64(perYear)
@@ -72,6 +79,16 @@ func (s WorldSource) Read(_ context.Context, x economy.Indicator) (economy.Table
 			a.From = economy.Eurostat
 		}
 		out.Areas[code] = a
+	}
+	if x.Source == economy.CentralBanks {
+		some := map[string]economy.Series{}
+		for code, name := range names {
+			if a, ok := out.Areas[code]; ok {
+				a.From = name
+				some[code] = a
+			}
+		}
+		out.Areas, out.Missing = some, []string{"SE"}
 	}
 	return out, nil
 }

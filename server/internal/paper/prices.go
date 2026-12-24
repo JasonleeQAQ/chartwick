@@ -120,6 +120,7 @@ func (m *Manager) setFacts(a *Account, sym string, f Facts) {
 		maps.DeleteFunc(a.Facts, func(x string, _ Facts) bool { return other(x) })
 		maps.DeleteFunc(a.Marks, func(x string, _ Mark) bool { return other(x) })
 		maps.DeleteFunc(a.Checked, func(x string, _ int64) bool { return other(x) })
+		maps.DeleteFunc(a.Moves, func(x string, _ *Moves) bool { return other(x) })
 	}
 }
 
@@ -182,9 +183,13 @@ func (m *Manager) OnQuote(sym string, last float64) {
 	now := m.now()
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	before := m.quotes[sym].T
 	m.quotes[sym] = Mark{Price: last, T: now}
 	p := m.pulses[sym]
+	gap := now - p.at
+	opens := false
 	if p.quote > 0 && last != p.quote {
+		opens = gap >= tradeAge
 		p.at = now
 	}
 	p.quote = last
@@ -197,11 +202,23 @@ func (m *Manager) OnQuote(sym string, last float64) {
 		if a.Kind != KindPaper || !a.concerned(sym) {
 			continue
 		}
+		if x := (&step{a: a, now: now, source: SourceQuote}); m.movedLocked(x, sym, last, now, gap) {
+			m.done(x)
+		}
 		if !h.Open(now, a.Settings.Extended) || !m.tradesLocked(sym, now) {
+			if m.jumpedLocked(a, sym, last, now, gap) {
+				continue
+			}
 			a.Marks[sym] = Mark{Price: last, T: now}
 			continue
 		}
+		if m.jumpedLocked(a, sym, last, now, gap) {
+			continue // the poller finds out whether it was a split
+		}
 		s := &step{a: a, now: now, source: SourceQuote}
+		// The first price after a pause, or in this account's hours, is that of an
+		// opening: whoever waited at a limit gets it, as at the open of a bar.
+		s.opens = opens || before > 0 && !h.Open(before, a.Settings.Extended)
 		_ = try(func() error { s.price(sym, Bar{T: now, O: last, H: last, L: last, C: last}, 0); return nil })
 		m.done(s)
 	}
@@ -314,12 +331,15 @@ func (m *Manager) Poll(ctx context.Context) {
 		}
 	}
 	m.mu.Unlock()
+	// Whose minutes are not gone through: what was held is not known either.
+	behind := map[job]bool{}
 	for _, j := range jobs {
 		if ctx.Err() != nil {
 			return
 		}
 		f, err := m.learn(ctx, j.sym, j.currency)
 		if err != nil {
+			behind[j] = true
 			continue
 		}
 		m.mu.Lock()
@@ -327,12 +347,37 @@ func (m *Manager) Poll(ctx context.Context) {
 			m.setFacts(a, j.sym, f)
 		}
 		m.mu.Unlock()
+		if m.divide(ctx, j.id, j.sym, 20*time.Second) {
+			behind[j] = true
+			continue
+		}
 		if err := m.catchUp(ctx, j.id, j.sym); err != nil && ctx.Err() == nil {
+			behind[j] = true
 			log.Printf("warn paper trading bars %s err=%v", j.sym, err)
 		}
 	}
+	jobs = nil
 	m.mu.Lock()
 	now := m.now()
+	for _, a := range m.accounts {
+		if a.Kind != KindPaper || m.cfg.Dividends == nil {
+			continue
+		}
+		for _, sym := range a.payers(now) {
+			jobs = append(jobs, job{a.ID, sym, a.Currency})
+		}
+	}
+	m.mu.Unlock()
+	for _, j := range jobs {
+		if ctx.Err() != nil {
+			return
+		}
+		if !behind[j] {
+			m.payOut(ctx, j.id, j.sym)
+		}
+	}
+	m.mu.Lock()
+	now = m.now()
 	for _, a := range m.accounts {
 		if a.Kind != KindPaper {
 			continue
@@ -357,6 +402,7 @@ func (m *Manager) forgetLocked(now int64) {
 	for sym := range m.hours {
 		if now-m.quotes[sym].T > 86_400 && !slices.Contains(want, sym) {
 			delete(m.hours, sym)
+			delete(m.told, sym)
 		}
 	}
 	for sym, q := range m.quotes {
@@ -424,6 +470,13 @@ func (m *Manager) catchUp(ctx context.Context, id, sym string) error {
 				continue
 			}
 			if h.Open(b.T, extended) {
+				gap := b.T - a.Checked[sym]
+				m.movedLocked(s, sym, b.O, b.T, gap)
+				if m.jumpedLocked(a, sym, b.O, now, gap) {
+					m.done(s)
+					m.mu.Unlock()
+					return nil
+				}
 				_ = try(func() error { s.price(sym, b, 60); return nil })
 			}
 			last = b.T + 60

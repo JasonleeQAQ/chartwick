@@ -1,6 +1,8 @@
 package auth_test
 
 import (
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -482,5 +484,118 @@ func TestIdleExpiryLogoutAllChangePasswordSetupLimiterAndReset(t *testing.T) {
 	reqOldDev.AddCookie(oldDeviceCookie)
 	if mAfter.KnownDevice(reqOldDev) != "" {
 		t.Fatal("old known-device cookie must be invalid after Reset")
+	}
+}
+
+// What ended while the disk took nothing is over at once, and does not come
+// back with a restart once the disk works again.
+func TestEndedSessionsAreWrittenWhenTheDiskWorksAgain(t *testing.T) {
+	for name, end := range map[string]func(m *auth.Manager, token string) error{
+		"one": func(m *auth.Manager, token string) error { _, err := m.Logout(token); return err },
+		"all": func(m *auth.Manager, _ string) error { return m.LogoutAll() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := auth.Config{DataDir: t.TempDir(), ArgonTime: 1, ArgonMemoryKiB: 8 * 1024, TryAgain: 5 * time.Millisecond}
+			m, err := auth.New(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			token, err := m.Setup("127.0.0.1", m.SetupCode(), "very-secure-password-123")
+			if err != nil {
+				t.Fatal(err)
+			}
+			// A directory in its place: nothing can be renamed over it, not even by root.
+			file := filepath.Join(cfg.DataDir, "sessions.json")
+			kept, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := errors.Join(os.Remove(file), os.MkdirAll(filepath.Join(file, "x"), 0o700)); err != nil {
+				t.Fatal(err)
+			}
+			if err := end(m, token); err == nil {
+				t.Fatal("it was written")
+			}
+			if m.ValidSession(token) {
+				t.Error("the session goes on")
+			}
+			if err := errors.Join(os.RemoveAll(file), os.WriteFile(file, kept, 0o600)); err != nil {
+				t.Fatal(err)
+			}
+			for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+				again, err := auth.New(cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !again.ValidSession(token) {
+					return
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("a restart brings it back")
+				}
+			}
+		})
+	}
+}
+
+// The disk took the new password, but not that all sessions are over, and the
+// server was started again before it could.
+func TestNoSessionOutlivesItsPassword(t *testing.T) {
+	const first, next = "very-secure-password-123", "another-Horse-Battery-9"
+	cfg := auth.Config{DataDir: t.TempDir(), ArgonTime: 1, ArgonMemoryKiB: 8 * 1024, TryAgain: time.Hour}
+	start := func() *auth.Manager {
+		t.Helper()
+		m, err := auth.New(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	m := start()
+	old, err := m.Setup("127.0.0.1", m.SetupCode(), first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !start().ValidSession(old) {
+		t.Fatal("a restart ends the session")
+	}
+	file := filepath.Join(cfg.DataDir, "sessions.json")
+	kept, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// As a version before has written it: it goes on.
+	var plain map[string]any
+	if err := json.Unmarshal(kept, &plain); err != nil {
+		t.Fatal(err)
+	}
+	delete(plain, "under")
+	before, _ := json.Marshal(plain)
+	if err := os.WriteFile(file, before, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !start().ValidSession(old) {
+		t.Fatal("the update ends the session")
+	}
+
+	if err := errors.Join(os.Remove(file), os.MkdirAll(filepath.Join(file, "x"), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.ChangePassword("s", first, next, ""); !errors.Is(err, auth.ErrOnlyPassword) {
+		t.Fatalf("the new password: %v", err)
+	}
+	if err := errors.Join(os.RemoveAll(file), os.WriteFile(file, kept, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	again := start()
+	if again.ValidSession(old) {
+		t.Error("the session from before the new password counts again")
+	}
+	now, err := again.Login("127.0.0.1", next, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := start(); !last.ValidSession(now) || last.ValidSession(old) {
+		t.Error("after signing in and one more start")
 	}
 }

@@ -1,8 +1,9 @@
-import { getBars, getSymbolInfo, request } from '../../net/api';
+import { getBars, getSymbolInfo } from '../../net/api';
 import type { SymbolInfo } from '../../net/types';
+import { askBills } from './bills';
 import { coinOf, type CoinId } from './coins';
 import { atMoney, chains, dayOf, nearest } from './data';
-import { estimateOf, pastVol, type Leg, type World } from './model';
+import { estimateOf, pastVol, premiumText, type Leg, type World } from './model';
 import type { Draft } from './state';
 
 /** What is known of the thing the options are on, to suggest premiums with. */
@@ -36,14 +37,7 @@ export async function basisOf(symbol: string): Promise<Basis> {
     getSymbolInfo(symbol),
     orNull(closesOf(symbol, 260)),
     follows500(symbol) ? orNull(closesOf('CBOE:VIX', 5).then((r) => (r.closes.length ? { value: r.closes[r.closes.length - 1], day: r.day } : null))) : null,
-    coin
-      ? null
-      : orNull(
-          request<{ terms: string[]; curves: Array<{ date: string; values: Array<number | null> }> }>('/api/yields').then((r) => {
-            const value = r.curves[0]?.values[r.terms.indexOf('3M')];
-            return value === null || value === undefined ? null : { value, day: r.curves[0].date };
-          }),
-        ),
+    coin ? null : askBills(),
   ]);
   return { symbol, info, coin, closes: bars?.closes ?? [], day: bars?.day ?? '', vix, rate };
 }
@@ -93,6 +87,9 @@ export function worldOf(b: Basis, d: Draft, now: number): World {
   };
 }
 
+/** What is shown is what is counted: 120.86 less 39.06 makes 81.80, whatever stood behind the cents. */
+const asShown = (l: Leg): Leg => ({ ...l, premium: Number(premiumText(l)) });
+
 /** The legs with premiums of now: typed ones stay, traded ones have the exchange's, all others the model's. */
 export function priced(b: Basis, legs: readonly Leg[], w: World): Leg[] {
   const chain = b.coin && chains.get(b.coin);
@@ -100,8 +97,9 @@ export function priced(b: Basis, legs: readonly Leg[], w: World): Leg[] {
     if (l.from === 'typed') return l;
     const e = l.kind === 'asset' ? undefined : chain?.expiries.find((x) => dayOf(x.at) === l.expiry);
     const q = l.kind === 'asset' ? undefined : e?.rows.find((r) => r.strike === l.strike)?.[l.kind];
-    if (e && q) return { ...l, premium: q.mark * e.forward, from: 'quote' };
-    return { ...l, premium: estimateOf(l, w), from: l.kind === 'asset' ? 'quote' : 'estimate' };
+    if (e && q) return asShown({ ...l, premium: q.mark * e.forward, from: 'quote' });
+    if (l.kind === 'asset') return { ...l, premium: estimateOf(l, w), from: 'quote' };
+    return asShown({ ...l, premium: estimateOf(l, w), from: 'estimate' });
   });
 }
 

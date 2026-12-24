@@ -125,7 +125,7 @@ export default async function economy(t) {
     await fresh(page);
   });
 
-  await t.step('another indicator from the list: growth in two colours, a policy rate whose source is silent', async () => {
+  await t.step('another indicator from the list: growth in two colours, a policy rate that lacks a bank, a rate whose source is silent', async () => {
     const choose = async (topic, name) => {
       await page.click('[data-pill="indicator"]');
       await page.locator('.menu-item', { hasText: topic }).click();
@@ -138,7 +138,22 @@ export default async function economy(t) {
     await drawn(page);
     await t.shot(page, 'growth');
     await choose('Interest rates', 'Policy rate');
-    await page.locator('.ec .mk-notice', { hasText: 'BIS does not answer, so there is nothing to show yet' }).waitFor();
+    await page.locator('.ec .mk-notice', { hasText: 'No answer lately for: Sweden' }).waitFor();
+    const words = await page.locator('.ec-source').innerText();
+    for (const x of ['is subject to the Terms of Use posted at newyorkfed.org', 'This service uses the API provided by the "Bank of Japan', 'Hong Kong Monetary Authority, www.hkma.gov.hk', 'Open Database License', 'Source: the CNB'])
+      t.ok(words.includes(x), `the words a bank asks for: ${x}`);
+    t.ok(!words.includes('Riksbank'), 'none of the bank that lacks');
+    t.equal(await page.locator('.ec-row').count() > 5, true, 'the banks that answer');
+    t.ok(await page.locator('.ec-source').evaluate((el) => el.scrollHeight <= el.clientHeight + 1), 'all the words are in sight');
+    await t.shot(page, 'policy');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await drawn(page);
+    t.ok(await page.locator('.ec-source').evaluate((el) => el.clientHeight <= 140 && el.getBoundingClientRect().bottom <= innerHeight), 'the words leave room on a phone');
+    await t.shot(page, 'policy-phone');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await drawn(page);
+    await choose('Interest rates', 'Overnight');
+    await page.locator('.ec .mk-notice', { hasText: 'No answer from OECD, so there is nothing to show yet' }).waitFor();
     await t.shot(page, 'silent');
     await fresh(page, { id: 'inflation-m' });
     t.ok(/^[A-Z][a-z]{2} 2026$/.test(await page.evaluate(period)), 'a month');
@@ -182,8 +197,11 @@ export default async function economy(t) {
     t.equal(Object.keys(rows).length, r.rows.length, 'all indicators');
     const own = r.rows.find((x) => x.id === 'gdp');
     t.equal([rows.gdp[0], rows.gdp[1], rows.gdp[2], rows.gdp[4]], [short(own.value), own.date, short(own.prev), `${own.rank} / ${own.of}`], 'the GDP');
-    t.equal(rows.policy[0], 'does not answer', 'the silent source');
+    t.equal(rows.overnight[0], 'does not answer', 'the silent source');
     await t.shot(page, 'country');
+    t.equal(await page.locator('.ec-words').innerText(), 'Source: European Central Bank.', 'the bank of Germany asks for its name');
+    await page.selectOption('.ec-pick', 'US');
+    await page.locator('.ec-words', { hasText: 'is subject to the Terms of Use posted at newyorkfed.org' }).waitFor();
     await page.selectOption('.ec-pick', 'FR');
     await page.waitForFunction(() => document.querySelector('.ec-country-head h2').textContent === 'France');
     t.equal(await page.locator('[data-act="yields"]').count(), 0, 'France has no curve here');

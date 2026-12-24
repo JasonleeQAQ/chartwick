@@ -10,6 +10,7 @@ import { h, isTouch, setText } from '../../ui/dom';
 import { icon } from '../../ui/icons';
 import { notes } from '../notes/service';
 import { arrange, type Group } from './arrange';
+import { dragEdge, dragHead, type Resize } from './columns';
 import './display-messages';
 import { colourOfSymbol } from './edits';
 import { facts } from './facts';
@@ -18,7 +19,8 @@ import { figureColumn, figures, followFigures, titleOf } from './figures';
 import { startHotLists } from './hot';
 import type { RowItem } from './model';
 import { quotesOf } from './quotes';
-import { COLOUR, FLAGS, labelOf, watchlists } from './service';
+import { FLAGS, labelOf, watchlists } from './service';
+import { COLOUR } from './colours';
 import { isFigure, viewSettings, WIDTH, widthOf, type ColumnId, type PriceColumn, type ViewSettings } from './settings';
 import { CHG, LAST, signClass, type Column, type WatchView } from './view';
 
@@ -123,7 +125,17 @@ const kindName = (kind: string): string => (kind ? t(`kind.${kind}`) : '');
 /** The names of industries come once somebody groups by them. */
 let industryName: ((name: string | undefined) => string) | null = null;
 const industryOf = (f: SymbolInfo): string | undefined => (industryName ? industryName(f.industry) : f.industry);
-const groupOf = (group: Group) => (symbol: string): string => {
+/** Reads the names of the industries, once somebody groups by them. */
+export function namesOf(group: Group, done: () => void): void {
+  if (group !== 'industry' || industryName) return;
+  void import('../../features/markets/industries').then((m) => {
+    industryName = m.industryName;
+    done();
+  });
+}
+/** The heading of what is not known */
+export const unknownOf = (group: Group): string => t(group === 'industry' ? 'watch.group.noIndustry' : 'watch.group.unknown');
+export const groupOf = (group: Group) => (symbol: string): string => {
   const f = facts.get(symbol);
   if (!f) return '';
   return (group === 'industry' ? industryOf(f) : group === 'currency' ? f.currency : group === 'exchange' ? f.exchange : kindName(f.kind ?? '')) || '';
@@ -132,7 +144,7 @@ const groupOf = (group: Group) => (symbol: string): string => {
 export function marketState(f: SymbolInfo | null | undefined): { phase: string; delay: number } | null {
   if (!f) return null;
   const clock = clockOf(f);
-  return { phase: clock.known ? clock.phase(Date.now() / 1000) : '', delay: typeof f.delay === 'number' ? f.delay : 0 };
+  return { phase: clock.known ? clock.state(Date.now() / 1000) : '', delay: typeof f.delay === 'number' ? f.delay : 0 };
 }
 
 interface Extras {
@@ -182,7 +194,7 @@ function finish(row: HTMLElement, sym: HTMLElement, it: RowItem): void {
 }
 
 /** Heads that put the rows in order, and edges between them that make columns wider. */
-function heads(s: ViewSettings, resize: (id: ColumnId, w: number, done: boolean) => void) {
+function heads(s: ViewSettings, resize: Resize) {
   return (el: HTMLElement): void => {
     const now = ordering.get();
     const sig = JSON.stringify([s.cols, now, getLang()]);
@@ -192,36 +204,17 @@ function heads(s: ViewSettings, resize: (id: ColumnId, w: number, done: boolean)
       const on = now?.key === key;
       const grip = key !== 'symbol' && !isTouch() && h('span', { class: 'wl-grip', 'aria-hidden': 'true', data: { grip: key } });
       if (grip) dragEdge(grip, key as ColumnId, resize);
-      return h(
+      const el: HTMLElement = h(
         'span',
-        { class: `wl-head${on ? ' on' : ''}`, 'aria-sort': on ? (now.desc ? 'descending' : 'ascending') : 'none' },
+        { class: `wl-head${on ? ' on' : ''}`, data: { head: key }, 'aria-sort': on ? (now.desc ? 'descending' : 'ascending') : 'none' },
         grip,
         h('button', { type: 'button', class: 'wl-order', data: { order: key, ...(tip ? { tip } : {}) }, on: { click: () => ordering.next(key) } }, h('span', null, title), on && icon(now.desc ? 'arrow-down' : 'arrow-up')),
       );
+      if (key !== 'symbol' && !isTouch()) dragHead(el, key);
+      return el;
     };
     el.replaceChildren(head('symbol', t('watch.col.symbol')), ...s.cols.map((id) => head(id, t(titleOf(id)), TIP[id] ? t(TIP[id]) : isFigure(id) ? t('watch.fig.tip') : '')));
   };
-}
-
-function dragEdge(grip: HTMLElement, id: ColumnId, resize: (id: ColumnId, w: number, done: boolean) => void): void {
-  grip.addEventListener('pointerdown', (ev) => {
-    if (ev.button !== 0) return;
-    ev.preventDefault();
-    const start = viewSettings.get().widths[id] ?? widthOf(id);
-    const at = (e: PointerEvent): number => Math.round(Math.max(WIDTH.min, Math.min(WIDTH.max, start + ev.clientX - e.clientX)));
-    grip.setPointerCapture(ev.pointerId);
-    const off = new Disposer();
-    off.listen(grip, 'pointermove', (e) => resize(id, at(e), false));
-    off.listen(grip, 'pointerup', (e) => {
-      off.dispose();
-      resize(id, at(e), true);
-    });
-    off.listen(grip, 'pointercancel', () => {
-      off.dispose();
-      resize(id, start, true);
-    });
-  });
-  grip.addEventListener('dblclick', () => resize(id, widthOf(id), true));
 }
 
 /** On a touch screen: narrower than this nothing can be read. */
@@ -256,11 +249,7 @@ export function display(v: WatchView): Unsub {
   const draw = (): void => {
     const all = viewSettings.get();
     const s = isTouch() ? { ...all, cols: fitting(all.cols, window.innerWidth - (all.line.includes('logo') ? WIDTH.logo : 0)) } : all;
-    if (s.group === 'industry' && !industryName)
-      void import('../../features/markets/industries').then((m) => {
-        industryName = m.industryName;
-        v.redraw();
-      });
+    namesOf(s.group, () => v.redraw());
     v.use({
       columns: s.cols.map(columnOf),
       ...grid(s),
@@ -270,7 +259,7 @@ export function display(v: WatchView): Unsub {
       lines: (w, heights) => {
         const o = ordering.get();
         return arrange(w, heights, { group: s.group, groupOf: groupOf(s.group), closed, value: o && valueOf(o.key), desc: o?.desc ?? false, label: labelOf }).map((it) =>
-          it.kind === 'head' && it.section < 0 && !it.name ? { ...it, name: t(s.group === 'industry' ? 'watch.group.noIndustry' : 'watch.group.unknown') } : it,
+          it.kind === 'head' && it.section < 0 && !it.name ? { ...it, name: unknownOf(s.group) } : it,
         );
       },
       heads: heads(s, (id, width, done) => {

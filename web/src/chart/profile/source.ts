@@ -4,12 +4,13 @@ import type { BarsQuery } from '../../net/api';
 import type { Adj, BarsResponse, Session } from '../../net/types';
 import type { ChartController } from '../controller';
 import { countUntil } from '../data';
+import { bought } from '../loader';
 import type { ProfileBar } from './engine';
 
 export type FetchBars = (symbol: string, tf: string, q: BarsQuery) => Promise<BarsResponse>;
 
 /** From fine to coarse; seconds exist for few markets and only for hours back. */
-const SIZES = ['1m', '5m', '15m', '30m', '1h', '4h', '1D'] as const;
+const SIZES: readonly string[] = ['1m', '5m', '15m', '30m', '1h', '4h', '1D'];
 /** Bars per request, at most what the server gives in one answer */
 const CHUNK = 7200;
 /** A profile is made of this many bars at most; more are neither faster to load nor visibly better. */
@@ -98,7 +99,7 @@ export class ChunkCache {
     const to = from + span - 1;
     try {
       const r = await this.fetch(symbol, tf, { from: Math.max(1, from), to, limit: 20_000, ...hours });
-      c.bars = r.t.map((time, i) => ({ time, open: r.o[i], high: r.h[i], low: r.l[i], close: r.c[i], volume: r.v?.[i] ?? 0 }));
+      c.bars = r.t.map((time, i) => ({ time, open: r.o[i], high: r.h[i], low: r.l[i], close: r.c[i], volume: r.v?.[i] ?? 0, ...bought(r.b?.[i]) }));
       c.tail = !r.newer;
       const first = r.t[0];
       // Sources keep fine bars for a limited time only.
@@ -136,7 +137,7 @@ export interface SourceResult {
 export class BarSource {
   /** Volume that came in live, as small bars, with the moment it was seen */
   private live: Array<ProfileBar & { seen: number }> = [];
-  private last: { time: number; close: number; volume: number } | null = null;
+  private last: { time: number; close: number; volume: number; buy?: number } | null = null;
   private lastSeen = 0;
   private readonly listeners = new Set<() => void>();
   private readonly off: Array<() => void>;
@@ -170,7 +171,7 @@ export class BarSource {
 
   private remember(): void {
     const b = this.c.data.allSourceBars().at(-1);
-    this.last = b ? { time: b.time, close: b.close, volume: b.volume } : null;
+    this.last = b ? { time: b.time, close: b.close, volume: b.volume, buy: b.buy } : null;
   }
 
   private onLive(): void {
@@ -179,11 +180,12 @@ export class BarSource {
     const was = this.last;
     const same = was?.time === b.time;
     const volume = b.volume - (same ? was.volume : 0);
+    const buy = b.buy === undefined ? undefined : same ? (was.buy === undefined ? undefined : b.buy - was.buy) : b.buy;
     const open = was?.close ?? b.open;
     this.remember();
     if (volume <= 0) return;
     this.lastSeen = Date.now();
-    this.live.push({ time: b.time, open, close: b.close, high: Math.max(open, b.close), low: Math.min(open, b.close), volume, seen: this.lastSeen });
+    this.live.push({ time: b.time, open, close: b.close, high: Math.max(open, b.close), low: Math.min(open, b.close), volume, ...bought(buy), seen: this.lastSeen });
     if (this.live.length > 5000) this.live.splice(0, 1000);
   }
 
@@ -197,10 +199,11 @@ export class BarSource {
 
   /**
    * Bars that open in [from, to). `tf` asks for one interval (time blocks need no finer one);
-   * `session` for other hours than the chart shows.
+   * `session` for other hours than the chart shows; `sizes` are the intervals to choose from.
    */
-  get(from: number, to: number, o: { tf?: string; session?: Session; most?: number } = {}): SourceResult {
+  get(from: number, to: number, o: { tf?: string; session?: Session; most?: number; sizes?: readonly string[] } = {}): SourceResult {
     const { c } = this;
+    const sizes = o.sizes ?? SIZES;
     const src = c.data.allSourceBars();
     const own = c.tf;
     const session = o.session ?? c.session;
@@ -210,7 +213,7 @@ export class BarSource {
     const step = intervalSeconds(own);
     const now = src.at(-1)?.time ?? from;
     const until = Math.min(end, now + step);
-    const want = o.tf ?? finestInterval(Math.max(0, until - from), density(c.info?.kind, session), o.most);
+    const want = o.tf ?? finestInterval(Math.max(0, until - from), density(c.info?.kind, session), o.most, sizes);
     const sameHours = !o.session || o.session === c.session;
     if (intervalSeconds(want) >= step && sameHours) return { bars: inRange(src), tf: own, loading: false };
 
@@ -219,7 +222,7 @@ export class BarSource {
     let stop = until;
     let finest = own;
     // What the finest interval does not reach back to comes from the next coarser ones.
-    for (const tf of SIZES.slice(Math.max(0, SIZES.indexOf(want as (typeof SIZES)[number])))) {
+    for (const tf of sizes.slice(Math.max(0, sizes.indexOf(want)))) {
       const size = intervalSeconds(tf);
       if (size >= step && sameHours) break;
       const start = Math.max(from, this.cache.floor(seriesKey(c.symbol, tf, { session, adj: c.adj })));

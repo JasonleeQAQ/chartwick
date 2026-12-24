@@ -1,7 +1,7 @@
 """Trendlines, key levels, missed pivots and other drawings that follow the trend."""
 import math
 
-from refcore import NA, Ev, Obj, atr, crosses, diff, each, ema, highest, isna, lowest, pivots, ref, sma, wilder
+from refcore import NA, Ev, Obj, above, atr, crosses, diff, each, ema, highest, isna, lowest, pivots, ref, sma, wilder
 
 
 def straight(b, on, n, move, d, limit):
@@ -14,7 +14,7 @@ def straight(b, on, n, move, d, limit):
 
     def beyond(j, line):
         x0, y0, s = line
-        return (b.c[j] - (y0 + s * (j - x0))) * d < 0
+        return above(0, (b.c[j] - (y0 + s * (j - x0))) * d)
     for j in range(b.n):
         hit = 0
         if live:
@@ -170,14 +170,14 @@ def _(b, i):
     if b.intraday:
         for a, z, y in period_pivots(b, [t // (hours * 3_600_000) for t in b.t]):
             pivot[a:z] = [y] * (z - a)
-            if not any(b.l[j] <= y <= b.h[j] for j in range(a, z)) and z < b.n:
+            if touched(b, a, z, y) is None and z < b.n:
                 missed[z] = y
                 lines.append([a, y, z - 1, y])
     return {"Pivot": pivot, "Missed pivot": missed, "lines": lines}
 
 
 def touched(b, a, z, y):
-    return next((j for j in range(a, z) if b.l[j] <= y <= b.h[j]), None)
+    return next((j for j in range(a, z) if not above(b.l[j], y) and not above(y, b.h[j])), None)
 
 
 @ref("missed_pivots", {"Weekly pivots": False}, {"Daily pivots": False, "Monthly pivots": False})

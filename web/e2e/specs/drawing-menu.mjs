@@ -22,18 +22,19 @@ export const fingerprint = (page) =>
     });
   });
 
-/** Entries of the open menu, submenus as [parent, child]. */
-export async function entries(page) {
-  const own = (menu) => menu.locator(':scope > .menu-item, :scope > .menu-row > .menu-item').evaluateAll((els) => els.map((e) => ({ label: e.querySelector('.menu-label').textContent, sub: e.getAttribute('aria-haspopup') === 'menu', off: e.disabled, on: e.getAttribute('aria-checked') === 'true' })));
+/** Entries of the open menu, those of a submenu as [parent, child]. */
+export async function entries(page, level = 0, above = []) {
+  const own = await page.locator('.menu').nth(level).locator(':scope > .menu-item, :scope > .menu-row > .menu-item').evaluateAll((els) => els.map((e) => ({ label: e.querySelector('.menu-label').textContent, sub: e.getAttribute('aria-haspopup') === 'menu', off: e.disabled, on: e.getAttribute('aria-checked') === 'true' })));
   const out = [];
-  for (const e of await own(page.locator('.menu').first())) {
+  for (const e of own) {
+    const path = [...above, e.label];
     if (!e.sub) {
-      out.push({ path: [e.label], off: e.off, on: e.on });
+      out.push({ path, off: e.off, on: e.on });
       continue;
     }
-    await item(page, 0, e.label).click();
-    await page.waitForFunction(() => document.querySelectorAll('.menu').length === 2);
-    for (const s of await own(page.locator('.menu').nth(1))) if (!s.sub) out.push({ path: [e.label, s.label], off: s.off, on: s.on });
+    await item(page, level, e.label).click();
+    await page.waitForFunction((n) => document.querySelectorAll('.menu').length === n, level + 2);
+    out.push(...(await entries(page, level + 1, path)));
   }
   return out;
 }
@@ -103,7 +104,7 @@ const EFFECTS = {
   'Remove row': (_, d) => cells(d).length === 2 && cells(d)[0].length === 3,
   'Remove column': (_, d) => cells(d).length === 3 && cells(d).every((r) => r.length === 2) && d.data.widths.length === 2,
 };
-const effectOf = (path) => (path[0] === 'Font size' ? (_, d) => d.style.fontSize === Number(path[1]) : EFFECTS[path.join()]);
+const effectOf = (path) => (path.at(-2) === 'Font size' ? (_, d) => d.style.fontSize === Number(path.at(-1)) : (EFFECTS[path.join()] ?? EFFECTS[path.at(-1)]));
 
 /**
  * Opens the menu once for its entries, then clicks each of them on a fresh drawing and looks for a change.
@@ -124,7 +125,7 @@ export async function everyEntry(t, page, { name, setUp, open, shot, done = new 
     await open();
     const opened = await fingerprint(page);
     // The picture is asked for with the system's own window.
-    const chooser = e.path[0] === 'Replace picture…' ? page.waitForEvent('filechooser') : null;
+    const chooser = e.path.at(-1) === 'Replace picture…' ? page.waitForEvent('filechooser') : null;
     for (const [level, label] of e.path.entries()) await item(page, level, label).click();
     if (chooser) {
       await (await chooser).setFiles({ ...(await picture(page)), name: 'other.png' });
@@ -132,7 +133,7 @@ export async function everyEntry(t, page, { name, setUp, open, shot, done = new 
       continue;
     }
     // The editor is fetched first; it must not open while the next drawing is made.
-    if (e.path[0] === 'Open as a Pine script') await page.waitForFunction(() => window.__chartwick.pine()?.script.source.includes('anchor = input.time('));
+    if (e.path.at(-1) === 'Open as a Pine script') await page.waitForFunction(() => window.__chartwick.pine()?.script.source.includes('anchor = input.time('));
     // A window may be loaded first: its entry has until then. What changes nothing gets a moment to do so all the same.
     const nothing = e.on || idle.has(e.path.at(-1));
     const end = Date.now() + (nothing ? 60 : 8000);

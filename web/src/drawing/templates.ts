@@ -60,7 +60,7 @@ class Templates {
       this.started = true;
       docs.onChange(KIND, (id, rev, remote) => {
         if (!remote) return;
-        if (rev > 0) void docs.get<Template>(KIND, id).then((d) => d && usableTemplate(d.data) && this.keep(d));
+        if (rev > 0) void docs.get<Template>(KIND, id).then((d) => d && usableTemplate(d.data) && this.keep(d), () => undefined);
         else if (this.map.delete(id)) this.events.emit('changed', undefined);
       });
     }

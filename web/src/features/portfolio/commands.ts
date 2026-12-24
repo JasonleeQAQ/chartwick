@@ -49,7 +49,7 @@ export function registerPortfolio(): () => void {
         run: async (raw) => (await import('./actions')).addEntry((raw as NewEntry | undefined) ?? { symbol: charts.active()?.symbol }),
       },
       { id: 'portfolio.marks', title: 'pf.marks', category: 'view', icon: 'portfolio', checked: () => prefs.get(MARKS, false), run: () => prefs.set(MARKS, !prefs.get(MARKS, false)) },
-      { id: 'portfolio.fromPaper', title: 'pf.fromPaper', category: 'view', icon: 'portfolio', hidden: true, run: async (raw) => (await import('./from-paper')).fromPaper((raw as { account?: string } | undefined)?.account) },
+      { id: 'portfolio.fromPaper', title: 'pf.fromPaper', category: 'view', icon: 'portfolio', hidden: true, run: async (raw) => (await import('./from-paper')).fromPaper((raw as { account?: string; portfolio?: string } | undefined) ?? {}) },
     ]),
     contextMenus.register(['chart.empty', 'chart.series', 'legend.symbol', 'watchlist.row', 'watchTable.row', 'markets.stock'], (x) => {
       const arg = entryOf(x);

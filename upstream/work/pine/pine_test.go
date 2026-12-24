@@ -239,7 +239,7 @@ plot(ta.rising(close, 1) ? 1 : 0)
 	// The newest of equal highs: 9, 9 at bars 4 and 5.
 	checkPlot(t, m, 3, na, na, 0, -1, 0, 0, -1)
 	checkPlot(t, m, 4, na, na, -1, -2, -1, -2, 0)
-	checkPlot(t, m, 5, na, na, na, 8, na, na, na)
+	checkPlot(t, m, 5, na, na, na, 8, na, na, 9)
 	checkPlot(t, m, 6, 0, 0, 1, 0, 1, 0, 0)
 	checkPlot(t, m, 7, na, na, na, na, 0, 0, 1)
 	checkPlot(t, m, 8, na, 1, 1, 1, 1, 1, 6)

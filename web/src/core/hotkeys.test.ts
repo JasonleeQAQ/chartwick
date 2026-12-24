@@ -3,6 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommandRegistry } from './commands';
 import { chordMatches, HotkeyDispatcher } from './hotkeys';
 import { formatChord } from './chord-text';
+import { registerTyping } from './typing';
+
+let noTyping: () => void;
+beforeEach(() => void (noTyping = registerTyping()));
+afterEach(() => noTyping());
 
 const ev = (key: string, o: Partial<KeyboardEventInit> = {}): KeyboardEvent =>
   new KeyboardEvent('keydown', { key, cancelable: true, bubbles: true, ...o });
@@ -20,6 +25,12 @@ describe('chords', () => {
     expect(chordMatches('?', ev('?', { shiftKey: true }), false)).toBe(true);
     expect(chordMatches('Alt+T', ev('†', { altKey: true, code: 'KeyT' }), false)).toBe(true);
     expect(chordMatches('Alt+T', ev('t', { code: 'KeyT' }), false)).toBe(false);
+  });
+
+  it('knows the keys of a Chinese or a Russian layout', () => {
+    expect(chordMatches('/', ev('、', { code: 'Slash' }), false)).toBe(true);
+    expect(chordMatches('.', ev('。', { code: 'Period' }), false)).toBe(true);
+    expect(chordMatches('Shift+F', ev('А', { code: 'KeyF', shiftKey: true }), false)).toBe(true);
   });
 
   it('formats for display', () => {
@@ -50,6 +61,20 @@ describe('dispatcher', () => {
     window.dispatchEvent(e);
     expect(run).toHaveBeenCalledOnce();
     expect(e.defaultPrevented).toBe(true);
+  });
+
+  it('leaves the keys to a word that is put together in a field', () => {
+    const field = document.createElement('input');
+    // Counted by hand: a failing mock would print the whole window.
+    let got = 0;
+    field.addEventListener('keydown', () => got++);
+    document.body.append(field);
+    const composing = ev('Enter');
+    Object.defineProperty(composing, 'isComposing', { value: true });
+    field.dispatchEvent(composing);
+    expect(got).toBe(0);
+    field.dispatchEvent(ev('Enter'));
+    expect(got).toBe(1);
   });
 
   it('gives a command what its keys bring along', () => {

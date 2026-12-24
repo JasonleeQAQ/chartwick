@@ -3,10 +3,11 @@ import { defineMessages } from '../../core/i18n';
 /** Texts of the panel itself, which come with its code */
 export default defineMessages({
   en: {
+    'output.view.tiles': 'Tiles',
     'output.view.table': 'Table',
     'output.view.log': 'Log',
     'output.held': 'Paused while text is marked',
-    'output.none': 'What a script writes stands here: its log, and its tables if you put them below the chart (right-click a table on the chart).',
+    'output.none': 'What a script writes stands here: its log, its tiles, and its tables if you put them below the chart (right-click a table on the chart).',
     'output.offer': 'The table of {name} is on the chart. Show it here',
     'output.offer.hidden': 'The table of {name} is hidden. Show it here',
     'output.empty': 'The script has not filled its table.',
@@ -22,10 +23,11 @@ export default defineMessages({
     'output.at.bottom_right': 'Bottom right',
   },
   zh: {
+    'output.view.tiles': '磁贴',
     'output.view.table': '表格',
     'output.view.log': '日志',
     'output.held': '选中文字时暂停更新',
-    'output.none': '这里显示脚本写出的内容：日志，以及放到图表下方的表格（右键点图上的表格）。',
+    'output.none': '这里显示脚本写出的内容：日志、磁贴，以及放到图表下方的表格（右键点图上的表格）。',
     'output.offer': '{name} 的表格在图上，改为在这里显示',
     'output.offer.hidden': '{name} 的表格已隐藏，改为在这里显示',
     'output.empty': '脚本还没有填写表格。',

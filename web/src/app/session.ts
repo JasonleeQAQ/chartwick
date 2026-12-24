@@ -1,41 +1,91 @@
-import { t } from '../core/i18n';
-import { store } from '../core/store';
+import { page } from '../core/page';
 import { texts } from '../core/texts';
-import { unsent } from '../core/unsent';
-import { getAuthStatus, postLogout, postLogoutAll, setUnauthorizedHandler } from '../net/api-first';
+import { askEarly, forgetEarly, getAuthStatus, setUnauthorizedHandler } from '../net/api-first';
 import { socket } from '../net/market';
 import type { AuthStatus } from '../net/types';
 import { closeAllOverlays } from '../ui/overlay';
-import { toast, toastLog } from '../ui/toast';
+import { toastLog } from '../ui/toast';
 import { showBroken, showOffline } from './cards';
-import { applyCachedLook } from './look';
+import { applyCachedLook, noteSignedIn, wasSignedIn } from './look';
+import { wish } from './wish';
 
 let root: HTMLElement;
 let unmount: (() => void) | null = null;
 let checking = false;
 
 function leave(): void {
+  page.leaving = true;
   closeAllOverlays();
+  page.leaving = false;
   unmount?.();
   unmount = null;
 }
 
+/** Ends waiting for what `whenBack` waits for */
+let stop = (): void => undefined;
+let tries = 0;
+
+/** Does it when the network is back or the page is looked at again; with a time also after that. */
+function whenBack(fn: () => void, ms = 0): void {
+  const go = (): void => {
+    if (document.visibilityState === 'hidden') return;
+    fn();
+  };
+  const timer = ms > 0 ? setTimeout(fn, ms) : undefined;
+  window.addEventListener('online', go);
+  document.addEventListener('visibilitychange', go);
+  stop = () => {
+    clearTimeout(timer);
+    window.removeEventListener('online', go);
+    document.removeEventListener('visibilitychange', go);
+    stop = () => undefined;
+  };
+}
+
+/** The sign-in is on screen: somebody may have signed in on another tab of this browser. */
+const elsewhere = (): void =>
+  void getAuthStatus().then(
+    (s) => (!unmount && s.authenticated ? enter() : undefined),
+    () => undefined,
+  );
+
+let entering: Promise<void> | null = null;
+
 /** Shows the sign-in screen or the workspace, whatever the server says. Also builds the workspace anew. */
-async function enter(): Promise<void> {
+const enter = (): Promise<void> => (entering ??= build().finally(() => (entering = null)));
+
+async function build(): Promise<void> {
+  stop();
   try {
+    if (wish.get()) await (await import('./signout')).signOut(() => void enter());
+    // Most likely it is the workspace again: its code need not wait for the answer.
+    else if (wasSignedIn()) import('./boot').catch(() => undefined);
     const [s] = await Promise.all([getAuthStatus(), texts('first')]);
     const out = s.needsSetup || !s.authenticated;
+    noteSignedIn(!out);
     // Signed out from another device: nothing of the messages stays here either.
     if (out) toastLog.forget?.();
     leave();
-    if (out) return (await import('./auth')).showAuth(root, s.needsSetup ? 'setup' : 'login', () => void enter());
+    if (out) forgetEarly();
+    tries = 0;
+    if (out) {
+      (await import('./auth')).showAuth(root, s.needsSetup ? 'setup' : 'login', () => {
+        // Another tab still waits to end the session before this one. "All" means this one too.
+        if (wish.get() === 'one') wish.set(null);
+        void enter();
+      });
+      return whenBack(elsewhere);
+    }
     const { mountApp } = await import('./boot');
     unmount = await mountApp(root);
   } catch (err) {
     leave();
-    const { name, message } = err as Error;
+    const { name, message, more } = err as Error & { more?: Node[] };
     if (name === 'StartError') showBroken(root, message);
-    else showOffline(root, message, () => void enter());
+    else {
+      showOffline(root, message, () => void enter(), more);
+      whenBack(() => void enter(), Math.min(3000 * 2 ** tries++, 30_000));
+    }
   }
 }
 
@@ -69,54 +119,17 @@ async function lost(): Promise<void> {
   }
 }
 
-/** Sends what the server does not have yet. When some of it cannot be sent, the user says whether to go without it. */
-async function mayGo(): Promise<boolean> {
-  const [stored, sent] = await Promise.all([store.saved(), unsent.send()]);
-  if (stored && sent && !unsent.any()) return true;
-  const dialog = await import('../ui/dialog').catch(() => null);
-  // Without a connection it may not even load: then nobody was asked, and nothing is thrown away.
-  if (!dialog) toast({ title: t('account.unsent'), body: t('account.unsent.ask'), kind: 'error' });
-  return dialog !== null && dialog.confirmDialog({ title: t('account.unsent'), message: t('account.unsent.ask'), confirm: t('account.unsent.go'), danger: true });
-}
-
-async function end(post: () => Promise<unknown>): Promise<void> {
-  toastLog.forget?.();
-  leave();
-  // Without an answer the session goes on, and with it what was entered. A 401 says that it is over already.
-  const out = await post().then(
-    () => true,
-    (err: { status?: number }) => err.status === 401,
-  );
-  if (out) unsent.forget();
-  await enter();
-}
-
 export const session = {
   start(el: HTMLElement): Promise<void> {
     root = el;
     applyCachedLook();
     setUnauthorizedHandler(() => void lost());
+    if (wasSignedIn() && !wish.get()) askEarly();
     return enter();
   },
-  remount: enter,
+  /** Anew, also when it is being built just now */
+  remount: (): Promise<void> => Promise.resolve(entering).then(enter),
   lost,
-
-  async logout(): Promise<void> {
-    if (await mayGo()) await end(postLogout);
-  },
-
-  async logoutAll(): Promise<void> {
-    const { confirmDialog } = await import('../ui/dialog');
-    const title = t('account.logoutAll').replace('…', '');
-    if (!(await confirmDialog({ title, message: t('account.logoutAll.ask'), confirm: title, danger: true }))) return;
-    if (await mayGo()) await end(postLogoutAll);
-  },
-
-  async changePassword(): Promise<void> {
-    if (!(await (await import('./auth')).changePassword())) return;
-    // The cookie is new; the socket still runs on the old session.
-    socket.disconnect();
-    socket.connect();
-    toast({ title: t('account.password.done'), keep: true });
-  },
+  /** Takes down what is on screen; `remount` comes next. */
+  leave,
 };

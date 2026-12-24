@@ -116,7 +116,7 @@ export default async function (t) {
     await settings(page, 1);
     await title(page, 'RSI 14');
     await t.shot(page, 'again');
-    await panel(page).locator('.panel-head button').last().click();
+    await panel(page).locator('.panel-head button:visible').last().click();
     await until(page, () => window.__chartwick.panels.isOpen('watchlist'));
   });
 

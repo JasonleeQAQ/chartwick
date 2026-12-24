@@ -72,7 +72,7 @@ func parseBybit(body []byte, result any) error {
 	return json.Unmarshal(r.Result, result)
 }
 
-// Klines returns up to limit (at most 1000) bars opening at or before end,
+// Klines returns up to limit bars opening at or before end,
 // as Binance.Klines.
 func (b Bybit) Klines(ctx context.Context, symbol, interval string, end int64, limit int) ([]Bar, error) {
 	if g, ok, err := groupingOf(interval, bybitLengths, time.UTC); err != nil || ok {
@@ -85,21 +85,23 @@ func (b Bybit) Klines(ctx context.Context, symbol, interval string, end int64, l
 	if err != nil {
 		return nil, err
 	}
-	q := url.Values{"symbol": {Code(symbol)}, "interval": {iv.bybit}, "limit": {strconv.Itoa(limit)}}
-	if end > 0 {
-		q.Set("end", strconv.FormatInt(end, 10))
-	}
-	var r struct {
-		List [][]string `json:"list"`
-	}
-	if err := b.call(ctx, "/v5/market/kline", q, &r); err != nil {
-		return nil, fmt.Errorf("bybit klines: %w", err)
-	}
-	bars, err := parseBybitKlines(r.List)
-	if err != nil {
-		return nil, fmt.Errorf("bybit klines: %w", err)
-	}
-	return bars, nil
+	return inPages(end, limit, klinesPage, func(end int64, limit int) ([]Bar, error) {
+		q := url.Values{"symbol": {Code(symbol)}, "interval": {iv.bybit}, "limit": {strconv.Itoa(limit)}}
+		if end > 0 {
+			q.Set("end", strconv.FormatInt(end, 10))
+		}
+		var r struct {
+			List [][]string `json:"list"`
+		}
+		if err := b.call(ctx, "/v5/market/kline", q, &r); err != nil {
+			return nil, fmt.Errorf("bybit klines: %w", err)
+		}
+		bars, err := parseBybitKlines(r.List)
+		if err != nil {
+			return nil, fmt.Errorf("bybit klines: %w", err)
+		}
+		return bars, nil
+	})
 }
 
 // Each row is ["start", "open", "high", "low", "close", "volume", "turnover"],

@@ -52,8 +52,8 @@ runs again. At most 40 different requests, 100,000 bars each, 500,000 together. 
 
 ## Files
 
-`lex parse module compile decl fixed expected look types typenames loops` the compiler · `run runtime profile events size varip varip_held` a run · `builtins tamore array matrix linalg dict strings
-numformat times calendar info udt obj table` the library · `security secrun slice freeze timeframe tickers charttypes values data` requests ·
+`lex parse module compile decl fixed expected look types typenames loops counted` the compiler, `advice advice_fixed` its warnings · `run runtime profile events size varip varip_held` a run · `builtins tamore array matrix linalg dict strings
+numformat times calendar info udt obj table tile footprint` the library · `security secrun slice freeze timeframe tickers charttypes values data` requests ·
 `strategy stratvars stratrun broker broker_fill stratstats` strategies · `layout ops window arrayrun` what makes a run fast (below) ·
 `cmd/pinesame` compares two versions of the engine.
 
@@ -78,6 +78,10 @@ not the arithmetic. So:
   time of the bar it is on (`Machine.date`).
 - **The order stays.** The left operand is read before the right one is worked out, a step is counted for each statement, also one with nothing left to do, and
   `m.at` is set where it was: results, error positions, budgets and profiles must not change with speed.
+
+After a change to the parser or the compiler, let it be given nonsense for some minutes: `go test ./pine -run '^$' -fuzz FuzzSource -fuzztime 5m -fuzzminimizetime 20x`, and `FuzzCalls` for
+functions called with whatever fits or does not. A script that takes above 20 seconds counts as a find.
+(Without `-fuzzminimizetime` Go spends a minute on each input that shows something new, and seems to stand still.)
 
 After a change to the compiler or a built-in function, compare all results with those of the engine before it (the command's comment has the details):
 

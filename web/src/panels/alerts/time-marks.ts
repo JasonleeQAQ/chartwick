@@ -10,8 +10,9 @@ import { formatDateTime } from '../../core/time';
 import type { AlertItem } from '../../net/types';
 import { toast } from '../../ui/toast';
 import { alertName, timeText, zoneNow } from './format';
-import { LABEL_H, shown } from './levels';
-import { drawBell, drawPill, inBox, type Target } from './line-layer';
+import { justFired, onFired, shown } from './just-fired';
+import { LABEL_H } from './levels';
+import { drawBell, drawPill, inBox, ON_COLOUR, type Target } from './line-layer';
 import './messages';
 import { alerts } from './service';
 
@@ -51,7 +52,7 @@ export class AlertTimesPlugin implements ChartPlugin, ISeriesPrimitive<Time> {
     return x === null || x < 0 || x > this.c.lwc.timeScale().width() ? null : x;
   }
 
-  private colour = (m: Mark): string => (m.alert.enabled ? this.c.settings.get().trading.alertColor : this.c.palette().muted);
+  private colour = (m: Mark): string => (m.alert.enabled || justFired(m.alert.id) ? this.c.settings.get().trading.alertColor : this.c.palette().muted);
   /** Above the marks of events, which often stand for the very same moment */
   private box = (x: number) => ({ x: Math.round(x - W / 2), y: this.height - LABEL_H - 4 - (eventMarksOf(this.c)?.stackAt(x, W / 2) ?? 0), w: W, h: LABEL_H });
 
@@ -64,17 +65,18 @@ export class AlertTimesPlugin implements ChartPlugin, ISeriesPrimitive<Time> {
         const x = this.x(m);
         if (x === null) continue;
         const hot = this.hot === m.alert.id;
+        const fired = justFired(m.alert.id);
         const b = this.box(x);
         ctx.strokeStyle = this.colour(m);
         ctx.lineWidth = hot ? 2 : 1;
-        ctx.setLineDash(m.alert.enabled ? [6, 4] : [2, 4]);
+        ctx.setLineDash(fired ? [] : m.alert.enabled ? [6, 4] : [2, 4]);
         ctx.beginPath();
         ctx.moveTo(Math.round(x) + 0.5, 0);
         ctx.lineTo(Math.round(x) + 0.5, b.y);
         ctx.stroke();
         ctx.setLineDash([]);
-        drawPill(ctx, b, this.c.palette().bg, this.colour(m), hot);
-        drawBell(ctx, b.x + 5.5, b.y + 3.5, this.colour(m));
+        drawPill(ctx, b, fired ? this.colour(m) : this.c.palette().bg, this.colour(m), hot);
+        drawBell(ctx, b.x + 5.5, b.y + 3.5, fired ? ON_COLOUR : this.colour(m));
       }
       ctx.restore();
     });
@@ -110,7 +112,7 @@ export class AlertTimesPlugin implements ChartPlugin, ISeriesPrimitive<Time> {
       this.axis = this.marks.map((m) => ({
         coordinate: () => this.x(m) ?? -200,
         text: () => formatDateTime(m.at, { zone: c.zone() }),
-        textColor: () => '#ffffff',
+        textColor: () => ON_COLOUR,
         backColor: () => this.colour(m),
         visible: () => c.settings.get().trading.alertLabels && this.x(m) !== null,
         tickVisible: () => false,
@@ -128,6 +130,7 @@ export class AlertTimesPlugin implements ChartPlugin, ISeriesPrimitive<Time> {
     const off = [
       c.panes.attachPrimitive(MAIN, this),
       alerts.events.on('changed', draw),
+      onFired(() => c.symbol, draw),
       ...(['symbol', 'settings', 'theme'] as const).map((k) => c.events.on(k, draw)),
       c.addHitTester({
         order: HIT.line,
@@ -139,6 +142,7 @@ export class AlertTimesPlugin implements ChartPlugin, ISeriesPrimitive<Time> {
       c.pointer.use(
         {
           clicks: true,
+          escape: true,
           hover: (p) => {
             const id = (p && this.hit(p)?.mark.alert.id) ?? '';
             if (id !== this.hot) {

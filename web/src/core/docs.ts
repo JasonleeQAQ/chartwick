@@ -1,4 +1,4 @@
-import { ApiError, CLIENT_ID, deleteDoc, getDoc, listDocIds, listDocs, putDoc } from '../net/api-first';
+import { ApiError, CLIENT_ID, deleteDoc, getDoc, listDocRevs, listDocs, putDoc } from '../net/api-first';
 import type { Doc, DocKind, WSDocChangedMsg } from '../net/types';
 import { Emitter, type Unsub } from './events';
 
@@ -6,13 +6,13 @@ export type { Doc, DocKind };
 
 export interface DocsApi {
   list<T>(kind: DocKind): Promise<Doc<T>[]>;
-  ids?(kind: DocKind): Promise<string[]>;
+  revs?(kind: DocKind): Promise<Array<{ id: string; rev: number }>>;
   get<T>(kind: DocKind, id: string): Promise<Doc<T>>;
   put<T>(kind: DocKind, id: string, rev: number, data: T): Promise<Doc<T>>;
   del(kind: DocKind, id: string): Promise<unknown>;
 }
 
-const serverApi: DocsApi = { list: listDocs, ids: listDocIds, get: getDoc, put: putDoc, del: deleteDoc };
+const serverApi: DocsApi = { list: listDocs, revs: listDocRevs, get: getDoc, put: putDoc, del: deleteDoc };
 
 /** Decides what to store when another tab saved first. */
 export type MergeFn<T> = (server: T, mine: T) => T;
@@ -20,6 +20,8 @@ export type MergeFn<T> = (server: T, mine: T) => T;
 export interface PutOptions<T> {
   debounceMs?: number;
   merge?: MergeFn<T>;
+  /** What the server had when the changes began, as the merge by a later page (`Recover`) wants it */
+  base?: unknown;
 }
 
 type AnyMerge = (server: unknown, mine: unknown) => unknown;
@@ -29,12 +31,30 @@ interface Pending {
   id: string;
   data: unknown;
   merge?: AnyMerge;
+  base?: unknown;
   timer: ReturnType<typeof setTimeout> | null;
   sending: boolean;
   waiters: Array<{ resolve(d: Doc<never>): void; reject(e: unknown): void }>;
 }
 
+/** A write that the server did not take, and why */
+export type Failed = Pick<Pending, 'kind' | 'id' | 'data' | 'merge' | 'base'> & { error: unknown };
+
+/** Sends again what failed, and has it lie in the browser meanwhile: `Resender` in docs-later.ts. */
+export interface Keeper {
+  /** The page may be closed before the server has it, or has answered. It was made on this revision. */
+  keep(d: Omit<Failed, 'error'>, rev: number): void;
+  failed(key: string, f: Failed): void;
+  /** The server has it, or nobody wants it any more. */
+  settled(key: string, d: Pick<Failed, 'kind' | 'id'>): void;
+  resend(all?: boolean): void;
+  stop(): void;
+}
+
 type Change = { id: string; rev: number; remote: boolean; deleted: boolean };
+
+/** These are stored by themselves: nobody waits in front of a dialog to see that it did not work. */
+const byItself = (kind: DocKind): boolean => kind === 'layout' || kind === 'drawings';
 
 /**
  * Typed client of the server document store. Writes to one document are coalesced
@@ -42,39 +62,68 @@ type Change = { id: string; rev: number; remote: boolean; deleted: boolean };
  * merged — by default ours wins — and sent once more.
  */
 export class DocStore {
-  private revs = new Map<string, number>();
+  /** By kind/id, as far as this page has heard; docs-later.ts compares them after a break. */
+  readonly revs = new Map<string, number>();
   private pending = new Map<string, Pending>();
   /** Layouts and drawings whose last write the server did not take. What else fails is said where it was entered, and still on screen there. */
-  private failed = new Map<string, Pick<Pending, 'kind' | 'id' | 'data' | 'merge'>>();
+  readonly failed = new Map<string, Failed>();
+  /** Loaded after the first picture */
+  private keeper: Keeper | null = null;
+  /** Kinds of which this page has read all: only of these it can say what it missed. */
+  readonly read = new Set<DocKind>();
   /** Everything that failed since `saved` began to wait: its window goes too. */
   private missed = new Set<string>();
   private events = new Emitter<Record<string, Change>>();
 
   constructor(
-    private readonly api: DocsApi = serverApi,
-    private readonly clientId = CLIENT_ID,
+    readonly api: DocsApi = serverApi,
+    readonly clientId = CLIENT_ID,
   ) {}
+
+  useKeeper(keeper: Keeper): void {
+    this.keeper = keeper;
+    this.failed.forEach((f, key) => keeper.failed(key, f));
+  }
 
   async list<T>(kind: DocKind): Promise<Doc<T>[]> {
     const docs = await this.api.list<T>(kind);
-    for (const d of docs) this.revs.set(`${kind}/${d.id}`, d.rev);
+    for (const d of docs) this.seen(kind, d);
+    this.read.add(kind);
     return docs;
   }
 
   /** Which documents exist. Asking for one that does not is an error in the browser's console. */
   async ids(kind: DocKind): Promise<string[]> {
-    return this.api.ids ? this.api.ids(kind) : (await this.list(kind)).map((d) => d.id);
+    return (await (this.api.revs ?? this.api.list)(kind)).map((d) => d.id);
+  }
+
+  /** Whether something of it is not on the server yet, also when that has failed. */
+  waits(kind: DocKind, id: string): boolean {
+    const key = `${kind}/${id}`;
+    return this.pending.has(key) || this.failed.has(key);
+  }
+
+  /** Others have changed it, or deleted it when `rev` is 0. */
+  tell(kind: DocKind, id: string, rev: number): void {
+    this.events.emit(kind, { id, rev, remote: true, deleted: rev === 0 });
   }
 
   async get<T>(kind: DocKind, id: string): Promise<Doc<T> | null> {
     try {
       const doc = await this.api.get<T>(kind, id);
-      this.revs.set(`${kind}/${id}`, doc.rev);
+      this.seen(kind, doc);
       return doc;
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) return null;
       throw err;
     }
+  }
+
+  /** What waits to be sent does not know of this revision: it must run into the 409, so that it gets merged. */
+  private seen(kind: DocKind, d: Doc<unknown>): void {
+    const key = `${kind}/${d.id}`;
+    if (this.failed.has(key) || (kind === 'layout' && this.pending.has(key))) return;
+    this.revs.set(key, d.rev);
   }
 
   put<T>(kind: DocKind, id: string, data: T, opts: PutOptions<T> = {}): Promise<Doc<T>> {
@@ -86,6 +135,7 @@ export class DocStore {
     }
     p.data = data;
     if (opts.merge) p.merge = opts.merge as unknown as AnyMerge;
+    if (opts.base !== undefined) p.base = opts.base;
     const cur = p;
     const result = new Promise<Doc<T>>((resolve, reject) => {
       cur.waiters.push({ resolve: resolve as (d: Doc<never>) => void, reject });
@@ -99,12 +149,18 @@ export class DocStore {
     return this.pending.has(`${kind}/${id}`);
   }
 
+  /** What failed is not sent again: whoever shows it has said so, and still has it. */
+  giveUp(kind: DocKind, id: string): void {
+    const key = `${kind}/${id}`;
+    if (!this.pending.has(key)) this.settled(key, { kind, id });
+  }
+
   async del(kind: DocKind, id: string): Promise<void> {
     const key = `${kind}/${id}`;
     const p = this.pending.get(key);
     if (p?.timer) clearTimeout(p.timer);
     this.pending.delete(key);
-    this.failed.delete(key);
+    this.settled(key, { kind, id });
     this.missed.delete(key);
     p?.waiters.forEach((w) => w.reject(new Error('document deleted')));
     try {
@@ -135,14 +191,17 @@ export class DocStore {
     });
   }
 
-  /** Sends all waiting writes now. */
+  /** Sends all waiting writes now. The page may be closed before the server answers. */
   flush(): Promise<unknown> {
     const jobs: Promise<unknown>[] = [];
     for (const [key, p] of this.pending) {
-      if (p.sending) continue;
-      if (p.timer) clearTimeout(p.timer);
-      p.timer = null;
-      jobs.push(this.send(key, p));
+      if (!p.sending) {
+        if (p.timer) clearTimeout(p.timer);
+        p.timer = null;
+        jobs.push(this.send(key, p));
+      }
+      // Kept after it was sent: only then can it be said whether it arrives.
+      if (byItself(p.kind)) this.keeper?.keep(p, this.revs.get(key) ?? 0);
     }
     return Promise.all(jobs);
   }
@@ -155,11 +214,7 @@ export class DocStore {
     let late = false;
     const timer = setTimeout(() => (late = true), most);
     this.missed.clear();
-    for (const [key, f] of this.failed) {
-      if (this.pending.has(key)) continue;
-      // It is old by now: what somebody else has stored since is not written over with it.
-      this.put(f.kind, f.id, f.data, { merge: f.merge ?? ((server) => server) }).catch(() => undefined);
-    }
+    this.keeper?.resend(true);
     while (this.pending.size > 0 && !late) {
       void this.flush();
       await new Promise((r) => setTimeout(r, 25));
@@ -168,8 +223,10 @@ export class DocStore {
     return this.pending.size === 0 && this.failed.size === 0 && this.missed.size === 0;
   }
 
-  /** Forgets everything; `saved` comes first where nothing is to be lost. */
+  /** Forgets everything; `saved` comes first where nothing is to be lost. What is kept in the browser stays there. */
   reset(): void {
+    this.keeper?.stop();
+    this.read.clear();
     this.failed.clear();
     for (const p of this.pending.values()) if (p.timer) clearTimeout(p.timer);
     this.pending.clear();
@@ -187,7 +244,7 @@ export class DocStore {
 
   private async send(key: string, p: Pending): Promise<void> {
     p.sending = true;
-    const { data, merge, waiters } = p;
+    const { data, merge, base, waiters } = p;
     p.waiters = [];
     let doc: Doc<unknown> | null = null;
     let error: unknown;
@@ -200,15 +257,22 @@ export class DocStore {
     p.sending = false;
     if (this.pending.get(key) === p) {
       if (doc) {
-        this.failed.delete(key);
+        // What was written meanwhile may be kept already, for the case that the page is closed.
+        if (p.waiters.length === 0) this.settled(key, p);
         this.missed.delete(key);
       } else {
         this.missed.add(key);
-        if (p.kind === 'layout' || p.kind === 'drawings') this.failed.set(key, { kind: p.kind, id: p.id, data, merge });
+        if (byItself(p.kind)) {
+          const f = { kind: p.kind, id: p.id, data, merge, base, error };
+          this.failed.set(key, f);
+          this.keeper?.failed(key, f);
+        }
       }
-      // Written to again while this one was under way.
-      if (p.waiters.length > 0) this.arm(key, p, 0);
-      else this.pending.delete(key);
+      // Written to again while this one was under way; that does not know yet what this one was merged with.
+      if (p.waiters.length > 0) {
+        if (doc && doc.data !== data && p.merge && byItself(p.kind)) p.data = p.merge(doc.data, p.data);
+        this.arm(key, p, 0);
+      } else this.pending.delete(key);
     }
     if (doc) {
       this.events.emit(p.kind, { id: p.id, rev: doc.rev, remote: false, deleted: false });
@@ -216,6 +280,12 @@ export class DocStore {
     } else {
       waiters.forEach((w) => w.reject(error));
     }
+  }
+
+  /** The server has it, or nobody wants it any more. */
+  private settled(key: string, d: Pick<Pending, 'kind' | 'id'>): void {
+    this.failed.delete(key);
+    if (byItself(d.kind)) this.keeper?.settled(key, d);
   }
 
   private async write(

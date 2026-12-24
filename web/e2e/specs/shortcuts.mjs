@@ -206,6 +206,9 @@ export default async function (t) {
       const playing = () => window.__chartwick.commands.get('replay.play').checked();
       await twice('Shift+ArrowDown', playing)();
     },
+    'replay.back': async () => {
+      await press('Shift+ArrowLeft', () => window.__chartwick.chart().data.last.srcTo, (b, a) => b < a);
+    },
     'replay.step': async () => {
       const last = () => window.__chartwick.chart().data.last.srcTo;
       await press('Shift+ArrowRight', last, (b, a) => b > a);
@@ -371,9 +374,12 @@ export default async function (t) {
   await t.step('the list of shortcuts shows them all', async () => {
     await page.keyboard.press('?');
     await page.waitForSelector('.keys-dialog');
-    const listed = await page.locator('.keys-dialog .key-row').count();
-    const have = await page.evaluate(() => window.__chartwick.commands.list().filter((c) => c.keys?.length).length);
-    t.equal(listed, have, 'rows');
+    // Commands of one name share a row: every key of theirs is in it.
+    const shown = new Set(await page.locator('.keys-dialog .key-list kbd').allInnerTexts());
+    const have = await page.evaluate(() => window.__chartwick.commands.list().flatMap((c) => c.keys ?? []));
+    const text = (k) => k.split('+').map((x) => ({ Mod: 'Ctrl', Up: '↑', Down: '↓', Left: '←', Right: '→', Escape: 'Esc', Delete: 'Del' })[x] ?? x).join('+');
+    const order = (k) => [...['Ctrl', 'Alt', 'Shift'].filter((m) => k.split('+').includes(m)), k.split('+').at(-1) || '+'].join('+');
+    t.equal(have.map((k) => order(text(k))).filter((k) => !shown.has(k)), [], 'keys that are not listed');
     await t.shot(page, 'shortcuts');
     await escape('.keys-dialog');
   });

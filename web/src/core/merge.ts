@@ -1,39 +1,12 @@
 import type { AppState, Watchlist, WatchSection, WatchSymbol } from '../net/types';
 import { deepEqual } from './equal';
+import { mergeValue, movedIn } from './merge-value';
 
 /**
  * Three-way merge of the user's state. What was done here since `base` is found out as single steps (added,
  * removed, moved, renamed) and done again on `theirs`, so that two devices can change the same list.
  * Doing it on a state that has these steps already changes nothing.
  */
-
-/** Positions of a longest increasing run: what has kept its order. Everything else was moved. */
-function stayed(order: readonly number[]): Set<number> {
-  const ends: number[] = [];
-  const before: number[] = [];
-  order.forEach((v, i) => {
-    let lo = 0;
-    let hi = ends.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (order[ends[mid]] < v) lo = mid + 1;
-      else hi = mid;
-    }
-    before[i] = lo > 0 ? ends[lo - 1] : -1;
-    ends[lo] = i;
-  });
-  const out = new Set<number>();
-  for (let i = ends.at(-1) ?? -1; i >= 0; i = before[i]) out.add(i);
-  return out;
-}
-
-/** The ids of `mine` that were there before and have another place among the others now. */
-function movedIn(base: readonly string[], mine: readonly string[]): Set<string> {
-  const at = new Map(base.map((id, i) => [id, i]));
-  const both = mine.filter((id) => at.has(id));
-  const keep = stayed(both.map((id) => at.get(id) as number));
-  return new Set(both.filter((_, i) => !keep.has(i)));
-}
 
 /** A section under a name that is the same in all three states; `''` is the part above the first heading. */
 interface Part extends Omit<WatchSection, 'symbols'> {
@@ -209,7 +182,7 @@ const PREFS: Record<string, (base: unknown, mine: unknown, theirs: unknown) => u
   'watch.favorites': mergeNames,
 };
 
-/** Fields changed here since `base` win, everything else follows the remote. */
+/** Fields changed here since `base` win, everything else follows the remote. A preference that both changed is merged part by part. */
 export function mergeState(base: AppState, mine: AppState, theirs: AppState): AppState {
   const pick = <K extends keyof AppState>(k: K): AppState[K] => (deepEqual(base[k], mine[k]) ? theirs[k] : mine[k]);
   const prefs = { ...theirs.prefs };
@@ -218,7 +191,7 @@ export function mergeState(base: AppState, mine: AppState, theirs: AppState): Ap
     const both = PREFS[k];
     if (both) prefs[k] = both(base.prefs[k], mine.prefs[k], theirs.prefs[k]);
     else if (mine.prefs[k] === undefined) delete prefs[k];
-    else prefs[k] = mine.prefs[k];
+    else prefs[k] = mergeValue(base.prefs[k], mine.prefs[k], theirs.prefs[k]);
   }
   return {
     ...theirs,

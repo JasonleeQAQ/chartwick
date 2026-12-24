@@ -30,6 +30,10 @@ export function applyLang(lang: Lang): void {
   write('chartwick.lang', lang);
 }
 
+/** Whether somebody was signed in here the last time. Only for what to fetch first: the server alone says who is. */
+export const wasSignedIn = (): boolean => read('chartwick.signedIn') === '1';
+export const noteSignedIn = (is: boolean): void => write('chartwick.signedIn', is ? '1' : '0');
+
 export function applyCachedLook(): void {
   applyTheme(read('chartwick.theme') === 'light' ? 'light' : 'dark');
   const lang = read('chartwick.lang');

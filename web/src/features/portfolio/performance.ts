@@ -76,10 +76,12 @@ export function createPerformance(): TabView {
   const legend = h('div');
   const tiles = h('div', { class: 'pf-tiles' });
   const table = h('div', { class: 'gr-table pf-years' });
+  const income = h('div', { class: 'pf-income' });
   const notes = h('div', { class: 'pf-notes' });
-  const box = h('section', { class: 'gr-box pf-plot', 'aria-label': t('pf.tab.performance') }, legend, plot.el);
+  const ends = h('p', { class: 'gr-muted', data: { note: 'ends' }, hidden: true });
+  const box = h('section', { class: 'gr-box pf-plot', 'aria-label': t('pf.tab.performance') }, legend, plot.el, ends);
   const none = h('p', { class: 'pf-none', hidden: true });
-  const pane = h('div', { class: 'gr-scroll pf-scroll', tabIndex: -1 }, picks, box, none, tiles, table, notes);
+  const pane = h('div', { class: 'gr-scroll pf-scroll', tabIndex: -1 }, picks, box, none, tiles, table, income, notes);
   const target = (el: Element, title: string): void =>
     void menuTarget(el, (p) => {
       const cell = p.el.closest<HTMLElement>('[data-copy]');
@@ -94,15 +96,19 @@ export function createPerformance(): TabView {
     const { best, worst } = extremes(s.rows);
     const year = (v: number | null): string => (v === null ? '' : t('pf.fig.year', { value: part(v) }));
     const of = (row: Row | null): [string, string, string] => (row ? [shortSymbol(row.h.symbol), '', part(row.totalPart)] : ['—', '', '']);
-    const few = t('pf.fig.few');
+    // A figure that is not there says why.
+    const gone = r.broken && r.broken > x.from ? t('pf.fig.broken', { date: r.broken }) : '';
+    const few = gone || t('pf.fig.few');
     tiles.replaceChildren(
-      tile('return', part(x.return), tone(x.return), year(x.yearly)),
-      tile('money', part(x.money), tone(x.money), year(x.moneyYear)),
-      tile('benchmark', part(x.benchmark), tone(x.benchmark), r.benchmark ? shortSymbol(r.benchmark.symbol) : t('pf.benchmark.none')),
+      tile('return', part(x.return), tone(x.return), x.return === null ? gone || t('pf.fig.none') : year(x.yearly)),
+      tile('money', part(x.money), tone(x.money), x.money === null ? t(x.days > 0 ? 'pf.fig.noRate' : 'pf.fig.oneDay') : year(x.moneyYear)),
+      tile('benchmark', part(x.benchmark), tone(x.benchmark), r.benchmark ? (x.benchmark === null ? t('pf.note.noBenchmark', { symbol: shortSymbol(r.benchmark.symbol) }) : shortSymbol(r.benchmark.symbol)) : t('pf.benchmark.none')),
       tile('gain', money(x.gain, true), tone(x.gain), r.currency),
-      tile('fall', part(x.fall?.depth ?? (x.return === null ? null : 0)), tone(x.fall?.depth), x.fall ? t(x.fall.end ? 'pf.fall.over' : 'pf.fall.open', { peak: x.fall.peak, bottom: x.fall.bottom, end: x.fall.end }) : ''),
+      tile('fall', part(x.fall?.depth ?? (x.return === null ? null : 0)), tone(x.fall?.depth), x.fall ? t(x.fall.end ? 'pf.fall.over' : 'pf.fall.open', { peak: x.fall.peak, bottom: x.fall.bottom, end: x.fall.end }) : x.return === null ? gone || t('pf.fig.none') : ''),
       tile('deviation', part(x.deviation, false), '', x.deviation === null ? few : t('pf.fig.perYear', { n: x.perYear })),
       tile('sharpe', ratio(x.sharpe, 2), '', x.sharpe === null ? few : t('pf.fig.riskFree', { rate: s.data.riskFree })),
+      tile('sortino', ratio(x.sortino ?? null, 2), '', (x.sortino ?? null) === null ? few : t('pf.fig.riskFree', { rate: s.data.riskFree })),
+      tile('beta', ratio(x.beta ?? null, 2), '', !r.benchmark ? t('pf.benchmark.none') : (x.beta ?? null) === null ? (r.benchmark.known ? few : t('pf.note.noBenchmark', { symbol: shortSymbol(r.benchmark.symbol) })) : shortSymbol(r.benchmark.symbol)),
       tile('best', ...of(best)),
       tile('worst', ...of(worst)),
     );
@@ -117,6 +123,28 @@ export function createPerformance(): TabView {
         h('thead', null, h('tr', null, h('th', { scope: 'col' }, t('pf.year')), Array.from({ length: 12 }, (_, m) => h('th', { scope: 'col' }, monthName(m))), h('th', { scope: 'col' }, t('pf.year.total')), other ? h('th', { scope: 'col' }, other) : null)),
         h('tbody', null, years.map((y) => h('tr', { data: { year: String(y.year) } }, h('th', { scope: 'row' }, y.year), y.months.map((v, m) => cell(v, String(m + 1))), cell(y.total, 'total'), other ? cell(y.benchmark, 'benchmark') : null))),
       ),
+    );
+  };
+
+  const drawIncome = (r: Report): void => {
+    const years = r.income ?? [];
+    const cell = (v: number, name: string): HTMLElement => h('td', { class: tone(v), data: v === 0 ? {} : { copy: money(v, true), cell: name } }, v === 0 ? '' : money(v));
+    income.replaceChildren(
+      ...(years.length === 0
+        ? []
+        : [
+            h('h3', null, t('pf.income.title', { currency: r.currency })),
+            h(
+              'div',
+              { class: 'gr-table pf-incomes' },
+              h(
+                'table',
+                null,
+                h('thead', null, h('tr', null, h('th', { scope: 'col' }, t('pf.year')), Array.from({ length: 12 }, (_, m) => h('th', { scope: 'col' }, monthName(m))), h('th', { scope: 'col' }, t('pf.year.total')))),
+                h('tbody', null, years.map((y) => h('tr', { data: { income: String(y.year) } }, h('th', { scope: 'row' }, y.year), y.months.map((v, m) => cell(v, String(m + 1))), cell(y.total, 'total')))),
+              ),
+            ),
+          ]),
     );
   };
 
@@ -155,7 +183,7 @@ export function createPerformance(): TabView {
         segments({ label: t('pf.plot'), items: PLOTS.map((id) => ({ id, title: t(`pf.plot.${id}`) })), value: look.plot, onPick: (id) => commands.run('portfolio.plot', id) }),
       ]);
       const has = Boolean(r && x);
-      box.hidden = tiles.hidden = table.hidden = notes.hidden = !has;
+      box.hidden = tiles.hidden = table.hidden = income.hidden = notes.hidden = !has;
       none.hidden = has;
       if (!r || !x) return void (sig = ''), setText(none, t(r ? 'pf.txs.none' : 'pf.reading'));
       const { best, worst } = extremes(s.rows);
@@ -166,8 +194,11 @@ export function createPerformance(): TabView {
       legend.replaceChildren(legendOf(p.legend));
       plot.el.style.height = isPhone() ? '220px' : '300px';
       plot.set(p.data);
+      ends.hidden = !r.broken || look.plot === 'value' || r.broken <= x.from;
+      setText(ends, r.broken ? t('pf.plot.ends', { date: r.broken }) : '');
       drawTiles(s, r, x);
       drawYears(r.years, r.benchmark?.known ? shortSymbol(r.benchmark.symbol) : '');
+      drawIncome(r);
       drawNotes(r);
     },
     shown: {

@@ -64,7 +64,7 @@ func TestFiguresWithTheirDays(t *testing.T) {
 		}
 	}
 	for id := range formulas {
-		if id == "GOODWILL" || strings.HasPrefix(id, "INTER") { // Apple tells neither
+		if id == "GOODWILL" || id == "TANGIBLE_EQUITY" || strings.HasPrefix(id, "INTER") { // Apple tells neither
 			continue
 		}
 		for _, period := range []string{"FQ", "FY", "TTM"} {

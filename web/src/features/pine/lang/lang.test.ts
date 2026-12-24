@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { convertPine, splitArgs, versionOf } from './convert';
 import { diffLines, hunks } from './diff';
 import { formatPine } from './format';
-import { callAt, definitionOf, definitions, wordAt } from './scan';
+import { exportsOf, importedAs, libraryName } from './imports';
+import { callAt, chainAt, definitionOf, definitions, wordAt } from './scan';
 import { opensBlock, tokensOf } from './tokens';
 
 const styles = (line: string): string[] => tokensOf(line).filter((t) => t.style !== null).map((t) => `${t.text}:${t.style}`);
@@ -129,5 +130,43 @@ describe('diff', () => {
     b[15] = 'new';
     const out = hunks(diffLines(a.join('\n'), b.join('\n')), 2);
     expect(out.map((r) => r?.text ?? '…')).toEqual(['…', 'l13', 'l14', 'l15', 'new', 'l16', 'l17', '…']);
+  });
+});
+
+describe('libraries', () => {
+  const source = [
+    '//@version=6',
+    'library("Averages")',
+    '//@function The middle of two',
+    'export middle(float a, float b) =>',
+    '    half(a + b)',
+    'half(float x) => x / 2',
+    'export type Pair',
+    '    float a',
+    'export const float PART = 0.5',
+  ].join('\n');
+
+  it('knows a library by its declaration and what it gives', () => {
+    expect(libraryName(source)).toBe('Averages');
+    expect(libraryName('indicator("x")')).toBeUndefined();
+    expect(exportsOf(source).map((e) => [e.name, e.kind, e.text])).toEqual([
+      ['middle', 'function', 'The middle of two'],
+      ['Pair', 'type', ''],
+      ['PART', 'variable', ''],
+    ]);
+  });
+
+  it('finds the library behind a name', () => {
+    const lib = { name: 'Averages', version: 2, source };
+    expect(importedAs('//@version=6\nimport me/Averages/1 as avg\nplot(avg.middle(1, 2))', 'avg', [lib])).toBe(lib);
+    expect(importedAs('import me/Averages/2', 'Averages', [lib])).toBe(lib);
+    expect(importedAs('import me/Averages/2 as avg', 'Averages', [lib])).toBeUndefined();
+    expect(importedAs('import me/Other/1 as avg', 'avg', [lib])).toBeUndefined();
+  });
+
+  it('takes the whole name around a place', () => {
+    expect(chainAt('x = ta.sma(close)', 5)).toEqual({ word: 'ta.sma', from: 4, to: 10 });
+    expect(chainAt('x = ta.sma(close)', 9)).toEqual({ word: 'ta.sma', from: 4, to: 10 });
+    expect(chainAt('x = close + 1', 6)).toEqual({ word: 'close', from: 4, to: 9 });
   });
 });

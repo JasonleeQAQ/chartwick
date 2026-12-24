@@ -1,4 +1,5 @@
-import { clockOf, countdownText } from '../../chart/sessions';
+import { marketText } from '../../chart/market-time';
+import { clockOf } from '../../chart/sessions';
 import { Disposer, type Unsub } from '../../core/events';
 import { formatPct, formatPrice, formatSigned, formatVolume, guessDecimals } from '../../core/format';
 import { t } from '../../core/i18n';
@@ -17,12 +18,7 @@ const WAIT_MS = 500;
 function status(f: Parameters<typeof clockOf>[0]): HTMLElement | null {
   const clock = clockOf(f);
   if (!clock.known) return null;
-  const now = Date.now() / 1000;
-  const phase = clock.phase(now);
-  const next = phase === 'regular' ? clock.barEnd(now, '1D') : clock.nextOpen(now);
-  const time = next === null ? null : countdownText(next, now);
-  const rest = time ? `, ${t(phase === 'regular' ? 'market.closes' : 'market.opens', { time })}` : '';
-  return h('div', { class: 'wl-card-line' }, h('span', { class: 'market-dot', data: { phase } }), t(`market.${phase}`) + rest);
+  return h('div', { class: 'wl-card-line' }, h('span', { class: 'market-dot', data: { phase: clock.state(Date.now() / 1000) } }), marketText(clock));
 }
 
 /** What is known of a symbol, beside its row while the pointer rests on its name. */

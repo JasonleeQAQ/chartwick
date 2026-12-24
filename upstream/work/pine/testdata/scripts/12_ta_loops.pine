@@ -15,8 +15,9 @@ if bar_index > 25
 hh = 0.0
 for i = 1 to 3
     hh += nz(ta.highest(high, i * 5))
+three = ta.highest(high, 5) + ta.highest(high, 10) + ta.highest(high, 15)
 if bar_index > 25
-    eq(hh, ta.highest(high, 5) + ta.highest(high, 10) + ta.highest(high, 15), "highest in a loop")
+    eq(hh, three, "highest in a loop")
 pine_ema(src, n) =>
     a = 2 / (n + 1)
     float e = na

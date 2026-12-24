@@ -16,13 +16,26 @@ export const errorBox = (): HTMLElement => h('div', { class: 'form-error', role:
 const checkNew = (pass: string, again: string): string | null =>
   pass.length < 12 ? t('auth.err.short') : pass !== again ? t('auth.err.match') : null;
 
+/** Said once more above the sign-in, which takes the place of the dialog */
+let changed = '';
+
+/** What is wrong with the disk of the server, when that is why it could not do it */
+function disk(err: unknown): string | null {
+  const why = ((err as Partial<ApiError>).body as { disk?: string } | null | undefined)?.disk;
+  return why === 'full' ? t('auth.err.full') : why === 'readonly' ? t('auth.err.readonly') : null;
+}
+
+const plain = (err: unknown): string => disk(err) ?? (err as Error).message;
+
 /** What the server says no with, about the password or, with `need`, about the code after it. */
 export function refusal(err: unknown): string {
   const { status, body } = err as Partial<ApiError>;
-  const code = (body as { need?: string } | null | undefined)?.need === 'code';
+  const more = body as { need?: string; changed?: boolean } | null | undefined;
+  if (more?.changed) return (changed = [t('auth.changed'), disk(err)].filter(Boolean).join(' '));
+  const code = more?.need === 'code';
   if (status === 401) return t(code ? 'auth.err.code' : 'auth.err.password');
   if (status === 429) return t(code ? 'auth.err.codes' : 'auth.err.many');
-  return (err as Error).message;
+  return plain(err);
 }
 
 /** Runs `job` for a form: errors go into `error` in the words of `words`, the button is off meanwhile. */
@@ -31,7 +44,7 @@ export async function send(
   submit: HTMLButtonElement,
   check: () => string | null,
   job: () => Promise<unknown>,
-  words: (err: unknown) => string | null = (err) => (err as Error).message,
+  words: (err: unknown) => string | null = plain,
 ): Promise<boolean> {
   const say = (text: string | null): void => {
     error.textContent = text;
@@ -90,12 +103,15 @@ export function showAuth(root: HTMLElement, mode: 'setup' | 'login', done: () =>
     card(setup ? t('auth.setup.title') : 'Chartwick', h('p', { class: 'muted' }, t(setup ? 'auth.setup.text' : 'auth.login.text')), form),
   );
   (code ?? pass).input.focus();
+  error.textContent = changed;
+  error.hidden = !changed;
+  changed = '';
 }
 
 /** Resolves to true when the password was changed; the server ends all other sessions then. */
 export function changePassword(): Promise<boolean> {
   return new Promise((resolve) => {
-    let changed = false;
+    let done = false;
     const now = field('auth.password.current', { autocomplete: 'current-password' });
     const next = field('auth.password.new', { autocomplete: 'new-password' });
     const again = field('auth.password.confirm', { autocomplete: 'new-password' });
@@ -113,11 +129,11 @@ export function changePassword(): Promise<boolean> {
       const check = (): string | null => checkNew(next.input.value, again.input.value);
       void send(error, submit, check, () => postChangePassword(now.input.value, next.input.value, second.code()), second.words).then((ok) => {
         if (!ok) return;
-        changed = true;
+        done = true;
         dlg.close();
       });
     });
-    const dlg = openDialog({ title: t('account.password').replace('…', ''), className: 'small', body: form, onClose: () => resolve(changed) });
+    const dlg = openDialog({ title: t('account.password').replace('…', ''), className: 'small', body: form, onClose: () => resolve(done) });
     now.input.focus();
   });
 }

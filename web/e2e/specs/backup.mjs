@@ -19,8 +19,8 @@ const still = (x) => JSON.parse(JSON.stringify(x, (k, v) => {
   if (['alertsSeen', 'barSpacing'].includes(k)) return undefined;
   return v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v;
 }));
-/** What there is, without what every save changes. */
-const all = (page) => page.evaluate(async () => { const x = await (await fetch('/api/backup?webhooks=1')).json(); delete x.madeAt; return x; });
+/** What there is, without what every save changes, and until when a page has told the alerts, which it writes when it has just opened. */
+const all = (page) => page.evaluate(async () => { const x = await (await fetch('/api/backup?webhooks=1')).json(); delete x.madeAt; delete x.settings?.alertsTold; return x; });
 
 /** Everything into a file, into another server, and back; one layout as a file. */
 export default async function (t) {

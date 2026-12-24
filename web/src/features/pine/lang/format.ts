@@ -1,4 +1,4 @@
-import { tokensOf, type Token } from './tokens';
+import { startOf, tokensOf, type Token } from './tokens';
 
 const BEFORE_UNARY = new Set(['(', '[', ',', '=>', '?', ':', '=', ':=', '==', '!=', '<', '>', '<=', '>=', '+', '-', '*', '/', '%', '+=', '-=', '*=', '/=', '%=']);
 
@@ -8,10 +8,20 @@ const BEFORE_UNARY = new Set(['(', '[', ',', '=>', '?', ':', '=', ':=', '==', '!
  * broken and lined up stays; a line that would come out with other tokens is left as it is.
  */
 export function formatPine(source: string): string {
-  const lines = source.replace(/\r\n?/g, '\n').split('\n').map(formatLine);
+  const out: string[] = [];
+  const state = startOf();
+  let empty = 0;
+  for (const line of source.replace(/\r\n?/g, '\n').split('\n')) {
+    const inside = state.long;
+    tokensOf(line, state);
+    // What stands in a text over several lines is the script's, to the last space.
+    const text = inside || state.long ? line : formatLine(line);
+    empty = text || inside ? 0 : empty + 1;
+    if (empty <= 2) out.push(text);
+  }
   // One empty line at the end, never more than two in a row.
-  const text = lines.join('\n').replace(/\n{4,}/g, '\n\n\n').replace(/\s+$/, '');
-  return text ? `${text}\n` : '';
+  const text = out.join('\n');
+  return state.long ? text : text.trimEnd() && `${text.trimEnd()}\n`;
 }
 
 function formatLine(line: string): string {

@@ -12,6 +12,7 @@ import { hovering } from './hover';
 import './later.css';
 import './later-messages';
 import type { RowItem } from './model';
+import { namesIn } from './paste';
 import { panels } from '../registry';
 import { picked } from './picked';
 import { swiping } from './swipe';
@@ -103,6 +104,7 @@ export function interactive(v: WatchView): Unsub {
     const chosen = picked.size > 0 ? picked.list() : [cursor()].filter((s) => s !== undefined);
     if (mod && !ev.altKey && !ev.shiftKey && ev.key.toLowerCase() === 'a') commands.run('watchlist.selectAll');
     else if (ev.altKey && !mod && !ev.shiftKey && ev.key === 'Enter') commands.run('watchlist.flag', { symbols: chosen });
+    else if (mod && !ev.altKey && !ev.shiftKey && ev.key.toLowerCase() === 'c' && chosen.length > 0) commands.run('watchlist.copySymbols', { symbols: chosen });
     else if (mod || ev.altKey) return;
     else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') step(ev.key === 'ArrowDown' ? 1 : -1, ev.shiftKey);
     else if (ev.key === ' ' && !onButton) step(ev.shiftKey ? -1 : 1, false);
@@ -127,6 +129,16 @@ export function interactive(v: WatchView): Unsub {
     else return;
     ev.preventDefault();
     ev.stopPropagation();
+  });
+
+  // Names of symbols, out of this list, a file or a table. Anything else, as a drawing, is for others.
+  off.listen(v.rows.el, 'paste', (ev) => {
+    const text = ev.clipboardData?.getData('text/plain') ?? '';
+    if (namesIn(text).length === 0) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const row = rowsOf(v).find((r) => r.symbol === cursor());
+    commands.run('watchlist.paste', { text, after: row?.symbol, section: row?.section });
   });
 
   // --- What is chosen, above the list

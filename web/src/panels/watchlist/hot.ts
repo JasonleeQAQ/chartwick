@@ -8,10 +8,15 @@ import './display-messages';
 import { hotLists, isHotList, watchlists } from './service';
 
 /** What there is to look at, by market; the names are those of the server's lists. */
+const MOVES = ['gapUp', 'gapDown', 'volatile', 'nearHigh', 'nearLow'] as const;
 export const HOT = {
   stocks: ['gainers', 'losers', 'active', 'unusual', 'gapUp', 'gapDown', 'volatile', 'nearHigh', 'nearLow', 'oversold', 'overbought'],
   funds: ['gainers', 'losers', 'active', 'unusual'],
   coins: ['gainers', 'losers', 'active', 'weekUp', 'weekDown', 'newest'],
+  hk: ['gainers', 'losers', 'active', 'unusual', ...MOVES],
+  cn: ['gainers', 'losers', 'active', 'unusual', ...MOVES],
+  // Their source has no turnover.
+  jp: ['gainers', 'losers', ...MOVES],
 } as const;
 type HotMarket = keyof typeof HOT;
 export const HOT_MARKETS = Object.keys(HOT) as HotMarket[];

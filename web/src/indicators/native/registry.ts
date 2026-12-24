@@ -2,8 +2,6 @@ import type { ChartController } from '../../chart/controller';
 import type { ChartView } from '../../chart/profile/lazy';
 import type { ViewHost } from '../../chart/profile/view';
 import { deepEqual } from '../../core/equal';
-import { t } from '../../core/i18n';
-import type { IndicatorInfo } from '../../net/types';
 import type { SettingsTab } from '../../ui/dialog';
 import type { Values } from '../../ui/options';
 
@@ -34,7 +32,7 @@ export interface NativeDef {
   load(): Promise<(c: ChartController, host: NativeHost) => NativeView>;
 }
 
-const defs = new Map<string, NativeDef>();
+export const defs = new Map<string, NativeDef>();
 
 export function registerNative(...list: NativeDef[]): void {
   for (const d of list) defs.set(d.id, d);
@@ -54,16 +52,3 @@ export function changedValues(id: string, v: Values): Record<string, unknown> | 
   const out = Object.fromEntries(Object.entries(v).filter(([k, x]) => x !== undefined && !deepEqual(x, d[k])));
   return Object.keys(out).length > 0 ? out : undefined;
 }
-
-/** Entries for the list of indicators, in the current language. */
-export const nativeInfos = (): IndicatorInfo[] =>
-  Array.from(defs.values()).map((d) => ({
-    id: d.id,
-    name: t(d.name),
-    short: t(d.name),
-    category: 'Volume',
-    kind: 'native',
-    alias: d.alias,
-    pane: 'overlay',
-    inputs: [],
-  }));

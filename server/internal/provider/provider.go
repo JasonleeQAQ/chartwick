@@ -27,7 +27,8 @@ type SearchResult struct {
 	Symbol string `json:"symbol"` // OpenBar's ID: "US:AAPL", "TVC:SPX", "BITSTAMP:BTCUSD"
 	Code   string `json:"code"`   // what it reads as: "AAPL"
 	Name   string `json:"name"`
-	Kind   string `json:"kind"` // stock, future, index, fx, crypto
+	NameZh string `json:"nameZh,omitempty"`
+	Kind   string `json:"kind"` // stock, fund, future, index, fx, crypto, spread
 	// Exchange is where it is traded, "" for an expression.
 	Exchange string `json:"exchange,omitempty"`
 }

@@ -14,7 +14,7 @@ import { book } from './book';
 import './messages';
 import { webPage } from './news';
 import { blocks, segmentsOffer, sheets } from './offer';
-import { detailSettings, type BlockId, type Sheet } from './settings';
+import { BLOCKS, detailSettings, moved, type BlockId, type Sheet } from './settings';
 import './segment-messages';
 import './statement-messages';
 import { tableCommands, tableItems } from './tables';
@@ -22,6 +22,8 @@ import { tableCommands, tableItems } from './tables';
 interface DetailArg {
   symbol: string;
   block: BlockId;
+  /** The block whose place it takes */
+  to: BlockId;
   /** Which page of the financials */
   sheet: Sheet;
   text: string;
@@ -39,6 +41,8 @@ const copy = async (raw: unknown): Promise<void> => {
 };
 /** Noon in New York: inside the day in every zone west of Tokyo */
 const secondsOf = (date: string): number => Date.parse(`${date}T17:00:00Z`) / 1000;
+
+const isOwnOrder = (): boolean => detailSettings.get().order.join() !== BLOCKS.join();
 
 const list: Command[] = [
   ...tableCommands,
@@ -141,6 +145,18 @@ const list: Command[] = [
     },
   },
   {
+    id: 'details.move',
+    title: 'det.up',
+    category: 'panel',
+    hidden: true,
+    when: (raw) => read(raw).to !== undefined,
+    run: (raw) => {
+      const { block, to } = read(raw);
+      if (block && to) detailSettings.set({ order: moved(detailSettings.get().order, block, to) });
+    },
+  },
+  { id: 'details.order.reset', title: 'det.order.reset', category: 'panel', icon: 'list', hidden: true, when: isOwnOrder, run: () => detailSettings.set({ order: [...BLOCKS] }) },
+  {
     id: 'details.below',
     title: 'det.below',
     category: 'panel',
@@ -190,11 +206,14 @@ const menu: MenuProvider = (x) => {
     { id: 'open', order: 20, items: [cmd('symbol.openTab', { symbol }), cmd('symbol.info', { symbol }), addToMenu([symbol]), cmd('symbol.copy', { symbol })] },
     {
       id: 'view',
-      order: 30,
+      order: 60,
       items: [
         !large && block !== 'price' && cmd('details.enlarge', { symbol, block }),
         cmd('details.refresh', { symbol }),
         !large && { label: 'det.blocks', icon: 'eye', submenu: blocks().map((b) => cmd('details.toggle', { block: b }, { label: `det.${b}`, keepOpen: true })) },
+        d.above !== undefined && cmd('details.move', { block, to: d.above }, { icon: 'arrow-up' }),
+        d.below !== undefined && block !== 'price' && cmd('details.move', { block, to: d.below }, { label: 'det.down', icon: 'arrow-down' }),
+        !large && isOwnOrder() && cmd('details.order.reset'),
         !large && block !== 'price' && cmd('details.hide', { block }),
         !large && cmd('details.below', undefined, { toggle: true }),
       ],
@@ -232,7 +251,7 @@ export function registerDetails(): () => void {
       const symbol = x.chart?.symbol ?? '';
       return [{ id: 'objects', order: 50, items: [symbol.startsWith('US:') && cmd('indicator.financials', { chart: x.chart }), x.chart?.info?.kind === 'crypto' ? coinMenu(symbol) : metricsMenu(symbol)] }];
     }),
-    contextMenus.register('watchlist.header', () => [{ id: 'view', order: 50, items: [cmd('details.below', undefined, { toggle: true })] }]),
+    contextMenus.register('watchlist.header', (x) => [{ id: 'view', order: 50, items: [!(x.data as { lists?: boolean } | undefined)?.lists && cmd('details.below', undefined, { toggle: true })] }]),
     watchView.each(detailsBelow),
   ];
   return () => off.reverse().forEach((f) => f());

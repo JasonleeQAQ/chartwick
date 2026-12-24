@@ -128,6 +128,8 @@ export default async function (t) {
     await page.evaluate((s) => window.__chartwick.pine().reset(s, 'Map'), long);
     t.equal(await page.locator('.pine-map').count(), 0, 'off at first');
     await run(page, 'pine.map');
+    // Its place comes with the first measuring.
+    await until(page, () => document.querySelector('.pine-map').clientHeight > 200);
     const box = await page.locator('.pine-map').boundingBox();
     const top = () => page.evaluate(() => document.querySelector('.pine-text .cm-scroller').scrollTop);
     const most = await page.evaluate(() => { const s = document.querySelector('.pine-text .cm-scroller'); return s.scrollHeight - s.clientHeight; });

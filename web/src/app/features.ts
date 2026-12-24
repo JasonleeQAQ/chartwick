@@ -15,12 +15,12 @@ import { complete } from './complete';
 
 registerChartPlugin(() => new IndicatorManager(indicatorApi));
 
-/** For panels that show what app/later.ts brings, when they are open from the start. */
-const later = (create: PanelDef['create']): PanelDef['create'] => (host) => complete.then(() => create(host));
+/** All panels but the watchlist show what app/later.ts brings, and come with it (panel-views.ts), also when they are open from the start. */
+const later = (id: keyof typeof import('./panel-views').views): PanelDef['create'] => (host) => complete.then(async () => (await import('./panel-views')).views[id](host));
 
 /**
  * What the workspace is made of besides the charts. A new feature gets a line here: its commands
- * and menus, its panels (with import() for the code), or a chart plugin above. All of this is loaded
+ * and menus, its panels (their code goes into panel-views.ts), or a chart plugin above. All of this is loaded
  * before the first bars are asked for, and there is a limit to its size (vite.config.ts): what the
  * first picture can do without goes into later.ts.
  */
@@ -44,7 +44,7 @@ export function registerFeatures(): () => void {
       icon: 'info',
       area: 'right',
       order: 15,
-      create: later(async (host) => (await import('../panels/details/view')).createDetails(host)),
+      create: later('details'),
     }),
     panels.register({
       id: 'alerts',
@@ -52,7 +52,7 @@ export function registerFeatures(): () => void {
       icon: 'alarm',
       area: 'right',
       order: 20,
-      create: later(async (host) => (await import('../panels/alerts/panel')).createAlertsPanel(host)),
+      create: later('alerts'),
     }),
     panels.register({
       id: 'hot',
@@ -61,7 +61,18 @@ export function registerFeatures(): () => void {
       area: 'right',
       spare: true,
       order: 22,
-      create: later(async (host) => (await import('../features/markets/hot-panel')).createHotPanel(host)),
+      create: later('hot'),
+    }),
+    panels.register({
+      id: 'screen',
+      title: 'panel.screen',
+      icon: 'funnel',
+      area: 'right',
+      movable: true,
+      width: 380,
+      spare: true,
+      order: 23,
+      create: later('screen'),
     }),
     panels.register({
       id: 'scan',
@@ -72,7 +83,7 @@ export function registerFeatures(): () => void {
       width: 340,
       spare: true,
       order: 23,
-      create: later(async (host) => (await import('../features/markets/scan-panel')).createScanPanel(host)),
+      create: later('scan'),
     }),
     panels.register({
       id: 'calendar',
@@ -81,7 +92,7 @@ export function registerFeatures(): () => void {
       area: 'right',
       spare: true,
       order: 24,
-      create: later(async (host) => (await import('../features/world/today-panel')).createTodayPanel(host)),
+      create: later('calendar'),
     }),
     panels.register({
       id: 'objects',
@@ -89,7 +100,7 @@ export function registerFeatures(): () => void {
       icon: 'layers',
       area: 'right',
       order: 30,
-      create: later(async (host) => (await import('../panels/objecttree/panel')).createObjectTree(host)),
+      create: later('objects'),
     }),
     panels.register({
       id: 'data',
@@ -99,7 +110,7 @@ export function registerFeatures(): () => void {
       area: 'right',
       spare: true,
       order: 40,
-      create: later(async (host) => (await import('../chart/readout/panel')).createDataWindow(host)),
+      create: later('data'),
     }),
     panels.register({
       id: 'news',
@@ -108,7 +119,7 @@ export function registerFeatures(): () => void {
       area: 'right',
       spare: true,
       order: 42,
-      create: later(async (host) => (await import('../features/news/panel')).createNewsPanel(host)),
+      create: later('news'),
     }),
     panels.register({
       id: 'depth',
@@ -118,7 +129,7 @@ export function registerFeatures(): () => void {
       area: 'right',
       spare: true,
       order: 45,
-      create: later(async (host) => (await import('../features/depth/view')).createDepthPanel(host)),
+      create: later('depth'),
     }),
     panels.register({
       id: 'pine',
@@ -127,7 +138,7 @@ export function registerFeatures(): () => void {
       area: 'bottom',
       movable: true,
       order: 10,
-      create: later(async (host) => (await import('../features/pine/panel')).createPinePanel(host)),
+      create: later('pine'),
     }),
     panels.register({
       id: 'output',
@@ -138,7 +149,7 @@ export function registerFeatures(): () => void {
       movable: true,
       spare: true,
       order: 12,
-      create: later(async (host) => (await import('../features/output/panel')).createOutputPanel(host)),
+      create: later('output'),
     }),
     panels.register({
       id: 'tester',
@@ -146,7 +157,7 @@ export function registerFeatures(): () => void {
       icon: 'strategy',
       area: 'bottom',
       order: 15,
-      create: later(async (host) => (await import('../features/strategy/panel')).createTesterPanel(host)),
+      create: later('tester'),
     }),
     panels.register({
       id: 'paper',
@@ -154,13 +165,12 @@ export function registerFeatures(): () => void {
       icon: 'trade',
       area: 'bottom',
       order: 20,
-      create: later(async (host) => (await import('../features/paper/panel')).createPaperPanel(host)),
+      create: later('paper'),
     }),
     registerDockedSettings(),
     // From anything on the chart to its place in the list of objects; pointless while that list is open.
-    contextMenus.register(['chart.empty', 'chart.series', 'legend.symbol', 'chart.pane', 'indicator', 'legend.indicator'], () => [
-      { id: 'objects', order: 50, items: [panelEntry('objects')] },
-    ]),
+    contextMenus.register(['chart.empty', 'chart.series', 'legend.symbol', 'chart.pane'], () => [{ id: 'objects', order: 50, items: [panelEntry('objects')] }]),
+    contextMenus.register(['indicator', 'legend.indicator'], () => [{ id: 'objects', order: 85, items: [panelEntry('objects')] }]),
   ];
   return () => off.reverse().forEach((f) => f());
 }

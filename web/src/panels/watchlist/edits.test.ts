@@ -4,6 +4,7 @@ import { charts, type ChartHost } from '../../chart/host';
 import { mergeState } from '../../core/merge';
 import { store } from '../../core/store';
 import { UndoStack } from '../../core/undo';
+import { takeUnsaved } from '../../core/unsaved-left';
 import { adoptCollapsed, edits } from './edits';
 import { favorites, recent } from './lists';
 import { LIMITS } from './moves';
@@ -13,7 +14,7 @@ const undo = new UndoStack();
 const names = (): string[] => watchlists.all().map((w) => w.name);
 const text = (): string => (watchlists.active()?.sections ?? []).map((s) => `${s.name}${s.collapsed ? '!' : ''}:${s.symbols.map((x) => x.symbol.slice(3)).join('')}`).join(' ');
 
-store.useMerge(mergeState);
+store.useMerge(mergeState, takeUnsaved);
 
 beforeEach(() => {
   undo.clear();

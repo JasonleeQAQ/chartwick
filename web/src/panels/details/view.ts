@@ -15,8 +15,9 @@ import './company.css';
 import './messages';
 import './company-messages';
 import { segmentsOffer } from './offer';
+import { beside, dragBlocks } from './order';
 import { Room } from './room';
-import { detailSettings } from './settings';
+import { detailSettings, type BlockId } from './settings';
 
 /** The arrow keys go through a list faster than anybody reads. */
 const REST_MS = 150;
@@ -44,8 +45,17 @@ export function createDetails(host: HTMLElement): PanelInstance {
   };
   const drawAll = (): void => redraw(() => true);
   const again = (id: Block['id']) => (): void => redraw((r) => r.block.id === id);
-  const rooms = makeBlocks(again).map((b) => new Room(b, { symbol: () => symbol, width: () => width }));
-  scroll.append(...rooms.map((r) => r.el));
+  const rooms: Room[] = makeBlocks(again).map((b) => new Room(b, { symbol: () => symbol, width: () => width, beside: (id, by) => beside(rooms.filter((r) => !r.el.hidden).map((r) => r.block.id), id, by) }));
+  const place = (): void => {
+    const { order } = detailSettings.get();
+    const at = (r: Room): number => (r.block.id === 'price' ? -1 : order.indexOf(r.block.id as BlockId));
+    rooms.sort((a, b) => at(a) - at(b));
+    const top = scroll.scrollTop;
+    scroll.append(...rooms.map((r) => r.el));
+    scroll.scrollTop = top;
+  };
+  place();
+  dragBlocks(scroll);
 
   const tick = perFrame(() => {
     const q = quotes.get(symbol);
@@ -79,6 +89,7 @@ export function createDetails(host: HTMLElement): PanelInstance {
     set = detailSettings.get();
     const now = set;
     const differs = (...keys: Array<keyof typeof now>): boolean => keys.some((k) => JSON.stringify(was[k]) !== JSON.stringify(now[k]));
+    if (differs('order')) place();
     redraw(({ block: { id } }) => {
       if (id === 'price') return false;
       if (was.hidden.includes(id) !== now.hidden.includes(id)) return true;
@@ -100,14 +111,16 @@ export function createDetails(host: HTMLElement): PanelInstance {
     drawAll();
   });
   size.observe(scroll);
-  // Prices without news still need another word when the market closes, and figures grow old.
+  let day = new Date().toDateString();
+  // Prices without news still need another word when the market closes, and all else grows old.
   const clock = window.setInterval(() => {
     if (document.hidden || width === 0 || !symbol) return;
     tick();
-    const { tf } = detailSettings.get();
-    book.get('stats', symbol);
-    if (symbol.startsWith('US:')) book.get('market', symbol);
-    book.get('rating', symbol, tf);
+    const today = new Date().toDateString();
+    if (today === day) return rooms.forEach((r) => r.renew());
+    // "14:32" was yesterday, and "in 3 days" is in two.
+    day = today;
+    drawAll();
   }, CLOCK_MS);
   off.add(
     workspace.events.on('active', follow),

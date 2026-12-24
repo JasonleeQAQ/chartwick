@@ -18,7 +18,7 @@ func (m *Machine) Bytes() int64 {
 // Bytes is about what a compiled script keeps: a function's body is there
 // once for each call of it, so that a short one can take many megabytes.
 func (s *Script) Bytes() int64 {
-	n := 8<<10 + 40*int64(s.spent)
+	n := 8<<10 + 44*int64(s.spent)
 	for _, f := range s.files {
 		n += int64(len(f.src))
 	}
@@ -59,7 +59,7 @@ func said(texts ...string) (n int64) {
 func all[T any](s []T) []T { return s[:cap(s)] }
 
 func (m *Machine) ownBytes() int64 {
-	n := sizeOf[Machine]() + room(m.regs) + room(m.blank) + room(m.spare) + room(m.args) + room(m.bars) + m.prefix.size() + room(m.writable)
+	n := sizeOf[Machine]() + room(m.regs) + room(m.blank) + room(m.args) + room(m.bars) + m.prefix.size() + room(m.writable)
 	for _, set := range [][][]float64{m.Plots, m.PlotColors, m.FillColors, m.FillTopVal, m.FillBotVal, m.FillTopCol, m.FillBotCol,
 		m.BgColors, m.BarColors, m.ShapeVals, m.ShapeCols, m.ShapeTextCols, m.AlertVals, m.buf} {
 		for _, col := range set {
@@ -196,7 +196,7 @@ func (o *objects) size() int64 {
 			}
 			return n
 		}) +
-		o.points.size(nil) +
+		o.points.size(nil) + o.tilesSize() +
 		o.udts.size(func(o *inst) int64 { return room(o.nums) + said(o.strs...) }) +
 		o.mats.size(func(x **matrix) int64 {
 			if *x == nil {

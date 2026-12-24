@@ -18,6 +18,8 @@ export interface ToastOptions {
   action?: ToastAction;
   /** Several of them, under the text */
   actions?: ToastAction[];
+  /** After it was closed by hand */
+  onClose?(): void;
   /** What a right click or a long press on it is about */
   menu?: MenuTargetFn;
 }
@@ -82,6 +84,7 @@ export function toast(o: ToastOptions): () => void {
             click: (ev) => {
               ev.stopPropagation();
               close();
+              o.onClose?.();
             },
           },
         },

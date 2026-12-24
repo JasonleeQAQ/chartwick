@@ -2,7 +2,9 @@ import type { Adj, AlertCondition, AlertItem, AlertNotify, AlertOp, AlertOperand
 import { deepEqual } from '../../core/equal';
 import { companyOf, companyOps, isCompany, settleCompany } from './company';
 import { isFlat, twoSided } from './drawings';
-import { eventOf } from './event';
+import { eventOf, ofScreen } from './event';
+import { isPrint, isPrintEvent, printInputs, settlePrint } from './footprint';
+import { anyLevels } from './fib';
 import { CHANNEL, COMPARES, CROSSINGS, isChannel, isMoving, MOVING, momentOf, planOf, timeOf } from './format';
 import { isLevel, isSingle, opposite, profileKey } from './level-text';
 
@@ -42,7 +44,7 @@ export interface Draft {
 const SCRIPT = ['plot', 'condition', 'alert', 'order'];
 export const ofScript = (o: AlertOperand | undefined): boolean => o !== undefined && SCRIPT.includes(o.type);
 /** Sides that say by themselves when they happen */
-export const speaks = (o: AlertOperand): boolean => o.type === 'condition' || o.type === 'alert' || o.type === 'order';
+export const speaks = (o: AlertOperand): boolean => o.type === 'condition' || o.type === 'alert' || o.type === 'order' || isPrintEvent(o);
 /** These cannot be joined with other conditions, and set their own pace. */
 export const standsAlone = (o: AlertOperand): boolean => o.type === 'alert' || o.type === 'order';
 /** No other condition can be beside this one. */
@@ -66,6 +68,7 @@ export const isOf = (o: AlertOperand, i: OnChart): boolean =>
 export function sourceKey(o: AlertOperand): string {
   if (o.type === 'drawing') return `drawing:${o.drawing?.docId ?? ''}/${o.drawing?.id ?? ''}`;
   if (isLevel(o)) return profileKey(o);
+  if (isPrint(o)) return /^(poc|vah|val)$/.test(printInputs(o).figure) ? 'footprint:price' : 'footprint';
   if (o.type === 'event') return `event:${o.event?.kind ?? ''}`;
   if (!ofScript(o)) return o.type;
   const text = (v: object | undefined): string => (some(v) ? JSON.stringify(Object.entries(v ?? {}).sort(([a], [b]) => a.localeCompare(b))) : '');
@@ -81,7 +84,7 @@ export function opsFor(c: AlertCondition): AlertOp[] {
   if (planOf(c.right)) return ['crossing'];
   if (c.right?.type === 'drawing' && twoSided(c.right.drawing)) return [...CHANNEL];
   if (isSingle(c.right)) return [...CROSSINGS];
-  return isLevel(c.right) ? [...COMPARES, ...CHANNEL] : [...COMPARES, ...CHANNEL, ...MOVING];
+  return isLevel(c.right) || isPrint(c.right) ? [...COMPARES, ...CHANNEL] : [...COMPARES, ...CHANNEL, ...MOVING];
 }
 
 const number = (value: number): AlertOperand => ({ type: 'value', value });
@@ -93,14 +96,18 @@ export const nextHour = (now = Date.now() / 1000): number => Math.ceil((now + 30
 export function settle(c: AlertCondition, price: number): AlertCondition {
   if (c.left.type === 'event') return { left: c.left, op: 'happens' };
   if (isCompany(c.left)) return settleCompany(c);
+  if (isPrintEvent(c.left)) return { left: c.left, op: 'fires' };
   if (speaks(c.left)) return { left: c.left, op: 'fires', ...(c.tf ? { tf: c.tf } : {}) };
+  if ([c.left, c.right, c.right2].some(isPrint)) c = settlePrint(c);
   if (c.left.type === 'time') return { left: { type: 'time' }, op: 'reaches', right: timeOf(c.right) === null ? { type: 'time', at: nextHour() } : c.right };
   const out: AlertCondition = { ...c };
   if (out.op === 'fires' || out.op === 'reaches' || out.op === 'happens') out.op = 'crossing';
   if (planOf(out.right)) {
     // Only the price itself is watched at the prices of a position.
     if (out.left.type === 'price' && !out.left.field) return { left: out.left, op: 'crossing', right: out.right };
-    out.right = undefined;
+    // One of its levels is a line like any other.
+    const on = out.right?.drawing;
+    out.right = on && anyLevels(on) ? { type: 'drawing', drawing: { ...on, levels: undefined } } : undefined;
   }
   if (timeOf(out.right) !== null) out.right = undefined;
   // The levels of a profile are prices.
@@ -138,7 +145,7 @@ export function changeOp(c: AlertCondition, op: AlertOp, price: number): AlertCo
 /** Do its sides need bars of a certain size? */
 export function needsBars(conditions: readonly AlertCondition[]): boolean {
   return conditions.some(
-    (c) => isMoving(c.op) || [c.left, c.right, c.right2].some((o) => ofScript(o) || (o?.type === 'drawing' && o.drawing !== undefined && !isFlat(o.drawing))),
+    (c) => isMoving(c.op) || [c.left, c.right, c.right2].some((o) => ofScript(o) || isPrint(o) || (o?.type === 'drawing' && o.drawing !== undefined && !isFlat(o.drawing))),
   );
 }
 
@@ -148,8 +155,9 @@ export const perBar = (t: AlertTrigger): boolean => t === 'once_per_bar' || t ==
 export const showsTf = (d: Pick<Draft, 'conditions' | 'trigger'>): boolean => momentOf(d) === null && eventOf(d) === null && companyOf(d) === null && (needsBars(d.conditions) || perBar(d.trigger));
 
 /** i18n key of what is missing, or null. */
-export function problemOf(d: Draft, now: number, paused = false): string | null {
+export function problemOf(d: Draft, now: number, paused = false, ended = false): string | null {
   const event = eventOf(d);
+  if (ofScreen(event) && !event?.flow) return 'alert.event.noScreen';
   if (!d.watchlist && !d.symbol.trim() && !event?.flow) return 'alert.err.symbol';
   if (event?.kind === 'earnings' && event.days === undefined) return 'alert.err.value';
   const at = momentOf(d);
@@ -162,6 +170,7 @@ export function problemOf(d: Draft, now: number, paused = false): string | null 
     }
     if (isMoving(c.op) && !((c.right?.value ?? 0) > 0)) return 'alert.err.amount';
   }
+  if (ended && !paused) return 'alert.err.ended';
   if (at === null && d.expiresAt > 0 && d.expiresAt <= now) return 'alert.err.expires';
   if (d.notify.webhook && !/^https?:\/\/\S+$/i.test(d.notify.webhook.url.trim())) return 'alert.err.webhook';
   return null;

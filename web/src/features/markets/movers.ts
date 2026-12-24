@@ -15,7 +15,7 @@ import { shortNumber } from './model';
 import { bar, createCards, fillBreadth, listsOf, tone } from './movers-cards';
 import type { View } from './page';
 import { floor, floors, groupArg, groupBy, venue } from './state';
-import type { Status } from './status';
+import { waiting, type Status } from './status';
 import type { GroupRow, ListsReply } from './types';
 
 export const floorText = (v: number): string => (v > 0 ? `≥ ${shortNumber(v)}` : t('mkt.floor.none'));
@@ -24,19 +24,36 @@ const venueText = (v: string): string => (v ? t(`mkt.venue.${v}`) : t('mkt.venue
 
 const countryText = (c: string): string => (c ? countryName(c) : t('mkt.country.all'));
 
+/** As long as the page is loaded: one comes back from a chart to the order one had. */
+let order: { by: GroupColumn; up: boolean } = { by: 'cap', up: false };
+
 type GroupColumn = 'id' | 'count' | 'cap' | 'pct' | 'up' | 'turnover' | 'pe' | 'divYield' | 'best' | 'worst';
+
+const valueOf = (g: GroupRow, by: GroupColumn): number | string | undefined => (by === 'id' ? groupName(g) : by === 'up' ? g.up / Math.max(1, g.up + g.down) : g[by]);
+/** What is not known comes last either way. */
+export function inOrder(list: readonly GroupRow[], { by, up }: { by: GroupColumn; up: boolean }): GroupRow[] {
+  return [...list].sort((a, b) => {
+    const [x, y] = [valueOf(a, by), valueOf(b, by)];
+    if (x === undefined || y === undefined) return Number(x === undefined) - Number(y === undefined);
+    const d = typeof x === 'string' && typeof y === 'string' ? x.localeCompare(y) : x < y ? -1 : x > y ? 1 : 0;
+    return up ? d : -d;
+  });
+}
 
 /** The ends of the table, how many rose and fell, and the sectors as a whole. */
 export function createMovers(status: Status): View {
   let last: ListsReply | null = null;
   let asking: AbortController | null = null;
-  let sort: { by: GroupColumn; up: boolean } = { by: 'cap', up: false };
+  /** What was asked for, and what the lists shown answer */
+  let asked = '';
+  let answered = '';
 
   const cards = createCards();
   const groups = h('div', { class: 'mv-groups' });
   const none = h('div', { class: 'mk-none', hidden: true }, h('p', null, mt('mkt.none')));
+  const wait = waiting();
   const wide = market.id === 'stocks' ? createBreadth() : null;
-  const scroll = h('div', { class: 'mv-scroll', tabIndex: -1 }, cards.el, wide?.el, groups, none);
+  const scroll = h('div', { class: 'mv-scroll', tabIndex: -1 }, cards.el, wide?.el, groups, none, wait);
   const breadth = h('div', { class: 'mv-breadth' });
   const size = h('span', { class: 'mk-pill-text' });
   const pill: HTMLButtonElement = h(
@@ -101,11 +118,11 @@ export function createMovers(status: Status): View {
   const drawGroups = (): void => {
     if (!last || last.groups.length === 0) return groups.replaceChildren();
     const cols = groupColumns();
-    const value = (g: GroupRow): number | string => (sort.by === 'id' ? groupName(g) : sort.by === 'up' ? g.up / Math.max(1, g.up + g.down) : (g[sort.by] ?? -Infinity));
-    const rows = [...last.groups].sort((a, b) => {
-      const [x, y] = [value(a), value(b)];
-      return (x < y ? -1 : x > y ? 1 : 0) * (sort.up ? 1 : -1);
-    });
+    const sort = cols.includes(order.by) ? order : { by: 'cap' as const, up: false };
+    const rows = inOrder(last.groups, sort);
+    const had = document.activeElement instanceof HTMLElement && groups.contains(document.activeElement) ? document.activeElement : null;
+    const at = had?.closest<HTMLElement>('[data-group], [data-by], [role="columnheader"]');
+    const focus = at && (at.dataset.group !== undefined ? `[data-group="${CSS.escape(at.dataset.group)}"]` : at.dataset.by ? `[data-by="${at.dataset.by}"]` : `[role="columnheader"][data-col="${at.dataset.col}"] button`);
     const style = { gridTemplateColumns: cols.map((c) => (c === 'id' ? 'minmax(140px, 2fr)' : c === 'up' ? 'minmax(120px, 1.4fr)' : c === 'cap' || c === 'turnover' ? 'minmax(108px, 1fr)' : 'minmax(84px, 1fr)')).join(' ') };
     groups.replaceChildren(
       h(
@@ -138,7 +155,7 @@ export function createMovers(status: Status): View {
                   class: `mk-sort${sort.by === c ? ' on' : ''}`,
                   on: {
                     click: () => {
-                      sort = { by: c, up: sort.by === c ? !sort.up : c === 'id' };
+                      order = { by: c, up: sort.by === c ? !sort.up : c === 'id' };
                       drawGroups();
                     },
                   },
@@ -157,6 +174,7 @@ export function createMovers(status: Status): View {
         }),
       ),
     );
+    if (focus) groups.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
   };
 
   const draw = (): void => {
@@ -171,15 +189,26 @@ export function createMovers(status: Status): View {
     drawGroups();
   };
 
+  /** The lists of another size or exchange than the one that is chosen now are no answer. */
+  const pale = (): void => {
+    for (const el of [scroll, breadth]) el.classList.toggle('busy', answered !== '' && answered !== asked);
+  };
+
   const load = (): void => {
     asking?.abort();
     const own = new AbortController();
     asking = own;
     const least = floor.get();
-    askLists(`${listsOf(isPhone() ? 6 : 10)}&by=${groupBy.get()}`, own.signal).then(
+    const query = `${listsOf(isPhone() ? 6 : 10)}&by=${groupBy.get()}`;
+    asked = query;
+    pale();
+    askLists(query, own.signal).then(
       (r) => {
         if (own.signal.aborted) return;
         last = r;
+        answered = query;
+        pale();
+        wait.hidden = true;
         poll.answered(r.state);
         // During the regular hours those lists are not there, and nobody asked for them.
         status.answered({ ...r, rows: [], extended: r.extended?.session ? r.extended : undefined }, least > 0 || venue.get() || moversCountry.get() ? null : mt('mkt.all', { n: r.total.toLocaleString('en-US') }));
@@ -187,7 +216,8 @@ export function createMovers(status: Status): View {
       },
       (err: Error) => {
         if (own.signal.aborted || isAbort(err)) return;
-        poll.answered('ok');
+        wait.hidden = true;
+        poll.failed();
         status.failed(err);
       },
     );

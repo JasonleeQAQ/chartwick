@@ -81,7 +81,7 @@ func TestSplitWhileTheChartIsOpen(t *testing.T) {
 		b := &src.bars[i]
 		b.O, b.H, b.L, b.C = b.O/4, b.H/4, b.L/4, b.C/4
 	}
-	if st.MergeLive("US:AAPL", "1d", src.bars[701], false) {
+	if st.MergeLive("US:AAPL", "1d", src.bars[701]) {
 		t.Fatal("a new session, and the caller is not told to look again")
 	}
 	list := get()
@@ -89,7 +89,7 @@ func TestSplitWhileTheChartIsOpen(t *testing.T) {
 		t.Fatalf("%+v %+v", list[598], list[599])
 	}
 	asked := src.asked
-	if !st.MergeLive("US:AAPL", "1d", src.bars[701], false) || src.asked != asked {
+	if !st.MergeLive("US:AAPL", "1d", src.bars[701]) || src.asked != asked {
 		t.Fatal("asked again with every bar")
 	}
 }
@@ -174,7 +174,7 @@ func TestOldFiles(t *testing.T) {
 	} {
 		key := cacheKey{symbol: x.symbol, interval: x.interval}
 		path := dir + "/x.bin"
-		if err := writeDiskFile(path, &cacheEntry{key: key, bars: wave(5, provider.IntervalMs(x.interval), 63*daily)}); err != nil {
+		if err := writeDiskFile(path, &cacheEntry{key: key, inShares: true, bars: wave(5, provider.IntervalMs(x.interval), 63*daily)}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := readDiskFile(path, key); err != nil {
@@ -212,5 +212,133 @@ func TestWithoutLeftOut(t *testing.T) {
 	}
 	if out := withoutLeftOut(b, b[1:4], "1d"); len(out) != 6 {
 		t.Error("days after the source's last were taken away")
+	}
+}
+
+// Until 0.11 the volumes before a split were those of the shares of then. What
+// is on the disk from that time is put right: days are read again, and of
+// shorter bars those the source has no more are counted anew.
+func TestVolumesBeforeASplit(t *testing.T) {
+	const size = 3_600_000
+	now := time.Date(2026, 12, 21, 15, 0, 0, 0, time.UTC)
+	dir := t.TempDir()
+	split := now.UnixMilli() - 300*size
+	volume := func(i int) float64 { return 10_000 + 1000*float64(i%7) }
+	src := &market{bars: wave(900, size, now.UnixMilli()), adjust: plain, back: 500}
+	then := slices.Clone(src.bars)
+	for i := range src.bars {
+		then[i].V, src.bars[i].V = volume(i), volume(i)
+		if src.bars[i].T < split { // eight for one
+			src.bars[i].V *= 8
+		}
+	}
+	store := func() *Store {
+		st, err := NewStore(src, Config{Now: func() time.Time { return now }, Dir: dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	key := cacheKey{symbol: "US:AAPL", interval: "1h"}
+	old := &cacheEntry{key: key, bars: then, atStart: true, updatedAt: now.Add(-time.Minute)}
+	if err := store().writeDisk(key, old); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // the second time from the file it has written
+		got, _, err := store().Get(context.Background(), "US:AAPL", "1h", 0, 901)
+		if err != nil || !slices.Equal(got, src.bars) {
+			t.Fatalf("%d bars, %v; the first has %g, want %g", len(got), err, got[0].V, src.bars[0].V)
+		}
+	}
+	if _, err := readDiskFile(store().diskPath(key), key); err != nil {
+		t.Fatal(err)
+	}
+
+	days := cacheKey{symbol: "US:AAPL", interval: "1d"}
+	path := dir + "/days.bin"
+	for _, right := range []bool{false, true} {
+		if err := writeDiskFile(path, &cacheEntry{key: days, inShares: right, bars: wave(5, daily, 63*daily)}); err != nil {
+			t.Fatal(err)
+		}
+		if e, err := readDiskFile(path, days); (err == nil) != right || right && !e.inShares {
+			t.Errorf("days with volumes put right %v: %v", right, err)
+		}
+	}
+}
+
+func TestSharesOfASplit(t *testing.T) {
+	with := func(v ...float64) []provider.Bar {
+		out := wave(len(v)-1, daily, 20*daily)
+		for i := range out {
+			out[i].V = v[i]
+		}
+		return out
+	}
+	old := with(10_000, 20_000, 30_000, 40_000)
+	for _, c := range []struct {
+		what string
+		got  []provider.Bar
+		want float64
+	}{
+		{"eight for one", with(80_000, 160_000, 240_000, 320_000), 8},
+		{"one for ten", with(1000, 2000, 3000, 4000), 0.1},
+		{"the same", old, 1},
+		{"another source", with(9000, 21_000, 25_000, 41_000), 1},
+		{"a correction of one", with(80_000, 20_000, 30_000, 40_000), 1},
+		{"without volumes", with(0, 0, 0, 0), 1},
+	} {
+		if got := movedBy(old, c.got).shares(); math.Abs(got-c.want) > 1e-9 {
+			t.Errorf("%s: %g, want %g", c.what, got, c.want)
+		}
+	}
+	// Before the open next to nothing is traded: later ones tell.
+	if got := movedBy(with(0, 12, 700, 20_000, 0, 30_000, 40_000), with(0, 96, 5600, 160_000, 0, 240_000, 320_000)).shares(); got != 8 {
+		t.Errorf("from the fourth on: %g", got)
+	}
+}
+
+// What was kept of the S&P 500 before 0.11 counts its volume in thousands. All
+// of it is put in shares at the first answer, once, also the minutes that its
+// source has no more.
+func TestThousandsBecomeShares(t *testing.T) {
+	for _, interval := range []string{"1d", "1m", "5m"} {
+		size := provider.IntervalMs(interval)
+		now := time.Date(2026, 12, 22, 17, 0, 0, 0, time.UTC)
+		src := &market{bars: wave(60, size, now.UnixMilli()), adjust: plain}
+		for i := range src.bars {
+			src.bars[i].V = 685_540_000 + 1_234_000*float64(i)
+		}
+		shares := slices.Clone(src.bars)
+		for i := range src.bars {
+			src.bars[i].V /= 1000
+		}
+		dir := t.TempDir()
+		open := func() *Store {
+			st, err := NewStore(src, Config{Dir: dir, Now: func() time.Time { return now }})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return st
+		}
+		get := func(st *Store) []provider.Bar {
+			got, _, err := st.Get(context.Background(), "TVC:SPX", interval, 0, 100)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return got
+		}
+		st := open()
+		get(st)
+		st.Flush()
+		src.bars = shares
+		if interval != "1d" {
+			src.back = 25 // the older are only here
+		}
+		for i := range 3 {
+			now = now.Add(2 * time.Hour)
+			if got := get(open()); !slices.Equal(got, shares) {
+				t.Fatalf("%s, answer %d: volumes %g to %g, want %g to %g", interval, i, got[0].V, got[len(got)-1].V, shares[0].V, shares[len(shares)-1].V)
+			}
+		}
 	}
 }

@@ -344,7 +344,7 @@ export default async function (t) {
     await send('POST', '/api/alerts', { symbol, conditions: [{ left: { type: 'price' }, op: 'crossing', right: { type: 'value', value: p } }], trigger: 'once', notify: { popup: true }, enabled: false });
     const lines = () => page.evaluate(() => window.__chartwick.chart().plugin('alert-lines').layer('main')?.layout.lines.length ?? 0);
     await until('a paused one is drawn', async () => (await lines()) === 1);
-    await page.evaluate(() => window.__chartwick.commands.run('chart.settings', { chart: window.__chartwick.chart(), tab: 'trading' }));
+    await page.evaluate(() => window.__chartwick.commands.run('chart.settings', { chart: window.__chartwick.chart(), tab: 'alerts' }));
     await page.waitForSelector('.dialog');
     await page.getByText('Only running alerts').click();
     await page.locator('.dialog .btn.primary').click();

@@ -43,9 +43,10 @@ func join(a, b cx) ref {
 		return a.ref
 	}
 	r := a.ref.or(b.ref)
-	switch {
-	case a.num == b.num:
-	case (a.num == "int" || a.num == "float") && (b.num == "int" || b.num == "float"):
+	switch an, bn := cmp.Or(a.num, a.lit), cmp.Or(b.num, b.lit); {
+	case an == bn:
+		r.num = an
+	case (an == "int" || an == "float") && (bn == "int" || bn == "float"):
 		r.num = "float"
 	default:
 		r.num = ""
@@ -142,7 +143,8 @@ func (c *compiler) typeRef(typ string, t token) (r ref, str bool, err error) {
 func (c *compiler) typeName(typ string, t token) (string, error) {
 	switch typ {
 	case "int", "float", "bool", "color", "string",
-		objLabel, objLine, objBox, objLineFill, objPolyline, objTable, objPoint:
+		objLabel, objLine, objBox, objLineFill, objPolyline, objTable, objPoint,
+		objTileTable, objTileChart, objTilePlot, objTileHead:
 		return typ, nil
 	}
 	mod, name := c.mod, typ

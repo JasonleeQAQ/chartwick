@@ -272,6 +272,9 @@ func TestCheckTellsAll(t *testing.T) {
 	if err != nil || !r.OK || r.Kind != "strategy" || r.Pane != "overlay" || len(r.Inputs) != 1 || r.Inputs[0].Inline != "a" || !r.Inputs[0].Confirm {
 		t.Fatalf("%+v %v", r, err)
 	}
+	if len(r.Names) != 1 || r.Names[0] != (OwnName{3, "n", "int"}) {
+		t.Errorf("names %+v", r.Names)
+	}
 	if _, err = eng.Check(context.Background(), strings.Repeat("x", MaxSourceBytes+1)); !errors.Is(err, ErrSourceTooLarge) {
 		t.Errorf("too large: %v", err)
 	}
@@ -307,5 +310,25 @@ plot(ta.sma(close, 5) / 0)
 	_, serr, err := eng.Run(context.Background(), RunRequest{Symbol: "BTCUSDT", TF: "1h", Limit: 50, Source: "//@version=6\nindicator(\"x\")\nif bar_index == 7\n    runtime.error(\"stop\")\nplot(close)\n"})
 	if err != nil || serr == nil || serr.Kind != "runtime" || serr.Line != 4 || serr.T != res.T[7] {
 		t.Errorf("runtime error: %+v %v", serr, err)
+	}
+}
+
+// A script that a chart runs is kept without its names: the editor gets them
+// all the same, and the chart goes on with the script it has.
+func TestCheckNamesOfScriptOnChart(t *testing.T) {
+	eng, _ := marketEngine(t, time.Now())
+	const src = "//@version=6\nindicator(\"x\")\nn = 3\nplot(close * n)\n"
+	onChart, _, serr := eng.Compile(src)
+	if serr != nil {
+		t.Fatal(serr)
+	}
+	for range 2 {
+		r, err := eng.Check(t.Context(), src)
+		if err != nil || !r.OK || len(r.Names) != 1 || r.Names[0] != (OwnName{3, "n", "int"}) {
+			t.Fatalf("%+v %v", r, err)
+		}
+	}
+	if again, _, _ := eng.Compile(src); again != onChart {
+		t.Error("the chart got another script")
 	}
 }

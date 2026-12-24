@@ -1,6 +1,7 @@
 import { MAIN } from '../chart/panes';
 import type { PointerInfo } from '../chart/pointer';
 import { t } from '../core/i18n';
+import { backSteps } from '../ui/back';
 import { toast } from '../ui/toast';
 import { books } from './book';
 import type { GeoCtx } from './context';
@@ -60,9 +61,27 @@ export class Creator {
   get isRuler(): boolean {
     return this.making?.def.id === RULER;
   }
+  /** Points that are set of the drawing in work */
+  get points(): readonly Anchor[] {
+    return this.making?.points ?? [];
+  }
   /** At least one point is set. */
   get started(): boolean {
     return (this.making?.points.length ?? 0) > 0;
+  }
+  /** Points that can be taken back one by one: not those of a stroke, nor the one whose press goes on */
+  get taken(): number {
+    const k = this.making;
+    return !k || k.stroke || k.pressed || this.ruler ? 0 : k.points.length;
+  }
+  /** Takes the last point back; the tool stays in hand. */
+  takeBack(): void {
+    if (!this.making || this.taken === 0) return;
+    this.making.points = this.making.points.slice(0, -1);
+    // The next tap begins no double click with the point that is gone.
+    this.making.last = undefined;
+    this.m.redraw();
+    backSteps.changed();
   }
   /** Pane the drawing in work belongs to; none before its first point. */
   get pane(): string | null {
@@ -194,6 +213,7 @@ export class Creator {
     const k = this.making;
     if (!k) return;
     this.making = null;
+    backSteps.changed();
     if (k.def.id === RULER) {
       this.making = { ...k, next: null };
       this.ruler = 'fixed';
@@ -229,6 +249,7 @@ export class Creator {
     this.making = null;
     this.ruler = null;
     this.old = null;
+    backSteps.changed();
   }
 
   // --- Ruler ------------------------------------------------------------------------------

@@ -1,5 +1,3 @@
-import { getPath, setPath } from '../core/equal';
-
 export type Values = Record<string, unknown>;
 
 interface Base {
@@ -76,14 +74,4 @@ export function sourceValue(
     default:
       return b.close;
   }
-}
-
-/** Only the values these options describe. */
-export function pickValues(specs: readonly OptionSpec[], from: Values): Values {
-  let out: Values = {};
-  for (const s of specs) {
-    const v = getPath(from, s.key);
-    if (v !== undefined) out = setPath(out, s.key, v);
-  }
-  return out;
 }

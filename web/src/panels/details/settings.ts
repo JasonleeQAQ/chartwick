@@ -1,6 +1,6 @@
 import { prefs } from '../../core/store';
 
-/** All blocks below the price, in the order they are shown. */
+/** All blocks below the price, in the order they are shown until the user puts them in another. */
 export const BLOCKS = ['ranges', 'facts', 'coin', 'chain', 'options', 'news', 'performance', 'rating', 'earnings', 'financials', 'segments', 'dividends', 'seasons', 'risk', 'profile'] as const;
 export type BlockId = (typeof BLOCKS)[number];
 export const SHEETS = ['overview', 'income', 'balance', 'cash', 'ratios', 'segments', 'filings'] as const;
@@ -10,6 +10,8 @@ export const RATING_TFS = ['1m', '5m', '15m', '30m', '1h', '2h', '4h', '1D', '1W
 
 export interface DetailSettings {
   hidden: BlockId[];
+  /** All blocks in the user's order; earlier versions show theirs. */
+  order: BlockId[];
   /** Interval of the rating */
   tf: string;
   /** The single votes are shown */
@@ -33,6 +35,23 @@ export interface DetailSettings {
   share: boolean;
 }
 
+/** A block that is not in what is stored, because it is newer, stands behind the one it stands behind by default. */
+export function orderOf(raw: unknown): BlockId[] {
+  const out = Array.isArray(raw) ? Array.from(new Set(raw)).filter((x): x is BlockId => BLOCKS.includes(x as BlockId)) : [];
+  BLOCKS.forEach((b, i) => {
+    if (!out.includes(b)) out.splice(i === 0 ? 0 : out.indexOf(BLOCKS[i - 1]) + 1, 0, b);
+  });
+  return out;
+}
+
+/** One block goes to the place of another, and that one and those between make room. */
+export function moved(order: readonly BlockId[], id: BlockId, to: BlockId): BlockId[] {
+  const at = order.indexOf(to);
+  const out = order.filter((b) => b !== id);
+  out.splice(at, 0, id);
+  return out;
+}
+
 const KEY = 'details.view';
 
 /** What is stored may come from another version. */
@@ -41,6 +60,7 @@ export function readDetails(raw: unknown): DetailSettings {
   const { hidden, years, open } = o;
   return {
     hidden: Array.isArray(hidden) ? BLOCKS.filter((b) => hidden.includes(b)) : [],
+    order: orderOf(o.order),
     tf: RATING_TFS.find((t) => t === o.tf) ?? '1D',
     votes: o.votes === true,
     seasons: o.seasons === 'table' ? 'table' : 'chart',

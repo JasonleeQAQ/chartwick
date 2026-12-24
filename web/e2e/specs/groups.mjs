@@ -37,7 +37,13 @@ export default async function (t) {
     await join(3, 'Blue');
     await allReady(page, 4);
     t.equal(await shown(page), ['US:AAPL 4h', 'US:MSFT 1h', 'US:AAPL 4h', 'US:MSFT 1h'], 'after the fourth joined');
+    // Joining took its symbol away: that is a step, with the group.
     await run(page, 'edit.undo');
+    await allReady(page, 4);
+    t.equal([(await shown(page))[3], await page.locator('.legend-mark:visible').count()], ['US:TEST 1h', 3], 'the fourth after undo');
+    await run(page, 'edit.redo');
+    await allReady(page, 4);
+    t.equal([(await shown(page))[3], await page.locator('.legend-mark:visible').count()], ['US:MSFT 1h', 4], 'the fourth after redo');
     await t.shot(page, 'groups');
     t.equal(await page.locator('.legend-mark:visible').count(), 4, 'dots');
     await page.waitForTimeout(1300);

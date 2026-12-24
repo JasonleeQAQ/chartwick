@@ -20,6 +20,8 @@ export interface IndicatorReply extends Indicator {
   updated?: string;
   first?: string;
   last?: string;
+  /** Those whose own office did not answer: what is there of them is older */
+  missing?: string[];
   areas: Record<string, Series>;
 }
 export interface Series {
@@ -211,12 +213,15 @@ export function rowsOf(f: Figures, i: number, name: (code: string) => string, in
     return [{ code, name: name(code), value, rank: ranks.get(code) ?? null, change: changeOf(f.of.unit, value, f.before(code, i)?.v ?? null) }];
   });
 }
+/** The world, to compare with, the countries, then the unions of some of them. */
+const partOf = (code: string): number => (code === '1W' ? 0 : isGroup(code) ? 2 : 1);
+
 export function sorted(rows: TableRow[], by: SortBy, up: boolean): TableRow[] {
   const sign = up ? 1 : -1;
   const own = (r: TableRow): number | null => (by === 'change' ? r.change : r.value);
   return [...rows].sort((a, b) => {
-    const groups = Number(isGroup(b.code)) - Number(isGroup(a.code));
-    if (groups) return groups;
+    const part = partOf(a.code) - partOf(b.code);
+    if (part) return part;
     if (by === 'name') return sign * a.name.localeCompare(b.name);
     const [x, y] = [own(a), own(b)];
     if (x === null || y === null) return Number(x === null) - Number(y === null);

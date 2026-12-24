@@ -11,6 +11,7 @@ import (
 
 	"chartwick/internal/markets"
 	"chartwick/internal/provider"
+	"chartwick/internal/screenwatch"
 )
 
 func init() { register((*Server).routesMarkets) }
@@ -61,6 +62,16 @@ func (s *Server) stockQuery(v url.Values) (markets.Query, error) {
 	if q.Sort != "" && !markets.IsColumn(q.Sort) {
 		return q, errors.New("unknown column")
 	}
+	if len(v["then"]) > markets.OrdersMost {
+		return q, errors.New("too long")
+	}
+	for _, text := range v["then"] {
+		id, way, _ := strings.Cut(text, ":")
+		if !markets.IsColumn(id) || way != "asc" && way != "desc" {
+			return q, errors.New("unknown column")
+		}
+		q.Then = append(q.Then, markets.Order{Column: id, Up: way == "asc"})
+	}
 	list := func(key string) []string {
 		if v.Get(key) == "" {
 			return nil
@@ -92,7 +103,7 @@ func (s *Server) stockQuery(v url.Values) (markets.Query, error) {
 	if id := v.Get("list"); id != "" {
 		only, ok := s.deps.State.WatchlistSymbols(id)
 		if !ok {
-			return q, errors.New("unknown list")
+			return q, screenwatch.ErrList
 		}
 		q.Only = append([]string{}, only...)
 	}

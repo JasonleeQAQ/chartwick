@@ -38,6 +38,8 @@ export interface Drawing {
   /** The chart it belongs to while it is not synced */
   cell?: string;
   createdAt: number;
+  /** Splits of the stock its prices were turned for, or were left in spite of; see split-model.ts */
+  splits?: unknown;
   /** Per-drawing revision; the larger one wins when two tabs saved. */
   mod?: number;
 }
@@ -164,6 +166,21 @@ export function mergeDocs(theirs: DrawingsDoc, mine: DrawingsDoc): DrawingsDoc {
   const unread = theirs.unread?.filter((x) => !goneAt(gone, x)) ?? [];
   return { v: 1, items, groups, gone: Object.fromEntries(rest), ...(unread.length > 0 && { unread }) };
 }
+
+/**
+ * Both joined, where `mine` last heard of the server when that had `had` (id → revision). What it had, has no longer and
+ * was not touched here since was removed by somebody else, also when so much was removed at once that `gone` does not
+ * name it any more.
+ */
+export function joinDocs(theirs: DrawingsDoc, mine: DrawingsDoc, had: ReadonlyMap<string, unknown>): DrawingsDoc {
+  const have = new Set([...theirs.items, ...(theirs.groups ?? [])].map((x) => x.id));
+  const own = (x: { id: string; mod?: number }): boolean => have.has(x.id) || had.get(x.id) !== (x.mod ?? 0);
+  return mergeDocs(theirs, { ...mine, items: mine.items.filter(own), groups: mine.groups?.filter(own) });
+}
+
+/** What an earlier page could not send, with what the server has by now. `base`: `Book.base` of that page. */
+export const recoverDrawings = (server: unknown, mine: unknown, base?: unknown): DrawingsDoc =>
+  storedDoc(joinDocs(normalizeDoc(server), normalizeDoc(mine), new Map(Object.entries(isObj(base) ? base : {}))));
 
 // --- Visibility per interval ---------------------------------------------------
 

@@ -1,13 +1,13 @@
 import { shortSymbol } from '../../core/format';
 import { t } from '../../core/i18n';
-import { formatLocal } from '../../core/time';
-import { h, type Child } from '../../ui/dom';
+import { formatDate, formatLocal } from '../../core/time';
+import { h, isPhone, type Child } from '../../ui/dom';
 import type { Column } from '../../ui/table';
 import { csvTime } from './csv';
 import { formatQty, money, orderText, pnlText, priceText, reasonText, signedMoney, signedPercent, tone, typeText } from './format';
-import { leverageOf, levelsOf, notional } from './math';
+import { leverageOf, levelsOf, notional, partnerOf } from './math';
 import { paper } from './service';
-import type { Fill, JournalEntry, LedgerRow, PaperAccount, PaperOrder, Position, Trade } from './types';
+import type { Fill, JournalEntry, LedgerRow, PaperAccount, PaperOrder, Payout, Position, Trade } from './types';
 
 /** A column that also knows what goes into a CSV file. */
 export interface PaperColumn<R> extends Column<R> {
@@ -16,7 +16,7 @@ export interface PaperColumn<R> extends Column<R> {
   extra?: boolean;
 }
 
-export type TableId = 'positions' | 'orders' | 'trades' | 'fills' | 'ledger' | 'journal';
+export type TableId = 'positions' | 'orders' | 'trades' | 'fills' | 'ledger' | 'payouts' | 'journal';
 
 const num = <R>(id: string, title: string, value: (r: R) => number | null, cell: (r: R) => Child, more: Partial<PaperColumn<R>> = {}): PaperColumn<R> => ({ id, title: `paper.col.${title}`, align: 'right', value, cell, csv: value, ...more });
 const text = <R>(id: string, title: string, value: (r: R) => string, more: Partial<PaperColumn<R>> = {}): PaperColumn<R> => ({ id, title: `paper.col.${title}`, value, csv: value, ...more });
@@ -45,7 +45,7 @@ export function positionColumns(a: () => PaperAccount, actions: (p: Position) =>
     return list.length ? list.join(', ') : '—';
   };
   const first = (p: Position, kind: 'tp' | 'sl'): number | null => levelsOf(a(), p).find((l) => l[kind])?.[kind] ?? null;
-  return [
+  const list: Array<PaperColumn<Position>> = [
     symbolColumn(),
     text('side', 'side', (p) => t(p.qty > 0 ? 'paper.long' : 'paper.short'), { cell: (p) => h('span', { class: p.qty > 0 ? 'paper-buy' : 'paper-sell' }, t(p.qty > 0 ? 'paper.long' : 'paper.short')) }),
     num('qty', 'qty', (p) => Math.abs(p.qty), (p) => formatQty(p.qty)),
@@ -62,6 +62,9 @@ export function positionColumns(a: () => PaperAccount, actions: (p: Position) =>
     time('opened', 'opened', (p) => p.openedAt, { extra: true }),
     { id: 'actions', title: '', align: 'right', cell: actions },
   ];
+  // A phone shows five of them: what it has brought is what one looks for.
+  const early = ['pnl', 'pnlPct'];
+  return isPhone() ? [...list.slice(0, 3), ...list.filter((c) => early.includes(c.id)), ...list.slice(3).filter((c) => !early.includes(c.id))] : list;
 }
 
 export function orderColumns(a: () => PaperAccount, actions: (o: PaperOrder) => Child): Array<PaperColumn<PaperOrder>> {
@@ -71,7 +74,7 @@ export function orderColumns(a: () => PaperAccount, actions: (o: PaperOrder) => 
   return [
     symbolColumn(),
     sideColumn(),
-    text('type', 'type', typeText),
+    text('type', 'type', (o) => `${typeText(o)}${partnerOf(a(), o) ? ' · OCO' : ''}`),
     num('qty', 'qty', (o) => o.qty, (o) => formatQty(o.qty)),
     num('limit', 'limit', (o) => price(o.limit), (o) => priceText(f(o), o.limit)),
     num('stop', 'stop', (o) => price(o.stop), (o) => priceText(f(o), o.stop)),
@@ -82,6 +85,7 @@ export function orderColumns(a: () => PaperAccount, actions: (o: PaperOrder) => 
     text('reason', 'reason', (o) => reasonText(o.reason)),
     text('tif', 'tif', (o) => (o.tif === 'gtd' ? formatLocal(o.expiresAt ?? 0) : t(`paper.tif.${o.tif}`))),
     time('placed', 'placed', (o) => o.createdAt),
+    text('oco', 'oco', (o) => ((p) => (p ? orderText(a(), p, false) : ''))(partnerOf(a(), o)), { extra: true }),
     time('done', 'done', (o) => o.doneAt, { extra: true }),
     num('fee', 'fee', (o) => o.fee ?? null, (o) => (o.fee ? money(o.fee, a().currency) : '—'), { extra: true }),
     text('id', 'id', (o) => o.id, { extra: true }),
@@ -134,8 +138,35 @@ export function ledgerColumns(a: () => PaperAccount): Array<PaperColumn<LedgerRo
   ];
 }
 
+/** The day a midnight begins where the shares are listed: at noon it is that day in London too. */
+export const dayText = (midnight: number): string => formatDate(midnight + 43_200, { zone: 'UTC' });
+const day = <R>(id: string, title: string, value: (r: R) => number, untold: (r: R) => boolean = () => false): PaperColumn<R> => {
+  const date = (r: R): string => dayText(value(r));
+  return { id, title: `paper.col.${title}`, value, cell: (r) => (untold(r) ? h('span', { class: 'muted', tip: t('paper.dividend.untold') }, `~ ${date(r)}`) : date(r)), csv: (r) => new Date((value(r) + 43_200) * 1000).toISOString().slice(0, 10) };
+};
+
+/** Dividends, those that are booked or those that are to come. */
+export function payoutColumns(a: () => Pick<PaperAccount, 'currency'>, coming = false): Array<PaperColumn<Payout>> {
+  const cur = (): string => a().currency;
+  return [
+    ...(coming ? [] : [time<Payout>('time', 'time', (x) => x.t)]),
+    symbolColumn(),
+    day('ex', 'ex', (x) => x.ex),
+    day('pay', 'pay', (x) => x.pay, (x) => Boolean(x.untold)),
+    num('qty', 'qty', (x) => x.qty, (x) => `${x.qty < 0 ? '−' : ''}${formatQty(x.qty)}`),
+    num('each', 'each', (x) => x.each, (x) => `${Number(x.each.toFixed(6))} ${x.currency}`),
+    num('tax', 'tax', (x) => x.tax ?? null, (x) => (x.tax ? money(x.tax, cur()) : '—')),
+    num('amount', 'amount', (x) => x.amount, (x) => h('span', { class: tone(x.amount) }, signedMoney(x.amount, cur()))),
+  ];
+}
+
 export function journalText(a: PaperAccount, e: JournalEntry): string {
   const g = e.args ?? {};
+  if (e.kind === 'split') return t('paper.journal.split', { symbol: shortSymbol(String(g.symbol ?? '')), new: String(g.new ?? ''), old: String(g.old ?? '') });
+  if (e.kind === 'dividend') {
+    const [qty, amount] = [Number(g.qty ?? 0), Number(g.amount ?? 0)];
+    return t(qty < 0 ? 'paper.journal.dividendPaid' : 'paper.journal.dividend', { symbol: shortSymbol(String(g.symbol ?? '')), n: formatQty(qty), each: `${Number(Number(g.each ?? 0).toFixed(6))} ${String(g.currency ?? '')}`, amount: signedMoney(amount, a.currency), tax: g.tax ? t('paper.journal.tax', { tax: money(Number(g.tax), a.currency) }) : '' });
+  }
   const order = {
     symbol: String(g.symbol ?? ''),
     side: g.side === 'sell' ? 'sell' : 'buy',
@@ -150,6 +181,7 @@ export function journalText(a: PaperAccount, e: JournalEntry): string {
   const parts = [
     g.symbol ? orderText(a, price ? { ...order, type: 'market' } : order) : '',
     price ? `@ ${priceText(f, price)}` : '',
+    g.oco ? '· OCO' : '',
     g.pnl ? `(${signedMoney(Number(g.pnl), a.currency)})` : '',
     g.reason ? `· ${reasonText(String(g.reason))}` : '',
   ];

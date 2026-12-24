@@ -65,7 +65,7 @@ func ParseUSList(data []byte) ([]Instrument, error) {
 		id := record[:3+len(code)]
 		code = id[3:]
 		at[code] = len(out)
-		out = append(out, Instrument{ID: id, Code: code, Ticker: code, Tick: 0.01, Name: record[len(id):]})
+		out = append(out, Instrument{ID: id, Code: code, Ticker: code, Tick: 0.01, Name: record[len(id):], Fund: f[5] == "Y"})
 	}
 	if len(out) < 1000 {
 		return nil, fmt.Errorf("only %d symbols", len(out))
@@ -86,7 +86,7 @@ func withPopular(list []Instrument, at map[string]int) []Instrument {
 	for r, p := range Popular {
 		i, ok := at[p.Code]
 		if !ok {
-			list = append(list, Instrument{ID: "US:" + p.Code, Code: p.Code, Ticker: p.Code, Tick: 0.01})
+			list = append(list, Instrument{ID: "US:" + p.Code, Code: p.Code, Ticker: p.Code, Tick: 0.01, Fund: strings.HasSuffix(p.Zh, "ETF")})
 			i = len(list) - 1
 		}
 		list[i].Alias, list[i].Pinyin, list[i].Rank = p.Zh, p.Py, r+1

@@ -34,6 +34,10 @@ const (
 
 // Provider makes the bars and quotes up.
 type Provider struct {
+	// ShortDays makes the days end early that do so in New York. It is for before
+	// the first question; without it every day is a whole one.
+	ShortDays bool
+
 	start time.Time
 	tick  time.Duration
 	boot  time.Time
@@ -75,6 +79,9 @@ func (p *Provider) of(sym string) (*series, error) {
 		return nil, fmt.Errorf("fixture: no market %q", sym)
 	}
 	w := newSeries(s, p.start.AddDate(0, 0, ahead))
+	if p.ShortDays {
+		w.shorten()
+	}
 	w.used.Store(p.uses)
 	if len(p.series) >= mostSeries {
 		p.forgetLocked()
@@ -207,7 +214,7 @@ func (w *series) dayBar(d day, now int64) (provider.Bar, bool) {
 		return provider.Bar{}, false
 	}
 	if d.regular[0] < now-minuteHistory.Milliseconds() {
-		return provider.Bar{T: d.label, O: d.open, H: d.high, L: d.low, C: d.close, V: d.dayVolume}, true
+		return provider.Bar{T: d.label, O: d.open, H: d.high, L: d.low, C: d.close, V: d.dayVolume, Buy: w.bought(d.dayVolume, d.open, d.close)}, true
 	}
 	var out provider.Bar
 	for _, b := range w.minutesUpTo(d, d.regular[1]-1, now) {
@@ -217,7 +224,7 @@ func (w *series) dayBar(d day, now int64) (provider.Bar, bool) {
 			out = b
 			out.T = d.label
 		default:
-			out.H, out.L, out.C, out.V = max(out.H, b.H), min(out.L, b.L), b.C, out.V+b.V
+			out.H, out.L, out.C, out.V, out.Buy = max(out.H, b.H), min(out.L, b.L), b.C, out.V+b.V, out.Buy+b.Buy
 		}
 	}
 	return out, out.T != 0
@@ -237,7 +244,7 @@ func seconds(w *series, minutes []provider.Bar, size, now int64) []provider.Bar 
 		for from := int64(0); from < n; from += size / 1000 {
 			to := min(from+size/1000, n)
 			b := provider.Bar{T: m.T + from*1000, O: price(from), C: price(to), V: math.Round(m.V * float64(to-from) / float64(n))}
-			b.H, b.L = max(b.O, b.C), min(b.O, b.C)
+			b.H, b.L, b.Buy = max(b.O, b.C), min(b.O, b.C), w.bought(b.V, b.O, b.C)
 			out = append(out, b)
 		}
 	}
@@ -272,7 +279,7 @@ func (w *series) daily(iv market.Interval, now int64) []provider.Bar {
 		}
 		if key == last {
 			o := &out[len(out)-1]
-			o.H, o.L, o.C, o.V = max(o.H, b.H), min(o.L, b.L), b.C, o.V+b.V
+			o.H, o.L, o.C, o.V, o.Buy = max(o.H, b.H), min(o.L, b.L), b.C, o.V+b.V, o.Buy+b.Buy
 			continue
 		}
 		last = key
@@ -385,10 +392,11 @@ func (p *Provider) Search(_ context.Context, query provider.SearchQuery) ([]prov
 	for _, exact := range []bool{true, false} {
 		for _, s := range known {
 			_, code, _ := strings.Cut(s.symbol, ":")
-			if starts := strings.HasPrefix(code, q); starts != exact || !starts && !strings.Contains(strings.ToUpper(s.symbol+" "+s.name), q) {
+			info, _ := provider.StaticInfo(s.symbol)
+			if starts := strings.HasPrefix(code, q); starts != exact || !starts && !strings.Contains(strings.ToUpper(s.symbol+" "+s.name+" "+info.NameZh), q) {
 				continue
 			}
-			r := provider.SearchResult{Symbol: s.symbol, Code: code, Name: s.name, Kind: s.kind}
+			r := provider.SearchResult{Symbol: s.symbol, Code: code, Name: s.name, NameZh: info.NameZh, Kind: s.kind}
 			if market.IsUSStock(s.symbol) {
 				r.Exchange = "Nasdaq"
 			}

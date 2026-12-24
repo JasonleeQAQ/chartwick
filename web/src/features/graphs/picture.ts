@@ -2,6 +2,7 @@ import { t } from '../../core/i18n';
 import { monthText } from '../calendar/week';
 import { niceTicks, plain } from '../strategy/format';
 import type { PlotData, PlotSeries, TipRow } from '../strategy/plot';
+import { wrapped } from '../../ui/wrapped';
 import { axisText, growthText, lookOf, nameOf, titleOf, valueText } from './look';
 import { logTicks, MONTH, panesOf, scaled, type Line } from './model';
 import type { GraphView } from './state';
@@ -72,7 +73,7 @@ export function pictureOf(v: GraphView, lines: readonly Line[], begin: number, n
 const monthAt = (begin: number, i: number): string => new Date(begin + i * MONTH).toISOString().slice(0, 7);
 
 /** The picture with a heading and the names of the lines below it, to be read without the page */
-export function captioned(plot: HTMLCanvasElement, o: { title: string; note: string; items: Array<{ text: string; color: string; dash: readonly number[] }>; css: CSSStyleDeclaration }): HTMLCanvasElement {
+export function captioned(plot: HTMLCanvasElement, o: { title: string; note: string; words?: string; items: Array<{ text: string; color: string; dash: readonly number[] }>; css: CSSStyleDeclaration }): HTMLCanvasElement {
   const dpr = window.devicePixelRatio || 1;
   const w = plot.width / dpr;
   const ink = (name: string): string => o.css.getPropertyValue(name).trim() || name;
@@ -91,8 +92,9 @@ export function captioned(plot: HTMLCanvasElement, o: { title: string; note: str
   });
   const top = 34;
   const below = top + plot.height / dpr + 8;
+  const words = o.words ? wrapped(g, o.words, w - 24) : [];
   out.width = plot.width;
-  out.height = Math.round((below + (line + 1) * 20 + 26) * dpr);
+  out.height = Math.round((below + (line + 1) * 20 + 26 + words.length * 18) * dpr);
   g.scale(dpr, dpr);
   g.fillStyle = ink('--panel');
   g.fillRect(0, 0, w, out.height / dpr);
@@ -116,6 +118,6 @@ export function captioned(plot: HTMLCanvasElement, o: { title: string; note: str
   });
   g.setLineDash([]);
   g.fillStyle = ink('--text-muted');
-  g.fillText(o.note, 12, below + (line + 1) * 20 + 12);
+  [o.note, ...words].forEach((text, i) => g.fillText(text, 12, below + (line + 1) * 20 + 12 + i * 18));
   return out;
 }

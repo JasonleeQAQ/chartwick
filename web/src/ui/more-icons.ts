@@ -32,9 +32,10 @@ import downloadSvg from 'lucide-static/icons/download.svg?raw';
 import eraserSvg from 'lucide-static/icons/eraser.svg?raw';
 import uploadSvg from 'lucide-static/icons/upload.svg?raw';
 import bellOffSvg from 'lucide-static/icons/bell-off.svg?raw';
-import { registerIcons } from './icons';
+import { registerIcons, strokeIcon } from './icons';
 
 registerIcons({
+  'price-line': strokeIcon('<path d="M2 12h2M8 12h2"/><rect x="14" y="8" width="8" height="8" rx="1.5"/>'),
   download: downloadSvg,
   external: externalSvg,
   eraser: eraserSvg,

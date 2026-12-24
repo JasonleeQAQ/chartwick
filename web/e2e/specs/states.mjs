@@ -37,6 +37,32 @@ export default async function (t) {
     await t.shot(page, 'back');
   });
 
+  await t.step('an answer from before the last price, that comes after it, does not take it back', async () => {
+    const last = () => page.evaluate(() => window.__chartwick.chart().data.last.close);
+    const price = async (x) => {
+      const r = await fetch(`${t.server.url}/__fixture/price`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ symbol: 'US:TEST', price: x }) });
+      t.ok(r.ok, `the fixture's price: ${r.status}`);
+    };
+    const old = await page.evaluate(async () => (await fetch('/api/bars?symbol=US%3ATEST&tf=1m&limit=500')).text());
+    const newest = (url) => url.pathname === '/api/bars' && url.searchParams.get('symbol') === 'US:TEST' && url.searchParams.get('tf') === '1m' && !url.searchParams.has('before');
+    let answered;
+    const answer = new Promise((ok) => (answered = ok));
+    await page.route(newest, async (r) => {
+      const live = await page.waitForFunction(() => Math.abs(window.__chartwick.chart().data.last.close - 67.7) < 0.011).catch(() => null);
+      await r.fulfill({ status: 200, contentType: 'application/json', body: old });
+      answered(live !== null);
+    });
+    for (const ws of open) await ws.close();
+    await page.waitForFunction(() => !/Live/.test(document.querySelector('.connection').textContent), undefined, { timeout: 60_000 });
+    await price(67.7);
+    t.ok(await answer, 'the live bar never came');
+    await page.waitForTimeout(300);
+    t.ok(Math.abs((await last()) - 67.7) < 0.011, `the last price is ${await last()}`);
+    await page.unroute(newest);
+    await price(66.6);
+    await page.waitForFunction(() => Math.abs(window.__chartwick.chart().data.last.close - 66.6) < 0.011);
+  });
+
   await t.step('bars that cannot be had: the reason in the chart, and another try', async () => {
     let refuse = true;
     await page.route('**/api/bars*', (r) => (refuse ? r.fulfill({ status: 502, contentType: 'application/json', body: '{"error":"the source is away"}' }) : r.continue()));
@@ -106,15 +132,29 @@ export default async function (t) {
     await ready(page);
     await page.waitForFunction(() => !document.querySelector('.chart-root.late'));
 
-    // An answer that comes at once: nothing blinks in between.
+    // An answer that comes at once: nothing blinks in between. On a busy machine it may take longer than the fifth of a
+    // second after which the old bars have to go: then it is no such answer, and the next one is looked at.
     slow = 0;
-    await page.evaluate(() => {
-      window.blinks = [];
-      new MutationObserver((l) => l.forEach((m) => window.blinks.push(m.target.className))).observe(window.__chartwick.chart().root, { attributes: true, attributeFilter: ['class'] });
-    });
-    await page.evaluate(() => window.__chartwick.workspace.setSymbol('US:TEST'));
-    await page.waitForFunction(() => window.__chartwick.chart().lastClose !== undefined);
-    t.ok((await page.evaluate(() => window.blinks)).every((x) => !/late|stale/.test(x)), 'it blinks');
+    const change = (symbol) => page.evaluate(async (s) => {
+      const c = window.__chartwick.chart();
+      const blinks = [];
+      const watch = new MutationObserver((l) => l.forEach((m) => blinks.push(m.target.className)));
+      watch.observe(c.root, { attributes: true, attributeFilter: ['class'] });
+      const began = performance.now();
+      const there = new Promise((ok) => { const off = c.events.on('status', (x) => x.state === 'ready' && (off(), ok())); });
+      window.__chartwick.workspace.setSymbol(s);
+      await there;
+      const ms = performance.now() - began;
+      await new Promise((ok) => setTimeout(ok, 50));
+      watch.disconnect();
+      return { ms, blinks: blinks.filter((x) => /late|stale/.test(x)) };
+    }, symbol);
+    const seen = [];
+    for (let i = 0; i < 10 && !seen.some((x) => x.ms < 190); i++) seen.push(await change(i % 2 ? 'US:NVDA' : 'US:TEST'));
+    const quick = seen.at(-1);
+    t.ok(quick.ms < 190, `no answer came at once: ${JSON.stringify(seen)}`);
+    t.equal(quick.blinks, [], `it blinks, though the bars came after ${Math.round(quick.ms)} ms`);
+    if ((await look()).symbol !== 'US:TEST') await change('US:TEST');
     await page.unroute('**/api/bars*');
     await page.evaluate(() => window.__chartwick.workspace.setInterval('1m'));
     await ready(page);
@@ -137,12 +177,14 @@ export default async function (t) {
 
   await t.step('older bars that fail are asked for again', async () => {
     let refused = 0;
-    // A request that got no answer is sent once more at once: both fail.
-    await page.route('**/api/bars*before=*', (r) => (refused++ < 2 ? r.abort() : r.continue()));
+    let refuse = true;
+    // A request that got no answer is sent again at once, twice in the seconds after a break: all of them fail.
+    await page.route('**/api/bars*before=*', (r) => (refuse ? (refused++, r.abort()) : r.continue()));
     const n = (await view(page)).n;
     await page.evaluate(() => { const ts = window.__chartwick.chart().lwc.timeScale(); ts.setVisibleLogicalRange({ from: 5, to: 100 }); });
     await page.waitForTimeout(1000);
-    t.equal([(await view(page)).n, refused > 0], [n, true], 'bars after the failure');
+    t.equal([(await view(page)).n, refused > 1], [n, true], 'bars after the failure');
+    refuse = false;
     await page.waitForTimeout(5200);
     await page.evaluate(() => { const ts = window.__chartwick.chart().lwc.timeScale(); ts.setVisibleLogicalRange({ from: 2, to: 97 }); });
     await page.waitForFunction((x) => window.__chartwick.chart().data.length > x, n);

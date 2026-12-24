@@ -1,10 +1,12 @@
 import { contextMenus, type CommandEntry, type ContextEntry, type MenuContext, type MenuSection } from '../../core/contextmenu';
 import { seenTables, tableKey } from '../../indicators/draw/table';
-import { isUserScript } from '../../indicators/catalog';
+import { isUserScript } from '../../indicators/chosen';
+import * as edits from '../../indicators/edits';
 import { indicatorsOf, type TablePlace } from '../../indicators/manager';
 import type { TableObject } from '../../net/types';
 import type { TableHandle } from './commands';
 import { logsOf } from './source';
+import { registerTileMenu } from './tiles/menus';
 
 const cmd = (command: string, arg: object, look: Partial<CommandEntry> = {}): ContextEntry => ({ command, arg, ...look });
 const PLACES: Array<[TablePlace, string]> = [['chart', 'chart'], ['below', 'panes'], ['hidden', 'eye-off']];
@@ -83,13 +85,15 @@ function onScript(x: MenuContext): MenuSection[] {
   const key = x.ids?.[0] ?? '';
   const a = { chart: x.chart, ids: x.ids };
   const m = indicatorsOf(x.chart);
-  return [{ id: 'output', order: 58, items: [m?.raw(key)?.tables?.length ? places(m.tablesAt(key), a) : null, logItem(x, a)] }];
+  const tiles = Boolean(m?.raw(key)?.tiles?.length) && cmd('output.open', { ...a, view: 'tiles' }, { label: 'output.tiles', icon: 'tiles' });
+  return [{ id: 'output', order: 58, items: [tiles, m?.raw(key)?.tables?.length ? places(edits.tablesAt(m, key), a) : null, logItem(x, a)] }];
 }
 
 export function registerOutputMenus(): () => void {
   const off = [
     contextMenus.register('script.table', onChart),
     contextMenus.register('script.output', inPanel),
+    registerTileMenu({ cmd, cell: cellItem, log: logItem, script: scriptItems }),
     contextMenus.register(['indicator', 'legend.indicator', 'script.tab'], onScript),
     contextMenus.register('script.tab', (x) => {
       const a = { chart: x.chart, ids: x.ids };

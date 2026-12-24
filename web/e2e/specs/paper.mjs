@@ -107,6 +107,7 @@ export default async function (t) {
   await t.step('from the price axis, and with the ticket', async () => {
     const p = await last(page);
     await menuAt(page, await spot(page, { price: p * 1.003, axis: true }));
+    await page.locator('.menu-item').filter({ hasText: 'Order at this price' }).click();
     await menuItem(page, 'paper.at', 'Sell limit').click();
     const { orders } = await until(page, (x) => x.orders.length === 3, 'the third order');
     // Clear of the line of the first order, whatever the ticks did meanwhile
@@ -245,6 +246,38 @@ export default async function (t) {
     await t.shot(page, 'protected');
   });
 
+  await t.step('a screenshot shows what is written on the lines, or no lines', async () => {
+    /** What the picture says, and how many pixels of the position's colour it has. */
+    const picture = () => page.evaluate(async () => {
+      const own = CanvasRenderingContext2D.prototype.fillText;
+      const said = [];
+      CanvasRenderingContext2D.prototype.fillText = function (text, ...at) { said.push(String(text)); return own.call(this, text, ...at); };
+      const blob = new Promise((done) => { const make = URL.createObjectURL; URL.createObjectURL = (b) => { URL.createObjectURL = make; done(b); return make.call(URL, b); }; });
+      await window.__chartwick.commands.run('chart.screenshot.save');
+      const img = await createImageBitmap(await blob);
+      CanvasRenderingContext2D.prototype.fillText = own;
+      const ctx = new OffscreenCanvas(img.width, img.height).getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      const [r, g, b] = getComputedStyle(document.querySelector('.paper-line.position .paper-line-text')).backgroundColor.match(/\d+/g).map(Number);
+      const d = ctx.getImageData(0, 0, img.width, img.height).data;
+      let n = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i] === r && d[i + 1] === g && d[i + 2] === b) n++;
+      return { said, n };
+    });
+    const text = await page.textContent('.paper-line.position .paper-line-text');
+    const on = await picture();
+    t.ok(on.said.includes(text), `"${text}" is not on the picture`);
+    await openSettings(page, 'trading');
+    await setField(page, 'trading.pictures', false);
+    await closeDialog(page);
+    const off = await picture();
+    t.ok(!off.said.includes(text) && off.n < on.n / 2, `lines on the picture: ${off.n} of ${on.n} points`);
+    t.ok(await page.evaluate(() => window.__chartwick.chart().mainSeries().priceLines().filter((l) => String(l.options().id).startsWith('paper:')).every((l) => l.options().lineVisible)), 'the lines are gone from the chart');
+    await openSettings(page, 'trading');
+    await setField(page, 'trading.pictures', true);
+    await closeDialog(page);
+  });
+
   await t.step('lines drawn anew under a pressed button lose neither the drag nor the click', async () => {
     const anew = (marginTop) => page.evaluate((m) => window.__chartwick.chart().settings.update({ canvas: { marginTop: m } }), marginTop);
     const stop = (x) => x.orders.find((o) => o.role === 'sl')?.stop;
@@ -327,6 +360,15 @@ export default async function (t) {
     await page.evaluate(() => window.__chartwick.commands.run('panel.paper'));
     await page.waitForSelector('.paper-panel tbody tr[data-key]');
     await t.shot(page, 'panel-positions');
+    const out = await page.evaluate(() => {
+      const body = document.querySelector('.paper-body');
+      body.style.width = '700px';
+      const inside = [...body.querySelectorAll('.paper-row-actions .icon-btn')].filter((b) => b.getBoundingClientRect().right > body.getBoundingClientRect().right).length;
+      const cut = body.scrollWidth > body.clientWidth || [...body.querySelectorAll('*')].some((e) => e.scrollWidth > e.clientWidth + 1);
+      body.style.width = '';
+      return { inside, cut };
+    });
+    t.equal(out, { inside: 0, cut: true }, 'the buttons of a row stay in sight in a narrow panel');
     for (const tab of ['orders', 'history', 'account', 'journal']) {
       await page.click(`.paper-tabs [data-tab=${tab}]`);
       if (tab === 'orders') await page.selectOption('.paper-tools select', 'all');
@@ -425,6 +467,17 @@ export default async function (t) {
     // By the clock of the device: the fixture's stands on another day.
     const left = await page.evaluate((x) => ({ days: (x * 1000 - Date.now()) / 86_400_000, day: new Date(x * 1000).getDay() }), o.expiresAt);
     t.ok(o.tif === 'gtd' && left.days > 0 && left.days <= 7 && left.day === 6, `the week: ${JSON.stringify([o, left])}`);
+
+    // Good till a day that is typed without its year: the next one, to its end
+    await open();
+    p = await last(page);
+    await page.fill('.paper-ticket [data-field=limit]', (p - 2).toFixed(2));
+    await page.fill('.paper-ticket [data-field=qty]', '10');
+    await sel('Valid', 'gtd');
+    const day = await page.evaluate(() => { const d = new Date(Date.now() + 40 * 86_400_000); return [d.getFullYear(), d.getMonth() + 1, d.getDate()]; });
+    await page.fill('.paper-ticket [data-field=until]', `${day[1]}/${day[2]}`);
+    o = await send('till a day');
+    t.equal(await page.evaluate((x) => { const d = new Date(x * 1000); return [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes()]; }, o.expiresAt), [...day, 23, 59], 'till the end of that day');
 
     // Risk of 0.1 % of the account to the stop
     await open();
@@ -583,13 +636,14 @@ export default async function (t) {
       const from = c.root.getBoundingClientRect().left + r.left;
       return { left: l.left - from, right: from + r.width - l.right, middle: (l.left + l.right) / 2 - from - r.width / 2 };
     });
-    for (const [name, near] of [['Left', 'left'], ['Middle', 'middle'], ['Right', 'right']]) {
+    // At the right they leave room for the “+” of the price axis.
+    for (const [name, near, far] of [['Left', 'left', 12], ['Middle', 'middle', 0], ['Right', 'right', 28]]) {
       await position();
       await sub('Labels on the lines');
       await menuItem(page, 'paper.align', name).click();
       await page.waitForFunction((x) => document.querySelector('.paper-lines').dataset.align === (x === 'middle' ? 'center' : x), near);
       const at = await place();
-      t.ok(Math.abs(at[near] - (near === 'middle' ? 0 : 12)) < 2, `${name}: ${JSON.stringify(at)}`);
+      t.ok(Math.abs(at[near] - far) < 2, `${name}: ${JSON.stringify(at)}`);
       const p = await lineAt(page, 'position');
       await page.mouse.move(p.x, p.y);
       await page.waitForSelector('.paper-line.position.hover');

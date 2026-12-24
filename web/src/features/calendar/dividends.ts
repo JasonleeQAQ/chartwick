@@ -11,7 +11,7 @@ import { openMenu } from '../../ui/menu';
 import { getDividends, type CalendarState, type DividendRow } from './api';
 import { perShare } from './figures';
 import type { CompanyData } from './menus';
-import { ageOf, Again, counted, dayHead, groupBy, isoToday, isSilent, none, nowSec, pause, pill, redraw, resetPill, trouble, weekNav, type Frame, type Sheet } from './parts';
+import { ageOf, Again, countBy, counted, dayHead, dayStrip, groupBy, isoToday, isSilent, none, nowSec, pause, pill, redraw, resetPill, trouble, weekNav, type Frame, type Sheet } from './parts';
 import { CAPS, view, zoneNow } from './state';
 import { addDays, dateAt, dateText, dayText } from './week';
 
@@ -33,18 +33,24 @@ export function createDividends(f: Frame): Sheet {
   let last: (CalendarState & { list: DividendRow[] }) | null = null;
   let asking: AbortController | null = null;
   let failed = '';
-  let query = '';
+  const kept = (f.kept ?? {}) as { monday?: string; day?: string; query?: string };
+  let query = kept.query ?? '';
   const el = h('div', { class: 'cal-list', role: 'table' });
+  const days = dayStrip(() => {
+    draw();
+    if (el.parentElement) el.parentElement.scrollTop = 0;
+  }, kept.day);
   const nav = weekNav(() => {
+    days.clear();
     last = null;
     draw();
     load();
-  });
+  }, kept.monday);
   const type = debounce((q: string) => {
     query = q.trim().toLowerCase();
     draw();
   }, 150);
-  const search = h('input', { class: 'field mk-search', type: 'search', placeholder: t('cal.search'), 'aria-label': t('cal.search'), autocomplete: 'off', spellcheck: false, on: { input: () => type(search.value) } });
+  const search = h('input', { class: 'field mk-search', type: 'search', value: query, placeholder: t('cal.search'), 'aria-label': t('cal.search'), autocomplete: 'off', spellcheck: false, on: { input: () => type(search.value) } });
   const mine = h('button', { type: 'button', class: 'mk-pill', data: { act: 'mine' }, on: { click: () => view.set({ mine: !view.get().mine }) } }, t('cal.mine'));
   const cap = pill('cap', 'cal.cap', (a) => void openMenu(a, CAPS.map((v) => ({ label: capText(v), checked: view.get().cap === v, run: () => view.set({ cap: v }) })), { sheet: true, title: t('cal.cap') }));
   const reset = resetPill();
@@ -79,7 +85,8 @@ export function createDividends(f: Frame): Sheet {
     return r;
   };
 
-  const shown = (): DividendRow[] => {
+  const shown = (): DividendRow[] => ofWeek().filter((d) => days.day() === '' || d.ex === days.day());
+  const ofWeek = (): DividendRow[] => {
     const v = view.get();
     const own = v.mine ? new Set(watchlists.all().flatMap((w) => watchlists.symbols(w.id))) : null;
     return (last?.list ?? [])
@@ -96,14 +103,16 @@ export function createDividends(f: Frame): Sheet {
     reset.hidden = !v.mine && v.cap === 0;
     if (!last) return redraw(el, [failed === '' && none(t('cal.loading'))]);
     const list = shown();
-    f.say(trouble(last, last.list.length === 0));
+    f.say(failed || trouble(last, last.list.length === 0));
     if (isSilent(last, last.list)) return f.status.plain(''), redraw(el, []);
     f.status.plain(counted('cal.count', list.length, { source: getLang() === 'zh' ? '东方财富' : 'Eastmoney', time: ageOf(last.asOf) }) + (last.more ? ` · ${t('cal.reading')}` : ''));
+    const strip = days.el(nav.monday(), countBy(ofWeek(), (d) => d.ex));
     if (list.length === 0) {
       const old = nav.monday() < addDays(dateAt(nowSec(), zoneNow()), -31);
-      return redraw(el, [none(t(last.list.length > 0 ? 'cal.dividends.none' : last.more ? 'cal.loading' : old ? 'cal.dividends.range' : 'cal.dividends.none.week'), last.list.length > 0 && !reset.hidden)]);
+      return redraw(el, [days.day() !== '' && strip, none(t(last.list.length > 0 ? 'cal.dividends.none' : last.more ? 'cal.loading' : old ? 'cal.dividends.range' : 'cal.dividends.none.week'), last.list.length > 0 && !reset.hidden)]);
     }
     redraw(el, [
+      strip,
       h('div', { class: 'cal-row div-row cal-head', role: 'row' }, h('span', { class: 'cal-cell who', role: 'columnheader' }, t('cal.col.company')), COLUMNS.slice(1).map((c) => h('span', { class: `cal-cell num ${c}`, role: 'columnheader' }, t(`cal.col.${c}`)))),
       ...groupBy(list, (d) => d.ex).flatMap(([day, rows]) => [dayHead(day, dayText(day), rows.length), ...rows.map(row)]),
     ]);
@@ -137,9 +146,10 @@ export function createDividends(f: Frame): Sheet {
     el,
     tools: [nav.el, search, mine, cap.el, reset],
     refresh: load,
+    keep: () => ({ monday: nav.monday(), day: days.day(), query }),
     show: (at) => nav.go(dateAt(at, zoneNow())),
     table: () => ({
-      name: `dividends-${nav.monday()}`,
+      name: `dividends-${days.day() || nav.monday()}`,
       head: ['ex', 'symbol', 'company', ...COLUMNS.slice(1)].map((c) => t(`cal.col.${c}`)),
       rows: shown().map((d) => [d.ex, shortSymbol(d.symbol), nameOf(d), text.amount(d), text.yield(d), oftenText(d), d.record ?? '', d.paid ?? '', text.price(d), d.cap === undefined ? '' : String(d.cap)]),
     }),

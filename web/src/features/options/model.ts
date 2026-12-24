@@ -1,5 +1,8 @@
 /** What an option is worth by Black, Scholes and Merton, and what several together make. */
 
+/** Of one position, on the page and in a drawing alike: one goes over into the other. */
+export const MOST_LEGS = 8;
+
 export type Side = 1 | -1;
 export type Kind = 'call' | 'put';
 
@@ -132,6 +135,9 @@ const YEAR = 365 * 86_400_000;
 export const legVol = (l: Leg, w: World): number =>
   l.kind === 'asset' ? 0 : (volOf(l.kind, l.strike, l.premium, { spot: w.spot, years: (w.endOf(l.expiry) - w.now) / YEAR, rate: w.rate, paid: w.paid }) ?? w.vol);
 
+/** A premium as it stands in its field: to the cent, small ones finer. The price of the thing itself keeps every digit. */
+export const premiumText = (l: Pick<Leg, 'kind' | 'premium'>): string => String(l.kind === 'asset' ? Number(l.premium.toPrecision(12)) : Number(l.premium.toFixed(l.premium < 10 ? 4 : 2)));
+
 /** What the model says a leg costs now. */
 export const estimateOf = (l: Leg, w: World): number =>
   l.kind === 'asset' ? w.spot : valueOf(l.kind, l.strike, { spot: w.spot, years: (w.endOf(l.expiry) - w.now) / YEAR, vol: w.vol, rate: w.rate, paid: w.paid });
@@ -206,6 +212,22 @@ export function outcome(legs: readonly Leg[], p: Position, w: World): Outcome {
   const beyond = Math.abs(slope) > 1e-12 && Math.sign(last) !== Math.sign(slope) && Math.abs(last) > small ? top + Math.abs(last / (slope * w.size)) : null;
   if (beyond !== null) even.push(beyond);
   return { most: slope > 1e-12 ? null : Math.max(...values), least: slope < -1e-12 ? null : Math.min(...values), even };
+}
+
+/** How likely something is won at the first expiry if the price moves as the model says, with the volatility `vol`; null when nothing is left to chance. */
+export function chanceOf(p: Position, o: Outcome, w: World, vol = w.vol): number | null {
+  const years = (p.end - w.now) / YEAR;
+  if (!(years > 0 && vol > 0 && w.spot > 0)) return null;
+  const width = vol * Math.sqrt(years);
+  const below = (x: number): number => (x <= 0 ? 0 : cdf((Math.log(x / w.spot) - (w.rate - w.paid) * years) / width + width / 2));
+  const edges = [0, ...[...o.even].filter((x) => x > 0).sort((a, b) => a - b)];
+  const small = 1e-9 * Math.max(1, Math.abs(p.at(w.spot, p.end)));
+  return edges.reduce((sum, from, i) => {
+    const to = edges[i + 1];
+    // Between two turning points it is the same side everywhere.
+    const inside = to === undefined ? Math.max(from * 2, w.spot * 2) : (from + to) / 2;
+    return p.at(inside, p.end) > small ? sum + (to === undefined ? 1 : below(to)) - below(from) : sum;
+  }, 0);
 }
 
 export const PLANS = ['longCall', 'longPut', 'covered', 'protected', 'bullCall', 'bearPut', 'straddle', 'strangle', 'condor', 'butterfly', 'calendar'] as const;

@@ -23,10 +23,10 @@ func (s Step) perYear() int {
 
 // The offices that are asked, by the name the page gives them.
 const (
-	WorldBank = "World Bank"
-	OECD      = "OECD"
-	Eurostat  = "Eurostat"
-	BIS       = "BIS"
+	WorldBank    = "World Bank"
+	OECD         = "OECD"
+	Eurostat     = "Eurostat"
+	CentralBanks = "Central banks"
 )
 
 // Indicator is one figure that is known of many countries.
@@ -62,7 +62,7 @@ var Indicators = []Indicator{
 	{ID: "inflation", Topic: "prices", Step: Year, Unit: "percent", Source: WorldBank, Code: "FP.CPI.TOTL.ZG"},
 	{ID: "inflation-m", Topic: "prices", Step: Month, Unit: "percent", Source: OECD, Code: "M.CP.GR._Z._Z.GY", also: "prc_hicp_minr?unit=RCH_A&coicop18=TOTAL"},
 
-	{ID: "policy", Topic: "rates", Step: Month, Unit: "percent", Source: BIS, Code: "WS_CBPOL"},
+	{ID: "policy", Topic: "rates", Step: Month, Unit: "percent", Source: CentralBanks, Code: ""},
 	{ID: "overnight", Topic: "rates", Step: Month, Unit: "percent", Source: OECD, Code: "M.IRSTCI.PA._Z._Z._Z"},
 	{ID: "rate-3m", Topic: "rates", Step: Month, Unit: "percent", Source: OECD, Code: "M.IR3TIB.PA._Z._Z._Z"},
 	{ID: "rate-10y", Topic: "rates", Step: Month, Unit: "percent", Source: OECD, Code: "M.IRLT.PA._Z._Z._Z"},

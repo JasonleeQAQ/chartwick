@@ -1,3 +1,4 @@
+import { t } from '../core/i18n';
 import type { Bar, Theme } from '../net/types';
 import type { Anchor, Drawing } from './model';
 import type { Pt } from './geometry';
@@ -13,6 +14,12 @@ export interface VolumeSource {
   get(d: Pick<Drawing, 'id' | 'points'>, from: number, to: number): readonly ProfileBar[];
   /** Why there can be no profile, in words; '' when there can be */
   problem(): string;
+}
+
+/** The bars before the loaded ones */
+export interface OlderBars {
+  /** Are the bars back to this time there? When not, asking has them fetched, and the drawing is asked again; 'far': there are none of this interval, or too many. */
+  back(t: number): 'there' | 'coming' | 'far';
 }
 
 /** All a tool may know about the pane it is drawn in. Coordinates are CSS pixels inside the pane. */
@@ -50,12 +57,22 @@ export interface GeoCtx {
   /** Changes with the bars, for results a tool keeps */
   version: number;
   volume?: VolumeSource;
+  older?: OlderBars;
   /** Trading days of the symbol and the size of its options */
   market?: Market;
 }
 
 export const toPt = (ctx: GeoCtx, a: Anchor): Pt => ({ x: ctx.x(a.t), y: ctx.y(a.p) });
 export const toAnchor = (ctx: GeoCtx, p: Pt): Anchor => ({ t: ctx.t(p.x), p: ctx.p(p.y) });
+
+/**
+ * What to say instead of a figure that counts from a time whose bars are not loaded; null when they are.
+ * Counted from the first loaded bar it would look right and be wrong.
+ */
+export function lacking(ctx: GeoCtx, from: number): string | null {
+  const state = ctx.older?.back(from) ?? 'there';
+  return state === 'there' ? null : t(state === 'coming' ? 'dr.older.coming' : 'dr.older.far');
+}
 
 /** Bars from one time to another, both included, in ascending order. */
 export function barsBetween(ctx: GeoCtx, t1: number, t2: number): { from: number; to: number; bars: readonly Bar[] } {

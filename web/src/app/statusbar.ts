@@ -7,6 +7,7 @@ import { t } from '../core/i18n';
 import { formatClock, isIntraday } from '../core/time';
 import { RANGES } from '../chart/nav/range-list';
 import { MAIN } from '../chart/panes';
+import '../chart/nav/messages';
 import '../chart/nav/nav.css';
 import { workspace } from '../layout/workspace';
 import { socket } from '../net/market';
@@ -27,6 +28,12 @@ const STATE: Record<ConnectionState, string> = {
 
 /** With the keys of their commands, which come later */
 const SWITCHES: ReadonlyArray<readonly ['percent' | 'log' | 'auto', string?]> = [['percent', 'Alt+P'], ['log', 'Alt+L'], ['auto']];
+
+/** On or off, for the eye and for a screen reader. */
+const press = (b: HTMLElement, on: boolean): void => {
+  b.classList.toggle('active', on);
+  b.setAttribute('aria-pressed', String(on));
+};
 
 /** Bottom edge: tabs of the bottom panels, connection, clock with time zone, switches of the price scale. */
 export function createStatusBar(): { el: HTMLElement; destroy(): void } {
@@ -71,14 +78,14 @@ export function createStatusBar(): { el: HTMLElement; destroy(): void } {
     session.hidden = !c || !isIntraday(c.tf) || (c.info?.sessions?.length ?? 0) < 2;
     setText(session, (c?.session ?? c?.info?.defaultSession) === 'eth' ? 'ETH' : 'RTH');
     adj.hidden = !c?.info?.dividends;
-    adj.classList.toggle('active', c?.adj !== 'splits');
+    press(adj, c?.adj !== 'splits');
     back.hidden = !c?.info?.rolls;
-    back.classList.toggle('active', c?.adj === 'back');
+    press(back, c?.adj === 'back');
   };
   let offChart: Array<() => void> = [];
   const drawScale = (): void => {
     const { mode, auto } = charts.active()?.scales.get(MAIN) ?? { auto: false };
-    SWITCHES.forEach(([k], i) => switches[i].classList.toggle('active', k === 'auto' ? auto !== false : mode === k));
+    SWITCHES.forEach(([k], i) => press(switches[i], k === 'auto' ? auto !== false : mode === k));
   };
   const follow = (c: ChartController | null): void => {
     offChart.forEach((f) => f());

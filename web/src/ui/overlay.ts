@@ -7,46 +7,30 @@ export interface Overlay {
   /** Escape was pressed while this is on top. */
   dismiss(): void;
   modal: boolean;
+  /** Steps inside it that Back and Escape undo before they close it: submenus of a sheet */
+  levels?(): number;
+  up?(): void;
 }
 
-const stack: Overlay[] = [];
+/** For overlay-open.ts, which puts them there. */
+export const stack: Overlay[] = [];
 
 /** Told after one has opened or closed: the keyboard navigation follows with the focus, messages make room, Back on a phone has its entries. */
 export const overlayWatch = new Set<() => void>();
-const changed = (): void => overlayWatch.forEach((fn) => fn());
+export const changed = (): void => overlayWatch.forEach((fn) => fn());
 
-function onKey(ev: KeyboardEvent): void {
-  if (ev.key !== 'Escape' || ev.isComposing) return;
+export const overlayDepth = (): number => stack.reduce((n, o) => n + 1 + (o.levels?.() ?? 0), 0);
+/** One step inside the topmost one; false when it has none, and is to be closed. */
+export function stepUp(): boolean {
   const top = stack.at(-1);
-  if (!top) return;
-  ev.preventDefault();
-  ev.stopPropagation();
-  top.dismiss();
+  if (!top?.levels?.()) return false;
+  top.up?.();
+  return true;
 }
-
-export function pushOverlay(o: Overlay): () => void {
-  if (stack.length === 0) window.addEventListener('keydown', onKey, true);
-  stack.push(o);
-  changed();
-  return () => {
-    const i = stack.indexOf(o);
-    if (i >= 0) stack.splice(i, 1);
-    changed();
-    if (stack.length === 0) window.removeEventListener('keydown', onKey, true);
-  };
-}
-
-export const overlayDepth = (): number => stack.length;
 export const dismissTop = (): void => stack.at(-1)?.dismiss();
 export const isOverlayOpen = (): boolean => stack.length > 0;
 export const overlays = (): HTMLElement[] => stack.map((o) => o.el);
 export const topOverlay = (): HTMLElement | null => stack.at(-1)?.el ?? null;
-
-/** True when `node` lies in the overlay `el` or in one opened later (a menu opened from a dialog). */
-export function isInsideOrAbove(el: HTMLElement, node: Node | null): boolean {
-  const from = stack.findIndex((o) => o.el === el);
-  return from >= 0 && node !== null && stack.slice(from).some((o) => o.el.contains(node));
-}
 
 export function closeAllOverlays(): void {
   for (const o of stack.slice().reverse()) o.dismiss();

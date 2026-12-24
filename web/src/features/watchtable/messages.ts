@@ -4,6 +4,7 @@ export default defineMessages({
   en: {
     'wt.title': 'Watchlist table',
     'wt.show': 'Table',
+    'wt.further': 'Further columns',
     'wt.tab.price': 'Price',
     'wt.tab.financials': 'Financials',
     'wt.tab.performance': 'Performance',
@@ -17,6 +18,8 @@ export default defineMessages({
     'wt.dollars.tip': 'Prices and amounts at the exchange rate of now. What has no rate stays as it is.',
     'wt.reading': '{n} still to read',
     'wt.symbols': '{n} symbols',
+    'wt.refused': 'no answer for {n}, asked again in a minute',
+    'wt.refused.one': 'no answer for one, asked again in a minute',
     'wt.symbols.short': 'symbols',
     'wt.currency': 'Currency',
     'wt.order': 'Order of the list',
@@ -105,6 +108,7 @@ export default defineMessages({
   },
   zh: {
     'wt.title': '自选列表大表',
+    'wt.further': '后面还有列',
     'wt.show': '表格',
     'wt.tab.price': '价格',
     'wt.tab.financials': '财务',
@@ -119,6 +123,8 @@ export default defineMessages({
     'wt.dollars.tip': '价格和金额按现在的汇率换算；没有汇率的保持原样。',
     'wt.reading': '还有 {n} 项在读取',
     'wt.symbols': '{n} 个品种',
+    'wt.refused': '{n} 个没有取到，一分钟后再问',
+    'wt.refused.one': '1 个没有取到，一分钟后再问',
     'wt.symbols.short': '个品种',
     'wt.currency': '货币',
     'wt.order': '按列表顺序',

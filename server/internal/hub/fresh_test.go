@@ -121,6 +121,10 @@ func TestLateBarsAreNotThePriceOfNow(t *testing.T) {
 	if !h.isNow(five, bar(20, 55), at(23, 0)) {
 		t.Fatal("after the close the last bar is the price")
 	}
+	h.heardAt = map[string]int64{"TVC:SPX": at(23, 1).UnixMilli()} // a source that does not say when it was traded
+	if h.isNow(five, bar(20, 55), at(23, 2)) {
+		t.Fatal("a quote came after the bar was over")
+	}
 }
 
 // After the close the regular price stands still. What is traded then fires the

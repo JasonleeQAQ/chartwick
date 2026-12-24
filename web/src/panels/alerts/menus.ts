@@ -1,3 +1,4 @@
+import { panels } from '../registry';
 import { charts } from '../../chart/host';
 import { MAIN } from '../../chart/panes';
 import { onMainScale } from '../../chart/target';
@@ -8,10 +9,12 @@ import { t } from '../../core/i18n';
 import { push } from '../../features/push/service';
 import { indicatorsOf } from '../../indicators/manager';
 import { isNative } from '../../indicators/native/registry';
+import { plotName } from '../../indicators/plot-names';
 import type { AlertItem, AlertLogEntry } from '../../net/types';
 import { registerCompanyMenus } from './company-menu';
 import { isPlain } from './draft';
 import { drawingPrices, findDrawing } from './drawings';
+import { PRINT_EVENTS, PRINT_NUMBERS, PRINT_PRICES, printOperand, printText, tellsBought } from './footprint';
 import { alertName, isPast, nearestLevel, timeText, zoneNow } from './format';
 import { decimalsOf } from './levels';
 import type { ListColumn, LogColumn, SortKey } from './prefs';
@@ -32,7 +35,7 @@ function addItem(x: MenuContext, withValue = false): ContextEntry | null {
     if (!m || !inst?.id || isNative(inst.id) || !isPlain(inst)) return null;
     const hit = x.data as { plot?: number; title?: string } | undefined;
     const name = m.label(key);
-    const plot = hit?.title && hit.title !== name ? `${name}: ${hit.title}` : name;
+    const plot = hit?.title && hit.title !== name ? `${name}: ${plotName(inst.id, hit.title)}` : name;
     const value = withValue ? x.price : undefined;
     const arg = { chart: c, indicator: { key, plot: hit?.plot, value } };
     if (value === undefined) return cmd('alert.create', arg, { label: 'alert.new.plot', vars: { plot } });
@@ -68,6 +71,18 @@ const inSubPane = (x: MenuContext): boolean => x.pane !== undefined && x.pane !=
 const pushItem = (l: readonly AlertItem[]): ContextEntry | null =>
   push.devices.length > 0 || l.some((a) => a.notify.push) ? cmd('alert.push', { ids: l.map((a) => a.id) }) : null;
 
+const mailItem = (l: readonly AlertItem[]): ContextEntry | null => (alerts.email ? cmd('alert.email', { ids: l.map((a) => a.id) }) : null);
+
+/** On a chart of volume footprints, where the exchange says what was bought. */
+function printItem(x: MenuContext): ContextEntry | null {
+  const c = x.chart;
+  if (!c || c.type !== 'footprint' || !tellsBought(c.symbol) || !onMainScale(x)) return null;
+  const items = [...PRINT_NUMBERS, ...PRINT_EVENTS, ...PRINT_PRICES].map((print) =>
+    cmd('alert.create', { chart: c, symbol: c.symbol, print }, { label: 'alert.print.item', vars: { what: printText(printOperand(print, { back: 1 })) }, variant: true }),
+  );
+  return { label: 'alert.new.print', icon: 'alarm', submenu: items };
+}
+
 const loudItem = (l: readonly AlertItem[]): ContextEntry | null =>
   alerts.quiet?.on || l.some((a) => a.notify.loud) ? cmd('alert.loud', { ids: l.map((a) => a.id) }) : null;
 
@@ -85,13 +100,14 @@ function manyMenu(l: readonly AlertItem[], x: MenuContext): MenuSection[] {
         l.some((a) => a.enabled) && cmd('alert.pause', arg),
         l.some((a) => !a.enabled && !isPast(a)) && cmd('alert.resume', arg),
         pushItem(l),
+        mailItem(l),
         loudItem(l),
         cmd('alert.clone', arg, { label: 'alert.clone.many' }),
       ],
     },
     { id: 'look', order: 60, items: [onEdge && cmd('chart.line.alerts', { chart })] },
     { id: 'remove', order: 90, items: [cmd('alert.delete', arg, { label: 'alert.delete.many', vars: { n: l.length }, danger: true })] },
-    { id: 'settings', order: 100, items: [onEdge && cmd('chart.settings', { chart, tab: 'trading' }, { label: 'menu.settings' })] },
+    { id: 'settings', order: 100, items: [onEdge && cmd('chart.settings', { chart, tab: 'alerts' }, { label: 'menu.settings' })] },
   ];
 }
 
@@ -116,6 +132,7 @@ function alertMenu(x: MenuContext): MenuSection[] {
         cmd('alert.edit', arg),
         (a.enabled || !isPast(a)) && cmd('alert.toggle', arg, toggleLook(a)),
         pushItem([a]),
+        mailItem([a]),
         loudItem([a]),
         cmd('alert.clone', arg),
         price !== null && chart && cmd('price.copy', { chart, price }, { label: 'menu.copyPrice', vars: { price: formatPrice(price) } }),
@@ -125,7 +142,7 @@ function alertMenu(x: MenuContext): MenuSection[] {
     { id: 'look', order: 60, items: [!inList && cmd('chart.line.alerts', { chart })] },
     { id: 'all', order: 70, items: inList ? allItems() : [] },
     { id: 'remove', order: 90, items: [cmd('alert.delete', arg, { danger: true })] },
-    { id: 'settings', order: 100, items: [!inList && cmd('chart.settings', { chart, tab: 'trading' }, { label: 'menu.settings' })] },
+    { id: 'settings', order: 100, items: [!inList && cmd('chart.settings', { chart, tab: 'alerts' }, { label: 'menu.settings' })] },
   ];
 }
 
@@ -211,7 +228,7 @@ function listMenu(x: MenuContext): MenuSection[] {
 export function registerAlertMenus(): () => void {
   const off = [
     contextMenus.register(['chart.empty', 'chart.series', 'chart.priceAxis', 'chart.plus', 'legend.symbol', 'indicator', 'legend.indicator', 'chart.pane'], (x) => [
-      { id: 'alert', order: 30, items: inSubPane(x) ? paneItems(x) : [onMainScale(x) && addItem(x)] },
+      { id: 'alert', order: 30, items: inSubPane(x) ? paneItems(x) : [onMainScale(x) && addItem(x), printItem(x)] },
     ]),
     contextMenus.register('chart.timeAxis', (x) => [{ id: 'alert', order: 30, items: [timeItem(x)] }]),
     contextMenus.register('drawing', (x) => {
@@ -220,7 +237,8 @@ export function registerAlertMenus(): () => void {
       if (!id || !chart) return [];
       const whole = findDrawing(chart, id);
       const item = whole && cmd('alert.create', { chart, drawingId: id }, { label: whole.shape === 'plan' ? 'alert.new.plan' : 'alert.new.drawing' });
-      if (whole && whole.shape !== 'plan') return [{ id: 'alert', order: 30, items: [item] }];
+      const any = whole?.shape === 'levels' && cmd('alert.create', { chart, drawingId: id, anyLevel: true }, { label: 'alert.new.anyLevel', variant: true });
+      if (whole && whole.shape !== 'plan') return [{ id: 'alert', order: 30, items: [item, any] }];
       const prices = drawingPrices(chart, id).map(({ name, price }) =>
         cmd('alert.create', { chart, symbol: chart.symbol, price }, { label: 'alert.new.level', vars: { name: t(name), price: chart.formatPrice(price) }, variant: true }),
       );
@@ -235,6 +253,7 @@ export function registerAlertMenus(): () => void {
     contextMenus.register(['alertLine', 'alert.item'], alertMenu),
     contextMenus.register('alert.logRow', logMenu),
     contextMenus.register('alert.list', listMenu),
+    contextMenus.register('panel.tab', (x) => (x.ids?.[0] === 'alerts' && !panels.isOpen('alerts') ? [{ id: 'alerts.new', order: 5, items: [cmd('alert.create'), ...allItems()] }] : [])),
   ];
   return () => off.forEach((f) => f());
 }

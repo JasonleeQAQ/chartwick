@@ -7,7 +7,7 @@
 //@desc.en A figure of the economy of a country as a step line, from the time such figures are usually out.
 //@desc.zh 以阶梯线显示一个国家的一项经济数据，从这类数据通常公布的时间起算。
 //@formula the last value that was out before the bar ended: a year from July after it, a quarter two months, a month one month after its end
-//@source World Bank, OECD, Eurostat, BIS
+//@source World Bank, OECD, Eurostat, central banks
 //@needs economy
 //@version=6
 indicator("World Economy", "World economy", format = format.volume)

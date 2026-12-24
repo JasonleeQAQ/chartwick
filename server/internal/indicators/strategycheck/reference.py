@@ -10,7 +10,7 @@ import csv
 import json
 import math
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -52,7 +52,7 @@ class Tester:
         self.cash, self.side, self.lots = capital, 0, []
         self.orders, self.exits = [], {}
         self.trades, self.rejected = [], 0
-        self.peak = self.trough = capital
+        self.peak, self.trough = capital, None   # the most that was settled, the least at an entry
         self.down = self.down_pct = self.up = self.up_pct = 0.0
         self.equity, self.held, self.bar, self.most_held = [], [], 0, {1: 0.0, -1: 0.0}
 
@@ -71,6 +71,14 @@ class Tester:
         """Cash and the open lots at price; what they cost to open is taken off with fees."""
         return self.cash + math.fsum(self.side * (price - x.price) * x.qty - (x.fee if fees else 0) for x in self.lots)
 
+    def settled(self):
+        """Cash without the fees of what is open: they are paid."""
+        return self.cash - math.fsum(x.fee for x in self.lots)
+
+    def open(self, price):
+        """What the open lots are ahead or behind, no fee counted."""
+        return math.fsum(self.side * (price - x.price) * x.qty for x in self.lots)
+
     # ---- fills
     def slipped(self, price, way):
         return exact(price + way * self.slip)
@@ -88,8 +96,8 @@ class Tester:
             paid = x.fee * q / x.qty
             out = self.fee(price, whole) * q / whole if self.fee_rule[0] == "order" else self.fee(price, q)
             gain = self.side * (price - x.price) * q - paid - out
-            base = x.price * q
-            up, down = max(self.side * (x.best - x.price), 0) * q, max(self.side * (x.price - x.worst), 0) * q
+            base = x.price * q + paid       # what the entry cost, its fee counted in here and below
+            up, down = max(self.side * (x.best - x.price) * q - paid, 0), max(self.side * (x.price - x.worst) * q + paid, 0)
             self.cash += gain
             self.trades.append(dict(side=self.side, entry_bar=x.bar, entry=x.price, exit_bar=self.bar, exit=price, qty=q, fee=paid + out, pnl=gain,
                                     pct=100 * gain / base, up=up, up_pct=100 * up / base, down=down, down_pct=100 * down / base, called=called))
@@ -110,9 +118,12 @@ class Tester:
         if q <= 0 or need and (self.qty() + q) * price * need > self.worth(price, False) * (1 + 1e-9):
             self.rejected += q > 0
             return
+        ahead = max(self.open(price), 0)
         self.side = way
         self.lots.append(Lot(name, q, price, self.fee(price, q), self.bar))
         self.most_held[way] = max(self.most_held[way], self.qty())
+        now = self.settled() + ahead
+        self.trough = now if self.trough is None else min(self.trough, now)
 
     # ---- what the price meets
     def reach(self, p, q, level, rising):
@@ -222,7 +233,8 @@ class Tester:
         self.see(q)
 
     def look(self, price):
-        """At the four points of a bar: a margin call, and the highest and lowest equity."""
+        """At the four points of a bar: a margin call, and how far the account is down from the most that was
+        ever settled, and up from the least it was worth at an entry. Open profit does not lift the peak."""
         if self.side:
             need = self.margins[0 if self.side > 0 else 1]
             short = self.qty() * price * need - self.worth(price, False)
@@ -231,10 +243,12 @@ class Tester:
                 n = math.trunc(short / need / price / step) * step
                 if n > 0:
                     self.close_part(min(4 * n, self.qty()), self.slipped(price, -self.side), called=True)
-        v = self.worth(price)
-        self.peak, self.trough = max(self.peak, v), min(self.trough, v)
-        self.down, self.up = max(self.down, self.peak - v), max(self.up, v - self.trough)
-        self.down_pct, self.up_pct = max(self.down_pct, 100 * (self.peak - v) / self.peak), max(self.up_pct, 100 * (v - self.trough) / self.trough)
+        settled, ahead = self.settled(), self.open(price)
+        self.peak = max(self.peak, settled)
+        low, high = settled + min(ahead, 0), settled + max(ahead, 0)
+        self.down, self.down_pct = max(self.down, self.peak - low), max(self.down_pct, 100 * (1 - low / self.peak))
+        if self.trough is not None:
+            self.up, self.up_pct = max(self.up, high - self.trough), max(self.up_pct, 100 * (1 - self.trough / high))
 
     def run(self, decide):
         b = self.b
@@ -441,20 +455,43 @@ def stretches(x):
     return falls, rises
 
 
+def months_of_trades(x):
+    """What the trades closed in each month (of UTC) made, over the capital with all closed before; the open
+    position counts to the last bar's. From the month of the first entry, or the next when none closed in it."""
+    month = lambda i: (lambda d: d.year * 12 + d.month)(datetime.fromtimestamp(x.b.t[i] / 1000, timezone.utc))
+    made = {}
+    for t in x.trades:
+        made.setdefault(month(t["exit_bar"]), []).append(t["pnl"])
+    if not made:
+        return []
+    first = month(min([t["entry_bar"] for t in x.trades] + [y.bar for y in x.lots]))
+    if first not in made:
+        first += 1
+    if x.lots:
+        made.setdefault(month(x.b.n - 1), []).append(x.open(x.b.c[-1]))
+    out, before = [], []
+    for k in range(first, max(made) + 1):
+        out.append(math.fsum(made.get(k, [])) / math.fsum([x.capital] + before))
+        before += made.get(k, [])
+    return out
+
+
 def ratios(x, yearly=2.0):
-    """Of the returns of calendar months; of days when the test is shorter than 60 days."""
+    """Of the returns of months; of days when the test is shorter than 60 days and has not two months."""
     b = x.b
     days = (b.t[-1] - b.t[0]) / DAY
-    by_month = days >= 60
-    ends = {}
-    for t, v in zip(b.t, x.equity):
-        d = datetime.fromtimestamp(t / 1000, b.zone)
-        ends[(d.year, d.month) if by_month else d.date()] = v
-    values = [x.capital] + list(ends.values())
-    r = [q / p - 1 for p, q in zip(values, values[1:])]
-    rf = yearly / 100 / 12 if by_month else yearly / 100 / 365 * max(days / len(r), 1)
+    r, rf = months_of_trades(x), yearly / 100 / 12
+    if len(r) < 2 and days < 60:
+        ends = {}
+        for t, v in zip(b.t, x.equity):
+            ends[datetime.fromtimestamp(t / 1000, b.zone).date()] = v
+        values = [x.capital] + list(ends.values())
+        r = [q / p - 1 for p, q in zip(values, values[1:])]
+        rf = yearly / 100 / 365 * max(days / len(r), 1)
+    if len(r) < 2:
+        return None, None, len(r)
     m = mean(r)
-    sd, dd = math.sqrt(mean([(v - m) ** 2 for v in r])), math.sqrt(mean([min(v, 0) ** 2 for v in r]))
+    sd, dd = math.sqrt(mean([(v - m) ** 2 for v in r])), math.sqrt(mean([min(v - rf, 0) ** 2 for v in r]))
     return div(m - rf, sd), div(m - rf, dd), len(r)
 
 
@@ -472,7 +509,7 @@ def account(x, total):
     for v in eq:
         peak, trough = max(peak, v), min(trough, v)
         down, up = max(down, peak - v), max(up, v - trough)
-        down_pct, up_pct = max(down_pct, 100 * (peak - v) / peak), max(up_pct, 100 * (v - trough) / trough)
+        down_pct, up_pct = max(down_pct, 100 * (peak - v) / peak), max(up_pct, 100 * (v - trough) / v)
     falls, rises = stretches(x)
     sharpe, sortino, n = ratios(x)
     held = holding(x)[-1] - x.capital

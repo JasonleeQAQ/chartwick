@@ -129,8 +129,8 @@ func dayBetween(days []Bar, before Bar, t int64, loc *time.Location) Bar {
 			break
 		}
 		b.T = t
-		if r := days[i-1].V / before.V; !(r > 0.5 && r < 2) {
-			b.V = 0 // counted in another way, as an index's is
+		if r := days[i-1].V / before.V; !(r > 0.85 && r < 1.2) {
+			b.V = 0 // counted in another way: Naver's of the S&P 500 is six tenths of Yahoo's
 		}
 		return b
 	}

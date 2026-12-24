@@ -179,7 +179,7 @@ export default async function (t) {
     await run(page, 'app.theme');
   });
 
-  await t.step('a strategy opens the tester, an indicator does not', async () => {
+  await t.step('a strategy offers its report and leaves the editor in its place, an indicator has none', async () => {
     await run(page, 'indicator.removeAll');
     const front = () => page.evaluate(() => window.__chartwick.panels.current('bottom'));
     await openPine(page);
@@ -189,8 +189,13 @@ export default async function (t) {
     await status(page, 'ok');
     await page.waitForTimeout(500);
     t.equal(await front(), 'pine', 'panel after running an indicator');
+    t.ok(await page.locator('.pine-result').isHidden(), 'an indicator has no report');
     await reset(page, STRATEGY, 'Crossing');
     await page.click('.pine-bar .primary');
+    await page.waitForSelector('.pine-result:not([hidden])');
+    await page.waitForTimeout(500);
+    t.equal(await front(), 'pine', 'panel after running a strategy');
+    await page.click('.pine-result');
     await page.waitForFunction(() => window.__chartwick.panels.current('bottom') === 'tester');
     await page.waitForFunction(() => document.querySelector('.st-name span')?.textContent.includes('Crossing'));
     await t.shot(page, 'strategy-in-tester');

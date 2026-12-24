@@ -175,6 +175,26 @@ func newSeries(s spec, until time.Time) *series {
 	return w
 }
 
+// shorten ends the days before Christmas and the like as their calendar does. The
+// walk of such a day is done in the hours that are left.
+func (w *series) shorten() {
+	cal := market.CalendarOf(w.symbol)
+	for i := range w.days {
+		d := &w.days[i]
+		date := time.Unix(int64(d.n)*86_400, 0).UTC()
+		midnight := time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, w.loc).UnixMilli()
+		for _, part := range []*[2]int64{&d.regular, &d.post} {
+			if part[1] <= part[0] {
+				continue
+			}
+			from, to := int(part[0]-midnight)/60_000, int(part[1]-midnight)/60_000
+			if a, b, _, ok := cal.Cut(date, from, to); ok && b != to {
+				part[0], part[1] = midnight+int64(a)*60_000, midnight+int64(b)*60_000
+			}
+		}
+	}
+}
+
 func (w *series) round(p float64) float64 {
 	p = math.Round(p/w.tick) * w.tick
 	return max(math.Round(p*1e8)/1e8, w.tick)
@@ -265,5 +285,16 @@ func (w *series) within(b provider.Bar, seconds int) provider.Bar {
 		b.H, b.L, b.C = max(b.H, p), min(b.L, p), p
 	}
 	b.V = math.Round(b.V * float64(seconds) / 60)
+	b.Buy = w.bought(b.V, o, b.C)
 	return b
+}
+
+// bought is how much of volume v took an ask, where the real source says so:
+// more of it when the price rose.
+func (w *series) bought(v, from, to float64) float64 {
+	if !provider.TellsBought(w.symbol) {
+		return 0
+	}
+	share := 0.5 + 0.35*math.Tanh((to-from)/from/w.vol*20)
+	return math.Round(v * share)
 }

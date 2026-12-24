@@ -4,6 +4,7 @@ import { commands, type Command } from '../../core/commands';
 import { shortSymbol } from '../../core/format';
 import { t } from '../../core/i18n';
 import { seenTables, tableKey } from '../../indicators/draw/table';
+import * as edits from '../../indicators/edits';
 import { rowExtras } from '../../indicators/legend-row';
 import { indicatorsOf, type IndicatorManager, type TablePlace } from '../../indicators/manager';
 import type { TableObject } from '../../net/types';
@@ -13,6 +14,8 @@ import { saveFile } from '../../ui/download';
 import { toast } from '../../ui/toast';
 import { registerOutputMenus } from './menus';
 import './messages';
+import type { TileHandle } from './tiles/handle';
+import './tiles/messages';
 import { gridOf, textsOf, toCsv, toTabs, type Sort } from './model';
 import { picked, type OutputView } from './source';
 
@@ -31,6 +34,8 @@ export interface OutputArg {
   table?: string;
   /** Those of the panel instead */
   shown?: TableHandle[];
+  /** A column of a tile */
+  col?: number;
   text?: string;
   /** Element whose text is to be marked */
   el?: Element;
@@ -70,13 +75,15 @@ const about = (id: string, icon: string | undefined, run: (o: On) => unknown, mo
 });
 
 const tablesOf = ({ m, key, arg }: On): TableObject[] => seenTables(m.raw(key)?.tables).filter((x) => !arg.table || tableKey(x) === arg.table);
-const hasTables = (o: On): boolean => tablesOf(o).length > 0;
+const hasTables = (o: On): boolean => Boolean(o.arg.shown) || tablesOf(o).length > 0;
 const textsFor = (o: On): string[][][] => (o.arg.shown ? o.arg.shown.map((x) => x.texts()) : tablesOf(o).map((x) => textsOf(gridOf(x))));
 
 async function copy(text: string): Promise<void> {
   await writeText(text);
   toast({ title: t('output.copied'), timeout: 2000 });
 }
+
+const tileOf = (raw: unknown): TileHandle | undefined => argOf<OutputArg>(raw).shown?.[0] as TileHandle | undefined;
 
 export function openOutput(c: ChartController, key: string, view?: OutputView): void {
   picked.set(c.id, key, view);
@@ -89,7 +96,7 @@ const list: Command[] = [
     'output.place',
     undefined,
     ({ c, m, key, arg: { to = 'chart' } }) => {
-      m.setTables(key, to);
+      edits.setTables(m, key, to);
       if (to === 'below') openOutput(c, key, 'table');
     },
     { title: 'output.tables', when: ({ m, key }) => Boolean(m.raw(key)?.tables?.length) },
@@ -140,13 +147,22 @@ const list: Command[] = [
       shown?.[0]?.setSort(sort ?? null);
     },
   },
+  {
+    id: 'output.tile.column',
+    title: 'output.tiles.columns',
+    category: 'indicator',
+    hidden: true,
+    checked: (raw) => tileOf(raw)?.columns?.().find((x) => x.col === argOf<OutputArg>(raw).col)?.shown ?? false,
+    run: (raw) => tileOf(raw)?.toggleColumn?.(argOf<OutputArg>(raw).col ?? -1),
+  },
+  { id: 'output.tile.reset', title: 'output.tiles.reset', category: 'indicator', icon: 'maximize', hidden: true, run: (raw) => tileOf(raw)?.reset?.() },
 ];
 
 /** What scripts write: their tables below the chart, and their logs. The panel is in app/features.ts. */
 export function registerOutput(): () => void {
   const button = {
     values: () => [],
-    actions: (r: { logs?: unknown[] }, inst: { tables?: string }) => (inst.tables || r.logs?.length ? [{ id: 'output', icon: 'list', tip: 'output.open', command: 'output.open' }] : []),
+    actions: (r: { logs?: unknown[]; tiles?: unknown[] }, inst: { tables?: string }) => (inst.tables || r.tiles?.length || r.logs?.length ? [{ id: 'output', icon: 'list', tip: 'output.open', command: 'output.open' }] : []),
   };
   rowExtras.push(button);
   const off = [commands.register(list), registerOutputMenus(), () => void rowExtras.splice(rowExtras.indexOf(button), 1)];

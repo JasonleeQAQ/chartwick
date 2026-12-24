@@ -104,6 +104,8 @@ type figured struct {
 	Was     bool      `json:"was,omitempty"`
 	FiredAt int64     `json:"firedAt,omitempty"` // Unix seconds
 	Done    bool      `json:"done,omitempty"`    // "once" has been
+	Unheard bool      `json:"unheard,omitempty"` // as of runState
+	Hooked  bool      `json:"hooked,omitempty"`  // as of runState
 	Based   bool      `json:"based,omitempty"`   // the reports there were at the first look are in Last
 	Last    string    `json:"last,omitempty"`    // the day of the newest report that was judged or is old
 
@@ -334,16 +336,18 @@ func (m *Manager) judgeCompany(j *figureJob, worths map[string]Worth, results ma
 		} else {
 			h = st.figure(a, symbol, w, now.Unix())
 		}
-		if h != nil {
-			st.FiredAt, st.Done = now.Unix(), a.Trigger == TriggerOnce
+		unheard := h != nil && m.unheard(a)
+		if h != nil && !(unheard && st.Unheard) {
+			st.FiredAt, st.Done, st.Unheard = now.Unix(), a.Trigger == TriggerOnce && !unheard, unheard
 			bar := m.noPrice()
 			bar.T = at
 			if w.Price > 0 {
 				bar = provider.Bar{T: at, O: w.Price, H: w.Price, L: w.Price, C: w.Price, V: math.NaN()}
 			}
 			c := &a.Conditions[0]
-			r := &runner{a: a, symbol: symbol, conds: []condPlan{{op: c.Op, left: &source{Operand: &c.Left}}}}
+			r := &runner{a: a, symbol: symbol, st: &runState{Hooked: st.Hooked}, conds: []condPlan{{op: c.Op, left: &source{Operand: &c.Left}}}}
 			fired = append(fired, m.fire(r, hit{bar: bar, value: h.value, level: h.level, at: -1, figure: h}, now))
+			st.Hooked = r.st.Hooked
 		}
 		if st.Cond.L != before.Cond.L || st.Cond.R != before.Cond.R || st.Was != before.Was || st.FiredAt != before.FiredAt || st.Based != before.Based || st.Last != before.Last {
 			m.dirtyFigures = true

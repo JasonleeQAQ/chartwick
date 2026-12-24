@@ -1,6 +1,6 @@
 import { Emitter } from '../../core/events';
 import { request } from '../../net/api';
-import { BLOCKS, SHEETS, type BlockId, type Sheet } from './settings';
+import { detailSettings, SHEETS, type BlockId, type Sheet } from './settings';
 
 let on = false;
 let asking = false;
@@ -27,5 +27,5 @@ export const segmentsOffer = {
   },
 };
 
-export const blocks = (): BlockId[] => BLOCKS.filter((b) => b !== 'segments' || on);
+export const blocks = (): BlockId[] => detailSettings.get().order.filter((b) => b !== 'segments' || on);
 export const sheets = (): Sheet[] => SHEETS.filter((s) => s !== 'segments' || on);

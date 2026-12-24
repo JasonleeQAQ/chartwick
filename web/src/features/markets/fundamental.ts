@@ -58,10 +58,13 @@ export type FamilyId = keyof typeof FAMILIES;
 const VALUED = {
   ps: 'ratio',
   pb: 'ratio',
+  ptb: 'ratio',
   pfcf: 'ratio',
   evEbitda: 'ratio',
   peg: 'ratio',
   ev: 'money',
+  earnYield: 'part',
+  buyYield: 'part',
   divYield: 'part',
   divShare: 'ratio',
   divYears: 'place',
@@ -86,7 +89,7 @@ export const isFundamental = (id: string): id is FundamentalId => id in FUNDAMEN
 
 export const periodOf = (id: string): Period | undefined => (familyOf(id) ? (id.slice(-1) as Period) : undefined);
 /** Whether it needs reports in dollars */
-export const inDollars = (id: FundamentalId): boolean => FUNDAMENTAL[id] === 'money' || ['epsD', 'book'].includes(familyOf(id) ?? '') || ['ps', 'pb', 'pfcf', 'evEbitda'].includes(id);
+export const inDollars = (id: FundamentalId): boolean => FUNDAMENTAL[id] === 'money' || ['epsD', 'book'].includes(familyOf(id) ?? '') || ['ps', 'pb', 'ptb', 'pfcf', 'evEbitda', 'buyYield'].includes(id);
 /** The same figure of another period; undefined where there is none */
 export function ofPeriod(id: string, period: Period): FundamentalId | undefined {
   const f = familyOf(id);
@@ -97,7 +100,7 @@ export const usual = (f: FamilyId): FundamentalId => `${f}.${periodsOf(f).includ
 
 /** Parts of the menus */
 export const FUNDAMENTAL_GROUPS = {
-  valuation: ['ps', 'pb', 'pfcf', 'evEbitda', 'peg', 'ev'],
+  valuation: ['ps', 'pb', 'ptb', 'pfcf', 'evEbitda', 'peg', 'ev', 'earnYield', 'buyYield'],
   dividends: ['divYield', 'divShare', 'payout.t', 'divYears', 'exDays', 'paidOut.t'],
   profit: ['grossM.t', 'operM.t', 'ebitdaM.t', 'netM.t', 'fcfM.t', 'roe.t', 'roa.t', 'roic.t'],
   growth: ['revenueG.t', 'incomeG.t', 'epsG.t', 'ebitdaG.t', 'fcfG.t'],
@@ -170,10 +173,13 @@ const FAMILY_RANGES: Partial<Record<FamilyId, readonly Range[]>> = {
 export const FUNDAMENTAL_RANGES: Partial<Record<FundamentalId, readonly Range[]>> = {
   ps: [[undefined, 1], [undefined, 3], [3, 10], [10, undefined]],
   pb: [[undefined, 1], [undefined, 3], [3, 10], [10, undefined]],
+  ptb: [[undefined, 1], [undefined, 3], [3, 10], [10, undefined]],
   pfcf: [[undefined, 15], [15, 30], [30, undefined]],
   evEbitda: [[undefined, 8], [8, 15], [15, 30], [30, undefined]],
   peg: [[undefined, 1], [1, 2], [2, undefined]],
   ev: [[2e11, undefined], [1e10, 2e11], [2e9, 1e10]],
+  earnYield: [[10, undefined], [6, undefined], [4, undefined], down],
+  buyYield: [[1, undefined], [3, undefined], [5, undefined]],
   divYield: [[0.01, undefined], [2, undefined], [4, undefined], [6, undefined]],
   divYears: [[5, undefined], [10, undefined], [25, undefined]],
   exDays: [[0, 7], [0, 14], [0, 31]],

@@ -2,6 +2,7 @@ package pine
 
 import (
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -59,5 +60,17 @@ func TestStepsCounted(t *testing.T) {
 		if stopped := errors.Is(m.Err, ErrStepLimit); stopped != (most < int64(need)) {
 			t.Errorf("%d steps allowed of %d: %v", most, need, m.Err)
 		}
+	}
+}
+
+// time("abab…", bars_back = -1e300) read the long text on every step, and an
+// error with a copy of it each time took gigabytes.
+func TestLongTimeframeIsNotRead(t *testing.T) {
+	long := strings.Repeat("ab", 3000)
+	if n := testing.AllocsPerRun(100, func() { parseTF(long) }); n > 0 {
+		t.Errorf("%v allocations", n)
+	}
+	if n, u, ok := parseTF("10080"); n != 10080 || u != 0 || !ok {
+		t.Error("a week in minutes is one")
 	}
 }

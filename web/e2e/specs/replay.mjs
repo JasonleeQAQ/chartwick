@@ -55,8 +55,9 @@ export default async function (t) {
   await ready(page);
   await page.evaluate(() => {
     const ind = window.__chartwick.chart().plugin('indicators');
-    ind.add({ id: 'lib:ema', name: 'EMA' });
-    ind.add({ id: 'lib:rsi', name: 'RSI' });
+    const edits = window.__chartwick.indicatorEdits();
+    edits.add(ind, { id: 'lib:ema', name: 'EMA' });
+    edits.add(ind, { id: 'lib:rsi', name: 'RSI' });
   });
   await settled(page);
 
@@ -172,7 +173,8 @@ export default async function (t) {
     const bars = [];
     page.on('request', (r) => {
       const u = new URL(r.url());
-      if (u.pathname === '/api/bars' && !u.searchParams.has('from') && !u.searchParams.has('before')) bars.push(Number(u.searchParams.get('to')));
+      // The details ask for the bars of the related future by themselves.
+      if (u.pathname === '/api/bars' && u.searchParams.get('symbol') === 'US:AAPL' && !u.searchParams.has('from') && !u.searchParams.has('before')) bars.push(Number(u.searchParams.get('to')));
     });
     await page.reload();
     await ready(page);
@@ -348,7 +350,7 @@ export default async function (t) {
   });
 
   await t.step('all charts of a layout go together', async () => {
-    await page.evaluate(() => window.__chartwick.workspace.setArrangement('2h'));
+    await page.evaluate(() => window.__chartwick.commands.run('layout.grid', { id: '2h' }));
     await page.waitForFunction(() => window.__chartwick.workspace.all().length === 2 && window.__chartwick.workspace.all().every((c) => c.data.length > 0));
     await page.evaluate(() => window.__chartwick.workspace.all()[1].setTF('1h'));
     await page.waitForFunction(() => window.__chartwick.workspace.all()[1].tf === '1h' && window.__chartwick.workspace.all()[1].data.length > 0);

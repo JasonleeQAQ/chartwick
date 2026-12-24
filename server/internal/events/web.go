@@ -1,6 +1,7 @@
 package events
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -32,6 +33,7 @@ const (
 	mostRest  = 24 * time.Hour
 	timeout   = 12 * time.Second
 	stuck     = 5 * time.Second // then another address of the source is asked
+	mostTimes = 20              // what Yahoo has for a day, of what Nasdaq has: a special dividend is seldom more
 )
 
 // Web asks Nasdaq's public pages for the earnings and dividends of US stocks
@@ -235,6 +237,7 @@ func (w *Web) Events(ctx context.Context, symbol string) (Found, error) {
 		all = newest(all, mostEvents, func(e Event) string { return e.Date })
 		add("Yahoo Finance", append(splits, lacking(dividends, all)...))
 		f.Whole = len(all) > 0
+		settle(f.Events, all)
 		f.Counted = w.count(ctx, symbol, f.Events)
 		perShare(f.Events, all, f.Counted)
 		return f, errors.Join(errs...) // it has the dividends too
@@ -346,6 +349,7 @@ type dividendReply struct {
 		Dividends *struct {
 			Rows []struct {
 				Ex       string `json:"exOrEffDate"`
+				Type     string `json:"type"`
 				Amount   string `json:"amount"`
 				Declared string `json:"declarationDate"`
 				Record   string `json:"recordDate"`
@@ -363,15 +367,108 @@ func (r *dividendReply) events() []Event {
 	}
 	for _, x := range r.Data.Dividends.Rows {
 		d, amount := usDate(x.Ex), num(x.Amount)
-		if d == "" || amount == nil || *amount <= 0 {
+		if d == "" || amount == nil || *amount <= 0 || strings.Contains(x.Amount, "%") { // "5%" is paid in shares
 			continue
 		}
-		out = append(out, Event{
+		e := Event{
 			Kind: Dividend, Date: d, Amount: *amount, Currency: clip(x.Currency),
 			Declared: usDate(x.Declared), Record: usDate(x.Record), Paid: usDate(x.Paid),
+		}
+		at := slices.IndexFunc(out, func(o Event) bool {
+			return o.Date == d && (o.Currency == e.Currency || o.Currency == "" || e.Currency == "")
 		})
+		if at < 0 {
+			out = append(out, e)
+			continue
+		}
+		if out[at].rows == nil {
+			out[at].rows = []Event{out[at]}
+		}
+		out[at].rows = append(out[at].rows, e)
+	}
+	for i := range out {
+		if rows := out[i].rows; rows != nil {
+			out[i] = together(rows)
+			out[i].rows = rows
+		}
 	}
 	return out
+}
+
+// together makes one event of the rows of a day: a special dividend can share
+// the ex-date of the usual one. Rows of one amount count once, whatever else
+// they differ in, as one may be told twice, corrected. If they were two, too
+// little can be entered by hand, but money that was never paid would go
+// unnoticed. The later day of payment counts.
+func together(rows []Event) Event {
+	e := rows[0]
+	for i, x := range rows[1:] {
+		if !slices.ContainsFunc(rows[:i+1], func(o Event) bool { return o.Amount == x.Amount }) {
+			e.Amount = tidy(e.Amount + x.Amount)
+		}
+		e.Currency, e.Declared, e.Record, e.Paid = cmp.Or(e.Currency, x.Currency), cmp.Or(e.Declared, x.Declared), cmp.Or(e.Record, x.Record), max(e.Paid, x.Paid)
+	}
+	return e
+}
+
+// settle has Yahoo, which has one sum for a day, judge the amounts of the days
+// it knows: a row that says the same is the whole of the day, else those that
+// differ are, or all of them. If none of it fits, or the only row has less than
+// the sum, a row is missing or told in a way not thought of: then it is the sum.
+// Only a single row that has more stays as it is, and is not confirmed. The same
+// where the sum is that of the shares before a split and the rows are not, and
+// where it is beyond belief. For a day that Yahoo has one day beside, its sum
+// only says which of the rows is right.
+func settle(list, yahoo []Event) {
+	splits := divisions(list)
+	for i := range list {
+		e, rows := &list[i], list[i].rows
+		e.rows = nil
+		at := slices.IndexFunc(yahoo, func(o Event) bool { return o.Kind == e.Kind && o.Date == e.Date && o.Amount > 0 })
+		beside := at < 0
+		if beside {
+			at = slices.IndexFunc(yahoo, func(o Event) bool {
+				off := daysBetween(o.Date, e.Date)
+				return o.Kind == e.Kind && o.Amount > 0 && (off == 1 || off == -1) &&
+					!slices.ContainsFunc(list, func(x Event) bool { return x.Kind == o.Kind && x.Date == o.Date })
+			})
+		}
+		if e.Kind != Dividend || at < 0 || e.Currency != "" && yahoo[at].Currency != "" && !strings.EqualFold(e.Currency, yahoo[at].Currency) {
+			continue
+		}
+		if rows == nil {
+			rows = []Event{*e}
+		}
+		sum, all := yahoo[at].Amount, 0.0
+		for _, x := range rows {
+			all += x.Amount
+		}
+		// Nasdaq may have it as it was paid, before a split; perShare sees to that.
+		_, prices, _ := Counted(nil).since(splits, e.Date)
+		amount := e.Amount
+		if apart(amount/prices, sum) < apart(amount, sum) {
+			amount /= prices
+		}
+		is := func(v float64) bool { return apart(v, sum) < 0.002 || apart(v, sum*prices) < 0.002 }
+		one := slices.IndexFunc(rows, func(x Event) bool { return is(x.Amount) })
+		switch {
+		case one >= 0:
+			told := rows[one].Amount
+			*e = together(slices.DeleteFunc(rows, func(x Event) bool { return x.Amount != told }))
+		case is(e.Amount):
+		case is(all):
+			e.Amount = tidy(all)
+		case beside || sum > mostTimes*max(all, all/prices):
+			continue
+		case prices != 1 && (apart(e.Amount*prices, sum) < 0.002 || apart(all*prices, sum) < 0.002): // Yahoo's is still of the old shares
+			continue
+		case len(rows) > 1 || sum > amount:
+			e.Amount = sum
+		default:
+			continue
+		}
+		e.Confirmed = true
+	}
 }
 
 func short(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }

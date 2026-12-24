@@ -7,6 +7,8 @@ import (
 	"sort"
 	"time"
 
+	venues "candle/market"
+
 	"chartwick/internal/provider"
 )
 
@@ -42,6 +44,14 @@ func (s *Store) Get(ctx context.Context, symbol, interval string, beforeSec int6
 // Fetch answers q from memory or disk where it can, and from the source
 // where it must.
 func (s *Store) Fetch(ctx context.Context, q Query) (Result, error) {
+	r, err := s.fetch(ctx, q)
+	if err == nil && provider.TellsBought(q.Symbol) {
+		s.fillBought(ctx, q, r.Bars)
+	}
+	return r, err
+}
+
+func (s *Store) fetch(ctx context.Context, q Query) (Result, error) {
 	if q.Limit <= 0 {
 		q.Limit = DefaultLimit
 	}
@@ -204,9 +214,20 @@ func (s *Store) latest(ctx context.Context, key cacheKey, limit int) (*cacheEntr
 		if now.Sub(e.fetchedAt) >= recheck && (provider.PaysDividends(key.symbol) || provider.BackAdjusted(key.interval)) {
 			ask = max(ask, DefaultLimit) // to see what became of the older ones too
 		}
+		if !e.inShares && venues.IsUSStock(key.symbol) && !key.isMinutes() {
+			ask = page // a file from before 0.11: a split among them shows in the oldest
+		}
 		got, err := s.prov.Klines(ctx, key.symbol, key.interval, 0, min(ask, page))
 		if err == nil {
 			got = sortAndDedupe(got)
+			// Not of days: theirs are the source's own, and what it corrects the next
+			// morning is right. Nor those of a file from before 0.11.
+			if e.inShares && venues.IsUSStock(key.symbol) && provider.IntervalMs(key.interval) < 86_400_000 {
+				keepTrades(got, e.bars)
+			}
+			if key.interval == "1d" && provider.Rolled(key.symbol) {
+				keepOpens(got, e.bars)
+			}
 			if len(got) >= ask && got[0].T > last && !key.isMinutes() { // too far behind to catch up
 				return s.loadLatest(ctx, key, limit)
 			}
@@ -217,7 +238,7 @@ func (s *Store) latest(ctx context.Context, key cacheKey, limit int) (*cacheEntr
 				return s.reloadMinutes(ctx, e)
 			}
 			e.bars = mergeBars(withoutLeftOut(e.bars, got, key.interval), got)
-			e.updatedAt, e.fetchedAt = now, now
+			e.updatedAt, e.fetchedAt, e.inShares = now, now, true
 			if len(got) > 0 {
 				e.gotAt = now
 			}
@@ -243,7 +264,7 @@ func (s *Store) loadLatest(ctx context.Context, key cacheKey, limit int) (*cache
 	if err != nil {
 		return nil, err
 	}
-	e := &cacheEntry{key: key, bars: sortAndDedupe(got), atStart: len(got) < ask, updatedAt: now, fetchedAt: now, diskAt: now}
+	e := &cacheEntry{key: key, bars: sortAndDedupe(got), atStart: len(got) < ask, inShares: true, updatedAt: now, fetchedAt: now, diskAt: now}
 	if len(got) > 0 {
 		e.gotAt = now
 	}
@@ -255,7 +276,7 @@ func (s *Store) loadLatest(ctx context.Context, key cacheKey, limit int) (*cache
 // reload is loadLatest for a series whose older bars have other prices now. Of
 // minutes the source has only the last weeks: those from before are kept.
 func (s *Store) reload(ctx context.Context, old *cacheEntry, limit int) (*cacheEntry, error) {
-	key, before, atStart := old.key, slices.Clone(old.bars), old.atStart
+	key, before, atStart, right := old.key, slices.Clone(old.bars), old.atStart, old.inShares && venues.IsUSStock(old.key.symbol)
 	if key.isMinutes() {
 		return s.reloadMinutes(ctx, old)
 	}
@@ -266,8 +287,11 @@ func (s *Store) reload(ctx context.Context, old *cacheEntry, limit int) (*cacheE
 	if err != nil || provider.IntervalMs(key.interval) >= 86_400_000 {
 		return e, err
 	}
+	changed := right && keepTrades(e.bars, before)
 	if older := moved(before, e.bars); len(older) > 0 {
-		e.bars, e.atStart = mergeBars(older, e.bars), atStart
+		e.bars, e.atStart, changed = mergeBars(older, e.bars), atStart, true
+	}
+	if changed {
 		s.putEntry(e, true)
 	}
 	return e, nil
@@ -437,7 +461,7 @@ func (s *Store) joinWindow(w *cacheEntry) {
 // the cached run is too old for the bar to follow on it, or when the source
 // may have adjusted the older bars since: then the caller should Get the
 // newest bars.
-func (s *Store) MergeLive(symbol, interval string, bar provider.Bar, closed bool) bool {
+func (s *Store) MergeLive(symbol, interval string, bar provider.Bar) bool {
 	key := cacheKey{symbol: symbol, interval: interval}
 	lk := s.lockKey(key)
 	lk.Lock()
@@ -466,8 +490,6 @@ func (s *Store) MergeLive(symbol, interval string, bar provider.Bar, closed bool
 		e.bars[n-1] = bar
 	}
 	e.updatedAt = now
-	// Persist when a bar closes, a new bar opens, or 30s since last disk write.
-	flushDisk := (closed || isNew || now.Sub(e.diskAt) >= 30*time.Second) && e.mayWrite(now)
-	s.putEntry(e, flushDisk)
+	s.putEntry(e, e.mayWrite(now))
 	return now.Sub(e.fetchedAt) < recheck
 }

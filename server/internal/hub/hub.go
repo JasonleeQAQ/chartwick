@@ -90,6 +90,8 @@ type Hub struct {
 	quoteFeeds     map[string]*quoteFeed        // keyed by provider.Group(sym)
 	lastQuotes     map[string]QuoteItem         // latest quote per symbol
 	quoteAt        map[string]int64             // when it was traded, Unix ms, where the source says
+	heardAt        map[string]int64             // when it came, where the source does not say
+	knownAt        map[string]int64             // of when the price in lastQuotes is, a bar's too; 0 is not known
 	alertQuotes    map[string]struct{}          // quote symbols pinned by enabled price alerts
 	alertCharts    map[provider.Series]struct{} // chart feeds pinned by enabled indicator alerts
 	listener       quoteListener                // paper trading
@@ -166,6 +168,8 @@ func New(prov provider.Provider, mapper *provider.Mapper, barStore *bars.Store, 
 		quoteFeeds:           map[string]*quoteFeed{},
 		lastQuotes:           map[string]QuoteItem{},
 		quoteAt:              map[string]int64{},
+		heardAt:              map[string]int64{},
+		knownAt:              map[string]int64{},
 		depth:                cfg.Depth,
 		depths:               map[string]*depthFeed{},
 		depthRests:           map[string]time.Time{},

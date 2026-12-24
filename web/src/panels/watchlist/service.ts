@@ -14,8 +14,6 @@ export const FLAGS = 'watch.flags';
 export const FLAG_LIST = 'watch.flagList';
 export const COLOURS = ['red', 'blue', 'green', 'orange', 'purple', 'cyan', 'pink'] as const;
 export type Colour = (typeof COLOURS)[number];
-/** The same in the dark and in the light */
-export const COLOUR: Record<Colour, string> = { red: '#e53945', blue: '#2f7df6', green: '#35a552', orange: '#f08a24', purple: '#8e4fd0', cyan: '#14a7b8', pink: '#e0569b' };
 export type Flags = Partial<Record<Colour, string[]>>;
 
 const colourOf = (id: string | undefined): Colour | undefined => COLOURS.find((c) => id === `flag:${c}`);

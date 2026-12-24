@@ -26,8 +26,13 @@ type Config struct {
 	Info      func(ctx context.Context, sym string) (provider.Info, error)
 	// Bars are the closed and open bars of tf from a time on, or with from 0
 	// the newest. extended asks for the hours around the regular ones too.
-	Bars  func(ctx context.Context, sym, tf string, extended bool, from int64, limit int) ([]Bar, error)
-	Every time.Duration // between looks at the one-minute bars; 0 for a minute
+	Bars func(ctx context.Context, sym, tf string, extended bool, from int64, limit int) ([]Bar, error)
+	// Splits are those of a stock, asked for not before a time (zero for
+	// whatever is known), oldest first. nil for none ever.
+	Splits func(ctx context.Context, sym string, after time.Time) []Split
+	// Dividends are those of a stock; false while no source tells of any.
+	Dividends func(ctx context.Context, sym string) ([]Dividend, bool)
+	Every     time.Duration // between looks at the one-minute bars; 0 for a minute
 }
 
 // Message tells the browsers of a change. Without Account it is gone.
@@ -59,6 +64,8 @@ type Manager struct {
 	hours      map[string]Schedule
 	rates      map[string]rate
 	pulses     map[string]pulse
+	jumps      map[string]*jump
+	told       map[string][]Split // what the source of the events said last
 	pin        func([]string)
 	pinned     []string
 	notify     func(Message)
@@ -81,7 +88,7 @@ func Open(cfg Config) (*Manager, error) {
 	if cfg.Every <= 0 {
 		cfg.Every = time.Minute
 	}
-	m := &Manager{cfg: cfg, quotes: map[string]Mark{}, hours: map[string]Schedule{}, rates: map[string]rate{}, pulses: map[string]pulse{},
+	m := &Manager{cfg: cfg, quotes: map[string]Mark{}, hours: map[string]Schedule{}, rates: map[string]rate{}, pulses: map[string]pulse{}, jumps: map[string]*jump{}, told: map[string][]Split{},
 		encoded: map[string]encoded{}, wake: make(chan struct{}, 1), saverDone: make(chan struct{}), pollDone: make(chan struct{})}
 	m.cond = sync.NewCond(&m.mu)
 	m.ctx, m.stop = context.WithCancel(context.Background())
@@ -300,6 +307,9 @@ func (in *AccountInput) check() error {
 		}
 		if !(s.Slippage >= 0) || s.Slippage > 1000 {
 			return invalid("slippage must be 0 to 1000 ticks")
+		}
+		if !(s.DividendTax >= 0) || s.DividendTax > 100 {
+			return invalid("the tax on dividends must be 0 to 100 %%")
 		}
 		if g := s.Goal; g != nil && (!(g.Profit > 0) || g.Profit > 1000 || !(g.Loss > 0) || g.Loss > 100) {
 			return invalid("invalid goal")

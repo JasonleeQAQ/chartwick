@@ -57,13 +57,6 @@ func rounded(v float64) int {
 	return int(math.Round(v))
 }
 
-func past(m *Machine, b, k int) float64 {
-	if k < 0 || k > m.i {
-		return nan
-	}
-	return m.buf[b][m.i-k]
-}
-
 // smoothing is ta.ema (alpha 2/(n+1)) or ta.rma (1/n): seeded with the SMA
 // of the first n values, then each value weighed in by alpha.
 func smoothing(alpha func(n int) float64) *bfn {
@@ -291,19 +284,19 @@ func init() {
 		"math.max": fold(func(a, b float64) float64 { return max(a, b) }, false),
 		"math.min": fold(func(a, b float64) float64 { return min(a, b) }, false),
 		"math.avg": fold(func(a, b float64) float64 { return a + b }, true),
-		"math.sum": rolling("", sum),
+		"math.sum": rolling(sum),
 
-		"ta.sma": rolling("", mean),
+		"ta.sma": rolling(mean),
 		"ta.ema": smoothing(emaAlpha),
 		"ta.rma": smoothing(rmaAlpha),
-		"ta.wma": rolling("", wmaOf),
+		"ta.wma": rollingBy("", (*compiler).wma),
 		"ta.stdev": {params: []string{"source", "length", "biased"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
 			return c.deviation(a, x, true)
 		}},
 		"ta.variance": {params: []string{"source", "length", "biased"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
 			return c.deviation(a, x, false)
 		}},
-		"ta.dev": rolling("", func(w []float64) float64 {
+		"ta.dev": byBars(func(w []float64) float64 {
 			mu := mean(w)
 			if mu != mu {
 				return nan
@@ -314,26 +307,30 @@ func init() {
 			}
 			return s / float64(len(w))
 		}),
-		"ta.median": rolling("", func(w []float64) float64 {
-			s := slices.DeleteFunc(slices.Clone(w), math.IsNaN)
-			if len(s) == 0 {
-				return nan
-			}
+		"ta.median": standing(func(w []float64) float64 {
+			s := slices.Clone(w)
 			sort.Float64s(s)
 			if len(s)%2 == 1 {
 				return s[len(s)/2]
 			}
 			return (s[len(s)/2-1] + s[len(s)/2]) / 2
 		}),
-		"ta.highest": rollingBy("high", highest, extremeOver(true)),
-		"ta.lowest":  rollingBy("low", lowest, extremeOver(false)),
-		"ta.highestbars": rolling("high", func(w []float64) float64 {
-			return extremeAt(w, 1)
+		"ta.highest":     rollingBy("high", extremeOver(true)),
+		"ta.lowest":      rollingBy("low", extremeOver(false)),
+		"ta.highestbars": rollingBy("high", extremeBars(1)),
+		"ta.lowestbars":  rollingBy("low", extremeBars(-1)),
+		"ta.range": rollingBy("", func(c *compiler, src, ln cx) cx {
+			x, n, top, bottom := c.operand(src), c.span(ln), c.extreme(true), c.extreme(false)
+			return numX(func(m *Machine) float64 {
+				v := x.get(m)
+				bars := n.get(m)
+				hi, lo := top.with(m, v, bars), bottom.with(m, v, bars)
+				if v != v {
+					return nan
+				}
+				return hi - lo
+			})
 		}),
-		"ta.lowestbars": rolling("low", func(w []float64) float64 {
-			return extremeAt(w, -1)
-		}),
-		"ta.range":       rolling("", func(w []float64) float64 { return highest(w) - lowest(w) }),
 		"ta.percentrank": percentRank(),
 		"ta.vwma": {params: []string{"source", "length"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
 			if err := need(x, a, []string{"source", "length"}, "source", "length"); err != nil {
@@ -364,7 +361,7 @@ func init() {
 			if err := need(x, a, []string{"series", "length", "offset", "sigma"}, "series", "length", "offset", "sigma"); err != nil {
 				return cx{}, err
 			}
-			last, offset, width, floor := c.window(a[0], a[1]), c.operand(a[2]), c.operand(a[3]), c.when(or(a[4], 0))
+			last, offset, width, floor := c.lastBars(a[0], a[1]), c.operand(a[2]), c.operand(a[3]), c.when(or(a[4], 0))
 			return numX(func(m *Machine) float64 {
 				w := last(m)
 				if w == nil || anyNaN(w) {
@@ -391,7 +388,7 @@ func init() {
 			if err := need(x, a, []string{"source"}, "source"); err != nil {
 				return cx{}, err
 			}
-			last := c.window(a[0], konstX(4))
+			last := c.lastBars(a[0], konstX(4))
 			return numX(func(m *Machine) float64 {
 				w := last(m)
 				if w == nil {
@@ -404,7 +401,7 @@ func init() {
 			if err := need(x, a, []string{"source", "length"}, "source", "length"); err != nil {
 				return cx{}, err
 			}
-			last, off := c.window(a[0], a[1]), c.operand(or(a[2], 0))
+			last, off := c.lastBars(a[0], a[1]), c.operand(or(a[2], 0))
 			return numX(func(m *Machine) float64 {
 				w := last(m)
 				if w == nil {
@@ -436,7 +433,7 @@ func init() {
 				ra(m)
 				rb(m)
 				n := bars.get(m)
-				wa, wb := win(m, ba, n), win(m, bb, n)
+				wa, wb := ba.win(m, n), bb.win(m, n)
 				if wa == nil {
 					return nan
 				}
@@ -479,18 +476,25 @@ func init() {
 			if err := need(x, a, []string{"source", "length"}, "source", "length"); err != nil {
 				return cx{}, err
 			}
-			rec, b := c.record(a[0])
-			up := c.smooth(numX(func(m *Machine) float64 { v := rec(m); return max(v-past(m, b, 1), 0) }), a[1], rmaAlpha).f
-			down := c.smooth(numX(func(m *Machine) float64 { return -min(m.buf[b][m.i]-past(m, b, 1), 0) }), a[1], rmaAlpha).f
+			src, k, step := c.operand(a[0]), c.keep(), c.newLocal(false)
+			up := c.smooth(numX(func(m *Machine) float64 { // the step from the value before
+				v, d := src.get(m), nan
+				if n := k.add(m, v); v == v && n > 1 {
+					d = v - m.buf[k.b][n-2]
+				}
+				m.regs[step] = d
+				return max(d, 0)
+			}), a[1], rmaAlpha).f
+			down := c.smooth(numX(func(m *Machine) float64 { return -min(m.regs[step], 0) }), a[1], rmaAlpha).f
 			return numX(func(m *Machine) float64 {
 				u := up(m)
 				d := down(m)
 				switch {
 				case u != u || d != d:
 					return nan
-				case d == 0:
+				case d <= apart:
 					return 100
-				case u == 0:
+				case u <= apart:
 					return 0
 				}
 				return 100 - 100/(1+u/d)
@@ -519,13 +523,13 @@ func init() {
 			return c.allTime(a[0], math.Min), nil
 		}},
 		"ta.cross": {params: []string{"source1", "source2"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
-			return c.cross(a, x, func(p, q float64) bool { return p > 0 && q <= 0 || p < 0 && q >= 0 })
+			return c.cross(a, x, 0)
 		}},
 		"ta.crossover": {params: []string{"source1", "source2"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
-			return c.cross(a, x, func(p, q float64) bool { return p > 0 && q <= 0 })
+			return c.cross(a, x, 1)
 		}},
 		"ta.crossunder": {params: []string{"source1", "source2"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
-			return c.cross(a, x, func(p, q float64) bool { return p < 0 && q >= 0 })
+			return c.cross(a, x, -1)
 		}},
 		"ta.rising": {params: []string{"source", "length"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
 			return c.trend(a, x, 1)
@@ -560,11 +564,11 @@ func init() {
 			return numX(func(m *Machine) float64 {
 				rc(m)
 				rs(m)
-				k, conds := occ.get(m), m.buf[bc]
-				for j := m.i; j >= 0; j-- {
+				k, conds := occ.get(m), m.buf[bc.b]
+				for j := bc.at(m); j >= 0; j-- {
 					if truth(conds[j]) {
 						if k == 0 {
-							return m.buf[bs][j]
+							return m.buf[bs.b][j]
 						}
 						k--
 					}
@@ -597,17 +601,16 @@ func init() {
 			if err := need(x, a, []string{"source", "high", "low", "length"}, "source", "high", "low", "length"); err != nil {
 				return cx{}, err
 			}
-			rh, bh := c.record(a[1])
-			rl, bl := c.record(a[2])
+			high, low := c.operand(a[1]), c.operand(a[2])
 			src, bars := c.operand(a[0]), c.span(a[3])
 			top, bottom := c.extreme(true), c.extreme(false)
 			return numX(func(m *Machine) float64 {
-				rh(m)
-				rl(m)
+				h := high.get(m)
+				l := low.get(m)
 				v := src.get(m)
 				n := bars.get(m)
-				hi, lo := top.of(m, bh, n), bottom.of(m, bl, n)
-				if hi == lo || math.IsNaN(hi) || math.IsNaN(lo) {
+				hi, lo := top.with(m, h, n), bottom.with(m, l, n)
+				if hi == lo || h != h || l != l {
 					return nan
 				}
 				return 100 * (v - lo) / (hi - lo)
@@ -617,7 +620,7 @@ func init() {
 			if err := need(x, a, []string{"source", "length"}, "source", "length"); err != nil {
 				return cx{}, err
 			}
-			last := c.window(a[0], a[1])
+			last := c.lastBars(a[0], a[1])
 			return numX(func(m *Machine) float64 {
 				w := last(m)
 				if w == nil {
@@ -807,24 +810,6 @@ func channelFn(k int) *bfn {
 	})
 }
 
-// extremeAt is how many bars back from the newest the highest (sign 1) or
-// lowest value of w is, negative: the newest of those alike.
-func extremeAt(w []float64, sign float64) float64 {
-	j := len(w) - 1
-	for ; j >= 0 && w[j] != w[j]; j-- {
-	}
-	if j < 0 {
-		return nan
-	}
-	at, best := j, w[j]*sign
-	for j--; j >= 0; j-- {
-		if v := w[j] * sign; v > best {
-			at, best = j, v
-		}
-	}
-	return float64(at - (len(w) - 1))
-}
-
 func (c *compiler) deviation(a []cx, x *callX, root bool) (cx, error) {
 	if err := need(x, a, []string{"source", "length"}, "source", "length"); err != nil {
 		return cx{}, err
@@ -863,7 +848,7 @@ func (c *compiler) change(a []cx, x *callX, f func(v, old float64) float64) (cx,
 	bars := c.span(or(a[1], 1))
 	return numX(func(m *Machine) float64 {
 		v := rec(m)
-		return f(v, past(m, b, bars.get(m)))
+		return f(v, b.past(m, bars.get(m)))
 	}), nil
 }
 
@@ -898,42 +883,60 @@ func (c *compiler) allTime(src cx, f func(a, b float64) float64) cx {
 	})
 }
 
-func (c *compiler) cross(a []cx, x *callX, f func(now, before float64) bool) (cx, error) {
+// cross is whether source1 has gone above source2 (up 1), below it (-1), or to
+// the other side of where it last was (0), since the last bar with both. That
+// asks for the numbers as they are, not for ones that are apart.
+func (c *compiler) cross(a []cx, x *callX, up float64) (cx, error) {
 	if err := need(x, a, []string{"source1", "source2"}, "source1", "source2"); err != nil {
 		return cx{}, err
 	}
-	ra, ba := c.record(a[0])
-	rb, bb := c.record(a[1])
-	return flagX(func(m *Machine) bool { // f of na is false
-		p := ra(m)
-		p -= rb(m)
-		return f(p, past(m, ba, 1)-past(m, bb, 1))
+	l, r, side := c.operand(a[0]), c.operand(a[1]), c.slot(1, true)
+	return flagX(func(m *Machine) bool {
+		p := l.get(m)
+		q := r.get(m)
+		if p != p || q != q {
+			return false
+		}
+		was, now := nan, 0.0
+		if m.i > 0 {
+			was = m.history(side, 1)
+		}
+		if p > q {
+			now = 1
+		} else if p < q {
+			now = -1
+		}
+		m.regs[side] = now
+		if up != 0 {
+			return now == up && was*up <= 0
+		}
+		if now == 0 {
+			m.regs[side] = was
+		}
+		return now*was < 0
 	}), nil
 }
 
+// trend is whether the source has gone up (sign 1) or down with each of the
+// last length bars.
 func (c *compiler) trend(a []cx, x *callX, sign float64) (cx, error) {
 	if err := need(x, a, []string{"source", "length"}, "source", "length"); err != nil {
 		return cx{}, err
 	}
-	rec, b := c.record(a[0])
-	bars := c.span(a[1])
+	src, bars, last, steps := c.operand(a[0]), c.span(a[1]), c.slot(1, true), c.slot(1, true)
 	return flagX(func(m *Machine) bool {
-		v := rec(m)
-		n := bars.get(m)
-		if m.i < n || v != v {
-			return false
+		v, n := src.get(m), 0.0
+		if m.i > 0 && (v-m.history(last, 1))*sign > apart {
+			n = m.history(steps, 1) + 1
 		}
-		for k := 1; k <= n; k++ {
-			if (v-past(m, b, k))*sign <= 0 {
-				return false
-			}
-		}
-		return true
+		m.regs[last], m.regs[steps] = v, n
+		return v == v && n >= float64(bars.get(m))
 	}), nil
 }
 
-// pivot is the value of the bar rightbars back when it is above (sign 1)
-// or below all leftbars bars before it and rightbars after it, else na.
+// pivot is the value rightbars back when it is the highest (sign 1) or the
+// lowest of the last leftbars + rightbars + 1, the newest of those alike: one
+// of the same value may come before it and none after. Else na.
 func (c *compiler) pivot(a []cx, x *callX, def string, sign float64) (cx, error) {
 	src, left, right := a[0], a[1], a[2]
 	if !given(right) {
@@ -942,26 +945,37 @@ func (c *compiler) pivot(a []cx, x *callX, def string, sign float64) (cx, error)
 	if err := complete(x.fn, x.t, []string{"source", "leftbars", "rightbars"}, []cx{src, left, right}, []string{"source", "leftbars", "rightbars"}); err != nil {
 		return cx{}, err
 	}
-	rec, b := c.record(src)
+	of, p := c.operand(src), c.place()
 	before, after := c.span(left), c.span(right)
 	return numX(func(m *Machine) float64 {
-		rec(m)
+		v := of.get(m)
+		count := p.add(m, v)
 		l := before.get(m)
 		r := after.get(m)
-		w := win(m, b, l+r+1)
-		if w == nil {
+		if v != v || m.i < l+r {
 			return nan
 		}
-		p := w[l]
-		if p != p {
+		values, bars := m.buf[p.b][:count], m.buf[p.bars]
+		at := count - 1
+		for ; at >= 0 && bars[at] > float64(m.i-r); at-- {
+		}
+		from := max(0, count-l-r-1)
+		if at < from || bars[at] != float64(m.i-r) {
 			return nan
 		}
-		for j, v := range w {
-			if j != l && (v != v || (p-v)*sign <= 0) {
+		top := values[at]
+		hair := math.Abs(top) * 1e-12 // an RSI that stays what it was does so but for rounding
+		for _, v := range values[at+1:] {
+			if (top-v)*sign <= hair {
 				return nan
 			}
 		}
-		return p
+		for _, v := range values[from:at] {
+			if (top-v)*sign < -hair {
+				return nan
+			}
+		}
+		return top
 	}), nil
 }
 
@@ -969,7 +983,7 @@ func (c *compiler) pivot(a []cx, x *callX, def string, sign float64) (cx, error)
 // trading day, or the bars anchor holds on, on; with a multiplier, that
 // and the bands that many standard deviations above and below it.
 func (c *compiler) vwap(src, anchor, mult cx) cx {
-	pv, vv, p2 := c.previousSlot(), c.previousSlot(), c.previousSlot()
+	pv, vv, p2 := c.slot(1, true), c.slot(1, true), c.slot(1, true)
 	calc := func(m *Machine) (float64, float64) {
 		p, v := src.f(m), m.bars[m.i].V
 		start := m.i == 0
@@ -979,11 +993,14 @@ func (c *compiler) vwap(src, anchor, mult cx) cx {
 			start = m.dayOf(m.bars[m.i].T) != m.dayOf(m.bars[m.i-1].T)
 		}
 		a, b, s := p*v, v, p*p*v
+		if p != p { // left out, but where a day begins with it
+			a, b, s = 0, 0, 0
+		}
 		if !start {
 			a, b, s = a+m.history(pv, 1), b+m.history(vv, 1), s+m.history(p2, 1)
 		}
 		m.regs[pv], m.regs[vv], m.regs[p2] = a, b, s
-		if b == 0 {
+		if b == 0 || p != p {
 			return nan, nan
 		}
 		w := a / b

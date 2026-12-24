@@ -30,7 +30,7 @@ func (r *RunRequest) withBar(list []provider.Bar) []provider.Bar {
 	for len(list) > 0 && list[len(list)-1].T >= b.T*1000 {
 		list = list[:len(list)-1]
 	}
-	return append(list, provider.Bar{T: b.T * 1000, O: b.O, H: b.H, L: b.L, C: b.C, V: b.V})
+	return append(list, provider.Bar{T: b.T * 1000, O: b.O, H: b.H, L: b.L, C: b.C, V: b.V, Buy: provider.BuyUnknown})
 }
 
 // present is the time at which list, bars of the run r, are looked at.

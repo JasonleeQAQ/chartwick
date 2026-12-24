@@ -1,13 +1,35 @@
 import type { IndicatorRunResult } from '../net/types';
 import { t } from '../core/i18n';
-import type { OptionSpec, SelectChoice, Values } from '../ui/options';
+import { h } from '../ui/dom';
+import { icon } from '../ui/icons';
+import type { FormControl, OptionSpec, SelectChoice, Values } from '../ui/options';
 import { OBJECT_KINDS, type IndicatorStyles, type ItemStyle } from './styles';
 import { distinctColors } from './distinct-colors';
+import { plotName } from './plot-names';
 import './settings-messages';
 
 const PLOT_STYLES = ['line', 'linebr', 'step', 'stepbr', 'stepdiamond', 'histogram', 'cross', 'area', 'areabr', 'columns', 'circles'];
 const WIDTHS: SelectChoice[] = [1, 2, 3, 4, 5, 6, 8, 10].map((n) => ({ value: n, label: `${n} px` }));
 const LINES: SelectChoice[] = ['solid', 'dashed', 'dotted'].map((s) => ({ value: s, label: `ui.line.${s}` }));
+
+const LINELESS = new Set(['circles', 'cross', 'columns', 'histogram']);
+
+/** A box without a word beside the lists would say nothing. */
+function priceLineToggle(value: unknown, emit: (v: unknown) => void): FormControl {
+  let on = false;
+  const el = h('button', { type: 'button', class: 'icon-btn' }, icon('price-line'));
+  const set = (v: unknown): void => {
+    on = v === true;
+    el.classList.toggle('active', on);
+    el.setAttribute('aria-pressed', String(on));
+  };
+  el.addEventListener('click', () => {
+    set(!on);
+    emit(on);
+  });
+  set(value);
+  return { el, set };
+}
 
 /** One line of the tab: what it changes, and its script's look. */
 interface Item {
@@ -23,10 +45,10 @@ interface Item {
   price?: number;
 }
 
-/** Everything a script draws that can be given another look. */
-export function styleItems(res: IndicatorRunResult): Item[] {
+/** Everything a script draws that can be given another look; `id` is the script's, for its names in Chinese. */
+export function styleItems(res: IndicatorRunResult, id?: string): Item[] {
   const out: Item[] = [];
-  const name = (title: string | undefined, kind: string, i: number): string => title || `${t(`ind.item.${kind}`)} ${i + 1}`;
+  const name = (title: string | undefined, kind: string, i: number): string => plotName(id, title ?? '') || `${t(`ind.item.${kind}`)} ${i + 1}`;
   for (const p of res.plots) {
     if (p.hidden) continue;
     out.push({
@@ -58,9 +80,9 @@ export function styleItems(res: IndicatorRunResult): Item[] {
   return out;
 }
 
-export function styleSpecs(res: IndicatorRunResult): OptionSpec[] {
+export function styleSpecs(res: IndicatorRunResult, id?: string): OptionSpec[] {
   const out: OptionSpec[] = [];
-  for (const it of styleItems(res)) {
+  for (const it of styleItems(res, id)) {
     const k = `items.${it.key}`;
     const off = (v: Values): boolean => ((v.items as Values)[it.key] as Values).visible === false;
     out.push({ key: `${k}.visible`, label: it.title, kind: 'bool', group: it.group });
@@ -70,9 +92,11 @@ export function styleSpecs(res: IndicatorRunResult): OptionSpec[] {
       out.push({ key: `${k}.width`, label: 'ind.width', kind: 'select', choices, inline: true, disabled: off });
     }
     if (it.style) out.push({ key: `${k}.style`, label: 'ind.plotStyle', kind: 'select', choices: PLOT_STYLES.map((s) => ({ value: s, label: `ind.ps.${s}` })), inline: true, disabled: off });
-    if (it.lineStyle) out.push({ key: `${k}.lineStyle`, label: 'ind.lineStyle', kind: 'select', choices: LINES, inline: true, disabled: off });
+    // Dots, crosses and columns have no line that could be dashed.
+    const lineless = (v: Values): boolean => off(v) || LINELESS.has(((v.items as Values)[it.key] as Values).style as string);
+    if (it.lineStyle) out.push({ key: `${k}.lineStyle`, label: 'ind.lineStyle', kind: 'select', choices: LINES, inline: true, disabled: lineless });
     if (it.price !== undefined) out.push({ key: `${k}.price`, label: 'ind.level', kind: 'number', inline: true, disabled: off });
-    if (it.trackPrice !== undefined) out.push({ key: `${k}.trackPrice`, label: 'ind.trackPrice', kind: 'bool', inline: true, disabled: off });
+    if (it.trackPrice !== undefined) out.push({ key: `${k}.trackPrice`, label: 'ind.trackPrice', kind: 'custom', make: priceLineToggle, inline: true, disabled: off });
   }
   const drawn = OBJECT_KINDS.filter((x) => res[x]?.length);
   for (const x of drawn) out.push({ key: `items.${x}.visible`, label: `ind.objects.${x}`, kind: 'bool', group: 'ind.group.objects' });

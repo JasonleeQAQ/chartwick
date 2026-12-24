@@ -1,5 +1,6 @@
 import type { ISeriesPrimitiveAxisView } from 'lightweight-charts';
-import { contrastText, withAlpha } from '../ui/color';
+import { withAlpha } from '../ui/color';
+import { contrastText } from '../ui/contrast';
 
 /** Colours of axis labels, by the colour of the drawing; asked for with every frame */
 const looks = new Map<string, { text: string; back: string }>();

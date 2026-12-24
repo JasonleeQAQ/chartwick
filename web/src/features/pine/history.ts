@@ -7,7 +7,7 @@ import { h } from '../../ui/dom';
 import { diffLines, hunks, type DiffRow } from './lang/diff';
 
 /** Versions of a saved script beside what changed between one of them and the text in the editor. */
-export function openHistory(o: { id: string; name: string; text: string; restored(s: UserScript): void }): void {
+export function openHistory(o: { id: string; name: string; text: string; restored(s: UserScript): void; /** Another script with the text of a version; false when the user stays. */ copied(v: ScriptVersion): Promise<boolean> }): void {
   const list = h('div', { class: 'pine-versions', role: 'listbox' });
   const view = h('div', { class: 'pine-diff', tabIndex: 0 });
   const whole = h('input', { type: 'checkbox', class: 'check' });
@@ -28,12 +28,12 @@ export function openHistory(o: { id: string; name: string; text: string; restore
   const pick = async (v: ScriptVersion): Promise<void> => {
     const mine = ++ask;
     for (const el of list.children) el.setAttribute('aria-selected', String((el as HTMLElement).dataset.version === String(v.version)));
-    restore.disabled = true;
+    restore.disabled = copy.disabled = true;
     try {
       const full = await getScriptVersion(o.id, v.version);
       if (mine !== ask) return;
       chosen = full;
-      restore.disabled = false;
+      restore.disabled = copy.disabled = false;
       draw();
     } catch (err) {
       if (mine === ask) view.replaceChildren(h('div', { class: 'empty' }, t('common.failed', { error: (err as Error).message })));
@@ -58,12 +58,15 @@ export function openHistory(o: { id: string; name: string; text: string; restore
     },
     'primary',
   );
-  restore.disabled = true;
+  const copy = button(t('pine.hist.copy'), () => {
+    if (chosen) void o.copied(chosen).then((done) => done && dlg.close());
+  });
+  restore.disabled = copy.disabled = true;
   const dlg = openDialog({
     title: t('pine.hist.title', { name: o.name }),
     className: 'pine-history',
     body: h('div', { class: 'pine-history-body' }, list, view),
-    footer: [h('label', { class: 'pine-whole' }, whole, t('pine.hist.whole')), h('span', { class: 'spacer' }), button(t('common.close'), () => dlg.close()), restore],
+    footer: [h('label', { class: 'pine-whole' }, whole, t('pine.hist.whole')), h('span', { class: 'spacer' }), button(t('common.close'), () => dlg.close()), copy, restore],
   });
   getScriptHistory(o.id).then(
     (all) => {

@@ -9,8 +9,8 @@ export const card = (title: string, ...body: Array<Node | string>): HTMLElement 
   h('div', { class: 'auth-wrap' }, h('div', { class: 'auth-card' }, h('h1', { class: 'auth-title' }, title), body));
 
 /** These two are here from the start: they must show when nothing more can be loaded. */
-export function showOffline(root: HTMLElement, error: string, retry: () => void): void {
-  root.replaceChildren(card('Chartwick', h('p', { class: 'form-error' }, t('auth.offline', { error })), button(t('common.retry'), retry, 'primary')));
+export function showOffline(root: HTMLElement, error: string, retry: () => void, more: Node[] = []): void {
+  root.replaceChildren(card('Chartwick', h('p', { class: 'form-error' }, t('auth.offline', { error })), button(t('common.retry'), retry, 'primary'), ...more));
 }
 
 /** The connection works, but the page cannot be built: everything stored is left alone. */

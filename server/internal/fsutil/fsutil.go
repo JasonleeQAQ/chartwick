@@ -2,9 +2,29 @@
 package fsutil
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"syscall"
 )
+
+// What can be wrong with a disk that takes nothing, see Trouble.
+const (
+	Full     = "full"
+	ReadOnly = "readonly"
+)
+
+// Trouble is what is wrong with the disk when err, of a write, says so, and ""
+// for any other error.
+func Trouble(err error) string {
+	switch {
+	case errors.Is(err, syscall.ENOSPC), errors.Is(err, syscall.EDQUOT):
+		return Full
+	case errors.Is(err, syscall.EROFS), errors.Is(err, os.ErrPermission):
+		return ReadOnly
+	}
+	return ""
+}
 
 // WriteFileAtomic writes data to a temp file in the same directory and
 // renames it over path, so readers never see a half-written file. The file

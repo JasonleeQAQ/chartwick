@@ -1,3 +1,5 @@
+import { wrapped } from '../../ui/wrapped';
+
 /** A picture with its heading, what the colours mean and where the figures are from, to be read without the page */
 export function framed(inner: HTMLCanvasElement, from: HTMLElement, o: { title: string; items: Array<{ text: string; color: string }>; note: string }): HTMLCanvasElement {
   const css = getComputedStyle(from);
@@ -17,12 +19,7 @@ export function framed(inner: HTMLCanvasElement, from: HTMLElement, o: { title: 
     x += wide;
     return place;
   });
-  // The note is broken where the picture ends.
-  const notes = [''];
-  for (const word of o.note.split(/(?<=[ ，。：；])/)) {
-    if (notes[notes.length - 1] && g.measureText(notes[notes.length - 1] + word).width > w - 24) notes.push('');
-    notes[notes.length - 1] += word;
-  }
+  const notes = wrapped(g, o.note, w - 24);
   const top = 34;
   const below = top + hgt + 8;
   out.width = inner.width;

@@ -25,29 +25,50 @@ func rebased(old, got []provider.Bar) bool {
 		return false
 	}
 	m := movedBy(old[:len(old)-1], got) // the last was still being made
-	return m.bars >= 2 && (m.low > leastMove && m.high < 1.5*m.low || m.high < -leastMove && m.low > 1.5*m.high)
+	return m.shares() != 1 || m.bars >= 2 && (m.low > leastMove && m.high < 1.5*m.low || m.high < -leastMove && m.low > 1.5*m.high)
 }
 
 // leastMove is less than any dividend is of a price, and more than what is lost
 // in rounding.
 const leastMove = 5e-5
 
-// A move is how the first bars two runs share, three at most, differ.
+// A move is how the first bars two runs share, three at most, differ. For the
+// volumes others may have to do: before the open there are hardly any.
 type move struct {
 	bars                  int
 	low, high             float64 // the least and the most of new/old-1
 	lowStep, highStep, at float64 // of new-old, and a price of the old ones
+	volumes               int
+	fewer, more           float64 // the least and the most of new/old volume, of the first three that are large enough to tell
+}
+
+// shares is how many of today's shares one of the old was, 1 nearly always: a
+// split changes all volumes the same way. Another source changes each a little.
+func (m move) shares() float64 {
+	if m.volumes < 3 || m.more > 1.002*m.fewer || m.fewer > 0.9 && m.more < 1.1 {
+		return 1
+	}
+	return (m.fewer + m.more) / 2
 }
 
 func movedBy(old, got []provider.Bar) move {
 	inf := math.Inf(1)
-	m := move{low: inf, high: -inf, lowStep: inf, highStep: -inf}
+	m := move{low: inf, high: -inf, lowStep: inf, highStep: -inf, fewer: inf, more: -inf}
 	for _, b := range got {
 		i, ok := slices.BinarySearchFunc(old, b.T, func(x provider.Bar, t int64) int { return cmp.Compare(x.T, t) })
 		if !ok {
 			continue
 		}
 		a := old[i]
+		if m.volumes < 3 && a.V >= 1000 && b.V >= 1000 {
+			m.volumes, m.fewer, m.more = m.volumes+1, min(m.fewer, b.V/a.V), max(m.more, b.V/a.V)
+		}
+		if m.bars == 3 {
+			if m.volumes == 3 {
+				break
+			}
+			continue
+		}
 		for _, p := range [][2]float64{{a.O, b.O}, {a.H, b.H}, {a.L, b.L}, {a.C, b.C}} {
 			if !(p[0] > 0) || !(p[1] > 0) {
 				return move{}
@@ -56,15 +77,14 @@ func movedBy(old, got []provider.Bar) move {
 			m.low, m.high, m.lowStep, m.highStep = min(m.low, r), max(m.high, r), min(m.lowStep, d), max(m.highStep, d)
 			m.at = p[0]
 		}
-		if m.bars++; m.bars == 3 {
-			break
-		}
+		m.bars++
 	}
 	return m
 }
 
 // moved are the bars of old from before got's first, moved as those they share
-// were: by a ratio, or by a sum as one of the sources adjusts for dividends.
+// were: by a ratio, or by a sum as one of the sources adjusts for dividends. A
+// split changes the volumes too.
 func moved(old, got []provider.Bar) []provider.Bar {
 	m := movedBy(old, got)
 	if len(got) == 0 || m.bars < 2 {
@@ -75,9 +95,12 @@ func moved(old, got []provider.Bar) []provider.Bar {
 	if m.highStep-m.lowStep < (m.high-m.low)*m.at {
 		r, d = 1, (m.lowStep+m.highStep)/2
 	}
-	out := slices.Clone(old[:n])
+	out, shares := slices.Clone(old[:n]), m.shares()
 	for i := range out {
 		b := &out[i]
+		if shares != 1 {
+			b.V = math.Round(b.V * shares)
+		}
 		b.O, b.H, b.L, b.C = b.O*r+d, b.H*r+d, b.L*r+d, b.C*r+d
 		if !(b.L > 0) {
 			return nil

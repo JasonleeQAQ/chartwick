@@ -10,13 +10,15 @@ import { MOST } from '../graphs/state';
 import { niceTicks } from '../strategy/format';
 import { createPlot } from '../strategy/plot';
 import { historyOf, isLonely, linesOf, type Lines } from './lines';
-import { axisText, cellText, changeText, nameOf, periodText, titleOf, unitOf, valueText } from './look';
+import { axisText, cellText, changeText, nameOf, officeName, periodText, titleOf, unitOf, valueText } from './look';
 import { continentOf, isGroup, periodName, rowsOf, sorted, type Figures, type SortBy, type TableRow } from './model';
 import { pickCountry } from './pick';
 import type { Part, PlaceData, Room, Sheet } from './room';
+import { wordsText } from './bank-words';
 import { sheetOf } from './sheet';
 import { spark } from './spark';
 import { RANGES, SCALES } from './state';
+import { banksOf } from './words';
 
 const colorOf = (slot: number): string => `--gr-${slot + 1}`;
 const COLUMNS = ['rank', 'name', 'value', 'before', 'change', 'line'] as const;
@@ -154,7 +156,7 @@ export function createTablePart(room: Room): Part {
     image: () => {
       const f = room.got().value;
       if (!f || shown.lines.length === 0) return null;
-      return captioned(plot.image(), { title: titleOf(f.of.id), note: `${unitOf(f.of.unit)} · ${t(`ec.scale.${room.view().scale}`)} · ${f.of.source}`, items: shown.lines.map((l) => ({ text: nameOf(l.code), color: colorOf(l.slot), dash: [] })), css: getComputedStyle(plot.el) });
+      return captioned(plot.image(), { title: titleOf(f.of.id), note: `${unitOf(f.of.unit)} · ${t(`ec.scale.${room.view().scale}`)} · ${officeName(f.of.source)}`, words: wordsText(banksOf(f, shown.lines.map((l) => l.code))), items: shown.lines.map((l) => ({ text: nameOf(l.code), color: colorOf(l.slot), dash: [] })), css: getComputedStyle(plot.el) });
     },
     destroy: () => plot.destroy(),
   };

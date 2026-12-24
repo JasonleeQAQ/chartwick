@@ -132,7 +132,7 @@ export default async function (t) {
     await page.waitForFunction(() => window.__chartwick.chart().scales.hasSecond());
     for (const side of ['left', 'right']) {
       await open('chart.priceAxis');
-      await page.locator('.menu-item[data-item="scale.merge"]').nth(side === 'left' ? 0 : 1).click();
+      await pick(page, 'scale.merge', side);
       t.equal(await second(), false, `one scale (${side})`);
       t.equal(await page.evaluate(() => window.__chartwick.chart().settings.get().scales.side), side, 'its side');
       await run(page, 'edit.undo');

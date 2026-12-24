@@ -6,7 +6,8 @@ import type { Anchor, Drawing } from '../model';
 import type { ToolInputs } from '../registry';
 import { styleOf } from '../registry';
 import { daysOf, realised, volText } from '../volatility';
-import { expiryAt, madeOf, partsOf, type OptionStyle, type OwnLeg } from './option-model';
+import { billsNow } from '../../features/options/bills';
+import { dataOf, expiryAt, madeOf, partsOf, type OptionStyle, type OwnLeg } from './option-model';
 
 const round = (v: number): number => Number(v.toPrecision(5));
 
@@ -60,8 +61,22 @@ interface LegValues {
   premium: number;
 }
 
+/** The interest: what the bills yield where that is known, or a typed one */
+function rateInputs(d: Drawing, s: OptionStyle): { specs: OptionSpec[]; values: Values } {
+  const bills = dataOf(d).bills ?? billsNow();
+  const own = dataOf(d).bills === undefined;
+  return {
+    specs: [
+      ...(bills ? [{ key: 'rateFrom', label: 'dr.opt.rate', kind: 'select', choices: [{ value: 'bills', label: t('dr.opt.rate.from.bills', { v: `${bills.value}%`, date: bills.day }) }, { value: 'typed', label: 'dr.vol.from.typed' }] } satisfies OptionSpec] : []),
+      { key: 'rate', label: bills ? 'dr.opt.rate.typedValue' : 'dr.opt.rate', kind: 'number', min: 0, max: 100, step: 0.1, unit: '%', when: (v) => v.rateFrom === 'typed' },
+    ],
+    values: { rateFrom: own ? 'typed' : 'bills', rate: s.rate },
+  };
+}
+
 export function optionInputs(d: Drawing, ctx: GeoCtx): ToolInputs {
   const s = styleOf<OptionStyle>(d);
+  const rate = rateInputs(d, s);
   const { entry, ends, legs } = partsOf(d);
   const made = madeOf(d, ctx);
   const days = daysOf(ctx);
@@ -70,6 +85,7 @@ export function optionInputs(d: Drawing, ctx: GeoCtx): ToolInputs {
   const specs: OptionSpec[] = [
     { key: 'entry', label: 'dr.opt.entry', kind: 'number', min: 1e-9, step: ctx.tick || undefined, group: 'dr.opt.position' },
     ...vol.specs,
+    ...rate.specs,
     ...legs.flatMap((l, i): OptionSpec[] => {
       const k = `legs.l${i}`;
       const group = t('dr.opt.leg', { n: i + 1 });
@@ -93,6 +109,7 @@ export function optionInputs(d: Drawing, ctx: GeoCtx): ToolInputs {
   const values: Values = {
     entry: entry.p,
     ...vol.values,
+    ...rate.values,
     legs: Object.fromEntries(
       legs.map((l, i): [string, LegValues] => [
         `l${i}`,
@@ -114,11 +131,16 @@ function apply(d: Drawing, was: Values, now: Values, ctx: GeoCtx): Partial<Drawi
     return { t: day === null ? e.t : expiryAt(ctx, day, entry.t), p: b.strike === a.strike ? e.p : b.strike };
   });
   const vol = readVol(now);
+  const bills = now.rateFrom === 'typed' ? undefined : (dataOf(d).bills ?? billsNow() ?? undefined);
+  // Where the bills count nothing is typed, so that the next drawing takes them, too.
+  const { rate: _, ...unrated } = d.style;
   return {
     points: [first, ...points],
+    style: bills || now.rate === 0 ? unrated : { ...unrated, rate: now.rate },
     data: {
       ...d.data,
       vol,
+      bills,
       legs: legs.map((l, i): OwnLeg => {
         const v = after[`l${i}`];
         return { kind: v.kind, side: v.side === -1 ? -1 : 1, count: v.count, ...(v.typed && l.kind !== 'asset' ? { premium: v.premium } : {}) };

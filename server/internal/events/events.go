@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -48,6 +49,9 @@ type Event struct {
 	Declared string  `json:"declared,omitempty"`
 	Record   string  `json:"record,omitempty"`
 	Paid     string  `json:"paid,omitempty"`
+	// Confirmed is set when a second source had this amount for the day. One that
+	// is not does not take its place.
+	Confirmed bool `json:"confirmed,omitempty"`
 
 	Ratio string `json:"ratio,omitempty"` // split: "4:1" is four new shares for one
 
@@ -61,7 +65,8 @@ type Event struct {
 	// less to say: "SEC" or "Sina".
 	Source string `json:"source,omitempty"`
 
-	filed string // earnings of a filing: its day
+	filed string  // earnings of a filing: its day
+	rows  []Event // dividend: what the source has for the day, when it is more than one row
 }
 
 // Found is what a Source has got.
@@ -138,10 +143,16 @@ func (s *Store) path(symbol string) string {
 
 // Get is what is known of symbol. It waits for the source only while there
 // is nothing to show.
-func (s *Store) Get(ctx context.Context, symbol string) Reply { return s.get(ctx, symbol, false) }
+func (s *Store) Get(ctx context.Context, symbol string) Reply { return s.get(ctx, symbol, false, 0) }
 
 // Refresh is Get that waits for the source when what is known is old.
-func (s *Store) Refresh(ctx context.Context, symbol string) Reply { return s.get(ctx, symbol, true) }
+func (s *Store) Refresh(ctx context.Context, symbol string) Reply { return s.get(ctx, symbol, true, 0) }
+
+// After is Refresh for one who needs what the source says from a time on, as
+// when a price has halved overnight. An answer from before has an older AsOf.
+func (s *Store) After(ctx context.Context, symbol string, at time.Time) Reply {
+	return s.get(ctx, symbol, true, at.Unix())
+}
 
 // Covers is false for what has no such events.
 func (s *Store) Covers(symbol string) bool { return s.src.Covers(symbol) }
@@ -160,7 +171,7 @@ func (s *Store) Known(symbol string) (r Reply, whole, ok bool) {
 	return rec.Reply, rec.Until-rec.AsOf >= int64(maxAge/time.Second), ok
 }
 
-func (s *Store) get(ctx context.Context, symbol string, wait bool) Reply {
+func (s *Store) get(ctx context.Context, symbol string, wait bool, after int64) Reply {
 	if !s.src.Covers(symbol) {
 		return Reply{Symbol: symbol, Status: "none", Events: []Event{}, Sources: []string{}}
 	}
@@ -172,7 +183,7 @@ func (s *Store) get(ctx context.Context, symbol string, wait bool) Reply {
 			s.put(symbol, rec)
 		}
 	}
-	if ok && s.now().Unix() < rec.Until {
+	if ok && s.now().Unix() < rec.Until && rec.AsOf >= after {
 		s.mu.Unlock()
 		return rec.Reply
 	}
@@ -255,9 +266,15 @@ func (s *Store) refresh(symbol string, old record, done chan struct{}) {
 
 // fill puts into e what an earlier source knew of the same event and this one
 // does not tell.
-func (e Event) fill(old Event) Event {
+func (e Event) fill(old Event, splits []Division) Event {
 	if e.Date == old.Date {
 		e.FiledAt = cmp.Or(e.FiledAt, old.FiledAt)
+		if old.Confirmed && !e.Confirmed {
+			if !e.converted(old, splits) {
+				e.Amount, e.Currency = old.Amount, cmp.Or(old.Currency, e.Currency)
+			}
+			e.Confirmed = true
+		}
 	}
 	if e.Source == "" || old.Expected || old.Source != "" {
 		return e
@@ -271,6 +288,21 @@ func (e Event) fill(old Event) Event {
 	return e
 }
 
+// converted is whether e has the amount of old in the shares there are since
+// one of the splits after its day, or since several.
+func (e Event) converted(old Event, splits []Division) bool {
+	factor := 1.0
+	for _, d := range splits { // in the order of days
+		if d.Date <= e.Date {
+			continue
+		}
+		if factor *= d.Factor(); factor != 1 && math.Abs(e.Amount*factor/old.Amount-1) < 0.01 {
+			return true
+		}
+	}
+	return false
+}
+
 // merge adds to what is known already: sources only tell of the last year's
 // earnings. A date that was a guess goes once it is over or a source gives
 // another.
@@ -278,13 +310,14 @@ func merge(old, got []Event, now time.Time) []Event {
 	type id struct{ kind, date string }
 	seen := map[id]int{}
 	out := []Event{}
+	splits := divisions(slices.Concat(got, old))
 	take := func(e Event) {
 		k := id{e.Kind, e.Date}
 		if e.Kind == Earnings && e.Period != "" {
 			k.date = e.Period
 		}
 		if i, ok := seen[k]; ok {
-			out[i] = out[i].fill(e)
+			out[i] = out[i].fill(e, splits)
 			return
 		}
 		seen[k] = len(out)
@@ -294,12 +327,17 @@ func merge(old, got []Event, now time.Time) []Event {
 		take(e)
 	}
 	today := now.UTC().Format(time.DateOnly)
+	near := around(slices.DeleteFunc(slices.Clone(got), func(e Event) bool { return e.Kind != Dividend || e.Source != "" }))
 	guessed := slices.ContainsFunc(got, func(e Event) bool { return e.Expected })
 	for _, e := range old {
 		if e.Expected && (guessed || e.Date < today) {
 			continue
 		}
 		if e.Kind == Roll && len(got) > 0 { // those of another source of the bars are on other days
+			continue
+		}
+		// Its ex-date was put right. A paper account could take the two for two dividends.
+		if _, told := seen[id{e.Kind, e.Date}]; e.Kind == Dividend && !told && near[e.Date] {
 			continue
 		}
 		take(e)

@@ -1,6 +1,6 @@
 import { h, isPhone, setText } from '../../ui/dom';
 import { icon } from '../../ui/icons';
-import { pushOverlay } from '../../ui/overlay';
+import { pushOverlay } from '../../ui/overlay-open';
 import { openPopover } from '../../ui/popover';
 import './finder.css';
 import { find, type FindItem } from './find-item';

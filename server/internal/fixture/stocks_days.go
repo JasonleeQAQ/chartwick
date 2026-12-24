@@ -2,6 +2,9 @@ package fixture
 
 import (
 	"context"
+	"math"
+	"math/rand/v2"
+	"slices"
 
 	"chartwick/internal/markets"
 	"chartwick/internal/provider"
@@ -36,3 +39,30 @@ func (StockSource) Elsewhere(context.Context, markets.Listed) ([]markets.DayBar,
 }
 
 func (StockSource) Others() provider.HostUse { return provider.HostUse{} }
+
+var _ markets.AbroadDaySource = StockSource{}
+
+// AbroadDays are those of a stock of its own making, up to the close that its
+// quote tells of the day before.
+func (f StockSource) AbroadDays(ctx context.Context, symbol string) ([]markets.DayBar, error) {
+	q, err := f.AbroadQuotes(ctx, []string{symbol})
+	if err != nil || len(q) == 0 {
+		return nil, markets.ErrNoDays
+	}
+	r, today := rand.New(rand.NewPCG(seedOf(symbol), 12)), f.P.Now().Unix()/86_400
+	var out []markets.DayBar
+	c := q[0].Prev
+	for day := today - 1; len(out) < 520; day-- { // back from the last one
+		if w := (day + 4) % 7; w == 0 || w == 6 {
+			continue
+		}
+		o := c / (1 + 0.017*r.NormFloat64())
+		h, l := max(o, c)*(1+0.008*r.Float64()), min(o, c)*(1-0.008*r.Float64())
+		out = append(out, markets.DayBar{Day: int32(day), O: float32(o), H: float32(h), L: float32(l), C: float32(c), V: float32(math.Round(1e6 * (1 + r.ExpFloat64())))})
+		c = o * (1 + 0.004*r.NormFloat64())
+	}
+	slices.Reverse(out)
+	return out, nil
+}
+
+func (StockSource) AbroadDaysUse(string) provider.HostUse { return provider.HostUse{} }

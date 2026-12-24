@@ -3,13 +3,15 @@ import { t } from '../../core/i18n';
 import { menuTarget } from '../../ui/contextmenu';
 import { h, setText } from '../../ui/dom';
 import { icon } from '../../ui/icons';
-import { cellText, nameOf, periodText, stepText, titleOf, unitOf, valueText } from './look';
+import { cellText, nameOf, officeName, periodText, stepText, titleOf, unitOf, valueText } from './look';
 import { createMap } from './map';
 import { continentOf, inkOf, isGroup, rowsOf, sorted, stepOf, type Figures } from './model';
 import { framed } from './picture';
 import type { Part, PlaceData, Room, Sheet } from './room';
 import { askShapes } from './shapes';
 import { sheetOf } from './sheet';
+import { wordsText } from './bank-words';
+import { banksOf } from './words';
 
 /** The map with its legend, and beside it the countries from the highest value to the lowest */
 export function createMapPart(room: Room): Part {
@@ -185,7 +187,7 @@ export function createMapPart(room: Room): Part {
       return framed(map.image(), map.el, {
         title: `${titleOf(f.of.id)} · ${periodText(f.name(room.at()))}`,
         items: [...s.breaks.concat(0).map((_, i) => ({ text: stepText(f.of.unit, s.breaks, i), color: inkOf(s, i) })), { text: t('ec.legend.none'), color: '--ec-none' }],
-        note: `${unitOf(f.of.unit)} · ${f.of.source} · ${t('ec.map.borders')}`,
+        note: [`${unitOf(f.of.unit)} · ${officeName(f.of.source)} · ${t('ec.map.borders')}`, wordsText(banksOf(f, f.codes.filter((code) => f.value(code, room.at()) !== null)))].filter(Boolean).join(' · '),
       });
     },
     goTo: (what) => {

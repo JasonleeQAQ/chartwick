@@ -234,8 +234,9 @@ func TestBarsRangesSessionsAndIntervals(t *testing.T) {
 	get("symbol=TVC:SPX&tf=1m&from=9&to=5", 400)
 	get("symbol=TVC:SPX&tf=1m&from=x", 400)
 	get("symbol=TVC:SPX&tf=1m&session=night", 400)
-	if r := get("symbol=TVC:SPX&tf=5s", 400); r.Error != provider.ErrNoTimeframe.Error() {
-		t.Fatalf("%+v", r)
+	var none struct{ Error, Finest string }
+	if st := env.call(t, cookie, "GET", "/api/bars?symbol=TVC:SPX&tf=5s", "", &none); st != 400 || none.Error != provider.ErrNoTimeframe.Error() || none.Finest != "1m" {
+		t.Fatalf("%d %+v", st, none)
 	}
 	for tf, name := range map[string]string{"45m": "45m", "3D": "3D", "240m": "4h", "12M": "12M"} {
 		if r := get("symbol=US:SPY&tf="+tf, 200); r.TF != name {

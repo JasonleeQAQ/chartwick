@@ -1,4 +1,5 @@
 import { PHONE, ready, until } from '../lib.mjs';
+import { pick } from '../menus.mjs';
 import { item } from './drawing-menu.mjs';
 import { at, click, drag, draw, drawings, plot, run, still } from './drawing.mjs';
 
@@ -390,7 +391,7 @@ export default async function (t) {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await phone.waitForTimeout(250);
     await t.shot(phone, 'phone-menu');
-    await item(phone, 0, 'Extend the POC to the right').tap();
+    await pick(phone, 'drawing.action', 'Extend the POC to the right');
     await until(phone, () => window.__chartwick.chart().plugin('drawings').list()[0].style.vp?.extendPoc === 'right');
     await phone.waitForTimeout(300);
     const { levels } = await shown(phone);

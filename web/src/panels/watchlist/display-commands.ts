@@ -1,5 +1,5 @@
 import { argOf, charts } from '../../chart/host';
-import type { Command } from '../../core/commands';
+import { commands, type Command } from '../../core/commands';
 import { t } from '../../core/i18n';
 import { prefs } from '../../core/store';
 import { confirmDialog } from '../../ui/dialog';
@@ -9,7 +9,7 @@ import './display-messages';
 import { colourOfSymbol, edits, lastColour } from './edits';
 import { picked } from './picked';
 import { FLAGS, type Colour, type Flags } from './service';
-import { viewSettings, type ColumnId, type Part } from './settings';
+import { moveColumn, viewSettings, withColumn, type ColumnId, type Part } from './settings';
 import { watchView } from './view';
 
 interface DisplayArg {
@@ -20,6 +20,7 @@ interface DisplayArg {
   part: Part;
   group: Group;
   key: OrderKey;
+  by: number;
 }
 const read = (raw: unknown): Partial<DisplayArg> => argOf<DisplayArg>(raw) as Partial<DisplayArg>;
 
@@ -78,9 +79,35 @@ export const displayCommands: Command[] = [
       const { column } = read(raw);
       if (!column) return;
       const { cols } = viewSettings.get();
-      viewSettings.set({ cols: cols.includes(column) ? cols.filter((c) => c !== column) : [...cols, column] });
+      viewSettings.set({ cols: cols.includes(column) ? cols.filter((c) => c !== column) : withColumn(cols, column) });
       if (ordering.get()?.key === column) ordering.reset();
     },
+  },
+  {
+    id: 'watchlist.column.move',
+    title: 'watch.column.left',
+    category: 'panel',
+    hidden: true,
+    when: (raw) => {
+      const { column, by = 0 } = read(raw);
+      const { cols } = viewSettings.get();
+      const at = column ? cols.indexOf(column) : -1;
+      return at >= 0 && at + by >= 0 && at + by < cols.length;
+    },
+    run: (raw) => {
+      const { column, by = 0 } = read(raw);
+      const { cols } = viewSettings.get();
+      if (column) viewSettings.set({ cols: moveColumn(cols, column, cols.indexOf(column) + by) });
+    },
+  },
+  {
+    id: 'watchlist.column.hide',
+    title: 'watch.column.hide',
+    category: 'panel',
+    icon: 'eye-off',
+    hidden: true,
+    when: (raw) => viewSettings.get().cols.some((c) => c === read(raw).column),
+    run: (raw) => commands.run('watchlist.column', { column: read(raw).column }),
   },
   {
     id: 'watchlist.widths',

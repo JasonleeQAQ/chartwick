@@ -2,7 +2,7 @@ import { t } from '../../core/i18n';
 import { h, setText } from '../../ui/dom';
 import { openPopover } from '../../ui/popover';
 import { openCandles } from './candle-menu';
-import { canCross, isCross, isNumberText, MOST_BARS, readComparison, rightSides, type Op } from './compare';
+import { canBy, canCross, isCross, isNumberText, MOST_BARS, readComparison, rightSides, type Op } from './compare';
 import { condName } from './display';
 import { isFundamental } from './fundamental';
 import { familyName, fundamentalAbout, periodChoices, periodName } from './fundamental-view';
@@ -41,7 +41,7 @@ export function openCondition(anchor: HTMLElement, column: NumberId, was?: Condi
   const now: Condition = old ?? { col: column };
   let col = column;
   let how: How = now.op ?? 'range';
-  const stocks = market.now.indices;
+  const { daily } = market.now;
   const wrong = h('div', { class: 'mk-wrong', role: 'alert' });
   const say = (text: string, el?: HTMLElement): void => {
     setText(wrong, text);
@@ -70,7 +70,7 @@ export function openCondition(anchor: HTMLElement, column: NumberId, was?: Condi
       });
     } } }, periodName(period)),
   );
-  const length = stocks ? lengthOf(column) : null;
+  const length = daily ? lengthOf(column) : null;
   const limits = (f: ParamFamily): { least: number; most: number } => ({ least: PARAMS[f].least, most: PARAMS[f].most });
   const own = length && input('own', t('mkt.param.ask', limits(length.family)), String(length.days));
   /** The column of a family and what was typed as its length, null when there is none */
@@ -83,7 +83,7 @@ export function openCondition(anchor: HTMLElement, column: NumberId, was?: Condi
 
   // --- How it is compared, and with what
   const onlyRange = ['rating', 'date'].includes(kindOf(column));
-  const hows: How[] = onlyRange ? ['range'] : ['range', 'gt', 'lt', 'eq', 'out', ...(stocks && canCross(column) ? (['up', 'down'] as const) : [])];
+  const hows: How[] = onlyRange ? ['range'] : ['range', 'gt', 'lt', 'eq', 'out', ...(daily && canCross(column) ? (['up', 'down'] as const) : [])];
   if (!hows.includes(how)) hows.push(how);
   const chooser = select('op', t('mkt.op'), hows.map((x) => [x, t(`mkt.op.${x}`)] as const), how);
   const [a, b] = now.op === 'out' ? (now.right ?? '').split(',') : [now.from, now.to].map((v) => (v === undefined ? '' : shortNumber(v)));
@@ -94,6 +94,7 @@ export function openCondition(anchor: HTMLElement, column: NumberId, was?: Condi
   const number = input('number', t('mkt.op.number'), typed);
   const days = input('days', t('mkt.param'), param ? String(param.days) : '');
   const bars = select('bars', t('mkt.op.bars'), Array.from({ length: MOST_BARS }, (_, i) => [String(i + 1), t(i === 0 ? 'mkt.op.bars.1' : 'mkt.op.bars.n', { n: i + 1 })] as const), String(now.bars ?? 1));
+  const by = input('by', t('mkt.op.by.none'), now.by ?? '');
   let right = !now.op || typed || now.op === 'out' ? NUMBER : param ? `${param.family}.` : (now.right ?? NUMBER);
   const body = h('div', { class: 'mk-cond-body' });
 
@@ -114,7 +115,7 @@ export function openCondition(anchor: HTMLElement, column: NumberId, was?: Condi
       return;
     }
     const cross = isCross(how);
-    const sides = stocks ? rightSides(column, cross) : { ids: [], families: [] };
+    const sides = rightSides(column, cross, market.now);
     if (right !== NUMBER && !sides.ids.includes(right) && !sides.families.some((f) => right === `${f}.`)) right = NUMBER;
     const options = [[NUMBER, t('mkt.op.number')] as const, ...sides.ids.map((id) => [id, colName(id)] as const), ...sides.families.map((f) => [`${f}.`, familyOnly(f)] as const)];
     const what = select('right', t('mkt.op.with'), options, right);
@@ -128,6 +129,7 @@ export function openCondition(anchor: HTMLElement, column: NumberId, was?: Condi
     body.replaceChildren(
       ...(options.length > 1 ? [h('div', { class: 'mk-fields' }, what)] : []),
       ...(right === NUMBER ? [h('div', { class: 'mk-fields' }, number)] : family ? [h('label', { class: 'mk-fields' }, h('span', null, t('mkt.param')), days)] : []),
+      ...(right !== NUMBER && canBy(column, how) ? [h('label', { class: 'mk-fields' }, h('span', null, t('mkt.op.by')), by)] : []),
       ...(cross ? [h('label', { class: 'mk-fields' }, h('span', null, t('mkt.op.bars')), bars)] : []),
       h('div', { class: 'mk-hint' }, t(cross ? 'mkt.op.cross.hint' : how === 'eq' ? 'mkt.op.eq.hint' : 'mkt.number.hint')),
     );
@@ -153,7 +155,9 @@ export function openCondition(anchor: HTMLElement, column: NumberId, was?: Condi
     else if (right === NUMBER) side = plainNumber(number.value);
     else side = right.endsWith('.') ? ofDays(right.slice(0, -1) as ParamFamily, days) : right;
     if (side === null) return right === NUMBER ? say(t('mkt.number.bad'), number) : undefined;
-    const c = readComparison(left, { op: how, right: side, bars: Number(bars.value) }, stocks);
+    const more = right !== NUMBER && canBy(column, how) ? by.value.replace(/[\s%]/g, '') : '';
+    if (more && !readComparison(left, { op: how, right: side, by: more }, market.now) && readComparison(left, { op: how, right: side }, market.now)) return say(t('mkt.op.by.bad'), by);
+    const c = readComparison(left, { op: how, right: side, bars: Number(bars.value), by: more || undefined }, market.now);
     if (!c) return how === 'out' ? say(t('mkt.op.out.bad'), from) : say(t('mkt.number.bad'), right === NUMBER ? number : days);
     put({ col: left, ...c });
   };

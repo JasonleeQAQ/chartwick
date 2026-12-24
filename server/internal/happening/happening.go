@@ -8,6 +8,8 @@ const (
 	Earnings = "earnings" // the next report is so many days away
 	Results  = "results"  // a company has reported
 	Filing   = "filing"   // of one of the forms, or of any
+	Enters   = "enters"   // a symbol meets the conditions of a saved screen
+	Leaves   = "leaves"   // it no longer does
 )
 
 // Event is what is waited for.
@@ -15,7 +17,8 @@ type Event struct {
 	Kind string `json:"kind"`
 	// Of a story: lists with commas, one of Words must be in the title and
 	// none of Not may be. Lang is "en", "zh" or "" for both. Flow is the id of
-	// a saved news flow, instead of a symbol.
+	// a saved news flow, instead of a symbol; of Enters and Leaves, of a
+	// saved screen.
 	Words string `json:"words,omitempty"`
 	Not   string `json:"not,omitempty"`
 	Lang  string `json:"lang,omitempty"`
@@ -24,6 +27,9 @@ type Event struct {
 	// Forms of a filing: "8-K"; none for all.
 	Forms []string `json:"forms,omitempty"`
 }
+
+// OfScreen is whether it is about a saved screen.
+func (e Event) OfScreen() bool { return e.Kind == Enters || e.Kind == Leaves }
 
 // Watch is the question about one alert.
 type Watch struct {
@@ -73,10 +79,14 @@ type Problem struct {
 
 // Codes of problems.
 const (
-	NoFlow    = "flow_missing"
-	ChartFlow = "flow_of_chart" // it follows the symbol of the chart
-	NoList    = "watchlist_missing"
-	NoRoom    = "no_room"    // more is waited for than may be asked for
-	NoAnswer  = "no_answer"  // the sources have been silent for long
-	NoCompany = "no_company" // only US companies file and report here
+	NoFlow     = "flow_missing"
+	ChartFlow  = "flow_of_chart" // it follows the symbol of the chart
+	NoList     = "watchlist_missing"
+	NoRoom     = "no_room"    // more is waited for than may be asked for
+	NoAnswer   = "no_answer"  // the sources have been silent for long
+	NoCompany  = "no_company" // only US companies file and report here
+	NoScreen   = "screen_missing"
+	OldScreen  = "screen_old"  // saved by a version that did not say what it asks
+	WideScreen = "screen_wide" // more results than are compared
+	SlowScreen = "screen_slow" // the averages it asks for are not worked out
 )

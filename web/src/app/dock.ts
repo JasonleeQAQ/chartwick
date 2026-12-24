@@ -15,6 +15,9 @@ export const SIZE: Record<PanelArea, { dflt: number; min: number; max: () => num
 /** The panels that exist already; one moves from dock to dock with everything in it. */
 export type Rooms = Map<string, { host: HTMLElement; inst: PanelInstance | null }>;
 
+/** What app/beside.ts adds to a panel at the side when it has been made */
+export const dressed: { up: ((host: HTMLElement) => void) | null } = { up: null };
+
 /** Room for the open panel of one area. Panels are made when first opened and kept until the end. */
 export class Dock {
   readonly el: HTMLElement;
@@ -146,8 +149,10 @@ export class Dock {
       return;
     }
     // The workspace may be gone by the time the code arrives.
-    if (this.made.get(id) === entry) entry.inst = inst;
-    else inst.destroy();
+    if (this.made.get(id) === entry) {
+      entry.inst = inst;
+      if (this.area === 'right') dressed.up?.(host);
+    } else inst.destroy();
   }
 
   destroy(): void {

@@ -3,7 +3,7 @@ import { prefs } from '../core/store';
 import { parseColor, toCss, toHex, type Rgba } from './color';
 import { PALETTE } from './palette';
 import { h } from './dom';
-import './messages';
+import './form-messages';
 import { openPopover } from './popover';
 
 export interface ColorFieldOptions {

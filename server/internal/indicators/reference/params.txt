@@ -83,3 +83,19 @@ pyramiding|entries allowed in one direction|同方向最多加仓次数
 max_bars_back|how far back the script reads|脚本会往回读多少根
 explicit_plot_zorder|drawn in the order of the source|按源码顺序叠放
 behind_chart|behind the bars, true unless said otherwise|画在 K 线后面，默认 true
+description|words about it, shown beside the title|说明文字，显示在标题旁
+grid|lines between the columns too|列之间也画线
+headers|the heads, as [h1, h2]|表头，写成 [h1, h2]
+sortable|a click on the head sorts the rows|点表头可以排序
+tile_id|the table|磁贴表格
+start_column|first column, from 0|起始列，从 0 开始
+start_row|first row, from 0|起始行，从 0 开始
+end_column|last column|结束列
+end_row|last row|结束行
+x_format|date, time or both; plain numbers without it|日期、时间或两者；不写就是普通数字
+y_format|price, percent or volume|价格、百分比或成交量
+y_precision|decimals of prices, 0 to 16|价格的小数位数，0 到 16
+plot_id|a name: a second call with it gives the plot that is there|名字：再次调用时给出已有的绘图
+ticks_per_row|height of a row, in the smallest price steps|每一行的高度，以最小变动价位计
+va_percent|how much of the volume the value area has, in percent|价值区占总成交量的百分比
+imbalance_percent|by which percentage one side has to exceed the other across|对角比较时一方要超过另一方的百分比

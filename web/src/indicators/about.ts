@@ -7,6 +7,7 @@ import { h } from '../ui/dom';
 import { catalog } from './catalog';
 import { describe, titleOf } from './catalog-groups';
 import './indicators.css';
+import { inputValues } from './input-values';
 import { lowerNote } from './lower';
 import { indicatorsOf } from './manager';
 
@@ -17,7 +18,9 @@ export async function openAbout(c: ChartController, key: string): Promise<void> 
   if (!m || !inst) return;
   await catalog.load().catch(() => undefined);
   const info = catalog.get(inst.id);
-  const { specs, values } = m.inputValues(key);
+  const banks = m.raw(key)?.banks;
+  const words = banks ? (await import('../features/economy/words')).wordsOf(banks) : [];
+  const { specs, values } = inputValues(m, key);
   const line = (label: string, text: string | undefined): HTMLElement | null =>
     text ? h('div', { class: 'about-line' }, h('div', { class: 'muted' }, t(label)), h('div', null, text)) : null;
   const dlg = openDialog({
@@ -33,6 +36,7 @@ export async function openAbout(c: ChartController, key: string): Promise<void> 
       line('ind.about.ref', info?.ref),
       line('ind.inputs', specs.filter((s) => !s.quiet).map((s) => `${s.title || s.id}: ${String(values[s.id])}`).join(' · ')),
       line('ind.about.error', info?.error && said(info.error, info.errorZh)),
+      ...words,
     ),
     footer: [
       h('span', { class: 'spacer' }),

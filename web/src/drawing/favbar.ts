@@ -3,7 +3,9 @@ import type { Unsub } from '../core/events';
 import { t } from '../core/i18n';
 import { prefs } from '../core/store';
 import { workspace } from '../layout/workspace';
+import { menuTarget } from '../ui/contextmenu';
 import { h } from '../ui/dom';
+import type { DrawPlace } from './bar-menus';
 import { barButton, floatingBar } from './floating';
 import { tool } from './registry';
 import { session } from './session';
@@ -12,6 +14,11 @@ import { session } from './session';
 export function createFavbar(): Unsub {
   const bar = floatingBar({ key: 'drawing.favbarPos', className: 'favbar', label: 'dr.favbar', start: { x: 0.5, y: 0.86 }, container: () => workspace.el.getBoundingClientRect() });
   document.body.append(bar.el);
+  menuTarget(bar.el, (p) => {
+    const id = p.el.closest<HTMLElement>('[data-bar]')?.dataset.bar;
+    const data: DrawPlace = { favorites: true, tool: id };
+    return { target: 'draw.bar', data, title: t(tool(id ?? '')?.title ?? 'dr.favbar') };
+  });
   const update = (): void => {
     const list = session.favorites();
     bar.el.hidden = list.length === 0 || !prefs.get('drawing.favbar', true);

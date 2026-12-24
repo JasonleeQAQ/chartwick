@@ -2,7 +2,7 @@ import { withAlpha } from '../../ui/color';
 import type { OptionSpec, Values } from '../../ui/options';
 import { t } from '../../core/i18n';
 import { formatPrice } from '../../core/format';
-import { toPt, type GeoCtx } from '../context';
+import { lacking, toPt, type GeoCtx } from '../context';
 import type { Pt } from '../geometry';
 import type { Anchor, Drawing } from '../model';
 import { defineTools, styleOf, type Handle, type Style, type ToolDef } from '../registry';
@@ -19,6 +19,8 @@ export interface PositionStyle extends Style {
   risk: number;
   lot: number;
   leverage: number;
+  /** Decimals of the quantity, rounded down; '' = as many as it takes to read it */
+  precision: string;
   labels: 'full' | 'compact' | 'none';
   showPrices: boolean;
 }
@@ -35,15 +37,16 @@ export interface PositionFacts {
   ratio: number;
 }
 
-/** Anchors: entry, target (its time is the right edge), stop. */
-export function positionFacts(d: Drawing, s = styleOf<PositionStyle>(d)): PositionFacts {
+/** Anchors: entry, target (its time is the right edge), stop. `point`: what one point of price of a contract is worth. */
+export function positionFacts(d: Drawing, s = styleOf<PositionStyle>(d), point = 1): PositionFacts {
   const [entry, target, stop] = d.points.map((p) => p.p);
-  const perUnit = Math.abs(entry - stop) * s.lot;
+  const lot = s.lot * point;
+  const perUnit = Math.abs(entry - stop) * lot;
   const wanted = s.riskMode === 'percent' ? (s.account * s.risk) / 100 : s.risk;
   // Never more than the account can carry with its leverage.
-  const most = entry > 0 ? (s.account * Math.max(1, s.leverage)) / (entry * s.lot) : Infinity;
-  const quantity = perUnit > 0 ? Math.min(wanted / perUnit, most) : 0;
-  const units = quantity * s.lot;
+  const most = entry > 0 ? (s.account * Math.max(1, s.leverage)) / (entry * lot) : Infinity;
+  const quantity = roundDown(perUnit > 0 ? Math.min(wanted / perUnit, most) : 0, s.precision);
+  const units = quantity * lot;
   return {
     entry,
     target,
@@ -56,9 +59,16 @@ export function positionFacts(d: Drawing, s = styleOf<PositionStyle>(d)): Positi
   };
 }
 
+function roundDown(v: number, digits: string | undefined): number {
+  if (!digits) return v;
+  const k = 10 ** Number(digits);
+  // 0.3 is 2.9999999999999996 tenths.
+  return Math.floor(v * k + 1e-9) / k;
+}
+
 export interface PositionState {
   kind: 'waiting' | 'open' | 'target' | 'stop';
-  /** Bar where the entry price was reached, and where the position ended (or the last one) */
+  /** Bar where the entry price was reached, and where the position ended (or the last one); without an entry only the last price */
   from?: number;
   to?: number;
   price?: number;
@@ -68,6 +78,8 @@ export interface PositionState {
 export function positionState(d: Drawing, ctx: GeoCtx): PositionState {
   const [E, T, S] = d.points;
   const long = T.p > E.p;
+  // What happened in bars that are not loaded is not known.
+  if (lacking(ctx, E.t)) return { kind: 'waiting' };
   const end = Math.min(ctx.bars.length - 1, ctx.index(T.t));
   let from = -1;
   for (let i = Math.max(0, ctx.index(E.t)); i <= end; i++) {
@@ -80,21 +92,23 @@ export function positionState(d: Drawing, ctx: GeoCtx): PositionState {
     if (long ? b.low <= S.p : b.high >= S.p) return { kind: 'stop', from, to: i, price: S.p };
     if (long ? b.high >= T.p : b.low <= T.p) return { kind: 'target', from, to: i, price: T.p };
   }
-  return from < 0 ? { kind: 'waiting' } : { kind: 'open', from, to: end, price: ctx.bars[end].close };
+  const price = ctx.bars[end]?.close;
+  return from < 0 ? { kind: 'waiting', price } : { kind: 'open', from, to: end, price };
 }
 
 const money = (v: number): string => formatPrice(v, 2);
-const quantityText = (q: number): string => (q >= 100 ? String(Math.floor(q)) : String(Number(q.toPrecision(3))));
+const quantityText = (q: number, digits?: string): string => (digits ? q.toFixed(Number(digits)) : q >= 100 ? String(Math.floor(q)) : String(Number(q.toPrecision(3))));
 
 function rows(d: Drawing, ctx: GeoCtx, s: PositionStyle, state: PositionState): { target: string; middle: string; stop: string } {
-  const f = positionFacts(d, s);
+  const point = ctx.market?.point ?? 1;
+  const f = positionFacts(d, s, point);
   const long = f.target > f.entry;
   const side = (price: number): string => {
     const diff = Math.abs(price - f.entry);
     return `${ctx.price(diff)} (${percent(f.entry ? diff / Math.abs(f.entry) : NaN)}) ${ctx.tick > 0 ? Math.round(diff / ctx.tick) : ''}`.trim();
   };
   const closed = state.kind === 'target' || state.kind === 'stop';
-  const pnl = state.price === undefined ? null : (state.price - f.entry) * (long ? 1 : -1) * f.quantity * s.lot;
+  const pnl = state.price === undefined ? null : (state.price - f.entry) * (long ? 1 : -1) * f.quantity * s.lot * point;
   const pnlText = pnl === null ? '' : t(closed ? 'dr.pos.closed' : 'dr.pos.open', { v: `${pnl < 0 ? '−' : ''}${money(Math.abs(pnl))}` });
   const ratio = t('dr.pos.ratio', { v: f.ratio.toFixed(2) });
   if (s.labels === 'compact') {
@@ -102,7 +116,7 @@ function rows(d: Drawing, ctx: GeoCtx, s: PositionStyle, state: PositionState): 
   }
   return {
     target: t('dr.pos.target', { v: side(f.target), amount: money(s.account + f.profit) }),
-    middle: `${[pnlText, t('dr.pos.qty', { v: quantityText(f.quantity) })].filter(Boolean).join(', ')}\n${ratio}`,
+    middle: `${[pnlText, t('dr.pos.qty', { v: quantityText(f.quantity, s.precision) })].filter(Boolean).join(', ')}\n${ratio}`,
     stop: t('dr.pos.stop', { v: side(f.stop), amount: money(s.account - f.loss) }),
   };
 }
@@ -158,6 +172,7 @@ const props: OptionSpec[] = [
   },
   { key: 'lot', label: 'dr.pos.lot', kind: 'number', min: 0.00000001 },
   { key: 'leverage', label: 'dr.pos.leverage', kind: 'number', min: 1, max: 1000 },
+  { key: 'precision', label: 'dr.pos.precision', kind: 'select', choices: ['', '0', '1', '2', '3', '4', '6', '8'].map((v) => ({ value: v, label: v || 'dr.pos.precision.auto' })) },
   { key: 'color', label: 'dr.line', kind: 'color', opacity: true, group: 'dr.look' },
   { key: 'width', label: 'dr.width', kind: 'lineWidth', inline: true },
   { key: 'targetColor', label: 'dr.pos.targetColor', kind: 'color' },
@@ -211,6 +226,7 @@ const position = (id: 'long' | 'short', defaults: Values = {}): ToolDef => {
       risk: 1,
       lot: 1,
       leverage: 1,
+      precision: '',
       labels: 'full',
       showPrices: false,
       ...textDefaults({ fontSize: 12, textColor: '#ffffff' }),

@@ -3,12 +3,13 @@ import { argOf, chartOf } from '../../chart/host';
 import { MAIN } from '../../chart/panes';
 import { commands, type Command } from '../../core/commands';
 import { t } from '../../core/i18n';
+import { loadPlotNames, plotNames } from '../../indicators/plot-names';
 import { alertsLogCsv } from '../../net/api';
 import type { AlertDrawing, AlertItem, AlertLogEntry } from '../../net/types';
 import { confirmDialog } from '../../ui/dialog';
 import { panels } from '../registry';
 import type { AlertDraft } from './editor';
-import { findDrawing, selectedDrawing } from './drawings';
+import { findDrawing, selectedDrawing, shownLevels } from './drawings';
 import { subjectOf } from './event';
 import { firedTitle, isPast } from './format';
 import { removeAlerts } from './made';
@@ -27,6 +28,8 @@ export interface CreateArg extends Omit<AlertDraft, 'drawing'> {
   /** Id of a drawing on the chart, or its geometry */
   drawingId?: string;
   drawing?: AlertDrawing;
+  /** Of a Fibonacci drawing: on any of the levels it shows */
+  anyLevel?: boolean;
 }
 
 export const about = (raw: unknown): AlertItem[] =>
@@ -49,8 +52,19 @@ const onAlerts = (id: string, title: string, icon: string, run: (list: AlertItem
   },
 });
 
+/** Alt+A with nothing said makes an alert at the price under the crosshair, or about a selected drawing. */
+const keysMeanAlert = (raw: unknown): boolean => {
+  const a = argOf<CreateArg>(raw) as Partial<CreateArg>;
+  if (a.indicator || a.indicatorKey || a.watchlist || a.level || a.event || a.company || a.time !== undefined || a.drawing || a.anyLevel) return false;
+  const c = chartOf(raw);
+  if (a.symbol && a.symbol !== c?.symbol) return false;
+  if (a.drawingId) return selectedDrawing(c)?.id === a.drawingId;
+  // A price that comes with its chart is the one under the pointer, which the keys take too.
+  return a.price === undefined || argOf(raw).chart !== undefined;
+};
+
 const editor = async (...args: Parameters<(typeof import('./editor'))['openAlertEditor']>): Promise<void> => {
-  const [{ openAlertEditor }] = await Promise.all([import('./editor'), presets.ready()]);
+  const [{ openAlertEditor }] = await Promise.all([import('./editor'), presets.ready(), loadPlotNames()]);
   openAlertEditor(...args);
 };
 
@@ -61,22 +75,24 @@ const list: Command[] = [
     category: 'alert',
     icon: 'alarm',
     keys: ['Alt+A'],
+    keysFor: keysMeanAlert,
     run: async (raw) => {
       const a = argOf<CreateArg>(raw) as Partial<CreateArg>;
       const c = chartOf(raw);
       const cross = c?.crosshair;
       const here = cross?.own && cross.pane === MAIN && (!a.symbol || a.symbol === c?.symbol) ? (cross.price ?? undefined) : undefined;
       // Said nothing about what to watch: the drawing that is selected.
-      const open = !a.symbol && !a.indicator && !a.indicatorKey && !a.watchlist && !a.level && !a.event && !a.company && a.price === undefined && a.time === undefined;
+      const open = !a.symbol && !a.indicator && !a.indicatorKey && !a.watchlist && !a.level && !a.print && !a.event && !a.company && a.price === undefined && a.time === undefined;
       const drawing = a.drawing ?? (a.drawingId ? findDrawing(c, a.drawingId) : open ? selectedDrawing(c) : null);
       if (a.drawingId && !drawing) return;
       await editor(c, {
         symbol: a.symbol,
         price: a.price ?? here,
         indicator: a.indicator ?? (a.indicatorKey ? { key: a.indicatorKey, plot: a.plot } : undefined),
-        drawing: drawing ?? undefined,
+        drawing: drawing && a.anyLevel && drawing.shape === 'levels' ? { ...drawing, levels: shownLevels(c, drawing) } : (drawing ?? undefined),
         time: a.time,
         level: a.level,
+        print: a.print,
         watchlist: a.watchlist,
         event: a.event,
         company: a.company,
@@ -90,6 +106,10 @@ const list: Command[] = [
   {
     ...onAlerts('alert.push', 'alert.push', 'send', (l) => alerts.bulk(l.every((a) => a.notify.push) ? 'no_push' : 'push', l)),
     checked: (raw) => about(raw).every((a) => a.notify.push),
+  },
+  {
+    ...onAlerts('alert.email', 'alert.email', 'send', (l) => alerts.bulk(l.every((a) => a.notify.email) ? 'no_email' : 'email', l)),
+    checked: (raw) => about(raw).every((a) => a.notify.email),
   },
   {
     ...onAlerts('alert.loud', 'alert.loud', 'bell', (l) => alerts.bulk(l.every((a) => a.notify.loud) ? 'no_loud' : 'loud', l)),
@@ -234,6 +254,6 @@ const logCommands: Command[] = [
 ];
 
 export function registerAlerts(): () => void {
-  const off = [commands.register([...list, ...viewCommands, ...logCommands, ...quietCommands, ...presetCommands]), registerAlertMenus(), registerQuietMenus(), registerPresetMenus(), presets.start()];
+  const off = [commands.register([...list, ...viewCommands, ...logCommands, ...quietCommands, ...presetCommands]), registerAlertMenus(), registerQuietMenus(), registerPresetMenus(), presets.start(), plotNames.on('loaded', () => alerts.events.emit('changed', undefined))];
   return () => off.forEach((f) => f());
 }

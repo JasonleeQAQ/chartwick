@@ -16,6 +16,11 @@ export const tradeChecks = {
     if (!text.includes(price)) throw new Error(`"${text}" is not about ${price}`);
   }),
   'paper.order': dialog('.paper-ticket'),
+  'paper.pair': dialog('', async (page, item) => {
+    const text = await page.locator('.dialog').innerText();
+    const prices = item.label.match(/\d[\d,]*\.\d+/g) ?? [];
+    if (prices.length !== 2 || !prices.every((p) => text.includes(p))) throw new Error(`"${text}" is not about "${item.label}"`);
+  }),
   'paper.buttons': { ...pref('buttons'), after: again },
   'paper.spread': { ...pref('spread'), after: again },
   'paper.hide': { ...pref('hide'), after: again },

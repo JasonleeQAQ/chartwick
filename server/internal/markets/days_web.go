@@ -24,7 +24,7 @@ type DaySource interface {
 	// The error is ErrNoDays when the source does not have the stock.
 	Days(ctx context.Context, stock Listed) ([]DayBar, error)
 	// Elsewhere are the days of a stock that Days does not have, from where the
-	// charts get them: more requests, and volumes as they were before a split.
+	// charts get them: more requests.
 	Elsewhere(ctx context.Context, stock Listed) ([]DayBar, error)
 	// Others is what the charts had from the same source.
 	Others() provider.HostUse
@@ -85,7 +85,7 @@ func (w *Web) Days(ctx context.Context, stock Listed) ([]DayBar, error) {
 	if err != nil {
 		return nil, err
 	}
-	return parseDays(body, key)
+	return parseDays(body, key, longestRest)
 }
 
 // Elsewhere asks Sina, which has the days of a stock under one name whatever
@@ -121,7 +121,9 @@ func sinceBreak(days []DayBar) []DayBar {
 	return days
 }
 
-func parseDays(body []byte, key string) ([]DayBar, error) {
+// parseDays reads the days of key. Of those before a pause of more than rest
+// days nothing is kept.
+func parseDays(body []byte, key string, rest int32) ([]DayBar, error) {
 	var r struct {
 		Data map[string]struct {
 			// The days of a stock that never had a split or a dividend have the
@@ -176,7 +178,7 @@ func parseDays(body []byte, key string) ([]DayBar, error) {
 				old, _ := strconv.ParseFloat(m[1], 64)
 				new, _ := strconv.ParseFloat(m[2], 64)
 				for i := range out {
-					if v := float64(out[i].V) * new / old; v <= math.MaxFloat32 {
+					if v := float64(out[i].V) * new / old; v <= volumeMost {
 						out[i].V = float32(v)
 					}
 				}
@@ -184,7 +186,7 @@ func parseDays(body []byte, key string) ([]DayBar, error) {
 		}
 		// A stock that went to another exchange has here, on the one it left, its
 		// days until then, and today's.
-		if n := len(out); n > 0 && b.Day-out[n-1].Day > longestRest {
+		if n := len(out); n > 0 && b.Day-out[n-1].Day > rest {
 			out = out[:0]
 		}
 		out = append(out, b)
@@ -195,8 +197,12 @@ func parseDays(body []byte, key string) ([]DayBar, error) {
 	return out, nil
 }
 
+// volumeMost is more than is ever traded in a day, and far from what a sum of
+// such numbers could not hold any more.
+const volumeMost = 1e15
+
 // whole is whether b has all prices, numbers all, and they fit together.
 func (b DayBar) whole() bool {
 	const eps = 1e-5
-	return b.O > 0 && b.L > 0 && b.C > 0 && b.V >= 0 && b.V <= math.MaxFloat32 && b.H <= math.MaxFloat32 && b.H >= max(b.O, b.C)*(1-eps) && b.L <= min(b.O, b.C)*(1+eps)
+	return b.O > 0 && b.L > 0 && b.C > 0 && b.V >= 0 && b.V <= volumeMost && b.H <= math.MaxFloat32 && b.H >= max(b.O, b.C)*(1-eps) && b.L <= min(b.O, b.C)*(1+eps)
 }

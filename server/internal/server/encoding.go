@@ -12,6 +12,7 @@ import (
 
 	"github.com/andybalholm/brotli"
 
+	"chartwick/internal/fsutil"
 	"chartwick/internal/jsonparts"
 )
 
@@ -110,6 +111,22 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
+}
+
+// writeNotStored answers that something of the user's did not get to the disk:
+// a 5xx, after which a page keeps it and sends it again. When it is the disk's
+// fault, "disk" says how, for the page to say it in the user's language.
+func writeNotStored(w http.ResponseWriter, err error, msg string) {
+	out := map[string]string{"error": msg}
+	switch disk := fsutil.Trouble(err); disk {
+	case fsutil.Full:
+		out["error"], out["disk"] = msg+": the server's disk is full", disk
+	case fsutil.ReadOnly:
+		out["error"], out["disk"] = msg+": the server may not write to its disk", disk
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusInternalServerError)
+	_ = json.NewEncoder(w).Encode(out)
 }
 
 const (

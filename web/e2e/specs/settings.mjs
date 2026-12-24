@@ -13,6 +13,8 @@ const main = (k) => new Function(`return window.__chartwick.chart().mainSeries()
 const lwc = (k) => new Function(`return window.__chartwick.chart().lwc.options().${k}`);
 /** Colours of an earlier gradient stay in the options of the library. */
 const back = (k) => new Function(`const b = window.__chartwick.chart().lwc.options().layout.background; return b.type === 'gradient' ? b.${k} : null`);
+const alertSetting = (k) => new Function(`return { volume: 60, mute: false, popupSeconds: 10, ...window.__chartwick.store.get().prefs.alerts }.${k}`);
+const pref = (k, dflt) => new Function(`return window.__chartwick.store.get().prefs['${k}'] ?? ${JSON.stringify(dflt)}`);
 const text = () => document.querySelector('.legend[data-pane=main]').innerText;
 const lines = () => window.__chartwick.chart().mainSeries().priceLines().map((l) => l.options()).map((o) => [o.title, o.price, o.lineVisible, o.axisLabelVisible]);
 const volume = () => {
@@ -140,24 +142,35 @@ const CONTROLS = {
     ['canvas.marginTop', 0, 30, height],
     ['canvas.marginBottom', 0, 30, height],
   ],
-  trading: [
+  alerts: [
     ['trading.alertLines', 1, '#ff0000', picture],
     ['trading.alertActive', 0, true, () => window.__chartwick.chart().plugin('alert-lines').layer('main')?.count ?? 0, (v) => v === 1],
     ['trading.alertLabels', 0, false, picture],
     ['trading.alertLines', 0, false, picture],
+    ['shared.volume', 0, 35, alertSetting('volume'), (v) => v === 35],
+    ['shared.mute', 0, true, alertSetting('mute'), (v) => v === true],
+    ['shared.popupSeconds', 0, '30', alertSetting('popupSeconds'), (v) => v === 30],
+  ],
+  trading: [
+    ['shared.paperSpread', 0, false, pref('paper.spread', true)],
+    ['shared.paperUnit', 0, 'percent', pref('paper.unit', 'money')],
+    ['shared.paperToast', 0, false, pref('paper.toast', true)],
+    ['shared.paperSound', 0, true, pref('paper.sound', false)],
   ],
   events: [
     ['events.sessionShade', 1, 'rgba(255, 0, 0)', picture],
     ['events.sessionShade', 2, 'rgba(0, 255, 0)', picture],
     ['events.sessionShade', 0, false, picture],
     ['events.earningsLine', 0, true, picture],
-    ...[['marks', false], ['marks', true], ['earnings', false], ['dividends', false], ['splits', false], ['economic', true], ['news', true]].map(([k, v]) => [`events.${k}`, 0, v, () => window.__chartwick.chart().plugin('event-marks').shown().length]),
+    ['events.earningsLine', 1, '#ff00ff', picture],
+    ['events.earningsLine', 2, 0, picture],
+    ...[['marks', false], ['marks', true], ['earnings', false], ['dividends', false], ['splits', false], ['economic', true], ['economicNext', true], ['news', true]].map(([k, v]) => [`events.${k}`, 0, v, () => window.__chartwick.chart().plugin('event-marks').shown().length]),
   ],
 };
 const ELSEWHERE = {
-  'series.dividends': 'adjustment',
+  'series.dividends': 'adjustment', 'series.session': 'extended-hours',
   'scales.countdown': 'labels', 'status.tooltip': 'readout', 'scales.plus': 'labels', 'scales.extLabel': 'labels', 'scales.extLine': 'labels', 'scales.bidAskLabel': 'labels', 'scales.bidAskLine': 'labels', 'scales.keepTime': 'navigation',
-  'events.sessionBreaks': 'intervals', 'events.rolls': 'futures', 'trading.orders': 'paper', 'trading.positions': 'paper', 'trading.executions': 'paper', 'trading.reverse': 'paper', 'trading.align': 'paper', 'shared.paperButtons': 'keys-more',
+  'events.sessionBreaks': 'intervals', 'events.economicLine': 'calendar-marks', 'events.rolls': 'futures', 'trading.orders': 'paper', 'trading.positions': 'paper', 'trading.executions': 'paper', 'trading.reverse': 'paper', 'trading.align': 'paper', 'trading.pictures': 'paper', 'shared.paperButtons': 'keys-more',
 };
 const HEX = { 'rgba(255, 0, 0)': '#ff0000', 'rgba(0, 255, 0)': '#00ff00' };
 
@@ -293,7 +306,8 @@ export default async function (t) {
     await closeDialog(page);
     t.equal(await line(), ['#00aaff', true], 'line after OK');
     await run(page, 'edit.undo');
-    t.equal(await line(), ['#2962ff', false], 'line after undo');
+    // The close: now and then that is the high, too.
+    t.equal(await page.evaluate(() => { const c = window.__chartwick.chart(); return [c.mainSeries().options().color, c.mainSeries().data().at(-1).value === c.data.last.close]; }), ['#2962ff', true], 'line after undo');
     await run(page, 'edit.undo');
     await page.waitForFunction(() => window.__chartwick.chart().type === 'candles');
   });

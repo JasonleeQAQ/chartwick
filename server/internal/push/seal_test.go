@@ -262,3 +262,17 @@ func TestOnlyKnownServices(t *testing.T) {
 		}
 	}
 }
+
+// The token RFC 8292, 2.4 shows is one that checks out here, so what checks
+// ours in these tests is what the push services go by.
+func TestTheTokenOfTheRFC(t *testing.T) {
+	const jwt = "eyJ0eXAiOiJKV1QiLCJhbGciOiJFUzI1NiJ9.eyJhdWQiOiJodHRwczovL3B1c2guZXhhbXBsZS5uZXQiLCJleHAiOjE0NTM1MjM3NjgsInN1YiI6Im1haWx0bzpwdXNoQGV4YW1wbGUuY29tIn0" +
+		".i3CYb7t4xfxCDquptFOepC9GAu_HLGkMlMuCGSK2rpiUfnK9ojFwDXb1JrErtmysazNjjvW2L9OkSSHzvoD1oA"
+	k := unb64(t, "BA1Hxzyi1RUM1b5wjxsn7nGxAszw2u61m164i3MrAIxHF6YK5h4SDYic-dRuU_RCPCfA5aq9ojSwk5Y2EmClBPs")
+	text, sig := jwt[:strings.LastIndex(jwt, ".")], unb64(t, jwt[strings.LastIndex(jwt, ".")+1:])
+	pub := &ecdsa.PublicKey{Curve: elliptic.P256(), X: new(big.Int).SetBytes(k[1:33]), Y: new(big.Int).SetBytes(k[33:])}
+	sum := sha256.Sum256([]byte(text))
+	if !ecdsa.Verify(pub, sum[:], new(big.Int).SetBytes(sig[:32]), new(big.Int).SetBytes(sig[32:])) {
+		t.Error("the signature of the example is not good")
+	}
+}

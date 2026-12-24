@@ -1,4 +1,5 @@
-import { clockOf, countdownText } from '../../chart/sessions';
+import { marketText } from '../../chart/market-time';
+import { clockOf } from '../../chart/sessions';
 import { formatPct, formatPrice, formatSigned, guessDecimals, shortSymbol } from '../../core/format';
 import { t } from '../../core/i18n';
 import { extOf } from '../../net/quotes';
@@ -26,12 +27,7 @@ export function priceNow(q: QuoteItem | undefined, s: Stats | null | undefined):
 function market(c: Ctx): string | null {
   const clock = clockOf(c.info);
   if (!clock.known) return null;
-  const now = Date.now() / 1000;
-  const phase = clock.phase(now);
-  if (c.info?.hours?.allDay) return t(`market.${phase}`);
-  const next = phase === 'regular' ? clock.barEnd(now, '1D') : clock.nextOpen(now);
-  const time = next === null ? null : countdownText(next, now);
-  return t(`market.${phase}`) + (time ? ` · ${t(phase === 'regular' ? 'market.closes' : 'market.opens', { time })}` : '');
+  return c.info?.hours?.allDay ? t(`market.${clock.phase(Date.now() / 1000)}`) : marketText(clock, ' · ');
 }
 
 export const priceBlock: Block = {
@@ -79,7 +75,7 @@ export const priceBlock: Block = {
       }
       future.tick();
       const m = market(c);
-      const phase = clockOf(info).phase(Date.now() / 1000);
+      const phase = clockOf(info).state(Date.now() / 1000);
       dot.hidden = m === null;
       dot.dataset.phase = phase;
       setText(state, m ?? '');

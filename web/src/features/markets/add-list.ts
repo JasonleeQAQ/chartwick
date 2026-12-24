@@ -10,6 +10,7 @@ import type { FindItem } from './find-item';
 import { openFinder } from './finder';
 import { FUNDAMENTAL_SET_IDS, isFundamental, type FundamentalId } from './fundamental';
 import { familyName, periodChoices, reportEntries } from './fundamental-view';
+import { ownSets } from './column-sets';
 import { colName, market } from './market';
 import { keyOf, lengthsOf, setIds, withCondition, type ColumnId, type Condition, type NumberId } from './model';
 import { lengthOf, MOST_PARAMS, PARAM_FAMILIES, PARAMS, withDays } from './params';
@@ -92,7 +93,7 @@ export function openAddCondition(anchor: HTMLElement, choices: readonly NamedCho
     return item(id, group, { label: isFundamental(id) ? familyName(id) : colName(id), checked: () => all.some((c) => has.includes(c)), run: () => ask(all.find((c) => has.includes(c)) ?? id) });
   };
   const whole = (c: Condition, group: string, names: string[] = []): FindItem => ({ id: `= ${keyOf(c)}`, label: textOf(c), group, names, asked: true, icon: 'plus', run: () => put(c) });
-  const ready = market.now.indices
+  const ready = market.now.daily
     ? READY.flatMap(([text, words]) => {
         const c = conditionsTyped(text, market.now)[0];
         return c ? [whole(c, t('mkt.find.ready'), [norm(text), norm(textOf(c)), ...wordsOf(words)])] : [];
@@ -102,7 +103,7 @@ export function openAddCondition(anchor: HTMLElement, choices: readonly NamedCho
     ...choices.map((c): FindItem => ({ ...item(c.id, 'mkt.group.market', { run: () => c.open(anchor) }), label: c.label, names: [norm(c.label), ...namesOf(c.id)], checked: c.checked })),
     ...inParts(market.now.numbers, number),
     // The averages themselves; the length is chosen with the condition.
-    ...(market.now.indices
+    ...(market.now.daily
       ? PARAM_FAMILIES.map((f): FindItem => {
           const label = t(`mkt.param.${f}`);
           return { id: `${f}.`, label, group: t('mkt.param.own'), names: [norm(label), ...wordsOf(FAMILY_WORDS[f])], checked: () => has.some((c) => c !== 'rsi' && lengthOf(c)?.family === f), run: () => {
@@ -121,7 +122,7 @@ export function openAddCondition(anchor: HTMLElement, choices: readonly NamedCho
     recent: used.of('where', items),
     recentTitle: t('mkt.find.recent'),
     typed: (text) => {
-      const own = market.now.indices ? lengthTyped(text) : null;
+      const own = market.now.daily ? lengthTyped(text) : null;
       if (own && own !== 'rsi') return [item(own, 'mkt.param.own', { run: () => openCondition(anchor, own) })];
       return conditionsTyped(text, market.now).map((c) => whole(c, t('mkt.find.add')));
     },
@@ -149,12 +150,17 @@ export function openAddColumn(anchor: HTMLElement): void {
   // Those that are shown and no line of the parts has: other lengths and other periods
   const parts = inParts(market.now.columns, column);
   const others = screen.get().cols.filter((c) => !parts.some((x) => x.id === c));
+  const mine: FindItem[] = [
+    ...ownSets.list().map(({ name }): FindItem => ({ id: `own ${name}`, label: name, group: t('mkt.own'), names: [norm(name)], checked: () => ownSets.shown()?.name === name, run: () => commands.run('markets.ownColumns', { name }) })),
+    { id: 'own', label: t('mkt.own.save'), group: t('mkt.own'), names: [norm(t('mkt.own.save'))], icon: 'save', run: () => commands.run('markets.saveColumns') },
+  ];
   const items: FindItem[] = [
+    ...mine,
     ...all.filter((x) => !isReport(x)),
     ...all.filter(isReport),
     ...parts,
     ...others.map((c) => column(c, isFundamental(c) ? 'mkt.set.reports' : 'mkt.param.own')),
-    ...(market.now.indices
+    ...(market.now.daily
       ? PARAM_FAMILIES.map((family): FindItem => {
           const label = t(`mkt.param.${family}`);
           return { id: `${family}.`, label, group: t('mkt.param.own'), names: [norm(label), ...wordsOf(FAMILY_WORDS[family])], run: () => commands.run('markets.columnOwn', { family }) };
@@ -169,7 +175,7 @@ export function openAddColumn(anchor: HTMLElement): void {
     recent: used.of('cols', items),
     recentTitle: t('mkt.find.recent'),
     typed: (text) => {
-      const own = market.now.indices ? lengthTyped(text) : null;
+      const own = market.now.daily ? lengthTyped(text) : null;
       return own && own !== 'rsi' ? [column(own, 'mkt.param.own')] : [];
     },
     none: (text) => t('mkt.find.none', { text }),

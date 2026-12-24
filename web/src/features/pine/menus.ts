@@ -4,7 +4,7 @@ import { formatChord } from '../../core/chord-text';
 import { t } from '../../core/i18n';
 import { charts } from '../../chart/host';
 import { catalog } from '../../indicators/catalog';
-import { readVariant } from '../../indicators/option-names';
+import { readVariant } from '../../indicators/variants';
 import type { Diagnostic, LogLine } from '../../net/types';
 import { commandItem, compactItems, openMenu, type MenuItem } from '../../ui/menu';
 import { recentScripts } from './drafts';
@@ -31,7 +31,18 @@ const editorMenu = (x: MenuContext): MenuSection[] => {
   const inText = x.data === 'text';
   const e = pineHost.get();
   const word = inText ? e?.word() : null;
+  const term = word && e?.term();
   const recent = recentItems();
+  const file: ContextEntry[] = [
+    cmd('pine.duplicate'),
+    cmd('pine.rename'),
+    cmd('pine.history'),
+    { label: 'pine.new', icon: 'plus', submenu: newItems() },
+    keyed('pine.openDialog', 'Mod+O'),
+    ...(recent.length > 0 ? [{ label: 'pine.recent', icon: 'folder', submenu: recent }] : []),
+    cmd('pine.discard'),
+  ];
+  const remove = cmd('pine.delete', { danger: true });
   return [
     {
       id: 'word',
@@ -40,7 +51,7 @@ const editorMenu = (x: MenuContext): MenuSection[] => {
         ? [
             keyed('pine.goToDefinition', 'Mod+F12'),
             keyed('pine.changeAllOccurrences', 'Mod+F2'),
-            e?.known(word) && cmd('pine.reference', { arg: { word }, label: 'pine.reference.word', vars: { word } }),
+            Boolean(term) && cmd('pine.reference', { arg: { word: term }, label: 'pine.reference.word', vars: { word: term ?? '' } }),
           ]
         : [],
     },
@@ -67,13 +78,8 @@ const editorMenu = (x: MenuContext): MenuSection[] => {
       items: [
         cmd('pine.save'),
         cmd('pine.saveAs'),
-        cmd('pine.duplicate'),
-        cmd('pine.rename'),
-        cmd('pine.history'),
-        { label: 'pine.new', icon: 'plus', submenu: newItems() },
-        keyed('pine.openDialog', 'Mod+O'),
-        recent.length > 0 && { label: 'pine.recent', icon: 'folder', submenu: recent },
-        cmd('pine.discard'),
+        // In the text the menu is about the text; what is done with the whole script is one step further.
+        ...(inText ? [{ label: 'pine.file', icon: 'code', submenu: [...file, 'separator' as const, remove] }] : file),
       ],
     },
     {
@@ -86,7 +92,7 @@ const editorMenu = (x: MenuContext): MenuSection[] => {
         keyed('pine.detach.tab', 'Shift+Alt+T'),
       ],
     },
-    { id: 'remove', order: 90, items: [cmd('pine.delete', { danger: true })] },
+    { id: 'remove', order: 90, items: [!inText && remove] },
   ];
 };
 

@@ -109,7 +109,7 @@ export default async function (t) {
     const before = await places();
     t.ok(before.panes.length === 3 && before.rows.length === 4, JSON.stringify(before));
     for (const k of before.list.slice(0, 3)) {
-      await page.evaluate((x) => window.__chartwick.chart().plugin('indicators').remove([x]), k);
+      await page.evaluate((x) => window.__chartwick.indicatorEdits().remove(window.__chartwick.chart().plugin('indicators'), [x]), k);
       await page.waitForTimeout(100);
       t.equal((await places()).list.length, 3, 'left after the removal');
       await run(page, 'edit.undo');
@@ -117,7 +117,7 @@ export default async function (t) {
       t.equal(await places(), before, `after ${k} came back`);
     }
     await t.shot(page, 'restored');
-    await page.evaluate((k) => window.__chartwick.chart().plugin('indicators').remove([k]), before.list[3]);
+    await page.evaluate((k) => window.__chartwick.indicatorEdits().remove(window.__chartwick.chart().plugin('indicators'), [k]), before.list[3]);
   });
 
   await step('a trade starts a replay, and nothing after it is known', async () => {
@@ -221,7 +221,7 @@ export default async function (t) {
 
   await step('an alert takes the properties of the report, and is told apart when they change', async () => {
     const mine = () => page.evaluate(() => fetch('/api/alerts').then((r) => r.json()).then((r) => r.alerts.find((a) => a.type === 'strategy')));
-    const set = (props) => page.evaluate(([k, p]) => window.__chartwick.chart().plugin('indicators').setStrategy(k, p), [key, props]);
+    const set = (props) => page.evaluate(([k, p]) => window.__chartwick.indicatorEdits().setStrategy(window.__chartwick.chart().plugin('indicators'), k, p), [key, props]);
     await set({ initialCapital: 50_000, commissionValue: 0.2 });
     await settled(page);
     await page.click('.st-name', { button: 'right' });

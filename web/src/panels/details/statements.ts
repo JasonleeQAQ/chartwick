@@ -164,6 +164,17 @@ function table(c: Ctx, s: Statements, rows: Row[], o: TableLook): HTMLElement {
   );
   const end = (): number => wrap.scrollWidth - wrap.clientWidth;
   requestAnimationFrame(() => {
+    // The names take what is left beside whole periods: none is half hidden behind them at the newest end.
+    const [names, ...periods] = [...wrap.querySelectorAll<HTMLElement>('thead th')].map((x) => x.getBoundingClientRect().width); // whole pixels would add up to some too few
+    if (end() > 0) {
+      let rest = wrap.clientWidth - names;
+      for (const w of periods.reverse()) {
+        if (w > rest) break;
+        rest -= w;
+      }
+      const first = wrap.querySelector<HTMLElement>('thead th');
+      if (first && rest > 0) first.style.minWidth = `${names + rest}px`;
+    }
     wrap.scrollLeft = end() - o.place.from;
     wrap.addEventListener('scroll', () => o.place.keep(end() - wrap.scrollLeft), { passive: true });
   });

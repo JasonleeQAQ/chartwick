@@ -152,18 +152,23 @@ describe('footprint', () => {
     const f = finishFootprint(
       [
         { price: 10, bought: 5, sold: 10 },
-        { price: 11, bought: 30, sold: 10 },
+        { price: 11, bought: 31, sold: 10 },
         { price: 12, bought: 31, sold: 1 },
         { price: 13, bought: 4, sold: 2 },
       ],
       1,
       { imbalance: 300, stack: 3 },
     );
-    // Bought 30 ≥ 3×10, 31 ≥ 3×10, 4 ≥ 3×1. Sold: 10 against 30, 10 against 31, 1 against 4.
+    // Bought 31 > 3×10, 31 > 3×10, 4 > 3×1. Sold: 10 against 31, 10 against 31, 1 against 4.
     expect(f.rows.map((r) => r.buyImbalance)).toEqual([false, true, true, true]);
     expect(f.rows.map((r) => r.sellImbalance)).toEqual([false, false, false, false]);
     expect(f.rows.map((r) => r.stacked)).toEqual([false, true, true, true]);
-    expect(f).toMatchObject({ bought: 70, sold: 23, max: 40, maxSide: 31, pocRow: 1 });
+    expect(f).toMatchObject({ bought: 71, sold: 23, max: 41, maxSide: 31, pocRow: 1 });
+  });
+  it('takes exactly three times as much for no imbalance, as the alert does', () => {
+    const at = (bought: number): boolean[] =>
+      finishFootprint([{ price: 10, bought: 0, sold: 10 }, { price: 11, bought, sold: 0 }], 1, { imbalance: 300, stack: 3 }).rows.map((r) => r.buyImbalance);
+    expect([at(30), at(30.1)]).toEqual([[false, false], [false, true]]);
   });
   it('sums smaller bars by their direction', () => {
     const f = computeFootprint([bar(0, 10, 12, 10, 12, 20), bar(1, 12, 12, 11, 11, 6)], { rowSize: 1 });

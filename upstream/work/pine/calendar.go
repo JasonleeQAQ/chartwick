@@ -297,6 +297,11 @@ func (m *Machine) hours(i int) int {
 	cur, first := at.Hour()*60+at.Minute(), math.MaxInt
 	for part := range strings.SplitSeq(hours, ",") {
 		s, e, ok := sessionHours(part)
+		if ok && s < e {
+			if to, trades := cutHours(m.info().Calendar, m.env.Loc, at, s, e); trades {
+				e = to
+			}
+		}
 		if !ok || s < e && cur >= s && cur < e || s >= e && (cur >= s || cur < e) {
 			return hoursRegular
 		}
@@ -326,7 +331,7 @@ func (m *Machine) edge(i, step int, regular bool) bool {
 		return true
 	}
 	z, t := m.trades(), m.bars[i].T
-	if hours := readHours(m.info().Hours, m.env.Loc); regular && hours.on {
+	if hours := readHours(m.info().Hours, m.env.Loc, m.info().Calendar); regular && hours.on {
 		z = &hours
 	}
 	if z.on { // the next one is still to come, but the clock tells

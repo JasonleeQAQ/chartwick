@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getPath } from '../core/equal';
+import { getPath } from '../core/paths';
 import { setLang, t } from '../core/i18n';
 import { offScreen } from './edit';
 import { hitShapes, touchesRect } from './hittest';
@@ -7,7 +7,7 @@ import './messages';
 import './more-messages';
 import { DAY, mockCtx, T0 } from './mock-context';
 import type { Anchor, Drawing } from './model';
-import { allTools, styleDiff, styleOf, tool, type ToolDef } from './registry';
+import { allTools, styleDiff, styleOf, tool, toolsReady, type ToolDef } from './registry';
 import { drawable, type LineShape, type Shape, type TextShape } from './shapes';
 import './tools';
 import { readableRows } from './tools/fib';
@@ -19,6 +19,8 @@ import { waveLabel } from './tools/elliott';
 import { noise, outcome } from './tools/forecast';
 import { vwap } from './tools/volume';
 import { ratio } from './tools/patterns';
+
+await toolsReady(allTools().map((d) => d.id));
 
 const at = (bar: number, p: number): Anchor => ({ t: T0 + bar * DAY, p });
 const PLACES = [at(10, 80), at(30, 120), at(42, 95), at(55, 140), at(63, 100), at(70, 130), at(80, 90)];
@@ -149,6 +151,14 @@ describe('positions', () => {
     const s = { ...styleOf<PositionStyle>(d), risk: 50 };
     expect(positionFacts(d, s).quantity).toBe(100);
     expect(positionFacts(d, { ...s, leverage: 5 }).quantity).toBe(500);
+  });
+  it('counts what a point of a contract is worth, and rounds the quantity down', () => {
+    // An account of 100,000 risking 1 % on ES: 10 points to the stop are 500 a contract.
+    const s = { ...styleOf<PositionStyle>(d), account: 100_000, leverage: 20 };
+    expect(positionFacts(d, s, 50)).toMatchObject({ quantity: 2, riskCash: 1000, profit: 2000, loss: 1000 });
+    expect(positionFacts(d, { ...s, risk: 1.4, precision: '0' }, 50)).toMatchObject({ quantity: 2, loss: 1000 });
+    expect(positionFacts(d, { ...s, risk: 1.4, precision: '1' }, 50).quantity).toBe(2.8);
+    expect(positionFacts(d, { ...s, risk: 50, leverage: 1 }, 50).quantity).toBe(20);
   });
   it('follows the bars: entry, then target or stop', () => {
     const run = (...bars: Array<[number, number]>) => positionState(d, mockCtx({ bars: bars.map(([l, h], i) => bar(i, l, h)) })).kind;

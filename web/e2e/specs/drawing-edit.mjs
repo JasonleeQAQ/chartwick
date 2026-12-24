@@ -1,4 +1,4 @@
-import { ready } from '../lib.mjs';
+import { ready, until } from '../lib.mjs';
 import { at, click, drag, draw, drawings, plot, run, selected } from './drawing.mjs';
 
 const keys = async (page, combo) => page.keyboard.press(combo);
@@ -106,6 +106,8 @@ export default async function (t) {
     await settle(page, 400);
     t.equal((await drawings(page)).length, 0, 'the other symbol has none');
     await keys(page, 'Control+v');
+    // Its bars may still be on their way; the paste waits for them.
+    await until(page, () => window.__chartwick.chart().plugin('drawings').list().length > 0);
     const [there] = await drawings(page);
     t.equal(there.tool, 'rectangle', 'pasted on the other symbol');
     const rect = await page.evaluate(() => {
@@ -117,6 +119,14 @@ export default async function (t) {
     await keys(page, 'Control+z');
     await page.evaluate((x) => window.__chartwick.workspace.setSymbol(x), home);
     await page.waitForFunction((x) => window.__chartwick.chart().symbol === x && window.__chartwick.chart().data.length > 0 && window.__chartwick.chart().plugin('drawings').list().length === 5, home);
+  });
+
+  await t.step('Ctrl+A selects all drawings in sight, and no text of the page', async () => {
+    await page.evaluate(() => document.activeElement?.blur());
+    await keys(page, 'Control+a');
+    t.equal((await selected(page)).length, (await drawings(page)).filter((d) => !d.hidden).length, 'selected');
+    t.equal(await page.evaluate(() => getSelection().toString()), '', 'marked text');
+    await keys(page, 'Escape');
   });
 
   await t.step('they are there after a reload and on another interval', async () => {

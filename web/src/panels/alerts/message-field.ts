@@ -1,4 +1,5 @@
 import { t } from '../../core/i18n';
+import { plotName } from '../../indicators/plot-names';
 import { h } from '../../ui/dom';
 import { icon } from '../../ui/icons';
 import { openMenu, type MenuItem } from '../../ui/menu';
@@ -38,10 +39,13 @@ export function messageField(o: { value(): string; change(v: string): void; draf
       const item = (what: string, label = t(`alert.ph.${what}`)): MenuItem => ({ id: what, label, hint: `{{${what}}}`, run: () => put(what) });
       const open = (): void => {
         const facts = o.facts();
+        const of = o.draft().conditions.find((x) => x.left.indicatorId)?.left.indicatorId;
         const items: MenuItem[] = [...PRICE.map((x) => item(x)), 'separator', ...INFO.map((x) => item(x))];
         // A title with a quote in it could not be told from its end.
-        if (facts?.plots.length) items.push('separator', { header: facts.title }, ...facts.plots.slice(0, 20).map((p) => item(p.title.includes('"') ? `plot_${p.index}` : `plot("${p.title}")`, p.title)));
-        if (planOf(o.draft().conditions[0].right)) items.push('separator', item('position.level'));
+        if (facts?.plots.length) items.push('separator', { header: facts.title }, ...facts.plots.slice(0, 20).map((p) => item(p.title.includes('"') ? `plot_${p.index}` : `plot("${p.title}")`, plotName(of, p.title))));
+        const rights = o.draft().conditions.map((x) => x.right);
+        const reached = [...(planOf(rights[0]) ? ['position.level'] : []), ...(rights.some((r) => r?.drawing?.shape === 'levels') ? ['level.text'] : [])];
+        if (reached.length) items.push('separator', ...reached.map((x) => item(x)));
         if (o.draft().conditions[0].left.type === 'order') items.push('separator', ...ORDER.map((x) => item(x)));
         if (o.draft().conditions[0].left.type === 'event') items.push('separator', ...EVENT.map((x) => item(x)));
         if (companyOf(o.draft())) items.push('separator', ...FIGURE.map((x) => item(x)));

@@ -1,7 +1,7 @@
 import type { ChartController } from '../../chart/controller';
 import { HIT, type ChartPlugin, type Hit } from '../../chart/plugins';
 import type { PointerInfo } from '../../chart/pointer';
-import { addChartOptions } from '../../chart/settings';
+import { addChartOptions, sharedOptions } from '../../chart/settings-tabs';
 import { commands } from '../../core/commands';
 import type { Unsub } from '../../core/events';
 import { t } from '../../core/i18n';
@@ -9,16 +9,24 @@ import { perFrame } from '../../core/scheduler';
 import { indicatorsOf } from '../../indicators/manager';
 import { toast } from '../../ui/toast';
 import { alertName } from './format';
+import { onFired } from './just-fired';
 import { formatLevel, levelsOf, roundLevel, withValue, type Level } from './levels';
 import { LineLayer, type LayerHit } from './line-layer';
 import './messages';
+import { alertPrefs, popupChoices, type AlertSettings } from './prefs';
 import { alerts } from './service';
 
-addChartOptions('trading', [
-  { kind: 'bool', key: 'trading.alertLines', label: 'alert.set.lines', group: 'alert.title' },
+for (const key of ['volume', 'mute', 'popupSeconds'] as const) {
+  sharedOptions.set(key, { get: () => alertPrefs.settings()[key], set: (v) => alertPrefs.setSettings({ ...alertPrefs.settings(), [key]: v }) });
+}
+addChartOptions('alerts', [
+  { kind: 'bool', key: 'trading.alertLines', label: 'alert.set.lines', group: 'alert.set.onChart' },
   { kind: 'color', key: 'trading.alertColor', label: 'ui.color', inline: true },
   { kind: 'bool', key: 'trading.alertActive', label: 'alert.set.active' },
   { kind: 'bool', key: 'trading.alertLabels', label: 'alert.set.labels' },
+  { kind: 'range', key: 'shared.volume', label: 'alert.settings.volume', min: 0, max: 100, step: 5, group: 'alert.set.everywhere', disabled: (v) => (v.shared as Partial<AlertSettings>).mute === true },
+  { kind: 'bool', key: 'shared.mute', label: 'alert.settings.mute' },
+  { kind: 'select', key: 'shared.popupSeconds', label: 'alert.settings.popup', choices: popupChoices },
 ]);
 
 /** Fixed values of alerts as lines in the pane they belong to; dragging one changes its value. */
@@ -89,12 +97,14 @@ export class AlertLinesPlugin implements ChartPlugin {
 
     const off = [
       alerts.events.on('changed', draw),
+      onFired(() => c.symbol, draw),
       ...(['symbol', 'tf', 'settings', 'theme', 'panes', 'info'] as const).map((k) => c.events.on(k, soon)),
       c.addHitTester({ order: HIT.line, test: hitOf }),
       c.events.on('click', onClick),
       c.pointer.use(
         {
           clicks: true,
+          escape: true,
           hover: (p) => {
             const h = p && find(p);
             for (const [pane, { layer }] of this.layers) layer.hover(pane === p?.pane ? h : null);

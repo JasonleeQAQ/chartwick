@@ -39,37 +39,39 @@ type Point struct {
 
 type figure struct {
 	series string
-	day    int // of the next month, on which it has been published in every usual month
+	in     *release
 	value  func(months map[string]float64, m time.Time) (float64, bool)
 }
 
-const (
-	prices = 16
-	jobs   = 11
-	makers = 20
-)
-
-// figures by the names that scripts use for them.
+// figures by the names that scripts use for them, from the table of fields in
+// the manual. The bureau answers for 25 series at once: more of them would
+// double the requests.
 var figures = map[string]figure{
-	"CPI":  {"CUUR0000SA0", prices, level(1)},
-	"CCPI": {"CUUR0000SA0L1E", prices, level(1)},
-	"IRYY": {"CUUR0000SA0", prices, change(12)},
-	"CIR":  {"CUUR0000SA0L1E", prices, change(12)},
-	"IRMM": {"CUSR0000SA0", prices, change(1)},
-	"PPI":  {"WPSFD4", makers, level(1)},
-	"UR":   {"LNS14000000", jobs, level(1)},
-	"LPR":  {"LNS11300000", jobs, level(1)},
-	"UP":   {"LNS13000000", jobs, level(1000)},
-	"NFP":  {"CES0000000001", jobs, added},
-}
-
-// late are releases that a shutdown of the government put off, by the day of
-// the usual month in figures: the first day on which the values counted.
-var late = map[string]map[int]string{
-	"2013-09": {jobs: "2013-10-23", prices: "2013-10-31"},
-	"2025-09": {jobs: "2025-11-21", prices: "2025-10-25"},
-	"2025-10": {jobs: "2025-12-17"},
-	"2025-11": {jobs: "2025-12-17", prices: "2025-12-19"},
+	"CPI":   {"CUUR0000SA0", prices, level(1)},
+	"CCPI":  {"CUUR0000SA0L1E", prices, level(1)},
+	"CPIT":  {"CUUR0000SAT", prices, level(1)},
+	"IRYY":  {"CUUR0000SA0", prices, change(12)},
+	"CIR":   {"CUUR0000SA0L1E", prices, change(12)},
+	"IRMM":  {"CUSR0000SA0", prices, change(1)},
+	"PPI":   {"WPSFD4", makers, level(1)},
+	"PPIMM": {"WPSFD4", makers, change(1)},
+	"PPIYY": {"WPUFD4", makers, change(12)},
+	"CPPI":  {"WPSFD49104", makers, level(1)},
+	"IPRI":  {"EIUIR", trade, level(1)},
+	"EP":    {"EIUIQ", trade, level(1)},
+	"UR":    {"LNS14000000", jobs, level(1)},
+	"YUR":   {"LNS14024887", jobs, level(1)},
+	"LFPR":  {"LNS11300000", jobs, level(1)},
+	"LPR":   {"LNS11300000", jobs, level(1)}, // what it was called here before the table was read
+	"EMR":   {"LNS12300000", jobs, level(1)},
+	"UP":    {"LNS13000000", jobs, level(1000)},
+	"EMP":   {"LNS12000000", jobs, level(1000)},
+	"NFP":   {"CES0000000001", jobs, added},
+	"NPP":   {"CES0500000001", jobs, added},
+	"MP":    {"CES3000000001", jobs, added},
+	"GPA":   {"CES9000000001", jobs, added},
+	"AWH":   {"CES0500000002", jobs, level(1)},
+	"JO":    {"JTS000000000000000JOL", openings, level(1000)},
 }
 
 func level(unit float64) func(map[string]float64, time.Time) (float64, bool) {
@@ -161,7 +163,7 @@ func (s *Store) Figure(ctx context.Context, country, name string) ([]Point, erro
 			continue
 		}
 		if v, ok := f.value(months, m); ok && !math.IsInf(v, 0) {
-			t := s.known(f, m)
+			t := f.in.out(m, s.zone)
 			if seen, ok := s.have.Seen[f.series+" "+name]; ok {
 				t = min(t, seen)
 			}
@@ -171,16 +173,6 @@ func (s *Store) Figure(ctx context.Context, country, name string) ([]Point, erro
 	// A month that came late may be out on one day with the next.
 	slices.SortStableFunc(out, func(a, b Point) int { return cmp.Compare(a.T, b.T) })
 	return out, nil
-}
-
-// known is when the value of a month is taken to be out.
-func (s *Store) known(f figure, m time.Time) int64 {
-	if day, ok := late[m.Format(monthForm)][f.day]; ok {
-		if t, err := time.ParseInLocation(time.DateOnly, day, s.zone); err == nil {
-			return t.UnixMilli()
-		}
-	}
-	return time.Date(m.Year(), m.Month()+1, f.day, 0, 0, 0, 0, s.zone).UnixMilli()
 }
 
 // refresh asks for what is new, at most every few hours. The old figures stay
@@ -193,7 +185,7 @@ func (s *Store) refresh(ctx context.Context) error {
 	}
 	now := s.now()
 	s.mu.Lock()
-	first := len(s.have.Series) == 0
+	first := s.lacks()
 	idle, resting := now.Sub(s.have.Asked) < fresh && !first, now.Before(s.until)
 	s.mu.Unlock()
 	if idle || resting {
@@ -220,7 +212,18 @@ func (s *Store) refresh(ctx context.Context) error {
 	}
 }
 
-// ask reads the newest years, or all when there are none yet.
+// lacks says whether a series was never asked for. One that the bureau does not
+// have is there without months, and is not asked for again and again.
+func (s *Store) lacks() bool {
+	for _, f := range figures {
+		if s.have.Series[f.series] == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// ask reads the newest years, or all when a series is new.
 func (s *Store) ask(ctx context.Context, now time.Time, all bool) error {
 	ids := map[string]bool{}
 	for _, f := range figures {
@@ -275,7 +278,7 @@ func (s *Store) take(got map[string]map[string]float64, now time.Time) error {
 			if _, had := old[name]; had {
 				continue
 			}
-			if m, err := time.Parse(monthForm, name); err == nil && now.UnixMilli() < s.known(f, m) {
+			if m, err := time.Parse(monthForm, name); err == nil && now.UnixMilli() < f.in.out(m, s.zone) {
 				next.Seen[f.series+" "+name] = now.UnixMilli()
 			}
 		}

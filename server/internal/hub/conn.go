@@ -75,8 +75,16 @@ func (h *Hub) CloseSession(sessionHash string) {
 		}
 	}
 	h.mu.Unlock()
+	revoke(targets)
+}
+
+// revoke ends the connections of sessions that are over: at once none of them
+// is sent or heard any more. It does not wait for the pages to be told, which
+// takes seconds where one sleeps.
+func revoke(targets []*client) {
 	for _, c := range targets {
-		c.kick(websocket.StatusPolicyViolation, "session revoked")
+		c.shutdown()
+		go c.kick(websocket.StatusPolicyViolation, "session revoked")
 	}
 }
 
@@ -88,9 +96,7 @@ func (h *Hub) CloseAllClients() {
 		targets = append(targets, c)
 	}
 	h.mu.Unlock()
-	for _, c := range targets {
-		c.kick(websocket.StatusPolicyViolation, "session revoked")
-	}
+	revoke(targets)
 }
 
 // ServeConn runs the read/write loops for an accepted WebSocket connection.
@@ -144,7 +150,7 @@ func (h *Hub) ServeConn(ctx context.Context, conn *websocket.Conn, sessionHash s
 				err := conn.Write(wctx, websocket.MessageText, msg)
 				wcancel()
 				if err != nil {
-					connCancel()
+					c.broken()
 					return
 				}
 			}
@@ -174,7 +180,7 @@ func (h *Hub) ServeConn(ctx context.Context, conn *websocket.Conn, sessionHash s
 				err := conn.Ping(pctx)
 				pcancel()
 				if err != nil {
-					connCancel()
+					c.broken()
 					return
 				}
 			}
@@ -189,6 +195,9 @@ func (h *Hub) ServeConn(ctx context.Context, conn *websocket.Conn, sessionHash s
 		_, data, err := conn.Read(connCtx)
 		if err != nil {
 			break
+		}
+		if c.over() {
+			continue // until the page has answered to the end, or the time for that is up
 		}
 		now := time.Now()
 		elapsed := now.Sub(lastRefill).Seconds()
@@ -232,12 +241,31 @@ func readMessage(data []byte) (msg ClientMsg, err error) {
 	return msg, nil
 }
 
+// kick ends the connection and says why. The context goes last: when it ends
+// under a read, the connection is broken off without a word, and a page cannot
+// tell a session that is over from a network that is gone. It takes up to ten
+// seconds with a page that does not answer.
 func (c *client) kick(code websocket.StatusCode, reason string) {
 	c.shutdown()
-	if c.connCancel != nil {
+	_ = c.conn.Close(code, reason)
+	c.connCancel()
+}
+
+// broken ends a connection on which something failed, unless it is being
+// ended with a reason already.
+func (c *client) broken() {
+	if !c.over() {
 		c.connCancel()
 	}
-	_ = c.conn.Close(code, reason)
+}
+
+func (c *client) over() bool {
+	select {
+	case <-c.closed:
+		return true
+	default:
+		return false
+	}
 }
 
 func (c *client) shutdown() {
@@ -249,10 +277,8 @@ func (c *client) shutdown() {
 // enqueue hands data to the client's writer. It is false when the client is
 // too far behind to take it; the hub never waits.
 func (c *client) enqueue(data []byte) bool {
-	select {
-	case <-c.closed:
+	if c.over() {
 		return true
-	default:
 	}
 	n := int64(len(data))
 	if c.queued.Add(n) > maxClientQueue+n {

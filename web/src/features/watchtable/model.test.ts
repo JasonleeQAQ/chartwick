@@ -103,7 +103,8 @@ describe('the list as a whole', () => {
     expect([applies('market', 'US:AAPL', undefined), applies('market', 'US:AAPL/US:MSFT', undefined), applies('events', 'KRX:005930', undefined), applies('stats', 'KRX:005930', undefined)]).toEqual([true, false, false, true]);
   });
   it('reads settings of another version', () => {
-    expect(readTable({ tab: 'gone', dollars: 1, sort: { price: { col: 'pct', up: true }, risk: { col: 'gone' }, news: { col: 'last' } } })).toEqual({ tab: 'price', dollars: false, sort: { price: { col: 'pct', up: true } } });
+    expect(readTable({ tab: 'gone', dollars: 1, sort: { price: { col: 'pct', up: true }, risk: { col: 'gone' }, news: { col: 'last' } } })).toEqual({ tab: 'price', dollars: false, sort: { price: { col: 'pct', up: true } }, group: 'section' });
+    expect(readTable({ group: 'industry' }).group).toBe('industry');
     expect(readTable(null).tab).toBe('price');
   });
 });
@@ -131,6 +132,10 @@ describe('reading', () => {
     await flush();
     expect(asked).toEqual(['stats a', 'stats b', 'stats c', 'financials bad', 'stats d', 'financials b', 'financials c']);
     expect([most, feed.open]).toEqual([1, 0]);
+    // What was refused is told, also where an older value is still shown.
+    expect(feed.refused).toBe(1);
+    feed.want(jobs('financials', ['c']));
+    expect(feed.refused).toBe(0);
   });
   it('asks for the market values again once the first ratio is there, and then no more for those without one', async () => {
     let filed = false;

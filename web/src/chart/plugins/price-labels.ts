@@ -11,9 +11,13 @@ import type { DisplayBar } from '../data';
 import type { MarketApi } from '../loader';
 import { MAIN } from '../panes';
 import type { ChartPlugin } from '../plugins';
-import { clockOf, countdownText, previousClose, type SessionClock } from '../sessions';
+import { barEnd, countdownText } from '../market-time';
+import { clockOf, previousClose, type SessionClock } from '../sessions';
 import { lineStyle } from '../theme';
+import { readingOf } from '../axes/strip';
 import type { AnySeries } from '../types/registry';
+import { isUp } from '../types/shared';
+import { contrastText } from '../../ui/contrast';
 
 interface Mark {
   id: string;
@@ -41,6 +45,73 @@ const PRE = '#fb8c00';
 const POST = '#2962ff';
 const BID = '#2962ff';
 const ASK = '#ef5350';
+
+/** y of the newest price, when it is on the scale: beyond it the chart would push a label to its edge, beside prices it has nothing to do with. */
+const newestY = (c: ChartController): number | null => {
+  const y = c.data.last ? c.panes.priceToY(MAIN, c.data.last.close) : null;
+  return y !== null && y >= 0 && y <= (c.panes.rects()[0]?.height ?? Infinity) ? y : null;
+};
+/** A price as the scale writes it: in percent, or from 100, that is not the price. */
+function writtenAs(c: ChartController, price: number): string {
+  const mode = c.scales.get(MAIN).mode ?? 'normal';
+  if (mode !== 'percent' && mode !== 'indexed') return c.formatPrice(price);
+  const y = c.panes.priceToY(MAIN, price);
+  const reading = readingOf(c, MAIN, c.mainSeries(), c.panes.rects()[0]?.height ?? 0);
+  const v = y === null ? null : reading?.at(y);
+  return typeof v === 'number' && reading ? reading.text(v) : '';
+}
+/** What the labels ask at every move of the crosshair. The options of a series are copied whenever one looks at them: they are looked at when they change. */
+interface Own {
+  /** These labels stand in for the one of the library, from the moment that one is switched off: never both. */
+  on: boolean;
+  /** The one colour of a line; candles have that of each bar. */
+  line: string;
+}
+
+/** The colour the chart gives the label of the last price at this bar */
+const colourAt = (c: ChartController, own: Own, i: number): string => {
+  if (own.line || !c.data.bars[i]) return own.line;
+  const { up, down } = c.settings.get().symbol;
+  return isUp(c, i) ? up : down;
+};
+
+/** A label filled with the colour of the newest bar, in letters that can be read on it: candles may be white. */
+export function filledLabel(c: ChartController, own: Own): { textColor: () => string; backColor: () => string } {
+  const backColor = (): string => colourAt(c, own, c.data.length - 1);
+  return { backColor, textColor: () => contrastText(backColor()) };
+}
+
+/**
+ * Scrolled back, the chart library writes the close of the last bar on screen as if it were the price of now, away from the
+ * line of the last price. Here the filled label stays at that line, and the bar on screen gets one without a filling.
+ */
+function lastPriceLabels(c: ChartController, own: Own): ISeriesPrimitive<Time> {
+  const seen = (): number => Math.min(c.visibleBars().to, c.data.length - 1);
+  // The library asks for all of it also while a label is not shown.
+  const ask = <T>(fn: () => T, none: T) => (): T => (own.on && c.data.length > 0 ? fn() : none);
+  const filled = filledLabel(c, own);
+  const views = [
+    {
+      coordinate: ask(() => c.panes.priceToY(MAIN, c.data.bars[seen()]?.close ?? 0) ?? -100, -100),
+      text: ask(() => writtenAs(c, c.data.bars[seen()]?.close ?? 0), ''),
+      textColor: ask(() => colourAt(c, own, seen()), ''),
+      backColor: ask(() => c.settings.get().canvas.color || c.palette().bg, ''),
+      visible: ask(() => c.data.bars[seen()] !== undefined, false),
+      tickVisible: () => false,
+    },
+    {
+      coordinate: ask(() => newestY(c) ?? -100, -100),
+      text: ask(() => writtenAs(c, c.data.last?.close ?? 0), ''),
+      textColor: ask(filled.textColor, ''),
+      backColor: ask(filled.backColor, ''),
+      visible: ask(() => !c.data.hasNewer && newestY(c) !== null, false),
+      tickVisible: () => false,
+    },
+  ];
+  return { priceAxisViews: () => views };
+}
+/** Is the newest bar out of sight, or not even loaded? */
+const scrolledBack = (c: ChartController): boolean => c.data.hasNewer || c.visibleBars().to < c.data.length - 1;
 
 /** Lines and labels besides the last price: previous close, high, low and average on screen, price outside regular hours, best bid and ask, time left. */
 export class PriceLabelsPlugin implements ChartPlugin {
@@ -81,7 +152,25 @@ export class PriceLabelsPlugin implements ChartPlugin {
       return out;
     };
 
+    const own: Own = { on: false, line: '' };
+    let known = '';
+    const ownLast = (): void => {
+      const { lastPrice, priceLine } = c.settings.get().scales;
+      const past = scrolledBack(c);
+      const now = `${past} ${c.data.hasNewer}`;
+      if (now === known) return;
+      known = now;
+      const series = c.mainSeries();
+      // Years back only a part of the bars is loaded, and its last one is not the last price.
+      const want = { lastValueVisible: lastPrice && !past, priceLineVisible: priceLine && !c.data.hasNewer };
+      const has = series.options() as { lastValueVisible: boolean; priceLineVisible: boolean; color?: string; lineColor?: string };
+      own.on = lastPrice && past;
+      own.line = has.lineColor || (series.seriesType() === 'Line' && has.color) || '';
+      if (has.lastValueVisible !== want.lastValueVisible || has.priceLineVisible !== want.priceLineVisible) series.applyOptions(want);
+    };
+
     const draw = perFrame(() => {
+      ownLast();
       const now = c.mainSeries();
       // The lines of an earlier main series went with it.
       if (series !== now) lines.clear();
@@ -108,7 +197,8 @@ export class PriceLabelsPlugin implements ChartPlugin {
       }
     });
 
-    const countdown = this.countdown(c, () => clock);
+    const countdown = this.countdown(c, own, () => clock);
+    const offLast = c.panes.attachPrimitive(MAIN, lastPriceLabels(c, own));
     const settle = (): void => {
       draw();
       countdown.sync();
@@ -116,16 +206,21 @@ export class PriceLabelsPlugin implements ChartPlugin {
       book.sync();
     };
     const off = [
+      // Not a frame later than the bars
+      c.events.on('range', ownLast),
       ...(['bars', 'range', 'type', 'theme'] as const).map((k) => c.events.on(k, draw)),
       c.events.on('info', (info) => {
         clock = clockOf(info);
         settle();
       }),
+      // The series was given its options anew, or is another.
+      ...(['settings', 'symbol', 'type', 'theme', 'info', 'status'] as const).map((k) => c.events.on(k, () => ((known = ''), ownLast()))),
       ...(['settings', 'symbol', 'tf', 'status'] as const).map((k) => c.events.on(k, settle)),
     ];
     settle();
     return () => {
       draw.cancel();
+      offLast();
       off.forEach((f) => f());
       countdown.stop();
       extended.stop();
@@ -134,7 +229,7 @@ export class PriceLabelsPlugin implements ChartPlugin {
   }
 
   /** Time left of the newest bar, in a label under the one of the last price. */
-  private countdown(c: ChartController, clock: () => SessionClock): { sync(): void; stop(): void } {
+  private countdown(c: ChartController, own: Own, clock: () => SessionClock): { sync(): void; stop(): void } {
     let update: (() => void) | null = null;
     let text: string | null = null;
     /** Aligned, it is the first one below the last price and is moved right under it; else it has to stand there by itself. */
@@ -142,15 +237,10 @@ export class PriceLabelsPlugin implements ChartPlugin {
     // One list for good: the chart keeps in it where it moved the label so that none covers another.
     const axis = [
       {
-        coordinate: () => (c.panes.priceToY(MAIN, c.data.last?.close ?? 0) ?? -100) + below(),
+        coordinate: () => (newestY(c) ?? -100) + below(),
         text: () => text ?? '',
-        textColor: () => '#ffffff',
-        backColor: () => {
-          const b = c.data.last;
-          const s = c.settings.get().symbol;
-          return b && b.close < b.open ? s.down : s.up;
-        },
-        visible: () => text !== null,
+        ...filledLabel(c, own),
+        visible: () => text !== null && newestY(c) !== null,
         tickVisible: () => false,
       },
     ];
@@ -161,7 +251,7 @@ export class PriceLabelsPlugin implements ChartPlugin {
     };
     const tick = (): void => {
       const b = c.data.last;
-      const next = b && !c.data.hasNewer && !c.replay ? countdownText(clock().barEnd(b.srcTo, c.tf, c.session ?? c.info?.defaultSession), Date.now() / 1000) : null;
+      const next = b && !c.data.hasNewer && !c.replay ? countdownText(barEnd(clock(), b.srcTo, c.tf, c.session ?? c.info?.defaultSession), Date.now() / 1000) : null;
       if (next === text) return;
       text = next;
       update?.();

@@ -6,14 +6,17 @@ import { t } from '../core/i18n';
 import { perFrame } from '../core/scheduler';
 import { findDrawing } from '../panels/alerts/drawings';
 import { createColorField } from '../ui/colorpicker';
-import { h } from '../ui/dom';
+import { menuTarget } from '../ui/contextmenu';
+import { h, isTouch } from '../ui/dom';
 import { linePreview } from '../ui/form';
 import { icon } from '../ui/icons';
 import { compactItems, commandItem, openMenu, type MenuItem } from '../ui/menu';
 import type { LineStyleName, OptionSpec, Values } from '../ui/options';
 import { barButton, floatingBar } from './floating';
 import type { DrawingManager } from './manager';
+import { selectionTarget } from './menus';
 import type { Drawing } from './model';
+import { NudgePad } from './nudge';
 import { styleOf, tool } from './registry';
 import { session } from './session';
 import { templates } from './templates';
@@ -45,6 +48,27 @@ export function createQuickbar(): Unsub {
   });
   document.body.append(bar.el);
   bar.el.hidden = true;
+  // The whole bar is about what is selected, and so is its menu.
+  menuTarget(bar.el, () => selectionTarget(session.selection.owner ?? undefined));
+  // Messages stand above it, not on it.
+  bar.el.dataset.lift = '';
+
+  /** Instead of the settings: buttons that move it step by step */
+  let pad: { of: NudgePad; id: string } | null = null;
+  const closePad = (): void => {
+    pad?.of.destroy();
+    pad = null;
+  };
+  const openPad = (m: DrawingManager, id: string): void => {
+    closePad();
+    pad = { id, of: new NudgePad(m, id, m.interact.touched?.id === id ? m.interact.touched.grip : null, () => {
+      closePad();
+      drawn = null;
+      update();
+    }) };
+    bar.fill(...pad.of.items);
+    bar.place();
+  };
 
   const items = (m: DrawingManager, list: Drawing[]): HTMLElement[] => {
     const ids = list.map((d) => d.id);
@@ -100,22 +124,15 @@ export function createQuickbar(): Unsub {
     const locked = list.every((d) => d.locked);
     if (commands.enabled('drawing.text', arg)) out.push(barButton('text-color', list[0].text ? 'dr.text.edit' : 'dr.text.add', () => run('text'), { id: 'text' }));
     if (list.length === 1 && findDrawing(m.c, ids[0])) out.push(barButton('alarm', 'alert.new.drawing', () => commands.run('alert.create', { chart: m.c, drawingId: ids[0] }), { keys: 'Alt+A', id: 'alert' }));
+    if (list.length === 1 && isTouch() && !locked && !session.lockAll) out.push(barButton('move', 'dr.nudge', () => openPad(m, ids[0])));
     out.push(
       barButton('settings', 'dr.settings', () => run('settings')),
       barButton(locked ? 'lock' : 'unlock', locked ? 'dr.unlock' : 'dr.lock', () => run('lock'), { on: locked, id: 'lock' }),
       barButton('trash', 'dr.remove', () => run('remove'), { keys: 'Delete' }),
       barButton('ellipsis', 'common.more', (el) => {
         const r = el.getBoundingClientRect();
-        contextMenus.open({
-          target: list.length > 1 ? 'drawings' : 'drawing',
-          chart: m.c,
-          pane: list[0].pane,
-          ids,
-          title: list.length > 1 ? t('dr.selected', { n: list.length }) : m.nameOf(list[0]),
-          x: r.left,
-          y: r.bottom + 2,
-          origin: 'mouse',
-        });
+        const x = selectionTarget(m);
+        if (x) contextMenus.open({ ...x, x: r.left, y: r.bottom + 2, origin: 'mouse' });
       }, { id: 'more' }),
     );
     return out;
@@ -127,6 +144,11 @@ export function createQuickbar(): Unsub {
     const list = m?.many(ids) ?? [];
     const busy = !m || list.length === 0 || session.tool !== null || m.interact.dragging;
     bar.el.hidden = busy;
+    if (pad && (!m || ids.length !== 1 || ids[0] !== pad.id || session.tool !== null || !m.get(pad.id))) {
+      closePad();
+      drawn = null;
+    }
+    if (pad) return busy ? pad.of.rest() : pad.of.mark();
     if (busy) {
       if (!m || list.length === 0) drawn = null;
       return;
@@ -148,7 +170,12 @@ export function createQuickbar(): Unsub {
     const { owner } = session.selection;
     if (owner !== followed) {
       stop?.();
-      stop = owner?.events.on('changed', update) ?? null;
+      const seen = owner?.c.events.on('range', () => pad && update());
+      const changed = owner?.events.on('changed', update);
+      stop = () => {
+        seen?.();
+        changed?.();
+      };
       followed = owner;
     }
     update();
@@ -160,6 +187,7 @@ export function createQuickbar(): Unsub {
   return () => {
     off.forEach((f) => f());
     stop?.();
+    closePad();
     watch.disconnect();
     window.removeEventListener('resize', update);
     bar.el.remove();

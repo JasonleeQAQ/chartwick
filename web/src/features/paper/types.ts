@@ -55,9 +55,14 @@ export interface OrderRequest {
   tif?: Tif;
   expiresAt?: number;
   levels?: Level[];
+  /** A second entry of the symbol: when one of the two fills, the other is cancelled */
+  oco?: Omit<OrderRequest, 'symbol' | 'clientId' | 'oco'>;
 }
 
-export type OrderChange = Partial<Pick<OrderRequest, 'qty' | 'limit' | 'stop' | 'trail' | 'tif' | 'expiresAt' | 'levels'>>;
+export type OrderChange = Partial<Pick<OrderRequest, 'qty' | 'limit' | 'stop' | 'trail' | 'tif' | 'expiresAt' | 'levels'>> & {
+  /** The entry to become a pair with, '' to be by itself again */
+  oco?: string;
+};
 
 export interface Position {
   symbol: string;
@@ -85,6 +90,8 @@ export interface AccountSettings {
   commission: { type: 'percent' | 'unit' | 'order'; value: number };
   slippage: number;
   extended: boolean;
+  /** Percent of a dividend that is kept back */
+  dividendTax?: number;
   goal?: { profit: number; loss: number };
 }
 
@@ -104,15 +111,38 @@ export interface PaperAccount {
   fillSeq: number;
   fees: number;
   realized: number;
+  /** By dividends, less what short positions paid */
+  earned?: number;
+  /** Dividends that are earned and not paid yet */
+  due?: Payout[];
   maxDD: number;
   maxDDPct: number;
   positions: Record<string, Position>;
   orders: PaperOrder[];
   marks: Record<string, { price: number; t: number }>;
+  /** Up to when the bars of a symbol have filled its orders */
+  checked?: Record<string, number>;
   facts: Record<string, Facts>;
   figures: { equity: number; unrealized: number; used: number; available: number; orderMargin: number; liquidation: Record<string, number> };
   /** Orders in the history */
   closed: number;
+}
+
+/** A dividend of what was held when its ex-date began. */
+export interface Payout {
+  symbol: string;
+  ex: number;
+  pay: number;
+  /** No source has the day of payment: `pay` is 30 days after the ex-date */
+  untold?: boolean;
+  /** Negative: short, and it is paid instead of received */
+  qty: number;
+  each: number;
+  currency: string;
+  /** In the account's currency, as `amount` */
+  tax?: number;
+  amount: number;
+  t?: number;
 }
 
 export interface Fill {
@@ -150,12 +180,12 @@ export interface Trade {
 export interface JournalEntry {
   t: number;
   kind: string;
-  args?: Record<string, string | number>;
+  args?: Record<string, string | number | boolean>;
 }
 
 export interface LedgerRow {
   t: number;
-  kind: 'start' | 'trade' | 'fee';
+  kind: 'start' | 'trade' | 'fee' | 'dividend';
   symbol?: string;
   amount: number;
   before: number;
@@ -192,6 +222,7 @@ export interface Report {
   sortino: number;
   returnPct: number;
   commission: number;
+  dividends?: number;
 }
 
 export interface History {
@@ -203,13 +234,15 @@ export interface History {
   journal: JournalEntry[];
   ledger: LedgerRow[];
   equity: Array<{ t: number; equity: number; balance: number }>;
+  payouts: Payout[];
   report: Report;
 }
 
 export interface PaperEvent {
-  kind: 'filled' | 'placed' | 'modified' | 'cancelled' | 'rejected' | 'expired' | 'protected' | 'margin_call';
+  kind: 'filled' | 'placed' | 'modified' | 'cancelled' | 'rejected' | 'expired' | 'protected' | 'margin_call' | 'dividend';
   order?: PaperOrder;
   fill?: Fill;
+  payout?: Payout;
 }
 
 export interface Reply {

@@ -16,6 +16,8 @@ import (
 	"sync"
 	"time"
 
+	venues "candle/market"
+
 	"chartwick/internal/fsutil"
 	"chartwick/internal/provider"
 )
@@ -41,6 +43,13 @@ func openFolder(path string, most int) (*folder, error) {
 		for _, ent := range ents {
 			if !ent.IsDir() && strings.HasSuffix(ent.Name(), ".bin") {
 				f.files[ent.Name()] = struct{}{}
+			}
+		}
+		for _, ent := range ents { // a version that does not know them leaves them behind
+			if of, ok := strings.CutSuffix(ent.Name(), boughtExt); ok {
+				if _, there := f.files[of]; !there {
+					_ = os.Remove(filepath.Join(path, ent.Name()))
+				}
 			}
 		}
 	}
@@ -126,6 +135,11 @@ func (s *Store) writeDisk(k cacheKey, e *cacheEntry) error {
 	if err := writeDiskFile(p, e); err != nil {
 		return err
 	}
+	if provider.TellsBought(k.symbol) {
+		if err := writeBought(p+boughtExt, e.bars); err != nil { // the bars are there: it is asked for again
+			log.Printf("warn bought volume of %s %s not kept: %v", k.symbol, k.interval, err)
+		}
+	}
 	s.folderOf(k).wrote(filepath.Base(p))
 	return nil
 }
@@ -161,6 +175,7 @@ func (f *folder) wrote(name string) {
 	excess := len(items) - f.max
 	for _, it := range items {
 		if excess > 0 && it.name != name && os.Remove(filepath.Join(f.path, it.name)) == nil {
+			_ = os.Remove(filepath.Join(f.path, it.name+boughtExt))
 			excess--
 			continue
 		}
@@ -168,12 +183,20 @@ func (f *folder) wrote(name string) {
 	}
 }
 
+// startSeen is said of a history that begins where the file does since the
+// exchanges are asked in pages. Before, 1000 bars of any more that were asked
+// for passed for all there are.
+const startSeen = 4
+
 func writeDiskFile(path string, e *cacheEntry) error {
 	buf := make([]byte, headerSize+len(e.bars)*barRecordSize)
 	copy(buf[0:4], fileMagic)
 	buf[4] = fileVersion
 	if e.atStart {
-		buf[5] = 1
+		buf[5] = 1 | startSeen
+	}
+	if e.inShares {
+		buf[5] |= 2
 	}
 	binary.LittleEndian.PutUint16(buf[6:8], uint16(min(e.count(e.solidFrom-1), math.MaxUint16)))
 	binary.LittleEndian.PutUint64(buf[8:16], uint64(e.updatedAt.UnixMilli()))
@@ -225,7 +248,10 @@ func readDiskFile(path string, key cacheKey) (*cacheEntry, error) {
 	if len(data) < headerSize || string(data[0:4]) != fileMagic || data[4] != fileVersion && !stillGood(data[4], key) {
 		return nil, errors.New("invalid bar cache file")
 	}
-	atStart := (data[5] & 1) != 0
+	atStart, inShares := data[5]&1 != 0, data[5]&2 != 0
+	if !inShares && venues.IsUSStock(key.symbol) && provider.IntervalMs(key.interval) >= 86_400_000 {
+		return nil, errors.New("volumes before a split as they were traded")
+	}
 	updatedMs := int64(binary.LittleEndian.Uint64(data[8:16]))
 	count := int(binary.LittleEndian.Uint32(data[16:20]))
 	if len(data) != headerSize+count*barRecordSize {
@@ -244,8 +270,14 @@ func readDiskFile(path string, key cacheKey) (*cacheEntry, error) {
 		}
 		off += barRecordSize
 	}
+	if _, crypto := venues.ExchangeOf(key.symbol); crypto && data[5]&startSeen == 0 {
+		atStart = false
+	}
 	if !spaced(bars, key.interval) {
 		return nil, errors.New("bars of another size in the bar cache file")
+	}
+	if provider.TellsBought(key.symbol) {
+		readBought(path+boughtExt, bars)
 	}
 	t := time.UnixMilli(updatedMs)
 	var solid int64
@@ -259,6 +291,7 @@ func readDiskFile(path string, key cacheKey) (*cacheEntry, error) {
 		key:       key,
 		bars:      bars,
 		atStart:   atStart,
+		inShares:  inShares,
 		updatedAt: t,
 		fetchedAt: t,
 		gotAt:     t,

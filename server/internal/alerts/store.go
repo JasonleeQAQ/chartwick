@@ -37,6 +37,8 @@ type logFile struct {
 type stateFile struct {
 	Version int                  `json:"version"`
 	States  map[string]*runState `json:"states"`
+	// Waiting are prices that no alert has been judged on yet, by key of quotes.
+	Waiting map[string][]heldPrice `json:"waiting,omitempty"`
 }
 
 // alertV1 is an alert as version 1 had it.
@@ -123,6 +125,7 @@ func (m *Manager) loadAlerts(raw []byte) error {
 			return fmt.Errorf("parse %s: %w", alertsName, err)
 		}
 		for i := range f.Alerts {
+			f.Alerts[i].fromFile()
 			f.Alerts[i].setLegacy()
 			m.alerts = append(m.alerts, &f.Alerts[i])
 		}
@@ -171,6 +174,9 @@ func (m *Manager) loadLog() error {
 		if e.Webhook != nil && e.Webhook.Status == webhookPending {
 			e.Webhook = &WebhookResult{Status: webhookFailed, Error: "interrupted"}
 		}
+		if e.Email != nil && e.Email.Status == webhookPending {
+			e.Email = &WebhookResult{Status: webhookFailed, Error: "interrupted"}
+		}
 	}
 	m.log = m.log[:min(len(m.log), m.maxLog)]
 	if version >= fileVersion {
@@ -199,6 +205,7 @@ func (m *Manager) loadStates() {
 			m.states[k] = st
 		}
 	}
+	m.restored = f.Waiting
 }
 
 // backup writes raw to path unless there is a copy already.

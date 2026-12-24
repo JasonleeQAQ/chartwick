@@ -57,7 +57,7 @@ describe('a preset', () => {
       message: '',
       notify: { popup: true, push: false },
     });
-    const p = save(draft([{ left: rsi, op: 'less', right: value(30) }], { notify: { popup: true, push: true, loud: true, sound: { id: 'siren', seconds: 5 } } }), 0);
+    const p = save(draft([{ left: rsi, op: 'less', right: value(30) }], { notify: { popup: true, push: true, loud: true, again: true, sound: { id: 'siren', seconds: 5 } } }), 0);
     expect(readPreset(JSON.parse(JSON.stringify(p)))).toEqual(p);
   });
 

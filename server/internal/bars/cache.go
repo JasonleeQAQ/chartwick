@@ -67,6 +67,7 @@ type cacheEntry struct {
 	fetchedAt time.Time // when the source last had a look at them, zero to ask it again
 	gotAt     time.Time // when the source last answered; fetchedAt says so too when it did not
 	diskAt    time.Time
+	inShares  bool      // the volumes before a split are in the shares of today
 	solidFrom int64     // the first bar after the last hole among minutes kept, 0 if there is none
 	grownAt   time.Time // when older bars were last looked for among the minutes kept
 	bytes     int64
@@ -97,6 +98,7 @@ type Store struct {
 	usedBytes int64
 	keyLocks  map[cacheKey]*sync.Mutex
 	brief     map[cacheKey]briefRun
+	boughtAt  map[cacheKey]time.Time // when bought volume was last asked for again
 	turns     *turns
 	listed    atomic.Pointer[func() []string]
 }
@@ -136,6 +138,7 @@ func NewStore(prov provider.Provider, cfg Config) (*Store, error) {
 		lru:      list.New(),
 		keyLocks: map[cacheKey]*sync.Mutex{},
 		brief:    map[cacheKey]briefRun{},
+		boughtAt: map[cacheKey]time.Time{},
 		turns:    newTurns(),
 	}, nil
 }
@@ -171,6 +174,24 @@ func (s *Store) Cached(symbol, interval string, limit int) []provider.Bar {
 	}
 	start := max(len(entry.bars)-limit, 0)
 	return slices.Clone(entry.bars[start:])
+}
+
+// Newest is the last bar held in memory. It never waits: while the source is
+// being asked for this run, none is known.
+func (s *Store) Newest(symbol, interval string) (provider.Bar, bool) {
+	key := cacheKey{symbol: symbol, interval: interval}
+	lk := s.lockKey(key)
+	if !lk.TryLock() {
+		return provider.Bar{}, false
+	}
+	defer lk.Unlock()
+	s.mu.Lock()
+	e := s.entries[key]
+	s.mu.Unlock()
+	if e == nil || len(e.bars) == 0 {
+		return provider.Bar{}, false
+	}
+	return e.bars[len(e.bars)-1], true
 }
 
 // UsedBytes returns the current memory footprint tracked by the LRU.
@@ -234,11 +255,14 @@ func (s *Store) loadEntry(key cacheKey) *cacheEntry {
 	return e
 }
 
-// mayWrite is false for a long run written a moment ago: its file is of
-// megabytes. Flush writes what is left at the end.
-func (e *cacheEntry) mayWrite(now time.Time) bool {
-	return len(e.bars) < 10_000 || now.Sub(e.diskAt) >= 5*time.Minute
-}
+// writeRest is how long a run that is followed live rests between two writes.
+// Its file is written whole and synced: with every bar that would be gigabytes
+// an hour for a chart of seconds. What a crash loses the source gives again.
+const writeRest = 5 * time.Minute
+
+// mayWrite is false for a run written a moment ago. Flush writes what is left
+// at the end.
+func (e *cacheEntry) mayWrite(now time.Time) bool { return now.Sub(e.diskAt) >= writeRest }
 
 func (s *Store) putEntry(e *cacheEntry, writeDisk bool) {
 	if drop := len(e.bars) - maxEntryBars; drop > 0 {

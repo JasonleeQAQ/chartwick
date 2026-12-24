@@ -383,7 +383,7 @@ func (t *CoinTable) List(ctx context.Context, q Query) Reply {
 		t.mu.Lock()
 	}
 	coins, notes, four, now := t.kept.Coins, t.kept.keptNotes, t.kept.Four, t.now().UnixMilli()
-	out := Reply{State: "ok", Count: len(coins), AsOf: t.kept.At / 1000, Sources: []string{"CoinGecko"}}
+	out := Reply{State: "ok", Count: len(coins), AsOf: t.kept.At / 1000, Sources: []string{"CoinGecko"}, Stale: now-t.kept.At >= (coinsAge + staleAge).Milliseconds()}
 	switch {
 	case now < t.kept.Down.Until:
 		out.State, out.Next = "unavailable", t.kept.Down.Until/1000

@@ -4,12 +4,13 @@ import { store } from '../../core/store';
 import { t } from '../../core/i18n';
 import { formatClock } from '../../core/time';
 import { workspace } from '../../layout/workspace';
-import { zoneNow } from '../../panels/alerts/format';
+import { Kept } from '../markets/place';
 import { alerts } from '../../panels/alerts/service';
 import { menuTarget } from '../../ui/contextmenu';
 import { h, setText } from '../../ui/dom';
 import { icon } from '../../ui/icons';
 import { Again } from '../calendar/parts';
+import { onChartZone, view as calendarView, zoneNow } from '../calendar/state';
 import { getStories, type StoriesReply } from './api';
 import { askedOf, shownNews } from './commands';
 import { CHART, isFiltered, isSet, PARTS, type Flow, type Part } from './flow';
@@ -29,6 +30,9 @@ const FRESH = 120_000;
 /** The arrow keys go through a watchlist faster than anybody reads. */
 const REST = 400;
 
+/** How many stories were asked for of a flow, for when one comes back to it */
+const lengths = new Kept<number>();
+
 /** Which filters mean something for a flow */
 const shownParts = (f: Flow): Part[] => PARTS.filter((p) => !(p === 'markets' && f.symbol) && !((p === 'langs' || p === 'papers') && f.what === 'filings'));
 
@@ -45,7 +49,7 @@ export function createNewsList(on: Surface, say: (text: string) => void = () => 
   /** What came while the reader was further down */
   let held: StoriesReply | null = null;
   let failed = '';
-  let limit = PAGE;
+  let limit = lengths.get(JSON.stringify([on, askedOf(on)])) ?? PAGE;
   let asked = '';
   let turn: AbortController | null = null;
   let rest = 0;
@@ -247,10 +251,13 @@ export function createNewsList(on: Surface, say: (text: string) => void = () => 
   shownNews.set(on, { refresh: () => void load(), copyAll: () => linesOf(got?.stories ?? []) });
   off.add(
     news.on(on, changed),
+    onChartZone(() => got && draw()),
+    calendarView.on(() => got && draw()),
     flows.events.on('changed', drawBar),
     alerts.events.on('changed', drawBar),
     workspace.events.on('active', follow),
     store.subscribe((s) => s.watchlists, () => { drawBar(); if (news.get(on).flow.watchlist) again.in(500); }),
+    () => lengths.set(`[${JSON.stringify(on)},${asked}]`, limit),
     () => shownNews.delete(on),
     () => window.clearTimeout(rest),
     () => turn?.abort(),

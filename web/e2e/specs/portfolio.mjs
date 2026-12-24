@@ -109,7 +109,7 @@ export default async function portfolio(t) {
     const id = await page.locator('.pf-chips .on').getAttribute('data-portfolio');
     const r = await page.evaluate(async (x) => (await fetch(`/api/portfolios/${x}/report`)).json(), id);
     t.equal(r.holdings.length, 3, 'holdings');
-    const values = await page.locator('.pf-grid [role="gridcell"][data-column="value"] span').allTextContents();
+    const values = await page.locator('.pf-grid .st-row[data-row] [data-column="value"] span').allTextContents();
     const value = await figure(page, 'value');
     t.ok(near(values.reduce((n, x) => n + num(x), 0) + (await figure(page, 'free')), value, 0.03), `${values} and cash make ${value}`);
     t.ok(near(value - 30000, await figure(page, 'gain'), 0.02), 'the whole gain');
@@ -251,11 +251,16 @@ export default async function portfolio(t) {
       'portfolio.fromPaper': { after: async (p) => p.waitForSelector('.toast:has-text("has no trades yet")') },
       'portfolio.offers.back': { read: async () => (await (await fetch('/api/docs/portfolio?full=1')).json()).docs.map((d) => d.data.skip?.length ?? 0) },
       'portfolio.closed': plain(look, { after: (p) => run(p, 'portfolio.closed') }),
+      'portfolio.cols': plain(look, { radio: true, after: (p) => run(p, 'portfolio.cols', 'position') }),
+      'portfolio.by': plain(look, { radio: true, after: (p) => run(p, 'portfolio.by', 'holding') }),
       'portfolio.plot': plain(look, { radio: true, after: (p) => run(p, 'portfolio.plot', 'growth') }),
       'portfolio.span': plain(look, { radio: true, after: (p) => run(p, 'portfolio.span', 'All') }),
       'portfolio.group': plain(look, { radio: true, after: (p) => run(p, 'portfolio.group', 'holding') }),
       'portfolio.shape': plain(look, { radio: true, after: (p) => run(p, 'portfolio.shape', 'ring') }),
       'portfolio.holding.txs': { after: async (p) => { await p.waitForSelector('.pf-tabs [data-choice="transactions"][aria-pressed="true"]'); t.ok((await p.inputValue('.pf-bar input')) !== '', 'the search'); await p.fill('.pf-bar input', ''); await home(p); } },
+      'portfolio.holding.set': dialog('', async (p) => {
+        t.ok(Number(await p.inputValue('.dialog input.field')) > 0, 'the quantity held is not in the field');
+      }),
       'portfolio.holding.remove': { read: txs, after: home },
       'portfolio.copyText': copies((x) => x.length > 2 && !/undefined|NaN/.test(x)),
       'portfolio.table.copy': copies((x) => x.split('\n').length > 1 && x.split('\n').every((l) => l.split('\t').length === x.split('\n')[0].split('\t').length) && !/undefined|NaN/.test(x)),
@@ -292,6 +297,8 @@ export default async function portfolio(t) {
     await clickEvery(t, page, 'the open portfolio', right(page, `.pf-chips [data-portfolio="${first}"]`), own('holdings'), seen);
     await clickEvery(t, page, 'the other one', right(page, `.pf-chips [data-portfolio]:not([data-portfolio="${first}"])`), { ...own('holdings'), 'portfolio.export': downloads(/^Savings copy/), 'portfolio.xlsx': downloads(/^Savings copy/) }, seen);
     await clickEvery(t, page, 'a holding', right(page, '.st-row[data-row="US:MSFT"]'), own('holdings'), seen);
+    await clickEvery(t, page, 'what all come to', right(page, '.pf-grid .st-foot'), own('holdings'), seen);
+    await clickEvery(t, page, 'the head of the table', right(page, '.pf-grid [role="columnheader"][data-column="value"]'), own('holdings'), seen, ['portfolio.cols', 'portfolio.by', 'portfolio.table.copy']);
     await tab(page, 'transactions');
     await clickEvery(t, page, 'a transaction', right(page, '.pf-grid .st-row:has(.pf-type.sell)'), own('transactions'), seen);
     await tab(page, 'performance');

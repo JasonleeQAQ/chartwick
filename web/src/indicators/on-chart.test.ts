@@ -2,15 +2,19 @@
 import { beforeAll, expect, it, vi } from 'vitest';
 import type { ChartController } from '../chart/controller';
 import { charts, type ChartHost } from '../chart/host';
+import { ApiError } from '../net/api-first';
 import type { IndicatorRunResult } from '../net/types';
 import { panels } from '../panels/registry';
 import { makeChart, never, stubBrowser } from '../testing/chart';
 import { setDocked, showDocked } from './docked';
 import { isDocked, registerDockedSettings, SETTINGS_PANEL } from './docked-panel';
+import * as edits from './edits';
 import { IndicatorManager } from './manager';
 import { createSettingsPanel } from './settings-panel';
 
 const ran: unknown[] = [];
+let broken: Error | null = null;
+let resumed = (): void => undefined;
 const result = (id: string, inputs: Record<string, unknown> | undefined): IndicatorRunResult =>
   ({
     id,
@@ -44,17 +48,20 @@ beforeAll(async () => {
   m = new IndicatorManager({
     run: async ({ id, inputs }) => {
       ran.push(inputs?.len);
+      if (broken) throw broken;
       return result(id ?? '', inputs);
     },
     subscribe: () => undefined,
     onUpdate: never,
     onError: never,
+    onResumed: (fn) => ((resumed = fn), never()),
   });
   const state = { symbol: 'US:A', tf: '1D', type: 'candles', indicators: [{ key: 'a', id: 'ema', visible: true }, { key: 'b', id: 'rsi', visible: true }] };
   c = await makeChart(state as never, [m]);
   charts.use({ active: () => c, all: () => [c], undo: c.undo, setSymbol: () => undefined, setInterval: () => undefined } as ChartHost);
   document.body.append(host);
-  await vi.waitFor(() => expect(m.raw('a') && m.raw('b')).toBeTruthy());
+  // What draws them is loaded first.
+  await vi.waitFor(() => expect(m.raw('a') && m.raw('b')).toBeTruthy(), 5000);
 });
 
 it('draws each change at once, as one step, and follows undo, choice and removal', async () => {
@@ -74,7 +81,7 @@ it('draws each change at once, as one step, and follows undo, choice and removal
   expect(text('.dock-name')).toBe('RSI 9');
   m.select(null);
   expect(text('.dock-name'), 'a click beside everything').toBe('RSI 9');
-  m.remove(['b']);
+  edits.remove(m, ['b']);
   expect(host.querySelectorAll('[data-choose]')).toHaveLength(1);
   panel.destroy();
   host.replaceChildren();
@@ -99,7 +106,7 @@ it('is a panel only while it is pinned, and brings back the one it took the plac
 
 it('gives one more of a kind a colour of its own, in the step that adds it', async () => {
   const colour = (key: string): string | undefined => m.result(key)?.plots[0].color;
-  const key = m.add({ id: 'ema', name: 'EMA' })!;
+  const key = edits.add(m, { id: 'ema', name: 'EMA' })!;
   await expect.poll(() => colour(key)).toBe('#ff9800');
   expect(colour('a')).toBe('#2962ff');
   const steps = c.undo.canUndo;
@@ -107,4 +114,18 @@ it('gives one more of a kind a colour of its own, in the step that adds it', asy
   expect([steps, m.get(key)]).toEqual([true, undefined]);
   c.undo.redo();
   await expect.poll(() => colour(key)).toBe('#ff9800');
+});
+
+it('comes back by itself when nobody answered, and asks no script again that has a fault', async () => {
+  broken = new TypeError('Failed to fetch');
+  const key = edits.add(m, { id: 'sma', name: 'SMA' })!;
+  await expect.poll(() => m.problem(key)).toBe('Failed to fetch');
+  broken = new ApiError(400, 'line 3');
+  const bad = edits.add(m, { id: 'bad', name: 'Bad' })!;
+  await expect.poll(() => m.problem(bad)).toBe('line 3');
+  broken = null;
+  const before = ran.length;
+  resumed();
+  await expect.poll(() => m.result(key)).toBeTruthy();
+  expect([m.problem(key), m.problem(bad), ran.length - before]).toEqual([undefined, 'line 3', 1]);
 });

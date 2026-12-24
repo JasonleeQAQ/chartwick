@@ -110,7 +110,7 @@ func TestAnIndicatorIsReadWhenItIsOldAndKept(t *testing.T) {
 }
 
 func TestAnOfficeThatRefusesRests(t *testing.T) {
-	now, src := today, &scripted{fails: map[string]bool{BIS: true}}
+	now, src := today, &scripted{fails: map[string]bool{CentralBanks: true}}
 	s := open(t, src, t.TempDir(), &now)
 	ctx := context.Background()
 	got, _ := s.Indicator(ctx, "policy")
@@ -131,7 +131,7 @@ func TestAnOfficeThatRefusesRests(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 	now = now.Add(2 * firstRest)
-	src.fails[BIS] = false
+	src.fails[CentralBanks] = false
 	if got, _ = s.Indicator(ctx, "policy"); got.State.State != "ok" || len(got.Areas) == 0 {
 		t.Errorf("%+v", got)
 	}
@@ -153,7 +153,7 @@ func TestALateAnswerIsNoRefusal(t *testing.T) {
 }
 
 func TestACountry(t *testing.T) {
-	now, src := today, &scripted{fails: map[string]bool{BIS: true}}
+	now, src := today, &scripted{fails: map[string]bool{CentralBanks: true}}
 	s := open(t, src, t.TempDir(), &now)
 	first, ok := s.Country("DE")
 	if !ok || first.Left == 0 || len(first.Rows) != len(Indicators) {

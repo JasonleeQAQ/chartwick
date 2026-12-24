@@ -1,5 +1,6 @@
 import type { LineStyleName, OptionSpec, Values } from '../ui/options';
 import { deepDiff, deepMerge } from '../core/equal';
+import { Emitter } from '../core/events';
 import { usable } from '../chart/vet';
 import type { GeoCtx } from './context';
 import type { Pt } from './geometry';
@@ -75,15 +76,23 @@ export interface ToolDef {
   inputs?(d: Drawing, ctx: GeoCtx): ToolInputs;
   /** Own menu entries: commands about this drawing, or about the part of it that was clicked */
   menu?(d: Drawing, part?: string): ToolAction[];
+  /** What of it besides its points is a price or a number of shares, when f shares were made of one */
+  divide?(d: Drawing, f: number): Partial<Drawing>;
   /** Text in a part of the drawing (a table's cell) that is edited where it stands */
   editPart?(d: Drawing, part: string | undefined): PartText | null;
   /** Asks for what the tool needs before it can start; false when that was refused */
   prepare?(): Promise<boolean>;
+  /** Another way to begin a drawing of this tool: its drawings are stored as such, and versions that do not know this one show them */
+  makes?: string;
+  /** What a drawing is called by what it holds: 'Long put 480' */
+  called?(d: Drawing): string;
 }
 
 export interface PartText {
   part: string;
   value: string;
+  /** What the menu calls editing it (i18n key) */
+  label?: string;
   apply(d: Drawing, value: string): Partial<Drawing>;
   /** Parts that Tab and Shift+Tab go to */
   next: string | null;
@@ -93,6 +102,8 @@ export interface PartText {
 export interface ToolInputs {
   specs: OptionSpec[];
   values: Values;
+  /** They stand among the settings of its text */
+  tab?: 'text';
   /** A line under them */
   note?: string;
   /** What changes when the first values have become the second */
@@ -119,6 +130,44 @@ export function defineTools(...defs: ToolDef[]): void {
     if (tools.has(d.id)) throw new Error(`tool "${d.id}" is defined twice`);
     tools.set(d.id, d);
   }
+}
+
+// --- Tools whose code comes when they are used -------------------------------------
+
+export type LightTool = Omit<ToolDef, 'geometry'>;
+export const toolEvents = new Emitter<{ loaded: void }>();
+const late = new Map<string, () => Promise<void>>();
+
+/** Tools with a name and a look; `load` brings what draws them, by their ids. */
+export function defineLate(load: () => Promise<Record<string, Partial<ToolDef>>>, ...light: LightTool[]): void {
+  let going: Promise<void> | null = null;
+  let parts: Record<string, Partial<ToolDef>> | null = null;
+  const defs = light.map((d): ToolDef => ({ ...d, geometry: () => [], prepare: () => fetch().then(() => parts?.[d.id]?.prepare?.() ?? true) }));
+  const fetch = (): Promise<void> =>
+    (going ??= load().then(
+      (got) => {
+        parts = got;
+        for (const d of defs) {
+          late.delete(d.id);
+          delete d.prepare;
+          Object.assign(d, got[d.id]);
+        }
+        toolEvents.emit('loaded', undefined);
+      },
+      (err: unknown) => {
+        // Asked again the next time it is needed.
+        going = null;
+        throw err;
+      },
+    ));
+  defineTools(...defs);
+  for (const d of defs) late.set(d.id, fetch);
+}
+
+/** Brings the code of these tools; null when it is all there. */
+export function toolsReady(ids: Iterable<string>): Promise<unknown> | null {
+  const asked = new Set(Array.from(ids, (id) => late.get(id)).filter((f) => f !== undefined));
+  return asked.size > 0 ? Promise.all(Array.from(asked, (f) => f())) : null;
 }
 
 export const tool = (id: string): ToolDef | undefined => tools.get(id);

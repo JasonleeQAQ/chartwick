@@ -45,6 +45,9 @@ export interface BlockMenu {
   block: BlockId | 'price';
   /** In the large view of the block */
   large?: boolean;
+  /** The blocks shown before and after it */
+  above?: BlockId;
+  below?: BlockId;
   item?: Item;
   all(): Item[];
 }
@@ -79,10 +82,11 @@ export interface Block {
   draw(c: Ctx): Drawn | 'wait' | 'failed' | null;
 }
 
-export const itemMenu = (el: Element, data: Omit<BlockMenu, 'item'>, of: () => Item): void => {
+/** `data` is read when the menu opens: by then other blocks may stand beside this one. */
+export const itemMenu = (el: Element, data: () => Omit<BlockMenu, 'item'>, of: () => Item): void => {
   menuTarget(el, (): Omit<MenuContext, 'x' | 'y' | 'origin'> => {
     const item = of();
-    return { target: 'details.block', title: `${item.label} ${item.value}`, data: { ...data, item } satisfies BlockMenu };
+    return { target: 'details.block', title: `${item.label} ${item.value}`, data: { ...data(), item } satisfies BlockMenu };
   });
 };
 

@@ -24,11 +24,11 @@ export class ZoomTool {
     const l1 = c.time.xToLogical(Math.max(a.x, b.x));
     const [lo, hi] = [c.panes.yToPrice(pane, a.y), c.panes.yToPrice(pane, b.y)].sort((u, v) => (u ?? 0) - (v ?? 0));
     if (l0 === null || l1 === null || l1 - l0 < 0.5) return;
-    const range = times.getVisibleLogicalRange();
+    const view = c.view();
     const auto = c.scales.get(pane).auto !== false;
     const prices = c.scales.api(pane)?.getVisibleRange() ?? null;
     this.steps.push(() => {
-      if (range) times.setVisibleLogicalRange(range);
+      c.setView(view);
       c.scales.set(pane, { auto });
       if (!auto && prices) c.scales.api(pane)?.setVisibleRange(prices);
     });

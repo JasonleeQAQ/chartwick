@@ -1,0 +1,41 @@
+//@id high_low_52w
+//@name.en 52-Week High/Low
+//@name.zh 52 周高低点
+//@short 52W
+//@category bands & channels
+//@aliases 52 week high low year range breakout 52周 一年 新高 新低 最高 最低 年内高点
+//@desc.en The highest high and the lowest low of the last 52 weeks at every bar, also on short intervals.
+//@desc.zh 每根 K 线处最近 52 周的最高价和最低价，分钟图上同样可用。
+//@formula highest high and lowest low of the bars that opened within the last 52*7 days, the running one included; daily bars on intraday charts
+//@source J. J. Murphy, Technical Analysis of the Financial Markets (new highs and lows)
+//@version=6
+indicator("52-Week High/Low", "52W", overlay = true)
+weeks = input.int(52, "Weeks", minval = 1, maxval = 520, step = 1)
+closes = input.bool(false, "Of closes instead of highs and lows")
+top = closes ? close : high
+bottom = closes ? close : low
+// Of the bars before this one, so that nothing of a day is used while it goes on; none while the history does not go back that far.
+before() =>
+    var int first = 0
+    start = time - weeks * 7 * 86400000
+    while first < bar_index and time[bar_index - first] < start
+        first += 1
+    n = bar_index - first
+    whole = first > 0 and n > 0
+    hi = ta.highest(top[1], math.max(n, 1))
+    lo = ta.lowest(bottom[1], math.max(n, 1))
+    [whole ? hi : na, whole ? lo : na]
+[pastHigh, pastLow] = request.security(syminfo.tickerid, timeframe.isintraday ? "1D" : timeframe.period, before(), lookahead = barmerge.lookahead_on, ignore_invalid_symbol = true)
+var float sofarHigh = na
+var float sofarLow = na
+opens = timeframe.change("1D")
+sofarHigh := opens or na(sofarHigh) ? top : math.max(sofarHigh, top)
+sofarLow := opens or na(sofarLow) ? bottom : math.min(sofarLow, bottom)
+hi = math.max(pastHigh, timeframe.isintraday ? sofarHigh : top)
+lo = math.min(pastLow, timeframe.isintraday ? sofarLow : bottom)
+plot(hi, "High", color = #26a69a, linewidth = 2, style = plot.style_stepline)
+plot(lo, "Low", color = #ef5350, linewidth = 2, style = plot.style_stepline)
+plot(100 * (close - hi) / hi, "Below the high %", color = #787b86, display = display.data_window)
+plot(100 * (close - lo) / lo, "Above the low %", color = #787b86, display = display.data_window)
+alertcondition(hi > hi[1], "New high", "A new high of 52 weeks")
+alertcondition(lo < lo[1], "New low", "A new low of 52 weeks")

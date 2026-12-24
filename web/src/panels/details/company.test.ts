@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CorporateEvent } from '../../chart/events/source';
 import { PARTS, type Period } from './api';
+import { listedText } from './profile';
 import { isOld } from './block';
 import { columns, quarterText, yearText } from './columns';
 import { yearlyYields, yearOfDividends } from './dates';
@@ -83,6 +84,11 @@ describe('what comes from outside', () => {
     const now = new Date(2026, 11, 22, 18, 0).getTime();
     expect(newsTime(new Date(2026, 11, 22, 9, 5).getTime() / 1000, now)).toBe('09:05');
     expect(newsTime(new Date(2026, 11, 21, 9, 5).getTime() / 1000, now)).toBe('Dec 21');
+  });
+  it('writes the first day at the exchange with what is known of it', () => {
+    expect(listedText({ date: '1980-12-12', exchange: 'NASDAQ', price: 22 })).toBe('1980-12-12 · NASDAQ · $22.00');
+    expect(listedText({ date: '2018-12-28', exchange: 'NYSE' })).toBe('2018-12-28 · NYSE');
+    expect(listedText(undefined)).toBe('');
   });
   it('takes a refusal for one, so that it is asked again', async () => {
     const answer = (body: unknown): unknown => vi.stubGlobal('fetch', () => Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })));

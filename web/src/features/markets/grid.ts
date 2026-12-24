@@ -1,6 +1,7 @@
 import { perFrame } from '../../core/scheduler';
 import { h } from '../../ui/dom';
 import { PAGE } from './data';
+import { Kept } from './place';
 import type { StockReply, StockRow } from './types';
 
 const ROW = 38;
@@ -18,7 +19,9 @@ export interface GridOptions {
   chosen(r: StockRow): void;
   opened(r: StockRow): void;
   /** Tiles beside each other instead of a row for each: the least width and the height of one. null for rows */
-  tiles?(): { least: number; high: number } | null;
+  tiles?(room: { wide: number; high: number }): { least: number; high: number; across?: number } | null;
+  /** Says what the table is of: with the same said again, it begins where it was left. */
+  place?(): string;
   /** What is in the page now, after each time it was drawn */
   drawn?(live: ReadonlyMap<string, Shown>): void;
 }
@@ -27,6 +30,13 @@ export interface Shown {
   el: HTMLElement;
   row: StockRow;
 }
+
+interface Left {
+  top: number;
+  left: number;
+  total: number;
+}
+const places = new Kept<Left>();
 
 /** A long table: only the rows near the visible ones are in the page, and only their parts are asked for. */
 export class Grid {
@@ -46,17 +56,24 @@ export class Grid {
   /** Several rows, chosen with Shift or Ctrl; menus are about all of them. */
   private picked = new Set<string>();
   private from = '';
+  /** Where to begin, until the table is in the page and can be scrolled */
+  private goal: Left | null;
+  /** Another question was put: what is shown is not its answer, whatever becomes of it. */
+  private other = false;
   private readonly draw = perFrame(() => this.render());
   private readonly size = new ResizeObserver(() => {
     const { per } = this;
     this.fit();
     const fits = per === this.per;
+    this.begin();
     this.per = per;
     if (fits) this.draw();
     else this.redraw();
   });
 
   constructor(private readonly o: GridOptions) {
+    this.goal = (o.place && places.get(o.place())) ?? null;
+    this.total = this.goal?.total ?? 0;
     this.headEl = o.head();
     this.el = h('div', { class: 'mk-grid', role: 'grid', tabIndex: 0 }, this.headEl, this.body);
     this.fit();
@@ -88,6 +105,8 @@ export class Grid {
 
   /** Other conditions or another order: from the top. */
   reset(): void {
+    this.goal = null;
+    this.other = true;
     this.el.scrollTop = 0;
     this.unpick();
     this.refresh();
@@ -119,10 +138,12 @@ export class Grid {
 
   private fit(): void {
     this.el.style.setProperty('--mk-width', `${this.o.width()}px`);
-    const tiles = this.o.tiles?.();
+    const wide = this.el.clientWidth || window.innerWidth;
+    const tiles = this.o.tiles?.({ wide, high: this.el.clientHeight || window.innerHeight });
     this.el.classList.toggle('tiles', Boolean(tiles));
     this.high = tiles?.high ?? ROW;
-    this.per = tiles ? Math.max(1, Math.floor((this.el.clientWidth || window.innerWidth) / tiles.least)) : 1;
+    this.el.style.setProperty('--tile-high', `${this.high}px`);
+    this.per = tiles ? (tiles.across ?? Math.max(1, Math.floor(wide / tiles.least))) : 1;
   }
 
   private lines(): number {
@@ -135,9 +156,21 @@ export class Grid {
   }
 
   destroy(): void {
+    const { scrollTop: top, scrollLeft: left } = this.el;
+    if (this.o.place && (top > 0 || left > 0)) places.set(this.o.place(), { top, left, total: this.total });
+    else if (this.o.place && this.el.isConnected && !this.goal) places.drop(this.o.place());
     this.asking.forEach((a) => a.abort());
     this.size.disconnect();
     this.draw.cancel();
+  }
+
+  /** In the page now: to where it was left. */
+  private begin(): void {
+    if (!this.goal || this.el.clientHeight === 0) return;
+    this.body.style.height = `${this.lines() * this.high}px`;
+    this.el.scrollTop = this.goal.top;
+    this.el.scrollLeft = this.goal.left;
+    this.goal = null;
   }
 
   private look(el: HTMLElement, key: string): void {
@@ -147,7 +180,7 @@ export class Grid {
   }
 
   private range(): [number, number] {
-    const top = Math.floor(this.el.scrollTop / this.high);
+    const top = Math.floor((this.goal?.top ?? this.el.scrollTop) / this.high);
     const n = Math.ceil((this.el.clientHeight || window.innerHeight) / this.high);
     const spare = this.high === ROW ? SPARE : 2;
     return [Math.max(0, Math.min(top, this.lines() - 1) - spare) * this.per, Math.min(this.total, (top + n + spare) * this.per)];
@@ -172,14 +205,17 @@ export class Grid {
         this.total = r.total;
         // What lies behind the new end is gone.
         for (const q of this.pages.keys()) if (q * PAGE >= Math.max(r.total, 1)) this.pages.delete(q);
-        if (this.asking.size === 0) this.el.classList.remove('busy');
+        if (this.asking.size === 0) {
+          this.other = false;
+          this.el.classList.remove('busy');
+        }
         this.o.answered(r);
         this.render();
       },
       (err: Error) => {
         if (stop.signal.aborted) return;
         this.asking.delete(p);
-        this.el.classList.remove('busy');
+        if (!this.other) this.el.classList.remove('busy');
         this.o.failed(err);
       },
     );

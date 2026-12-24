@@ -23,6 +23,18 @@ func (oneCalendar) Economic(_ context.Context, from, _ time.Time) ([]calendar.Ev
 	}, nil
 }
 func (oneCalendar) ThisWeek(context.Context) ([]calendar.Event, error) { return nil, nil }
+func (oneCalendar) Listings(context.Context, bool) ([]calendar.Listing, error) {
+	return []calendar.Listing{{Symbol: "US:NEW", Date: "2026-12-16", Price: 18}, {Symbol: "US:MU", Date: "2009-12-30", Exchange: "NASDAQ"}, {Symbol: "US:AAPL", Date: "1980-12-12"}}, nil
+}
+func (oneCalendar) Notices(context.Context) ([]calendar.Notice, error) {
+	return []calendar.Notice{{ID: "ECA2026-1"}}, nil
+}
+func (oneCalendar) Announced(context.Context, calendar.Notice) ([]calendar.Announced, error) {
+	return []calendar.Announced{{Symbol: "US:PULM", Date: "2026-12-28", Ratio: "1:8"}}, nil
+}
+func (oneCalendar) Outlook(context.Context, string) (*calendar.Outlook, error) {
+	return &calendar.Outlook{Date: "2026-12-17", Low: 1, Mean: 2, High: 3}, nil
+}
 func (oneCalendar) Dividends(context.Context, string, func([]calendar.Dividend)) ([]calendar.Dividend, error) {
 	return []calendar.Dividend{{Symbol: "US:XOM", Ex: "2026-12-24", Amount: 1}, {Symbol: "US:XOM", Ex: "2027-03-24", Amount: 1}}, nil
 }
@@ -74,6 +86,31 @@ func TestCalendarRoutes(t *testing.T) {
 	if s := env.call(t, cookie, "GET", "/api/calendar/companies", "", &companies); s != 200 {
 		t.Errorf("%d %+v", s, companies)
 	}
+	var lists struct {
+		State string
+		Total int
+		List  []struct{ Symbol, Date, Ratio string }
+	}
+	if s := env.call(t, cookie, "GET", "/api/calendar/splits", "", &lists); s != 200 || lists.State != "ok" || len(lists.List) != 1 || lists.List[0].Ratio != "1:8" {
+		t.Errorf("%d %+v", s, lists)
+	}
+	lists.List = nil
+	if s := env.call(t, cookie, "GET", "/api/calendar/listings?from=2026-01-01&to=2026-12-31", "", &lists); s != 200 || len(lists.List) != 1 || lists.List[0].Symbol != "US:NEW" {
+		t.Errorf("%d %+v", s, lists)
+	}
+	// The list has been read by now, so the profile has the day too.
+	var profile struct {
+		Data struct {
+			Name    string
+			Listing struct{ Date, Exchange string }
+		}
+	}
+	if s := env.call(t, cookie, "GET", "/api/company/profile?symbol=US:MU", "", &profile); s != 200 || profile.Data.Name != "MU" || profile.Data.Listing.Date != "2009-12-30" {
+		t.Errorf("%d %+v", s, profile)
+	}
+	if s := env.call(t, cookie, "GET", "/api/calendar/forecasts", "", &lists); s != 200 || lists.State != "ok" {
+		t.Errorf("%d %+v", s, lists)
+	}
 	var curves struct {
 		Terms  []string
 		Curves []struct{ Asked, Date string }
@@ -111,6 +148,10 @@ func TestCalendarRoutes(t *testing.T) {
 		"calendar/dividends?from=2026-12-31&to=2026-12-01":        400,
 		"calendar/dividends":                                      400,
 		"calendar/companies?list=nosuch":                          400,
+		"calendar/forecasts?list=nosuch":                          400,
+		"calendar/listings":                                       400,
+		"calendar/listings?from=2026-12-31&to=2026-12-01":         400,
+		"calendar/listings?from=1980-01-01&to=2026-12-01":         400,
 		"yields?date=soon":                                        400,
 		"yields?date=2026-01-01&date=2026-01-01&date=2026-01-01&date=2026-01-01&date=2026-01-01&date=2026-01-01": 400,
 		"yields/spread?a=10Y&b=9Y": 400,

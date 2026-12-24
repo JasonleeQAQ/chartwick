@@ -389,7 +389,7 @@ func (t *PoolTable) List(ctx context.Context, q Query) Reply {
 		t.mu.Lock()
 	}
 	pools, now := t.kept.Pools, t.now()
-	out := Reply{State: "ok", Count: len(pools), AsOf: t.kept.At / 1000, Sources: []string{"GeckoTerminal"}}
+	out := Reply{State: "ok", Count: len(pools), AsOf: t.kept.At / 1000, Sources: []string{"GeckoTerminal"}, Stale: now.UnixMilli()-t.kept.At >= (poolsAge + staleAge).Milliseconds()}
 	switch {
 	case now.UnixMilli() < t.kept.Down.Until:
 		out.State, out.Next = "unavailable", t.kept.Down.Until/1000

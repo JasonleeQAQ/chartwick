@@ -1,4 +1,6 @@
-import { deepEqual } from './equal';
+import { deepEqual, isObj, type Obj } from './equal';
+
+export { isObj };
 
 /** A stored thing that could not be taken over. It goes back to its place whenever its surroundings are stored. */
 export interface Left {
@@ -12,9 +14,6 @@ export interface Left {
   /** What it threw */
   error?: string;
 }
-
-type Obj = Record<string, unknown>;
-export const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Whether a value can be used, or that of each field; `*` stands for every other name. */
 export type Shape = ((v: unknown) => boolean) | { readonly [field: string]: Shape };

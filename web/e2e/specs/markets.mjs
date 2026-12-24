@@ -333,14 +333,33 @@ export default async function (t) {
     t.ok(first !== (await page.textContent('.heat-card-code')), 'arrow keys move on');
   });
   await t.step('every colour, size and palette is drawn', async () => {
-    for (const arg of [{ palette: 'safe' }, { palette: 'mono' }, { palette: 'classic', color: 'relVolume' }, { color: 'fromHigh' }, { color: 'gap' }, { color: 'pct', layout: 'equal' }, { layout: 'area', color: 'perfM' }, { color: 'volatM', size: 'turnoverM' }, { color: 'pct', size: 'cap' }, { size: 'turnover', group: 'none' }, { size: 'cap', group: 'sector', set: '1000' }]) {
+    for (const arg of [{ palette: 'safe' }, { palette: 'mono' }, { palette: 'classic', color: 'relVolume' }, { color: 'fromHigh' }, { color: 'gap' }, { color: 'pct60m' }, { color: 'pct', layout: 'equal' }, { layout: 'area', color: 'perfM' }, { color: 'volatM', size: 'turnoverM' }, { color: 'pct', size: 'cap' }, { size: 'turnover', group: 'none' }, { size: 'cap', group: 'sector', set: '1000' }]) {
       await run(page, 'markets.heat', arg);
       await calmHeat(page);
       await t.shot(page, `heat-${Object.values(arg).join('-')}`);
     }
-    await page.click('.heat-legend');
+    await page.click('.heat-span');
     await page.click('.menu-item:has-text("±5%")');
     t.ok((await page.textContent('.heat-legend')).includes('+5%'), 'another end of the scale');
+    // Logos on the large tiles, inside them, and gone when they are not wanted.
+    const logos = await page.locator('.heat-logos .logo').count();
+    t.ok(logos >= 5 && logos < 150, `${logos} logos`);
+    await run(page, 'markets.heat', { logo: 'none' });
+    await until(page, () => document.querySelectorAll('.heat-logos .logo').length === 0);
+    await run(page, 'markets.heat', { logo: 'show' });
+    // A step of the colours hides its tiles, and shows them again.
+    const drawnTiles = () => page.evaluate(() => Number(/\d+/.exec(document.querySelector('.heat-canvas').getAttribute('aria-label'))[0]));
+    await calmHeat(page);
+    const all = await drawnTiles();
+    await page.click('.heat-legend [data-step="3"]');
+    await until(page, (n) => Number(/\d+/.exec(document.querySelector('.heat-canvas').getAttribute('aria-label'))[0]) < n, all);
+    await t.shot(page, 'heat-step');
+    await page.click('.heat-legend [data-step="3"]', { button: 'right' });
+    await page.click('.menu-item:has-text("Only these tiles")');
+    await until(page, () => document.querySelectorAll('.heat-legend [aria-pressed="true"]').length === 1);
+    await page.click('.heat-legend [data-step="3"]', { button: 'right' });
+    await page.click('.menu-item:has-text("Tiles of all colours")');
+    await until(page, (n) => Number(/\d+/.exec(document.querySelector('.heat-canvas').getAttribute('aria-label'))[0]) === n, all);
     await reset(page);
     await calmHeat(page);
   });

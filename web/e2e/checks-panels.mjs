@@ -66,7 +66,7 @@ export const closeEditor = async (page) => {
 
 export const isBelow = () => document.querySelector('.dt-below') !== null && !document.querySelector('.dt-below').hidden;
 
-const chartsPref = () => window.__chartwick.store.get().prefs['markets.charts'] ?? { on: false, span: '3M', shape: 'line' };
+const chartsPref = () => window.__chartwick.store.get().prefs['markets.charts'] ?? { on: false, span: '3M', shape: 'line', with: ['volume', 'sma.50', 'sma.200'], across: 0, down: 0 };
 /** How the screener shows its result; put back as it was */
 const chartsCheck = plain(chartsPref, {
   radio: true,
@@ -74,6 +74,9 @@ const chartsCheck = plain(chartsPref, {
     if ((await page.evaluate(chartsPref)).on !== before.on) await run(page, 'markets.charts');
     await run(page, 'markets.chartsSpan', { span: before.span });
     await run(page, 'markets.chartsShape', { shape: before.shape });
+    const { with: extra = [] } = await page.evaluate(chartsPref);
+    for (const id of ['volume', 'sma.50', 'sma.200', 'ema.50', 'ema.200']) if (extra.includes(id) !== before.with.includes(id)) await run(page, 'markets.chartsWith', { id });
+    await run(page, 'markets.chartsTiles', { across: before.across, down: before.down });
     await page.waitForFunction(() => document.querySelector('.mk-grid:not(.busy) .mk-row'));
   },
 });
@@ -100,6 +103,10 @@ export const checks = {
   'markets.charts': chartsCheck,
   'markets.chartsSpan': chartsCheck,
   'markets.chartsShape': chartsCheck,
+  'markets.chartsWith': chartsCheck,
+  'markets.chartsTiles': chartsCheck,
+  'markets.saveColumns': dialog(''),
+  'markets.beside': { after: async (page) => { await page.waitForSelector('.screen-side .mk-row'); await run(page, 'markets.screener'); await page.waitForSelector('.mk-page .mk-grid:not(.busy) .mk-row'); } },
   // --- The two bars
   'bar.hide': plain(pref('bars.top'), { after: forget('bars.top') }),
   'bar.part': plain(() => [window.__chartwick.store.get().prefs['bars.top'] ?? [], window.__chartwick.store.get().prefs['bars.status'] ?? []], { after: async (p) => { await forget('bars.top')(p); await forget('bars.status')(p); } }),
@@ -162,6 +169,12 @@ export const checks = {
   },
   'watchlist.flag': plain(() => window.__chartwick.store.get().prefs['watch.flags'] ?? {}, { after: (page) => page.evaluate(() => window.__chartwick.store.update((s) => { s.prefs['watch.flags'] = {}; })) }),
   'watchlist.column': plain(viewOf, { after: plainView }),
+  'watchlist.column.move': plain(viewOf, { after: plainView }),
+  'watchlist.column.hide': plain(viewOf, { after: plainView }),
+  'watchlist.moveTo': plain(lists, { after: (page) => page.evaluate(() => window.restoreLists()) }),
+  'watchlist.copySymbols': copies((text) => text.split(',').length > 1 && !/[\s]/.test(text)),
+  'watchlist.paste': plain(lists, { before: (page) => page.evaluate(() => navigator.clipboard.writeText('NYSE:F, NYSE:GM')), after: (page) => page.evaluate(() => window.restoreLists()) }),
+  'note.all': dialog('.note-all'),
   'watchlist.group': plain(viewOf, { radio: true, after: plainView }),
   'watchlist.part': plain(viewOf, { after: plainView }),
   'watchlist.table': plain(() => document.querySelector('.wl-cards') !== null, { after: plainView }),

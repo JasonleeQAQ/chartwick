@@ -76,7 +76,7 @@ type matOp struct {
 
 // place is the row or column v, of n, or, of a place to put one, n itself.
 func (m *Machine) place(v float64, n int, what string) int {
-	if math.IsNaN(v) || v < 0 || int(v) >= n {
+	if !(v >= 0 && v < float64(n)) {
 		m.runErr("矩阵的%s %v 超出范围（一共 %d）", lang.W(what), v, n)
 	}
 	return int(v)

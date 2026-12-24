@@ -58,6 +58,7 @@ export function readPreset(data: unknown): Preset | null {
       ...(sound && text(sound.id) ? { sound: { id: text(sound.id), seconds: finite(sound.seconds, 0) } } : {}),
       ...(url ? { webhook: { url } } : {}),
       ...(n.loud === true ? { loud: true } : {}),
+      ...(n.again === true ? { again: true } : {}),
     },
   };
 }

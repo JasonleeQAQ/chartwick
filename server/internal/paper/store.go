@@ -48,6 +48,9 @@ func (m *Manager) load() error {
 			return fmt.Errorf("%s: %w", path, err)
 		}
 		a.fix()
+		if a.PaysFrom == 0 { // from before there were dividends: those of the past stay unpaid
+			a.PaysFrom, m.marksMoved = m.now(), true
+		}
 		m.accounts = append(m.accounts, &a)
 	}
 	return nil
@@ -249,9 +252,9 @@ func (m *Manager) Restore(name string) (json.RawMessage, error) {
 		return nil, ErrLimit
 	}
 	a.ID, a.Orders, a.Kind = newAccountID(), nil, KindPaper
+	a.PaysFrom, a.Due = m.now(), nil
 	for sym := range a.Positions {
 		a.Checked[sym] = m.now()
-		a.Positions[sym].Since = m.now()
 	}
 	m.accounts = append(m.accounts, a)
 	if len(m.symbolsLocked()) > MaxSymbols {

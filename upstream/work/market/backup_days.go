@@ -1,6 +1,7 @@
 package market
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"math"
@@ -27,6 +28,9 @@ func (m backupMarket) withSession(days []Bar, q sessionQuote) ([]Bar, bool) {
 			last.L = min(last.L, q.l)
 		}
 		last.V = max(last.V, q.v)
+		if m.kind == backupFuture && q.o >= last.L && q.o <= last.H {
+			last.O = q.o // the list has the close before in its place while the day goes on
+		}
 		return append(slices.Clone(days[:n-1]), last), true
 	}
 	if !q.whole() {
@@ -126,6 +130,7 @@ func (b Backup) usDays(ctx context.Context, m backupMarket) ([]Bar, error) {
 	if qerr == nil {
 		sameBasis(days, q, factors)
 	}
+	inShares(days, factors)
 	if !b.SplitsOnly {
 		factors = inProportion(factors, raw)
 	}
@@ -152,7 +157,7 @@ func basis(before Bar, q sessionQuote, factors []sinaQfqFactor) float64 {
 	return r
 }
 
-// sameBasis takes the bars before the session of q to its prices.
+// sameBasis takes the bars before the session of q to its prices and shares.
 func sameBasis(bars []Bar, q sessionQuote, factors []sinaQfqFactor) {
 	n := 0
 	for n < len(bars) && bars[n].T < q.day {
@@ -164,7 +169,7 @@ func sameBasis(bars []Bar, q sessionQuote, factors []sinaQfqFactor) {
 	if r := basis(bars[n-1], q, factors); r != 1 {
 		for i := range bars[:n] {
 			d := &bars[i]
-			d.O, d.H, d.L, d.C = d.O*r, d.H*r, d.L*r, d.C*r
+			d.O, d.H, d.L, d.C, d.V = d.O*r, d.H*r, d.L*r, d.C*r, math.Round(d.V/r)
 		}
 	}
 }
@@ -184,11 +189,7 @@ func (b Backup) indexDays(ctx context.Context, m backupMarket) ([]Bar, error) {
 			if m.id == "CBOE:VIX" {
 				return b.cboeDays(ctx, m)
 			}
-			got, err := b.sinaRawDays(ctx, m)
-			for i := range got {
-				got[i].V = math.Floor(got[i].V / 1000) // as Naver counts it
-			}
-			return got, err
+			return b.sinaRawDays(ctx, m)
 		})
 		source = map[bool]string{true: "Cboe", false: "Sina"}[m.id == "CBOE:VIX"]
 	}
@@ -233,7 +234,7 @@ func (b Backup) futureDays(ctx context.Context, m backupMarket) ([]Bar, error) {
 	if err != nil {
 		return nil, err
 	}
-	days, n := slices.Clone(raw), backupNote{source: "Sina"}
+	days, n := b.opens(ctx, m, slices.Clone(raw)), backupNote{source: "Sina"}
 	if q, err := b.session(ctx, m); err == nil {
 		var ok bool
 		if days, ok = m.withSession(days, q); ok {
@@ -243,4 +244,51 @@ func (b Backup) futureDays(ctx context.Context, m backupMarket) ([]Bar, error) {
 	}
 	b.note(m.id, "days", n)
 	return days, nil
+}
+
+// opens puts right the opens of a contract's days. In Sina's list some of them,
+// of Mondays mostly, are only the close of the day before, up to 2 % from where
+// trading began. The first of its hours after that day is close to it, not the
+// same: it counts where the two are clearly apart. Older days have only their
+// range to tell by: an open outside of it goes to its edge.
+func (b Backup) opens(ctx context.Context, m backupMarket, days []Bar) []Bar {
+	const apart = 0.001
+	var hours []Bar
+	if m.next == "" { // a second month has too few trades to tell
+		hours, _ = kept(b, "opens "+m.id, opensAge, func() ([]Bar, error) { return b.sinaFutureRaw(ctx, m.code, 60) })
+	}
+	for i := len(days) - 1; i >= 0; i-- { // the newest first: each needs the close before as it was
+		d := &days[i]
+		if i > 0 && d.O == days[i-1].C {
+			if o, ok := firstPrice(hours, sessionEnd(days[i-1].T), sessionEnd(d.T)); ok {
+				if m.tick > 0 {
+					o = math.Round(o/m.tick) * m.tick
+				}
+				if math.Abs(o/d.O-1) > apart {
+					d.O = o
+				}
+			}
+		}
+		d.O = min(max(d.O, d.L), d.H)
+	}
+	return days
+}
+
+// firstPrice is the open of the first of hours from begins and before ends,
+// false when they do not reach back that far.
+func firstPrice(hours []Bar, begins, ends int64) (float64, bool) {
+	if len(hours) == 0 || hours[0].T > begins {
+		return 0, false
+	}
+	at, _ := slices.BinarySearchFunc(hours, begins, func(h Bar, t int64) int { return cmp.Compare(h.T, t) })
+	if at == len(hours) || hours[at].T >= ends {
+		return 0, false
+	}
+	return hours[at].O, true
+}
+
+// sessionEnd is when the CME's day of a bar at t, midnight in New York, ends.
+func sessionEnd(t int64) int64 {
+	d := time.UnixMilli(t).In(newYork)
+	return time.Date(d.Year(), d.Month(), d.Day(), 17, 0, 0, 0, newYork).UnixMilli()
 }

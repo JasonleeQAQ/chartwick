@@ -42,6 +42,7 @@ type runCacheEntry struct {
 	end        int64    // up to when the script could ask for bars
 	result     *RunResult
 	lower      *LowerBars // what machine works with
+	banks      []string   // and whose figures
 	prev       *RunResult // the one before, for what changed since
 }
 
@@ -154,6 +155,9 @@ func resultBytes(r *RunResult) int64 {
 	n += int64(128*(len(r.Lines)+len(r.Labels)+len(r.Boxes)) + 256*len(r.LineFills))
 	for _, t := range r.Tables {
 		n += int64(144 * len(t.Cells))
+	}
+	for i := range r.Tiles {
+		n += r.Tiles[i].bytes()
 	}
 	for _, p := range r.Polylines {
 		n += int64(32 * len(p.Points))

@@ -1,7 +1,7 @@
 import { Emitter } from '../../core/events';
 import { isDate } from '../calendar/week';
 import { COINS, type CoinId } from './coins';
-import type { Leg } from './model';
+import { MOST_LEGS, type Leg } from './model';
 
 export const VIEWS = ['chain', 'smile', 'payoff'] as const;
 export type ViewId = (typeof VIEWS)[number];
@@ -29,7 +29,6 @@ export interface Look {
   draft: Draft;
 }
 
-export const MOST_LEGS = 8;
 const KEY = 'chartwick.options';
 
 const amount = (v: unknown, most = 1e9): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= most ? v : null);

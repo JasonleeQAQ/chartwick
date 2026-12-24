@@ -1,8 +1,9 @@
-import { charts, editValue } from '../chart/host';
+import { charts } from '../chart/host';
+import { editValue } from '../chart/edit';
 import { commands } from '../core/commands';
 import { t } from '../core/i18n';
 import { parseInterval } from '../core/time';
-import { parseTicks } from '../core/time-input';
+import { intervalText, parseTicks, stockCode } from '../core/time-input';
 import { h, setText } from '../ui/dom';
 import { openDialog } from '../ui/dialog';
 import './later-messages';
@@ -25,11 +26,13 @@ function showTicks(ticks: number): void {
 export function openIntervalBox(text = ''): void {
   const input = h('input', { type: 'text', class: 'field text interval-input', value: text, autocomplete: 'off', 'aria-label': t('app.interval') });
   const hint = h('div', { class: 'muted interval-hint' });
-  const read = (): string | null => parseInterval(input.value.trim());
+  const read = (): string | null => parseInterval(intervalText(input.value));
   const show = (): void => {
+    const code = stockCode(input.value);
     const tf = read();
-    const ticks = parseTicks(input.value);
-    input.classList.toggle('bad', input.value.trim() !== '' && !tf && !ticks);
+    const ticks = parseTicks(intervalText(input.value));
+    input.classList.toggle('bad', input.value.trim() !== '' && !tf && !ticks && !code);
+    if (code) return setText(hint, t('app.interval.stock', { code }));
     setText(hint, tf ?? (ticks ? t('app.interval.ticks', { n: ticks }) : t('app.interval.bad')));
   };
   const form = h(
@@ -39,8 +42,13 @@ export function openIntervalBox(text = ''): void {
       on: {
         submit: (ev) => {
           ev.preventDefault();
+          const code = stockCode(input.value);
+          if (code) {
+            dlg.close();
+            return commands.run('symbol.search', { text: code });
+          }
           const tf = read();
-          const ticks = parseTicks(input.value);
+          const ticks = parseTicks(intervalText(input.value));
           if (!tf && !ticks) return;
           dlg.close();
           if (tf) commands.run('chart.interval', { tf });

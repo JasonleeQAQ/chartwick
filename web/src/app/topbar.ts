@@ -7,6 +7,7 @@ import { shortSymbol } from '../core/format';
 import { t } from '../core/i18n';
 import { prefs } from '../core/store';
 import { onTheme } from '../core/theme';
+import { intervalWords } from '../core/time';
 import { workspace } from '../layout/workspace';
 import { menuTarget } from '../ui/contextmenu';
 import { h, setText, setTip } from '../ui/dom';
@@ -71,6 +72,9 @@ export function createTopBar(): { el: HTMLElement; destroy(): void } {
   const quickTypes = h('div', { class: 'quick-types only-wide', role: 'group', data: { part: 'types' } });
   const undo = tool('edit.undo', 'not-phone', 'undo');
   const redo = tool('edit.redo', 'not-phone', 'undo');
+  // A phone has room for them only while there is something to undo.
+  const undoSmall = tool('edit.undo', 'only-phone');
+  const redoSmall = tool('edit.redo', 'only-phone');
   const layoutName = h('span', { class: 'layout-name' });
   const layouts = part('layouts', popup('bar-btn layout-btn not-phone', 'layout.menu', 'layouts', (el) => menu('openLayouts', el), layoutName, icon('chevron-down')));
   menuTarget(layouts, () => ({ target: 'layout.tab', ids: [workspace.id], title: workspace.name }));
@@ -106,6 +110,8 @@ export function createTopBar(): { el: HTMLElement; destroy(): void } {
     undo,
     redo,
     h('span', { class: 'spacer' }),
+    undoSmall,
+    redoSmall,
     popup('icon-btn only-phone', 'app.drawing', 'drawing', (el) => onceComplete(() => commands.run('drawing.palette', { anchor: el })), icon('pencil')),
     layouts,
     part('arrangement', popup('icon-btn not-phone', 'layout.arrangement', 'arrangements', (el) => menu('openArrangements', el), icon('layout'))),
@@ -125,7 +131,7 @@ export function createTopBar(): { el: HTMLElement; destroy(): void } {
     if (now && !list.includes(now)) list.push(now);
     quick.replaceChildren(
       ...list.map((tf) =>
-        h('button', { type: 'button', class: `tf-btn${tf === now ? ' active' : ''}`, 'aria-pressed': String(tf === now), data: { tf }, on: { click: () => commands.run('chart.interval', { tf }) } }, tf),
+        h('button', { type: 'button', class: `tf-btn${tf === now ? ' active' : ''}`, tip: intervalWords(tf), 'aria-pressed': String(tf === now), data: { tf }, on: { click: () => commands.run('chart.interval', { tf }) } }, tf),
       ),
     );
     // Where there are more than fit, the row scrolls.
@@ -140,6 +146,7 @@ export function createTopBar(): { el: HTMLElement; destroy(): void } {
       ...pinnedTypes().map((id) => {
         const b = tool(`chart.type.${id}`);
         b.classList.toggle('active', id === now);
+        b.setAttribute('aria-pressed', String(id === now));
         return b;
       }),
     );
@@ -160,6 +167,8 @@ export function createTopBar(): { el: HTMLElement; destroy(): void } {
   const drawUndo = (): void => {
     undo.disabled = !workspace.undo.canUndo;
     redo.disabled = !workspace.undo.canRedo;
+    undoSmall.hidden = undo.disabled;
+    redoSmall.hidden = redo.disabled;
   };
   const drawTheme = (): void => void theme.replaceChildren(icon(workspace.theme() === 'light' ? 'moon' : 'sun'));
   const drawName = (): void => {

@@ -1,4 +1,5 @@
 adjustment.|string|Price adjustment for ticker.new().|ticker.new() 的复权方式。
+aggressor.|int|A side of the market that takes orders which rest there, for aggressor_side.|aggressor_side 的取值：主动买方或主动卖方。
 alert.freq_|string|How often alert() may fire.|alert() 的触发频率。
 backadjustment.|string|Adjustment of continuous futures.|连续合约的换月复权方式。
 barmerge.gaps_|bool|Whether request.*() leaves na between values.|request.*() 的数值之间是否留空。
@@ -44,3 +45,4 @@ text.format_|int|Bold or italic text; they can be added.|粗体或斜体，可�
 text.wrap_|int|Whether a text in a box is broken into lines.|矩形里的文字是否换行。
 xloc.|string|Whether x is a bar's number or a time.|横坐标是 K 线序号还是时间。
 yloc.|string|Whether a label is at its price or next to the bar.|标签在价格处还是在 K 线旁。
+tile.format.|string|How a tile writes its numbers.|磁贴里数字的写法。

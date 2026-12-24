@@ -311,7 +311,7 @@ func (m *Machine) foreignEnv(f *feed, spec tickerSpec, tf string, ms int64) Env 
 	if env.Tick = f.info.MinTick; env.Tick <= 0 {
 		env.Tick = tickOf(f.bars[len(f.bars)-1].C)
 	}
-	env.DayOf = readHours(hoursOf(&env), f.loc).dayStart
+	env.DayOf = readHours(hoursOf(&env), f.loc, "").dayStart
 	return env
 }
 
@@ -340,7 +340,7 @@ func (m *Machine) mergeBars(r *secRun, f *feed, tf string, same bool) (dirty int
 		}
 		env := m.env
 		env.Info, env.Loc, env.Period, env.IntervalMs = &f.info, f.loc, tf, tfMillis(tf, m.env)
-		env.DayOf = readHours(hoursOf(&env), f.loc).dayStart
+		env.DayOf = readHours(hoursOf(&env), f.loc, "").dayStart
 		return BarEnd(env, f.bars[at].T)+settles > f.asOf
 	}
 	period := func(t int64) int64 { return t }
@@ -399,7 +399,10 @@ func (m *Machine) mergeBars(r *secRun, f *feed, tf string, same bool) (dirty int
 				r.long[at] = agg
 			} else if going(at, k) {
 				h := f.bars[at]
-				h.H, h.L, h.C, h.V, h.Buy = max(h.H, agg.H), min(h.L, agg.L), agg.C, max(h.V, agg.V), max(h.Buy, agg.Buy)
+				if h.Buy = max(h.Buy, agg.Buy); agg.Buy < 0 {
+					h.Buy = -1
+				}
+				h.H, h.L, h.C, h.V = max(h.H, agg.H), min(h.L, agg.L), agg.C, max(h.V, agg.V)
 				r.long[at] = h
 			}
 		case at == len(r.keys)-1:

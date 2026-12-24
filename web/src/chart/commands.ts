@@ -6,13 +6,15 @@ import { writeText } from '../ui/clipboard';
 import { toast } from '../ui/toast';
 import type { Adj, Session } from '../net/types';
 import type { ChartController } from './controller';
-import { argOf, chartOf, charts, editSettings, editValue } from './host';
+import { argOf, chartOf, charts } from './host';
+import { editSettings, editValue } from './edit';
 import './menu-messages';
 import { MAIN } from './panes';
 import './readout/messages';
 import type { ChartSettings, CrosshairLines, SettingsPatch } from './settings';
 import type { ScaleMode, ScaleState } from './state';
-import { chartType, chartTypes } from './types/registry';
+import { chartType } from './types/registry';
+import { chartTypes } from './types/menu';
 
 export async function copyText(text: string): Promise<void> {
   await writeText(text);
@@ -57,7 +59,7 @@ type BoolPath = { [G in keyof ChartSettings]: { [K in keyof ChartSettings[G]]: C
 const TOGGLES: Array<[id: string, title: string, path: BoolPath]> = [
   ['chart.status.logo', 'set.logo', 'status.logo'],
   ['chart.status.title', 'set.title', 'status.title'],
-  ['chart.status.indicators', 'set.indicatorTitles', 'status.indicators'],
+  ['chart.status.indicators', 'cmd.status.indicators', 'status.indicators'],
   ['chart.label.lastPrice', 'set.lastPrice', 'scales.lastPrice'],
   ['chart.line.lastPrice', 'set.priceLine', 'scales.priceLine'],
   ['chart.label.symbolName', 'set.symbolName', 'scales.symbolName'],
@@ -94,8 +96,8 @@ const TOGGLES: Array<[id: string, title: string, path: BoolPath]> = [
   ['chart.status.folded', 'legend.fold', 'status.folded'],
   ['chart.tooltip', 'read.tooltip', 'status.tooltip'],
   ['chart.status.volume', 'set.volume', 'status.volume'],
-  ['chart.status.indicatorInputs', 'set.indicatorInputs', 'status.indicatorInputs'],
-  ['chart.status.indicatorValues', 'set.indicatorValues', 'status.indicatorValues'],
+  ['chart.status.indicatorInputs', 'cmd.status.indicatorInputs', 'status.indicatorInputs'],
+  ['chart.status.indicatorValues', 'cmd.status.indicatorValues', 'status.indicatorValues'],
 ];
 
 function toggle([id, title, path]: (typeof TOGGLES)[number]): Command {
@@ -125,6 +127,9 @@ const MODES: Array<[ScaleMode, string]> = [
   ['indexed', 'cmd.scale.indexed'],
   ['log', 'cmd.scale.log'],
 ];
+
+/** The keys are for the scale of the bars. */
+const mainPane = (raw: unknown): boolean => (argOf(raw).pane ?? MAIN) === MAIN;
 
 const scaleCommands: Command[] = [
   onChart(
@@ -173,7 +178,7 @@ const scaleCommands: Command[] = [
     'chart.scale.invert',
     'cmd.scale.invert',
     (c, { pane = MAIN }) => editScale(c, pane, { invert: !c.scales.get(pane).invert }, 'cmd.scale.invert'),
-    { keys: ['Alt+I'], on: (c, { pane = MAIN }) => c.scales.get(pane).invert === true },
+    { keys: ['Alt+I'], keysFor: mainPane, on: (c, { pane = MAIN }) => c.scales.get(pane).invert === true },
   ),
   ...MODES.map(([mode, title]) =>
     onChart(
@@ -186,6 +191,7 @@ const scaleCommands: Command[] = [
       },
       {
         keys: mode === 'percent' ? ['Alt+P'] : mode === 'log' ? ['Alt+L'] : undefined,
+        keysFor: mainPane,
         on: (c, { pane = MAIN }) => (c.scales.get(pane).mode ?? 'normal') === mode,
       },
     ),
@@ -200,7 +206,7 @@ const scaleCommands: Command[] = [
   ),
 ];
 
-const editPanes = (c: ChartController, label: string, fn: () => void): void =>
+export const editPanes = (c: ChartController, label: string, fn: () => void): void =>
   editValue(
     c,
     t(label),
@@ -208,6 +214,8 @@ const editPanes = (c: ChartController, label: string, fn: () => void): void =>
     (s) => {
       c.panes.restore(s.panes);
       c.panes.arrange(s.order);
+      // Only another order is told of by itself.
+      c.panes.events.emit('changed', undefined);
     },
     fn,
   );

@@ -42,6 +42,17 @@
   cursor: pointer;
 }
 
+.mk-pick[data-part] {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.mk-pick[data-part] svg {
+  width: 14px;
+  height: 14px;
+}
+
 .mk-pick:hover {
   background: var(--hover);
 }
@@ -59,7 +70,7 @@
   display: block;
   box-sizing: border-box;
   min-width: 0;
-  height: 176px;
+  height: var(--tile-high);
   padding: 5px;
   border: 0;
   background: none;
@@ -178,6 +189,77 @@
   stroke: var(--down);
 }
 
+.mk-bars path.bar {
+  stroke-width: 1;
+}
+
+.mk-bars path.area,
+.mk-bars path.volume {
+  stroke: none;
+}
+
+.mk-bars .area.up {
+  fill: color-mix(in srgb, var(--up) 16%, transparent);
+}
+
+.mk-bars .area.down {
+  fill: color-mix(in srgb, var(--down) 16%, transparent);
+}
+
+.mk-bars .volume {
+  fill: color-mix(in srgb, var(--text-muted) 32%, transparent);
+}
+
+.mk-bars path.average,
+.mk-key {
+  --line: #e8a13a;
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.mk-bars path[data-line='sma.200'],
+.mk-key[data-line='sma.200'] {
+  --line: #4b8df8;
+}
+
+.mk-bars path[data-line='ema.50'],
+.mk-key[data-line='ema.50'] {
+  --line: #b07be0;
+}
+
+.mk-bars path[data-line='ema.200'],
+.mk-key[data-line='ema.200'] {
+  --line: #35b3a6;
+}
+
+/* Beside the change below a chart: which colour is which average */
+.mk-card-keys {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  /* What does not fit goes to the next line, which is not seen: no half names. */
+  display: flex;
+  flex-wrap: wrap;
+  overflow: hidden;
+  gap: 0 7px;
+  height: 13px;
+  max-width: calc(100% - 78px);
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 13px;
+  white-space: nowrap;
+}
+
+.mk-key::before {
+  display: inline-block;
+  width: 8px;
+  height: 2px;
+  margin-right: 3px;
+  background: var(--line);
+  content: '';
+  vertical-align: 3px;
+}
+
 .mk-bars .candle.up {
   fill: var(--up);
 }
@@ -195,7 +277,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.mk-card-none {
+.mk-card-none,
+.mk-card-wait {
   position: absolute;
   inset: 0;
   display: grid;
@@ -206,7 +289,7 @@
 
 @media (max-width: 700px) {
   .mk-row.mk-tile {
-    height: 158px;
+    height: var(--tile-high);
     padding: 4px;
   }
 

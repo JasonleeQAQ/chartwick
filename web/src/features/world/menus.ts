@@ -1,5 +1,6 @@
 import { commands, type Command } from '../../core/commands';
 import { contextMenus, type ContextEntry, type MenuProvider } from '../../core/contextmenu';
+import { shortSymbol } from '../../core/format';
 import { t } from '../../core/i18n';
 import { addToMenu, flagMenu } from '../../panels/watchlist/menus';
 import { writeText } from '../../ui/clipboard';
@@ -80,7 +81,7 @@ const rowMenu: MenuProvider = (x) => {
   return [
     { id: 'flag', order: 5, items: [cmd('watchlist.flag', a), flagMenu([symbol])] },
     { id: 'open', order: 10, items: [cmd('markets.chart', a), chartsMenu(symbol), cmd('markets.newCell', a), cmd('symbol.openTab', a), cmd('symbol.info', a)] },
-    { id: 'alert', order: 30, items: [cmd('alert.create', { symbol, price }), cmd('markets.compare', a)] },
+    { id: 'alert', order: 30, items: [cmd('alert.create', { symbol, price }, { label: 'alert.new.on', vars: { symbol: shortSymbol(symbol) } }), cmd('markets.compare', a)] },
     { id: 'place', order: 40, items: [addToMenu([symbol])] },
     { id: 'edit', order: 50, items: [cmd('note.edit', a), cmd('symbol.copy', a), cmd('details.copy', { text }, { label: 'mkt.copyRow' })] },
   ];

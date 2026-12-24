@@ -80,6 +80,7 @@ export function settingsView(o: Pick<SettingsDialogOptions, 'tabs' | 'values' | 
   const select = (id: string): void => {
     const tab = o.tabs.find((x) => x.id === id) ?? o.tabs[0];
     open = tab.id;
+    pane.dataset.tab = open;
     form = buildForm(tab.specs, values, (v) => {
       values = v;
       o.onChange?.(v);

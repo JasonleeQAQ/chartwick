@@ -65,6 +65,8 @@ type Options struct {
 	Resolve Resolver
 	// Stop is asked now and then whether to give up, with ErrStopped.
 	Stop func() bool
+	// Names is whether to fill Script.Names.
+	Names bool
 }
 
 // ErrStopped is of a compilation that Options.Stop ended.
@@ -87,6 +89,7 @@ type module struct {
 	global    *scope
 	decls     map[string]*declS // a library's globals, compiled when something uses them
 	assigned  map[string]bool   // the names it assigns with := and the like
+	pasts     map[string]bool   // see indexed
 	bad       bool              // it could not be read
 	prelude   bool
 	isLibrary bool
@@ -294,9 +297,9 @@ func (c *compiler) library(im *importS) (*module, error) {
 // atTop puts the compiler at the top level of a script, as it is not while
 // it is in a function's body, until what it gives is called.
 func (c *compiler) atTop() func() {
-	depth, local, loops, hint := c.depth, c.local, c.loops, c.hint
-	c.depth, c.local, c.loops, c.hint = 0, 0, 0, ""
-	return func() { c.depth, c.local, c.loops, c.hint = depth, local, loops, hint }
+	depth, local, loops, forks, hint := c.depth, c.local, c.loops, c.forks, c.hint
+	c.depth, c.local, c.loops, c.forks, c.hint = 0, 0, 0, 0, ""
+	return func() { c.depth, c.local, c.loops, c.forks, c.hint = depth, local, loops, forks, hint }
 }
 
 // libGlobal compiles the global name of the library being compiled, when it

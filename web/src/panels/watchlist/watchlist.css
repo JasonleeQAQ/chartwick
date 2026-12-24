@@ -139,6 +139,31 @@
   background: var(--raised);
 }
 
+/* In the margin of the row: over the last number one could not read it. */
+.wl-row .wl-acts {
+  top: 0;
+  right: 0;
+  bottom: 0;
+  background: none;
+}
+
+.wl-row .wl-acts .icon-btn {
+  width: 12px;
+  height: 100%;
+  padding: 0;
+  border-radius: 0;
+}
+
+.wl-row .wl-acts .icon {
+  width: 11px;
+  height: 11px;
+}
+
+/* Such a group is made by the sorting: there is nothing to rename or to take away. */
+.wl-sec-header.by-kind .wl-acts {
+  visibility: hidden;
+}
+
 .wl-row:hover .wl-acts,
 .wl-sec-header:hover .wl-acts,
 .wl-sec-header:focus-within .wl-acts {

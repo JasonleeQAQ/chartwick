@@ -36,12 +36,12 @@ export function sourceIndex(times: readonly number[], t: number): number {
   return lo - 1;
 }
 
-type Whole = 'hlines' | 'shapes' | 'lines' | 'labels' | 'boxes' | 'tables' | 'linefills' | 'polylines';
-const WHOLE: readonly Whole[] = ['hlines', 'shapes', 'lines', 'labels', 'boxes', 'tables', 'linefills', 'polylines'];
+type Whole = 'hlines' | 'shapes' | 'lines' | 'labels' | 'boxes' | 'tables' | 'linefills' | 'polylines' | 'tiles';
+const WHOLE: readonly Whole[] = ['hlines', 'shapes', 'lines', 'labels', 'boxes', 'tables', 'linefills', 'polylines', 'tiles'];
 
 /** Puts the bars of a live update on what is there: see "Applying an indicator_update" in docs/API.md. */
 export function mergeIndicatorUpdate(prev: IndicatorRunResult, msg: WSIndicatorUpdateMsg): IndicatorRunResult {
-  const next: IndicatorRunResult = { ...prev, lower: msg.lower ?? prev.lower };
+  const next: IndicatorRunResult = { ...prev, lower: msg.lower ?? prev.lower, banks: msg.banks ?? prev.banks };
   if (msg.delta && msg.t.length === 0) return prev;
   const same = new Set(msg.same);
   const whole = <K extends Whole>(k: K): void => {
@@ -50,6 +50,7 @@ export function mergeIndicatorUpdate(prev: IndicatorRunResult, msg: WSIndicatorU
   WHOLE.forEach(whole);
   // What has not changed in a table stays the same object, so that it is not worked out and drawn again.
   next.tables = shareStructure(prev.tables, next.tables);
+  next.tiles = shareStructure(prev.tiles, next.tiles);
   if (!msg.delta) {
     const { plots, fills, candles, bgcolors, barcolors, logs, alertEvents } = msg;
     return { ...next, t: msg.t.slice(), plots, fills, candles, bgcolors, barcolors, logs, alertEvents, strategy: msg.strategy };
@@ -129,13 +130,23 @@ export interface PlotValue {
   format?: string;
 }
 
+const valued = new WeakMap<object, boolean>();
+/** Asked with every move of the crosshair, so each row of values is looked through only once. */
+function hasValue(values: ReadonlyArray<number | null>): boolean {
+  let known = valued.get(values);
+  if (known === undefined) valued.set(values, (known = values.some((v) => v !== null)));
+  return known;
+}
+
 /** Values of the status line at a source time (null: the latest); empty when there is no such bar. */
 export function plotValues(res: IndicatorRunResult, time: number | null, where: 'noStatus' | 'noData' = 'noStatus'): PlotValue[] {
   const n = res.t.length;
   const at = time === null ? n - 1 : sourceIndex(res.t, time);
   if (at < 0 || (time !== null && res.t[at] !== time)) return [];
+  // What an input has switched off has no value on any bar: a row of dashes says nothing.
+  const all = where === 'noData' || !res.plots.some((p) => !p.noStatus && hasValue(p.values));
   const plots = res.plots
-    .filter((p) => !p[where])
+    .filter((p) => !p[where] && (all || hasValue(p.values)))
     .map((p) => {
       const i = at - (p.offset ?? 0);
       const color = p.colors?.[i] || p.color || '#787b86';

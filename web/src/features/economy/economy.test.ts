@@ -4,6 +4,9 @@ import { indicatorOf, placeOfEvent } from './calendar';
 import { isLonely, linesOf } from './lines';
 import { axisText, cellText, changeText, nameOf, periodText, stepText, valueText } from './look';
 import { changeOf, COUNTRIES, Figures, inkOf, isGroup, periodName, periodNumber, placeOf, rowsOf, sorted, stepOf, stepsOf, type IndicatorReply } from './model';
+import { areasOf, wordsText } from './bank-words';
+import { banksOf } from './words';
+import { wrapped } from '../../ui/wrapped';
 import { boxOf, linesOf as planeOf, project, ringOf, type World } from './shapes';
 import { readEconomy } from './state';
 import raw from './world.json?raw';
@@ -55,11 +58,13 @@ describe('figures', () => {
     const old = new Figures(reply({ areas: { US: { at: 0, v: [1, null, null, null, 2] } } }));
     expect(old.before('US', 4)).toBeNull();
   });
-  it('orders the table with the groups first and what is missing last', () => {
+  it('orders the table with the world first, the unions behind the countries and what is missing last', () => {
     const rows = rowsOf(f, 3, (c) => c, () => true);
     expect(sorted(rows, 'value', false).map((r) => r.code)).toEqual(['1W', 'US', 'DE', 'FR']);
     expect(sorted(rows, 'name', true).map((r) => r.code)).toEqual(['1W', 'DE', 'FR', 'US']);
     expect(sorted(rows, 'change', false).map((r) => r.code)).toEqual(['1W', 'FR', 'DE', 'US']);
+    const eu = { ...rows[0], code: 'EU', name: 'EU', value: 1e15 };
+    expect(sorted([eu, ...rows], 'value', false).map((r) => r.code)).toEqual(['1W', 'US', 'DE', 'FR', 'EU']);
     expect(rowsOf(f, 4, (c) => c, (c) => !isGroup(c)).map((r) => r.code)).toEqual(['US', 'DE']);
   });
   it('changes in percent for amounts and in points for shares', () => {
@@ -170,4 +175,20 @@ it('finds the indicator of a row of the calendar', () => {
   const of = (name: string, topic: string): string | undefined => indicatorOf({ name, topic: topic as never });
   expect([of('CPI同比', 'prices'), of('核心CPI环比', 'prices'), of('失业率', 'jobs'), of('GDP季度同比', 'growth'), of('FOMC利率决策(上限)', 'rates'), of('就业参与率', 'jobs'), of('新屋开工', 'housing')]).toEqual(['inflation-m', 'inflation-m', 'unemployment-m', 'growth-q', 'policy', 'participation', undefined]);
   expect([placeOfEvent('EU'), placeOfEvent('US')]).toEqual(['EA', 'US']);
+});
+
+describe('the words central banks ask for', () => {
+  const f = new Figures(reply({ source: 'Central banks', areas: { US: { at: 0, v: [1], from: 'Federal Reserve Bank of New York' }, DE: { at: 0, v: [2], from: 'European Central Bank' }, FR: { at: 0, v: [2], from: 'European Central Bank' }, CZ: { at: 0, v: [3], from: 'Czech National Bank' }, CN: { at: 0, v: [3] } } }));
+  it('are those of the banks whose figures are there, each once', () => {
+    expect(areasOf(banksOf(f))).toEqual(['US', 'EA', 'CZ']);
+    expect(wordsText(banksOf(f, ['DE', 'FR', 'CN']))).toBe('Source: European Central Bank.');
+    expect(wordsText(['US'])).toContain('newyorkfed.org');
+    expect([wordsText(banksOf(f, ['CN'])), wordsText(['World Bank', 'CN'])]).toEqual(['', '']);
+  });
+  it('are broken into lines in a picture, and none is lost', () => {
+    const g = { measureText: (s: string) => ({ width: s.length }) } as unknown as CanvasRenderingContext2D;
+    const lines = wrapped(g, wordsText(['US', 'JP']), 60);
+    expect([Math.max(...lines.map((l) => l.length)) <= 60, lines.join(' ')]).toEqual([true, wordsText(['US', 'JP'])]);
+    expect(wrapped(g, '甲，乙。丙', 2)).toEqual(['甲，', '乙。', '丙']);
+  });
 });

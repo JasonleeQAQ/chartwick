@@ -33,6 +33,9 @@ export function toCss(c: Rgba): string {
   return `rgba(${Math.round(c.r)}, ${Math.round(c.g)}, ${Math.round(c.b)}, ${Number(c.a.toFixed(3))})`;
 }
 
+/** A faint colour in full, for text; one that is not to be seen at all stays so. */
+export const solid = (color: string): string => (parseColor(color)?.a === 0 ? color : withAlpha(color, 1));
+
 const alphaCache = new Map<string, string>();
 
 /** The colour with its opacity replaced. Unknown formats come back unchanged. */
@@ -48,9 +51,3 @@ export function withAlpha(color: string, a: number): string {
   return out;
 }
 
-/** Black or white, whichever reads better on the colour. */
-export function contrastText(color: string): string {
-  const c = parseColor(color);
-  if (!c) return '#ffffff';
-  return 0.299 * c.r + 0.587 * c.g + 0.114 * c.b > 160 ? '#131722' : '#ffffff';
-}

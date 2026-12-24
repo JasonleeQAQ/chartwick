@@ -1,6 +1,6 @@
 // Package economy keeps figures of the economies of all countries: by the year
 // from the World Bank, by the month or quarter from the OECD,
-// Eurostat and the BIS. An indicator is one table with all countries. It is
+// Eurostat and the central banks. An indicator is one table with all countries. It is
 // read when somebody looks, at most once a day, and kept on the disk.
 package economy
 
@@ -28,6 +28,7 @@ type Source interface {
 const (
 	freshYear  = 7 * 24 * time.Hour // figures by the year change a few times in one
 	freshMonth = 24 * time.Hour
+	freshPart  = 6 * time.Hour // when some of the offices did not answer
 	firstWait  = 15 * time.Second
 	askFor     = 3 * time.Minute
 	mostFile   = 4 << 20
@@ -136,6 +137,9 @@ func (s *Store) due(x Indicator) bool {
 	if x.Step == Year {
 		return age >= freshYear
 	}
+	if len(k.Missing) > 0 {
+		return age >= freshPart
+	}
 	return age >= freshMonth
 }
 
@@ -223,6 +227,12 @@ func (s *Store) read(x Indicator) {
 	}
 	var got *kept
 	if err == nil {
+		s.mu.Lock()
+		old := s.have[x.ID]
+		s.mu.Unlock()
+		if old != nil {
+			table.keep(old.Table)
+		}
 		got = &kept{AsOf: s.now().Unix(), Table: table}
 		if data, bad := json.Marshal(got); bad == nil && len(data) <= mostFile {
 			if bad = fsutil.WriteFileAtomic(s.path(x.ID), data); bad != nil {

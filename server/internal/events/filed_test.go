@@ -34,7 +34,7 @@ func TestReleasesHaveTheirTime(t *testing.T) {
 		t.Errorf("%v", got)
 	}
 	e := Event{Kind: Earnings, Date: "2026-11-02"}
-	if e.fill(Event{Kind: Earnings, Date: "2026-11-02", FiledAt: 7, Source: "SEC"}).FiledAt != 7 || e.fill(Event{Date: "2026-11-03", FiledAt: 7}).FiledAt != 0 {
+	if e.fill(Event{Kind: Earnings, Date: "2026-11-02", FiledAt: 7, Source: "SEC"}, nil).FiledAt != 7 || e.fill(Event{Date: "2026-11-03", FiledAt: 7}, nil).FiledAt != 0 {
 		t.Error("the time is lost, or of another day")
 	}
 }

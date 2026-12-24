@@ -91,6 +91,8 @@ export interface ChartCellState {
   id: string;
   symbol: string;
   tf: string;
+  /** The interval in seconds it goes back to at the next symbol that has such bars; `tf` stands in for it */
+  secondsTf?: string;
   type: ChartTypeId;
   /** Options by type id, so that switching back finds them again */
   typeOptions?: Record<string, Record<string, unknown>>;

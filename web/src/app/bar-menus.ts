@@ -1,4 +1,4 @@
-import { chartTypes } from '../chart/types/registry';
+import { chartTypes } from '../chart/types/menu';
 import { charts } from '../chart/host';
 import { sessionLabel } from '../chart/futures';
 import { zoneChoices } from '../chart/zones';
@@ -19,7 +19,8 @@ import './bar-messages';
 import { hiddenParts, type BarId, type BarPlace } from './bars';
 import './later-messages';
 import './messages';
-import { pinned, pinnedTypes, togglePin, togglePinType } from './pins';
+import { pinned, pinnedTypes } from './pins';
+import { togglePin, togglePinType } from './pin-edits';
 
 /** What can be taken out of a bar, in its order. The symbol, the state of the connection and the tabs of the panels stay. */
 const PARTS: Record<BarId, ReadonlyArray<readonly [part: string, title: string]>> = {
@@ -112,12 +113,16 @@ const partItems = (bar: BarId): Array<ContextEntry | 'separator'> => [
   cmd('bar.all', { bar }),
 ];
 
+/** What a click does, in words: a tick beside "Button for 1m" left that open. */
+const pinLook = (on: boolean, name: string): object =>
+  isPhone() ? { label: 'bar.first', vars: { name } } : { label: on ? 'bar.unpin' : 'bar.pin', vars: { name }, icon: on ? 'x' : 'star', checked: undefined };
+
 const intervalItems = (x: MenuContext, tf: string | undefined): MenuSection[] => [
   {
     id: 'interval',
     order: 10,
     items: [
-      tf !== undefined && cmd('bar.interval', { tf }, { label: 'bar.pin', vars: { name: tf } }),
+      tf !== undefined && cmd('bar.interval', { tf }, pinLook(pinned().includes(tf), tf)),
       cmd('chart.interval', { chart: x.chart }, { label: 'app.interval.other', icon: 'plus' }),
       now('layout.sync.interval'),
     ],
@@ -126,7 +131,7 @@ const intervalItems = (x: MenuContext, tf: string | undefined): MenuSection[] =>
     id: 'buttons',
     order: 20,
     items: [
-      { label: 'bar.intervals', icon: 'star', submenu: INTERVAL_GROUPS.flatMap((g): Array<ContextEntry | 'separator'> => [{ header: g.title }, ...g.items.map((i) => cmd('bar.interval', { tf: i }, { label: i, icon: '', keepOpen: true }))]) },
+      { label: isPhone() ? 'bar.firsts' : 'bar.intervals', icon: 'star', submenu: INTERVAL_GROUPS.flatMap((g): Array<ContextEntry | 'separator'> => [{ header: g.title }, ...g.items.map((i) => cmd('bar.interval', { tf: i }, { label: i, icon: '', keepOpen: true }))]) },
       now('bar.intervals.reset'),
     ],
   },
@@ -139,12 +144,12 @@ const typeItems = (x: MenuContext, type: string | undefined): MenuSection[] => {
       id: 'type',
       order: 10,
       items: [
-        own && cmd('bar.type', { type: own.id }, { label: 'bar.pin', vars: { name: t(own.title) } }),
+        own && cmd('bar.type', { type: own.id }, pinLook(pinnedTypes().includes(own.id), t(own.title))),
         now('chart.typeOptions', { chart: x.chart }),
         cmd('chart.settings', { chart: x.chart, tab: 'symbol' }, { label: 'menu.settings' }),
       ],
     },
-    { id: 'buttons', order: 20, items: [{ label: 'bar.types', icon: 'star', submenu: chartTypes().map((d) => cmd('bar.type', { type: d.id }, { label: d.title, icon: d.icon, keepOpen: true })) }] },
+    { id: 'buttons', order: 20, items: [{ label: isPhone() ? 'bar.firsts' : 'bar.types', icon: 'star', submenu: chartTypes().map((d) => cmd('bar.type', { type: d.id }, { label: d.title, icon: d.icon, keepOpen: true })) }] },
   ];
 };
 
@@ -232,7 +237,7 @@ function ofPart(x: MenuContext, p: BarPlace): MenuSection[] {
 const barSection = (p: BarPlace): MenuSection => ({
   id: 'bar',
   order: 95,
-  items: [p.part !== undefined && now('bar.hide', p), !isPhone() && { label: `bar.${p.bar}`, icon: 'eye', submenu: partItems(p.bar) }],
+  items: [p.part !== undefined && now('bar.hide', p, p.part === 'intervals' ? { label: 'bar.hide.intervals' } : {}), !isPhone() && { label: `bar.${p.bar}`, icon: 'eye', submenu: partItems(p.bar) }],
 });
 
 /** Right click and long press on the bar at the top and on the one at the bottom. */

@@ -8,8 +8,6 @@ const symbolNow = (page) => page.evaluate(() => window.__chartwick.chart().symbo
 
 /** Browser tabs: their title, tabs that change their symbol together, and layouts that are only saved when asked. */
 export default async function (t) {
-  // Said by the browser when two tabs save at once, whatever the page does with it: that nothing is lost has a step of its own.
-  t.expected.push(/status of 409/);
   const page = await t.open();
   await start(page, 'US:TEST', '1h');
   const tabMenu = async (p) => {

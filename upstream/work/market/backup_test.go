@@ -125,7 +125,7 @@ func TestBackupUSMinuteBars(t *testing.T) {
 		if strings.Contains(r.URL.String(), "reinstatement/AAPL_qfq.js") {
 			return backupReply(200, []byte(`var AAPL_qfq= {"data":[{"d":"2026-11-12","f":"1","c":"0"}]};`)), nil
 		}
-		if r.URL.Query().Get("type") == "5" {
+		if size := r.URL.Query().Get("type"); size != "60" && size != "" || strings.Contains(r.URL.String(), "getDailyK") {
 			return backupReply(500, nil), nil // the hours alone have to do
 		}
 		if !strings.Contains(r.URL.String(), "US_MinKService.getMinK") || r.URL.Query().Get("type") != "60" {
@@ -401,7 +401,7 @@ func TestBackupSPXDailyIntradayAndQuotes(t *testing.T) {
 		t.Fatalf("SPX 5m = %+v, err = %v", m5, err)
 	}
 	m1, err := b.Klines(context.Background(), "TVC:SPX", "1m", 0, 10)
-	if err != nil || len(m1) != 2 || m1[0].O != 7199.26 || m1[0].C != 7203.47 || m1[1].O != 7203.47 || m1[1].C != 7195.35 || m1[1].V != 40 {
+	if err != nil || len(m1) != 2 || m1[0].O != 7199.26 || m1[0].C != 7203.47 || m1[1].O != 7203.47 || m1[1].C != 7195.35 || m1[0].V+m1[1].V != m5[0].V {
 		t.Fatalf("SPX 1m = %+v, err = %v", m1, err)
 	}
 }

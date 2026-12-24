@@ -12,12 +12,13 @@ import (
 
 // layout is what the registers begin a bar with.
 type layout struct {
-	blank  []float64  // the constants in their registers, na in the others
-	inputs []inputReg // the settings, as constant as those once a run begins
-	fixed  []int      // the registers of both
-	carry  []int      // those of vars
-	series []int      // the slots kept in Machine.buf alone: na until written
-	bar    []barReg
+	blank   []float64  // the constants in their registers, na in the others
+	inputs  []inputReg // the settings, as constant as those once a run begins
+	fixed   []int      // the registers of both
+	carry   []int      // those of vars
+	series  []int      // the slots kept in Machine.buf alone: na until written
+	bar     []barReg
+	counted []countedReg
 }
 
 // inputReg is a register with the value of the setting whose place is input.
@@ -155,6 +156,11 @@ func (m *Machine) begin() {
 	if i > 0 {
 		for _, j := range l.carry {
 			m.regs[j] = m.buf[j][(i-1)&m.masks[j]]
+		}
+	}
+	for _, r := range l.counted {
+		if n := m.times(r.times); n > 0 {
+			m.regs[r.slot] = m.buf[r.slot][n-1]
 		}
 	}
 	for _, j := range l.series {

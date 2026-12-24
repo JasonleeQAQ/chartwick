@@ -1,11 +1,12 @@
 import type { ChartController } from '../../chart/controller';
 import { commands } from '../../core/commands';
 import { t } from '../../core/i18n';
-import { formatLocal, toInputDateTime } from '../../core/time';
+import { formatLocal, intervalSeconds, toInputDateTime } from '../../core/time';
 import { INTERVAL_GROUPS } from '../../core/time-input';
 import { CHART } from '../../features/news/flow';
 import { flows } from '../../features/news/flows';
 import { catalog } from '../../indicators/catalog';
+import { digitsOf, roundAsShown } from '../../indicators/legend-values';
 import { indicatorsOf } from '../../indicators/manager';
 import { getSymbolInfo } from '../../net/api';
 import { quotes } from '../../net/market';
@@ -14,16 +15,19 @@ import { button, openDialog } from '../../ui/dialog';
 import { h } from '../../ui/dom';
 import { icon } from '../../ui/icons';
 import './alerts.css';
+import { againField } from './again';
 import { companyCondition, companyOf, hasCompany, isCompany } from './company';
 import { CompanyBook } from './company-facts';
 import { conditionRows } from './condition';
 import { check, field, numberField, plain, select, textField } from './controls';
 import { complete, draftOf, EXPIRY_CHOICES, inputOf, isAlone, MOST_CONDITIONS, ofScript, problemOf, scriptOf, settle, showsTf, standsAlone, type Draft } from './draft';
-import { canExtend, endOf, extendRight, twoSided } from './drawings';
-import { eventOf, flowNameOf, freshEvent, sayRefused } from './event';
+import { twoSided } from './drawings';
+import { eventOf, flowNameOf, freshEvent, ofScreen, sayRefused } from './event';
 import { FactsBook, isFacts } from './facts';
-import { alertSummary, isMoving, momentOf, planOf, targetName, timeText } from './format';
+import { isPrint, printInputs, printOperand, printOptions, usual, type PrintFigure } from './footprint';
+import { alertSummary, isMoving, momentOf, planOf, targetName } from './format';
 import { isLevel } from './level-text';
+import { LineFields } from './line-field';
 import { messageField } from './message-field';
 import { madeNotice } from './made';
 import { notifyFields } from './notify-fields';
@@ -32,6 +36,7 @@ import { presetOf, withPreset } from './preset';
 import type { PresetHost } from './preset-commands';
 import { presetField } from './preset-field';
 import { presets } from './presets';
+import { screenNames } from './screen-names';
 import { LevelBook } from './profile-level';
 import { watchlists } from '../watchlist/service';
 import { alerts } from './service';
@@ -48,6 +53,8 @@ export interface AlertDraft {
   time?: number;
   /** A level of a profile, see level-text */
   level?: AlertOperand;
+  /** Something of the volume footprint */
+  print?: PrintFigure;
   /** Id of a watchlist: one alert for all its symbols */
   watchlist?: string;
   /** Wait for something that is told */
@@ -69,13 +76,18 @@ function firstCondition(c: ChartController | null, d: AlertDraft, price: number)
   if (d.drawing?.shape === 'time') return settle({ left: { type: 'time' }, op: 'reaches', right: { type: 'drawing', drawing: d.drawing } }, price);
   if (d.drawing) return settle({ left: { type: 'price' }, op: twoSided(d.drawing) ? 'entering' : 'crossing', right: { type: 'drawing', drawing: d.drawing } }, price);
   if (d.level) return settle({ left: { type: 'price' }, op: 'crossing', right: d.level }, price);
+  if (d.print) {
+    const o = printOperand(d.print, { ...printOptions(c), ...(/^(poc|vah|val)$/.test(d.print) ? { back: 1 } : {}) });
+    return /^(poc|vah|val)$/.test(d.print) ? { left: { type: 'price' }, op: 'crossing', right: o } : { left: o, op: 'crossing_up' };
+  }
   if (d.watchlist) return { left: { type: 'price' }, op: 'moving_up_pct', right: value(3), bars: 1 };
   const m = indicatorsOf(c);
   const inst = d.indicator && m?.get(d.indicator.key);
   if (d.indicator && inst) {
-    const plot = m?.result(d.indicator.key)?.plots.find((p) => p.index === d.indicator?.plot);
+    const result = m?.result(d.indicator.key);
+    const plot = result?.plots.find((p) => p.index === d.indicator?.plot);
     const left: AlertOperand = { type: 'plot', ...scriptOf({ indicatorId: inst.id, inputs: inst.inputs, strategy: inst.strategy }), ...(plot ? { plot: plot.index, plotTitle: plot.title } : {}) };
-    return { left, op: 'crossing', ...(d.indicator.value === undefined ? {} : { right: value(Number(d.indicator.value.toPrecision(6))) }) };
+    return { left, op: 'crossing', ...(d.indicator.value === undefined ? {} : { right: value(roundAsShown(d.indicator.value, digitsOf(c!, plot?.precision ?? result?.precision))) }) };
   }
   return { left: { type: 'price' }, op: 'crossing', right: value(price) };
 }
@@ -147,6 +159,11 @@ export function openAlertEditor(c: ChartController | null, from: AlertDraft = {}
   const companySample = (): string => (d.watchlist ? (watchlists.symbols(d.watchlist).find(hasCompany) ?? '') : d.symbol);
   const facts = (o: AlertOperand, tf?: string) => book.get(o, sample(), tf || d.tf);
   const price = (): number => round(known(d.symbol) ?? 0, d.symbol);
+  /** What to compare with when nothing is known better: a price, or as much volume as its bars have */
+  const priceFor = (x: AlertCondition): number => {
+    if (!isPrint(x.left)) return price();
+    return c && d.symbol === c.symbol && d.tf === c.tf ? usual(printInputs(x.left).figure, c.data.allSourceBars()) : 0;
+  };
 
   const host: PresetHost = {
     chosen: () => chosen,
@@ -188,6 +205,11 @@ export function openAlertEditor(c: ChartController | null, from: AlertDraft = {}
     // The server cannot follow the symbol of a chart.
     const named = flows.list().filter((f) => f.data.flow.symbol !== CHART || f.id === event?.flow).map((f) => ({ value: `${OF_FLOW}${f.id}`, label: f.data.name }));
     if (event?.flow && !named.some((x) => x.value === `${OF_FLOW}${event.flow}`)) named.push({ value: `${OF_FLOW}${event.flow}`, label: flowNameOf(d) ?? '' });
+    if (ofScreen(event)) {
+      const own = screenNames.list().map((x) => ({ value: x.id, label: x.name }));
+      if (!own.some((x) => x.value === event?.flow)) own.unshift({ value: event?.flow ?? '', label: event?.flow ? (flowNameOf(d) ?? '') : t('common.none') });
+      return field(t('alert.f.for'), select('target', t('alert.event.screens'), plain(own), event?.flow ?? '', (flow) => event && change({ conditions: [{ left: { type: 'event', event: { ...event, flow: flow || undefined } }, op: 'happens' }], watchlist: '' })));
+    }
     const kind = select(
       'target',
       t('alert.f.for'),
@@ -237,7 +259,7 @@ export function openAlertEditor(c: ChartController | null, from: AlertDraft = {}
   };
 
   const setCondition = (i: number, x: AlertCondition, quiet?: boolean): void => {
-    for (const o of [x.left, x.right, x.right2]) if (o && (o.type === 'drawing' || isLevel(o) || ofScript(o))) used.push(o);
+    for (const o of [x.left, x.right, x.right2]) if (o && (o.type === 'drawing' || isLevel(o) || isPrint(o) || ofScript(o))) used.push(o);
     change({ conditions: d.conditions.map((y, k) => (k === i ? x : y)) }, quiet);
   };
   const conditions = (): HTMLElement => {
@@ -245,11 +267,12 @@ export function openAlertEditor(c: ChartController | null, from: AlertDraft = {}
       conditionRows(
         {
           chart: c,
-          sources: () => sourceGroups(c, used, infos),
+          sources: () => sourceGroups(c, used, infos, d.watchlist ? '' : d.symbol),
           facts,
           levels: (o) => levels.get(o, { symbol: d.symbol, session: d.session, adj: d.adj }),
-          price,
+          price: () => priceFor(x),
           tf: () => d.tf,
+          trigger: () => d.trigger,
           count: () => d.conditions.length,
           many: () => d.watchlist !== '',
           company,
@@ -273,29 +296,17 @@ export function openAlertEditor(c: ChartController | null, from: AlertDraft = {}
     return field(t('alert.f.condition'), rows.flatMap((r, i) => (i > 0 ? [h('div', { class: 'alert-and' }, t('alert.f.and')), r] : [r])), add);
   };
 
-  /** The line on the chart goes on to the right, and the alert with it. */
-  const extend = (): void => {
-    change({
-      conditions: d.conditions.map((x) => {
-        const was = x.right?.drawing;
-        const next = was && endOf(was, now()) !== null ? extendRight(c, was) : null;
-        return next ? { ...x, right: { type: 'drawing', drawing: next } } : x;
-      }),
-    });
-  };
-
-  /** A line that is over has no price any more: said before the alert is made, not after. */
-  const ended = (): HTMLElement | null => {
-    const at = d.conditions.map((x) => endOf(x.right?.drawing, now())).find((x) => x !== null);
-    if (at === undefined) return null;
-    const over = d.conditions.map((x) => x.right?.drawing).filter((x) => endOf(x, now()) !== null);
-    const can = over.every((x) => canExtend(c, x?.id));
-    return field(
-      '',
-      h('span', { class: 'alert-bad', data: { hint: 'ended' } }, t(can ? 'alert.f.endedShort' : 'alert.f.ended', { time: timeText(at ?? 0) })),
-      can && h('button', { type: 'button', class: 'btn sm', data: { f: 'extend' }, on: { click: extend } }, icon('latest'), t('alert.f.extend')),
-    );
-  };
+  const line = new LineFields({
+    chart: c,
+    conditions: () => d.conditions,
+    had: edit?.conditions ?? [],
+    now,
+    barNow: () => {
+      const last = c && d.symbol === c.symbol && (!showsTf(d) || d.tf === c.tf) ? c.data.allSourceBars().at(-1)?.time : undefined;
+      return last ?? now() - intervalSeconds(d.tf);
+    },
+    change: (conditions) => change({ conditions }),
+  });
 
   const when = (): HTMLElement | null => {
     if (momentOf(d) !== null) return field(t('alert.f.trigger'), h('span', { class: 'muted' }, t('alert.f.timeOnce')));
@@ -361,7 +372,7 @@ export function openAlertEditor(c: ChartController | null, from: AlertDraft = {}
           const f = facts(o, x.tf);
           return isFacts(f) ? f : null;
         },
-        price(),
+        priceFor(x),
       ),
     ).map((x) => (isCompany(x.left) ? company.fill(x, companySample(), d.watchlist !== '') : x));
     const at = document.activeElement as HTMLElement | null;
@@ -375,8 +386,9 @@ export function openAlertEditor(c: ChartController | null, from: AlertDraft = {}
         target(),
         interval(),
         conditions(),
-        ended(),
+        ...line.rows(),
         when(),
+        againField(d, alerts.quiet?.on === true, (notify) => change({ notify })),
         sizes(),
         expires(),
         field(t('alert.f.name'), textField('name', t('alert.f.name'), d.name, (name) => change({ name }, true), { maxLength: 200 })),
@@ -389,6 +401,8 @@ export function openAlertEditor(c: ChartController | null, from: AlertDraft = {}
     body.scrollTop = top;
     if (!focus) return;
     const el = body.querySelector<HTMLElement>(`[data-f="${CSS.escape(focus)}"]`);
+    // What was pressed may be gone, such as "Extend right": the window has the keyboard then, where Enter is the main button.
+    if (!el) body.closest<HTMLElement>('.dialog')?.focus({ preventScroll: true });
     el?.focus({ preventScroll: true });
     if (untouched) markLevel();
     else if (caret && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) el.setSelectionRange(...caret);
@@ -406,6 +420,7 @@ export function openAlertEditor(c: ChartController | null, from: AlertDraft = {}
   const loadSessions = async (): Promise<void> => {
     const of = d.symbol;
     try {
+      if (!of) return void (sessions = []); // it is for a watchlist
       const info = (await getSymbolInfo(of)) as { sessions?: string[]; defaultSession?: string };
       if (of === d.symbol) [sessions, ownSession] = [info.sessions ?? [], info.defaultSession ?? ''];
     } catch {
@@ -414,7 +429,7 @@ export function openAlertEditor(c: ChartController | null, from: AlertDraft = {}
   };
 
   const submit = async (): Promise<void> => {
-    const bad = problemOf(d, now(), edit?.status === 'paused');
+    const bad = problemOf(d, now(), edit?.status === 'paused', line.over().length > 0);
     if (bad) return say(t(bad));
     ok.disabled = true;
     try {
@@ -445,6 +460,7 @@ export function openAlertEditor(c: ChartController | null, from: AlertDraft = {}
     void submit();
   });
   if (!edit && presets.standard) wear(presets.standard.id, false);
+  line.follow(false);
   draw();
   const title = edit ? t('alert.edit.of', { symbol: targetName(edit) }) : t('alert.new').replace('…', '');
   // The chart is still at another symbol: the price of this one goes in when it is there, unless somebody has typed one.
@@ -455,7 +471,7 @@ export function openAlertEditor(c: ChartController | null, from: AlertDraft = {}
     offPrice?.();
     if (d.symbol === symbol && d.conditions[0]?.right?.type === 'value' && d.conditions[0].right.value === 0) change({ conditions: [firstCondition(c, from, round(at)), ...d.conditions.slice(1)] });
   });
-  const offFlows = [flows.events.on('changed', () => draw()), presets.events.on('changed', () => draw())];
+  const offFlows = [flows.events.on('changed', () => draw()), screenNames.events.on('changed', () => draw()), presets.events.on('changed', () => draw())];
   const dlg = openDialog({
     title,
     className: 'alert-dialog',
@@ -467,6 +483,7 @@ export function openAlertEditor(c: ChartController | null, from: AlertDraft = {}
       book.close();
       levels.close();
       company.close();
+      line.close();
     },
   });
   if (untouched) markLevel();

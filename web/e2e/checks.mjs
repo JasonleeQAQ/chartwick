@@ -131,7 +131,7 @@ export const chartChecks = {
     ...setting('canvas.vertGrid'),
     before: (page) => page.evaluate(() => { window.__chartwick.commands.run('chart.grid.vertical'); window.__chartwick.commands.run('edit.undo'); }),
   },
-  'price.copy': copies((text, item) => text === /[\d,.]+$/.exec(item.label)?.[0].replace(/,/g, '')),
+  'price.copy': copies((text, item) => text === /-?[\d,.]+$/.exec(item.label)?.[0].replace(/,/g, '')),
   'symbol.copy': copies((text) => /^[A-Z]+:/.test(text)),
   'symbol.search': dialog('.search-dialog'),
   'chart.interval': dialog(''),
@@ -175,7 +175,7 @@ export const chartChecks = {
     after: async (page) => {
       await page.fill('.dialog input', 'Second template');
       await page.keyboard.press('Enter');
-      await page.waitForFunction(() => document.querySelector('.toast')?.textContent.includes('Second template'));
+      await page.waitForSelector('.toast:has-text("Second template")');
     },
   },
   'chart.template.toAll': {
@@ -230,7 +230,7 @@ export const chartChecks = {
   ...Object.fromEntries(['logo', 'market', 'changeColor', 'dayChange', 'folded', 'source', 'wrap'].map((k) => [`chart.status.${k}`, setting(`status.${k}`)])),
   'chart.tooltip': setting('status.tooltip'),
   'chart.cursor': settingRadio('canvas.cursor'),
-  ...Object.fromEntries(['marks', 'earnings', 'dividends', 'splits', 'earningsLine', 'economic', 'news'].map((k) => [`chart.events.${k}`, setting(`events.${k}`)])),
+  ...Object.fromEntries(['marks', 'earnings', 'dividends', 'splits', 'earningsLine', 'economic', 'economicLine', 'economicNext', 'news'].map((k) => [`chart.events.${k}`, setting(`events.${k}`)])),
   'chart.event.details': { after: async (page) => { await page.waitForSelector('.event-card'); await page.keyboard.press('Escape'); await page.waitForSelector('.event-card', { state: 'detached' }); } },
   'chart.event.goTo': {
     before: (page) => page.evaluate(() => window.__chartwick.commands.run('chart.zoomIn')),
@@ -335,10 +335,10 @@ export const chartChecks = {
     after: async (page) => {
       await page.fill('.dialog input', 'Second set');
       await page.keyboard.press('Enter');
-      await page.waitForFunction(() => document.querySelector('.toast')?.textContent.includes('Second set'));
+      await page.waitForSelector('.toast:has-text("Second set")');
     },
   },
-  'indicator.template.apply': { ...indicators, before: (page) => page.evaluate(() => { const m = window.__chartwick.chart().plugin('indicators'); const last = m.list().at(-1); const n = (last.inputs?.len ?? 70) + 1; m.setInputs(last.key, { ...last.inputs, len: n, length: n, slow: n }); }) },
+  'indicator.template.apply': { ...indicators, before: (page) => page.evaluate(() => { const m = window.__chartwick.chart().plugin('indicators'); const last = m.list().at(-1); const n = (last.inputs?.len ?? 70) + 1; window.__chartwick.indicatorEdits().setInputs(m, last.key, { ...last.inputs, len: n, length: n, slow: n }); }) },
   'indicator.template.delete': { click: async (page, open, item) => { await clickItem(page, open, item); await page.click('.dialog .btn.danger'); }, after: (page) => page.waitForSelector('.toast') },
   'indicator.hideAll': indicators,
   'indicator.removeAll': indicators,
@@ -397,12 +397,12 @@ export const chartChecks = {
       await page.waitForSelector('.note-dialog', { state: 'detached' });
     },
   },
-  'layout.copyTo': { ...cells, undo: false },
+  'layout.copyTo': cells,
   'indicator.toLayout': { read: () => window.__chartwick.workspace.all().map((c) => c.snapshot().indicators.length) },
   'indicator.allToLayout': { read: () => window.__chartwick.workspace.all().map((c) => c.snapshot().indicators.length) },
   'layout.even': { read: () => window.__chartwick.workspace.uneven, undo: false },
-  'layout.single': { ...cells, undo: false, want: (_i, _b, now) => now[0] === '1' },
-  'layout.closeCell': { ...cells, undo: false, want: (_i, before, now) => now[2].length === before[2].length - 1 },
+  'layout.single': { ...cells, want: (_i, _b, now) => now[0] === '1' },
+  'layout.closeCell': { ...cells, want: (_i, before, now) => now[2].length === before[2].length - 1 },
 };
 
 export { readMenu };

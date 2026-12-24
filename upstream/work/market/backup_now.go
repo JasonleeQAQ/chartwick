@@ -29,6 +29,7 @@ const (
 	minutesAge = 4 * time.Second
 	histAge    = time.Minute
 	daysAge    = 10 * time.Minute
+	opensAge   = time.Hour // of the bars that tell how the days before today began
 )
 
 // backupNow is what the copies of a Backup share of its last answers.
@@ -288,8 +289,7 @@ func (r naverIndex) session(m backupMarket) (sessionQuote, bool) {
 	if !ok {
 		return sessionQuote{}, false
 	}
-	// Its daily list counts the volume in thousands, this in shares.
-	q := sessionQuote{Ticker: t, o: r.Open.f(), h: r.High.f(), l: r.Low.f(), v: math.Floor(r.Volume.f() / 1000), source: "Naver"}
+	q := sessionQuote{Ticker: t, o: r.Open.f(), h: r.High.f(), l: r.Low.f(), v: r.Volume.f(), source: "Naver"}
 	if at, err := time.Parse(time.RFC3339, r.LocalTradedAt); err == nil {
 		q.At, q.day = at.UnixMilli(), midnight(at, m.loc)
 	}
@@ -335,7 +335,6 @@ func (b Backup) indexSession(ctx context.Context, m backupMarket) (sessionQuote,
 	if serr != nil || len(got) != 1 {
 		return q, errors.Join(err, serr)
 	}
-	got[0].v = math.Floor(got[0].v / 1000) // as Naver's days count it
 	return got[0], nil
 }
 
@@ -344,6 +343,9 @@ type backupNote struct {
 	source  string
 	at      int64 // up to when they tell the prices, Unix ms, 0 unknown
 	missing bool  // the running session is not there
+	// tradesFrom is the first bar whose open, high and low are sure, Unix ms, 0
+	// where all are as good as the source has them.
+	tradesFrom int64
 }
 
 func (b Backup) note(id, kind string, n backupNote) {
@@ -361,6 +363,10 @@ type BackupFeed struct {
 	Delay  time.Duration // behind the market: the source's own delay and what was found on top
 	// Missing is whether the running session has no bar.
 	Missing bool
+	// TradesFrom is when the opens, highs and lows of the bars begin to be those
+	// of the trades, Unix ms: before, they are of the closes of the minutes. 0
+	// where that is not so.
+	TradesFrom int64
 }
 
 // Feed tells where the bars of interval come from now and how late they are;
@@ -402,6 +408,9 @@ func (b Backup) Feed(id, interval string) (BackupFeed, bool) {
 		return f, true
 	}
 	f.Source, f.Missing = n.source, n.missing
+	if kind == "minutes" && iv.Ms()%300_000 == 0 { // the shorter are made of minutes
+		f.TradesFrom = n.tradesFrom
+	}
 	// Late is what ends well before the last trade the quote knows of.
 	traded := q.At
 	if m.newYork() && traded > 0 {

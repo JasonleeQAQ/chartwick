@@ -3,6 +3,7 @@ import { HIT } from '../chart/plugins';
 import type { PointerHandler, PointerInfo } from '../chart/pointer';
 import type { Unsub } from '../core/events';
 import { indicatorsOf } from '../indicators/manager';
+import { backSteps } from '../ui/back';
 import { withAlpha } from '../ui/color';
 import { isTouch } from '../ui/dom';
 import { books } from './book';
@@ -13,7 +14,7 @@ import { dragHandle, moveBy, type Snap } from './edit';
 import type { Pt } from './geometry';
 import type { LayerHit } from './layer';
 import type { DrawingManager } from './manager';
-import { newId, type Drawing } from './model';
+import { newId, type Anchor, type Drawing } from './model';
 import { tool, type Handle } from './registry';
 import { session } from './session';
 import { line, rect, type Shape } from './shapes';
@@ -54,7 +55,7 @@ export class Interaction {
   readonly creator: Creator;
   readonly zoom: ZoomTool;
   /** Touch: the place a tap puts the next point, moved by dragging anywhere */
-  aim: { pane: string; x: number; y: number } | null = null;
+  aim: { pane: string; x: number; y: number; in?: { w: number; h: number } } | null = null;
   private drag: Drag | null = null;
   private box: Box | null = null;
   /** Where the eraser was last */
@@ -62,6 +63,8 @@ export class Interaction {
   /** Where the mouse is, or the last tap was: some drawings say something of that place */
   private over: { pane: string; at: Pt; tapped?: { t: number; p: number } } | null = null;
   private readonly cutter: Cutter;
+  /** The grip a finger has moved last */
+  touched: { id: string; grip: string } | null = null;
   /** The last press was ours, so its click must not select again. */
   private took = false;
   /** Where the press began, relative to the chart's root */
@@ -87,6 +90,8 @@ export class Interaction {
     const r = this.m.c.panes.rect(MAIN);
     const aims = session.tool && session.tool !== 'eraser' && session.tool !== 'zoom' && !this.creator.freehand;
     this.aim = aims && isTouch() && r ? { pane: MAIN, x: r.width / 2, y: r.height / 2 } : null;
+    // One crosshair is enough; the legend goes back to the newest bar.
+    if (this.aim) this.m.c.syncCrosshair(null);
     this.setHover(null);
     this.m.c.pointer.setCursor(null);
     this.m.redraw();
@@ -223,6 +228,8 @@ export class Interaction {
         this.creator.up(p, false, time);
       }
     } else if (session.tool !== 'eraser') this.creator.up(p, press?.moved ?? false, time);
+    // A point more is a step more for Back.
+    backSteps.changed();
     this.m.redraw();
   }
 
@@ -346,7 +353,10 @@ export class Interaction {
     if (g.hit.handle) {
       const snap = this.snap(pane, ctx, p.ctrl, p.touch);
       const grip = g.hit.handle.id;
-      g.now = g.originals.map((d) => dragHandle(d, grip, at, ctx, snap, p.shift));
+      // The finger seldom meets the middle of the grip: that must not make it jump, and what is beside it stays in sight.
+      const to = p.touch ? { x: at.x + g.hit.handle.x - g.x, y: at.y + g.hit.handle.y - g.y } : at;
+      if (p.touch) this.touched = { id: g.hit.d.id, grip };
+      g.now = g.originals.map((d) => dragHandle(d, grip, to, ctx, snap, p.shift));
     } else g.now = this.moved(g, at, ctx, p.shift);
     for (const doc of this.docsOf(g.now)) books.preview(doc, g.now.filter((d) => this.m.docOf(d) === doc));
   }
@@ -480,8 +490,29 @@ export class Interaction {
     return (d && say?.(d, ctx, at)) ?? [];
   }
 
+  /** Where the point would be if it were set now, for the labels on the axes: the finger is elsewhere, and nothing else says it. */
+  aimed(pane: string): Anchor | null {
+    const ctx = this.aim?.pane === pane ? this.m.context(pane) : null;
+    if (!this.aim || !ctx) return null;
+    this.keepAim(pane, ctx);
+    const a = this.snap(pane, ctx, false, true).anchor(this.aim, session.tool ? (tool(session.tool)?.exact ?? false) : false);
+    return Number.isFinite(a.p) && Number.isFinite(a.t) ? a : null;
+  }
+
+  /** The phone was turned: the cross keeps its place in the pane, not its pixels, which may be under the edge now. */
+  private keepAim(pane: string, { w, h }: GeoCtx): void {
+    const { aim } = this;
+    if (aim?.pane !== pane) return;
+    if (aim.in && (aim.in.w !== w || aim.in.h !== h)) {
+      aim.x *= w / aim.in.w;
+      aim.y *= h / aim.in.h;
+    }
+    aim.in = { w, h };
+  }
+
   overlay(pane: string, ctx: GeoCtx): { shapes: Shape[]; handles: Handle[] } {
     const shapes: Shape[] = this.readout(pane, ctx);
+    this.keepAim(pane, ctx);
     const { box, aim } = this;
     if (box?.pane === pane) shapes.push(rect(box.a, box.b, { fill: withAlpha(BLUE, 0.12), stroke: { color: BLUE, width: 1, dash: 'dashed' } }));
     const made = this.creator.overlay(pane, ctx);

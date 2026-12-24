@@ -4,7 +4,8 @@ import { COIN_FIGURES, COINS } from './coin-figures';
 import coinMessages from './coin-figure-messages';
 import messages from './figure-messages';
 import { FIGURES, type Figure } from './figures';
-import { FINANCIALS, optionNames, settingNames, variantId } from './option-names';
+import { FINANCIALS, optionNames, settingNames } from './option-names';
+import { variantId } from './variants';
 
 const text = (lang: 'en' | 'zh', key: string): string => (messages[lang] as Record<string, string>)[key] ?? key;
 /** Names of the script's own, for the options that have one; in English they are what the script calls them. */

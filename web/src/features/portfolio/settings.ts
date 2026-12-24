@@ -5,10 +5,11 @@ import { button, openDialog } from '../../ui/dialog';
 import { h, setText } from '../../ui/dom';
 import { icon } from '../../ui/icons';
 import { toast } from '../../ui/toast';
+import { symbolsOf } from './model';
 import './portfolio.css';
 import { portfolios } from './store';
 import './page-messages';
-import { CASH, CURRENCIES, MOST_PORTFOLIOS, NAME_LENGTH, type Cash, type Meta, type Portfolio } from './types';
+import { CASH, CURRENCIES, MOST_PORTFOLIOS, MOST_SYMBOLS, MOST_TXS, NAME_LENGTH, type Cash, type Meta, type Portfolio, type Tx } from './types';
 
 export const DEFAULT_BENCHMARK = 'TVC:SPX';
 
@@ -26,6 +27,12 @@ export function mayCreate(n = 1): boolean {
   if (portfolios.list().length + n <= MOST_PORTFOLIOS) return true;
   toast({ title: t('pf.full', { n: MOST_PORTFOLIOS }), kind: 'error', keep: false });
   return false;
+}
+
+/** Why there is no room for these in a portfolio, or in a new one; '' when there is */
+export function noRoom(have: Portfolio | undefined, txs: readonly Tx[]): string {
+  if ((have?.txs.length ?? 0) + txs.length > MOST_TXS) return t('pf.import.full', { n: MOST_TXS });
+  return new Set([...(have ? symbolsOf(have) : []), ...symbolsOf({ txs: [...txs] })]).size > MOST_SYMBOLS ? t('pf.import.symbols', { n: MOST_SYMBOLS }) : '';
 }
 
 /** Name, currency, benchmark and what is counted; of a new one without `id` */

@@ -9,8 +9,8 @@ const START = 'A:AAPL,MSFT,NVDA B:TSLA,AMZN C:GOOG';
 
 /** A laptop and a phone change the same list: nothing that was done on one of them is lost. */
 export default async function (t) {
-  // The browser reports requests without a connection and refused saves; both are provoked here.
-  t.expected.push(/ERR_INTERNET_DISCONNECTED/, /status of 409/, /WebSocket connection to/);
+  // The browser reports requests without a connection, which are provoked here.
+  t.expected.push(/ERR_INTERNET_DISCONNECTED/, /WebSocket connection to/);
   const laptop = await t.open();
   await use(laptop, START);
   await laptop.waitForTimeout(600);

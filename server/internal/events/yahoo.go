@@ -142,17 +142,24 @@ func (r *yahooReply) events() (splits, dividends []Event) {
 	return splits, dividends
 }
 
-// lacking are the dividends of more that list does not have: Nasdaq's lists
-// begin in 2013 for many.
-func lacking(list, more []Event) []Event {
-	have := map[string]bool{}
+// around are the days on which another source may have one of the dividends of
+// list.
+func around(list []Event) map[string]bool {
+	days := map[string]bool{}
 	for _, e := range list {
 		if t, err := time.Parse(time.DateOnly, e.Date); err == nil {
 			for i := -sameDay; i <= sameDay; i++ {
-				have[t.AddDate(0, 0, i).Format(time.DateOnly)] = true
+				days[t.AddDate(0, 0, i).Format(time.DateOnly)] = true
 			}
 		}
 	}
+	return days
+}
+
+// lacking are the dividends of more that list does not have: Nasdaq's lists
+// begin in 2013 for many.
+func lacking(list, more []Event) []Event {
+	have := around(list)
 	var out []Event
 	for _, e := range more {
 		if !have[e.Date] {

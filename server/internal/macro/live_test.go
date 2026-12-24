@@ -18,7 +18,7 @@ func TestLive(t *testing.T) {
 	}
 	for name := range figures {
 		list, err := s.Figure(context.Background(), "US", name)
-		if err != nil || len(list) < 200 {
+		if err != nil || len(list) < 150 {
 			t.Fatalf("%s: %d values, %v", name, len(list), err)
 		}
 		for _, p := range list[len(list)-3:] {

@@ -66,6 +66,7 @@ type device struct {
 
 	waiting []Alert
 	busy    bool
+	lost    []string // the alerts whose message did not arrive, by id
 }
 
 // Device is a device as its user sees it: the address is left out, whoever has
@@ -100,9 +101,11 @@ type Manager struct {
 	pauses []time.Duration
 	signer *signer
 
-	ctx    context.Context
-	cancel context.CancelFunc
-	wg     sync.WaitGroup
+	ctx     context.Context
+	cancel  context.CancelFunc
+	closing chan struct{} // closed when the program is about to end
+	close   sync.Once
+	wg      sync.WaitGroup
 
 	mu      sync.Mutex
 	devices []*device
@@ -110,7 +113,7 @@ type Manager struct {
 
 // Open reads the key and the devices, or makes a key at the first start.
 func Open(cfg Config) (*Manager, error) {
-	m := &Manager{path: filepath.Join(cfg.DataDir, fileName), ends: cfg.SessionEnds, client: cfg.Client, now: cfg.Now, pauses: cfg.Pauses}
+	m := &Manager{path: filepath.Join(cfg.DataDir, fileName), ends: cfg.SessionEnds, client: cfg.Client, now: cfg.Now, pauses: cfg.Pauses, closing: make(chan struct{})}
 	if m.now == nil {
 		m.now = time.Now
 	}
@@ -136,11 +139,28 @@ func Open(cfg Config) (*Manager, error) {
 	return m, nil
 }
 
-// Close stops sending; what waits is not sent any more, but is in the log of
-// the alerts.
+// lastWords is how long what waits may still go out when the program ends.
+const lastWords = 3 * time.Second
+
+// Close has what waits go out, each tried once more at most and none after
+// lastWords, and stops sending. What did not go out is in the log of the alerts.
 func (m *Manager) Close() {
-	m.cancel()
+	m.mu.Lock() // no Tell in between
+	m.close.Do(func() { close(m.closing) })
+	m.mu.Unlock()
+	late := time.AfterFunc(lastWords, m.cancel)
 	m.wg.Wait()
+	late.Stop()
+	m.cancel()
+}
+
+func (m *Manager) ending() bool {
+	select {
+	case <-m.closing:
+		return true
+	default:
+		return false
+	}
 }
 
 type file struct {
@@ -366,7 +386,7 @@ func (m *Manager) watch() {
 	for {
 		m.Check()
 		select {
-		case <-m.ctx.Done():
+		case <-m.closing:
 			return
 		case <-t.C:
 		}

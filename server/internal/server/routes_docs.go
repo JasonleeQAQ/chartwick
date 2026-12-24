@@ -117,12 +117,13 @@ func (s *Server) handleRestoreDeleted(w http.ResponseWriter, r *http.Request) {
 		writeDocError(w, r, err, docs.Doc{})
 		return
 	}
+	s.drawingsChanged(kind, d.ID, d.Rev, true)
 	s.docChanged(r, kind, d.ID, d.Rev, false)
 	writeJSON(w, r, http.StatusOK, docs.Meta{ID: d.ID, Rev: d.Rev, UpdatedAt: d.UpdatedAt, Size: len(d.Data)})
 }
 
 func (s *Server) docChanged(r *http.Request, kind, id string, rev int64, deleted bool) {
-	s.drawingsChanged(kind, id)
+	s.drawingsChanged(kind, id, rev, false)
 	if s.deps.Hub != nil {
 		s.deps.Hub.BroadcastDocChanged(kind, id, rev, deleted, clientID(r))
 	}
@@ -152,6 +153,6 @@ func writeDocError(w http.ResponseWriter, r *http.Request, err error, cur docs.D
 		writeError(w, http.StatusInsufficientStorage, err.Error())
 	default:
 		log.Printf("docs error: %v", err)
-		writeError(w, http.StatusInternalServerError, "document store error")
+		writeNotStored(w, err, "document store error")
 	}
 }

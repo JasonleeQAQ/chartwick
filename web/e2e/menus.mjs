@@ -165,8 +165,8 @@ export async function rightClick(page, { x, y }) {
   await page.waitForSelector(LEVEL);
 }
 
-/** A label without its numbers: prices and times differ from one opening to the next. */
-const plain = (label) => label.replace(/[\d.,:-]+/g, '#');
+/** A label without its numbers: prices and times differ from one opening to the next, and so does the step that undo names. */
+const plain = (label) => label.replace(/^(Undo|Redo|撤销|重做)[:：].*$/, '$1').replace(/[\d.,:-]+/g, '#');
 
 /** Every entry of the menu `open` shows, with submenus opened: [{path: [index…], id, label, …}]. */
 export async function readMenu(page, open) {

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { DisplayBar } from '../data';
+import type { ChartController } from '../controller';
 import { previousClose, SessionClock } from '../sessions';
-import { visibleStats } from './price-labels';
+import { filledLabel, visibleStats } from './price-labels';
 import { shadeRuns } from './session-shade';
 
 const at = (iso: string): number => Date.parse(iso) / 1000;
@@ -43,4 +44,15 @@ it('shades neighbouring bars outside regular hours as one run', () => {
     { from: 4, to: 5, kind: 'post' },
   ]);
   expect(shadeRuns(times, new SessionClock(null))).toEqual([]);
+});
+
+it('the time left and the last price can be read on white candles, on black ones and on a line', () => {
+  const label = (bar: object, line = ''): string[] => {
+    const c = { data: { bars: [bar], length: 1 }, settings: { get: () => ({ symbol: { up: '#ffffff', down: '#000000' } }) } };
+    const l = filledLabel(c as unknown as ChartController, { on: true, line });
+    return [l.backColor(), l.textColor()];
+  };
+  expect(label({ open: 1, close: 2 })).toEqual(['#ffffff', '#131722']);
+  expect(label({ open: 2, close: 1 })).toEqual(['#000000', '#ffffff']);
+  expect(label({ open: 1, close: 2 }, '#ffeb3b')).toEqual(['#ffeb3b', '#131722']);
 });

@@ -3,7 +3,7 @@ import { shortSymbol } from '../../core/format';
 import { addToMenu } from '../../panels/watchlist/menus';
 import type { PfArg } from './actions';
 import { desk } from './current';
-import { GROUPS, PLOTS, SHAPES } from './desk';
+import { COLS, GROUPS, PLOTS, SHAPES } from './desk';
 import { portfolios } from './store';
 import { SPANS } from './types';
 
@@ -18,21 +18,35 @@ function item(x: MenuContext): MenuSection[] {
     { id: 'open', order: 10, items: [desk()?.id !== a.portfolio && cmd('portfolio.open', a), cmd('portfolio.tx.add', a), cmd('portfolio.edit', a)] },
     { id: 'place', order: 40, items: [cmd('portfolio.watchlist', a), cmd('portfolio.marks', undefined, { toggle: true })] },
     { id: 'edit', order: 50, items: [cmd('portfolio.duplicate', a), cmd('portfolio.new'), cmd('portfolio.offers.back', a)] },
-    { id: 'file', order: 80, items: [cmd('portfolio.import', a), cmd('portfolio.export', a), others && cmd('portfolio.exportAll'), cmd('portfolio.xlsx', a), cmd('portfolio.fromPaper')] },
+    { id: 'file', order: 80, items: [cmd('portfolio.import', a), cmd('portfolio.export', a), others && cmd('portfolio.exportAll'), cmd('portfolio.xlsx', a), cmd('portfolio.fromPaper', a, { label: 'pf.paper.add' })] },
     { id: 'remove', order: 90, items: [cmd('portfolio.deleted'), cmd('portfolio.remove', a, { danger: true })] },
   ];
 }
 
 const symbolItems = (symbol: string): ContextEntry[] => [cmd('markets.chart', { symbol }), cmd('symbol.openTab', { symbol }), cmd('symbol.info', { symbol })];
 
+const tableItems = (): ContextEntry[] => [choice('cols', 'portfolio.cols', COLS), choice('by', 'portfolio.by', GROUPS), cmd('portfolio.closed', undefined, { toggle: true })];
+
+/** The table of the holdings: its head, the line of a group, and what all come to */
+function holdings(x: MenuContext): MenuSection[] {
+  const { portfolio, symbols = [], text } = of(x);
+  return [
+    { id: 'look', order: 20, items: tableItems() },
+    { id: 'edit', order: 30, items: [cmd('portfolio.tx.add', { portfolio })] },
+    { id: 'place', order: 40, items: [symbols.length > 0 && addToMenu(symbols)] },
+    { id: 'copy', order: 75, items: [text !== undefined && cmd('portfolio.copyText', { text }), cmd('portfolio.table.copy')] },
+    { id: 'file', order: 80, items: [cmd('portfolio.table.csv')] },
+  ];
+}
+
 function holding(x: MenuContext): MenuSection[] {
   const { portfolio, symbol = '', short = false, text } = of(x);
   const add = (type: string): ContextEntry => cmd('portfolio.tx.add', { portfolio, symbol, type }, { label: `pf.add.${type}`, variant: true, icon: '' });
   return [
     { id: 'open', order: 10, items: symbolItems(symbol) },
-    { id: 'trade', order: 30, items: [{ label: 'pf.enter', icon: 'plus', submenu: (short ? ['short', 'cover', 'dividend', 'split', 'fee'] : ['buy', 'sell', 'dividend', 'split', 'fee']).map(add) }, cmd('portfolio.holding.txs', { portfolio, symbol }), cmd('alert.create', { symbol })] },
+    { id: 'trade', order: 30, items: [{ label: 'pf.enter', icon: 'plus', submenu: (short ? ['short', 'cover', 'dividend', 'split', 'fee'] : ['buy', 'sell', 'dividend', 'split', 'fee']).map(add) }, cmd('portfolio.holding.set', { portfolio, symbol, short }), cmd('portfolio.holding.txs', { portfolio, symbol }), cmd('alert.create', { symbol })] },
     { id: 'place', order: 40, items: [addToMenu([symbol])] },
-    { id: 'look', order: 60, items: [cmd('portfolio.closed', undefined, { toggle: true })] },
+    { id: 'look', order: 60, items: tableItems() },
     { id: 'copy', order: 75, items: [text !== undefined && cmd('portfolio.copyText', { text }), cmd('portfolio.table.copy')] },
     { id: 'file', order: 80, items: [cmd('portfolio.table.csv')] },
     { id: 'remove', order: 90, items: [cmd('portfolio.holding.remove', { portfolio, symbol }, { danger: true, label: 'pf.holding.remove', vars: { symbol: shortSymbol(symbol) } })] },
@@ -85,6 +99,7 @@ export function registerMenus(): () => void {
     contextMenus.register('portfolio.item', item),
     contextMenus.register('markets.page', (x) => (of(x) as { tab?: string }).tab !== 'portfolio' || portfolios.list().length > 0 ? [] : [{ id: 'open', order: 10, items: [cmd('portfolio.new'), cmd('portfolio.import'), cmd('portfolio.fromPaper')] }]),
     contextMenus.register('portfolio.holding', holding),
+    contextMenus.register('portfolio.holdings', holdings),
     contextMenus.register(['portfolio.tx', 'portfolio.mark'], tx),
     contextMenus.register('portfolio.chart', chart),
     contextMenus.register('portfolio.share', share),

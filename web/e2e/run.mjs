@@ -18,18 +18,21 @@ const dir = join(ROOT, 'web/e2e/specs');
 const all = readdirSync(dir).filter((f) => f.endsWith('.mjs')).map((f) => f.slice(0, -4)).sort();
 const wanted = process.argv.slice(2);
 // "contextmenu*" also runs "contextmenu-input" and the like.
-const names = wanted.length > 0 ? all.filter((n) => wanted.some((w) => (w.endsWith('*') ? n.startsWith(w.slice(0, -1)) : n === w))) : all;
-if (names.length === 0) throw new Error(`no such spec; there are: ${all.join(', ')}`);
+// Those in long/ take hours and run only when they are named.
+const long = readdirSync(join(dir, '../long')).filter((f) => f.endsWith('.mjs')).map((f) => f.slice(0, -4));
+const names = wanted.length > 0 ? all.filter((n) => wanted.some((w) => (w.endsWith('*') ? n.startsWith(w.slice(0, -1)) : n === w))).concat(long.filter((n) => wanted.includes(n))) : all;
+if (names.length === 0) throw new Error(`no such spec; there are: ${all.join(', ')}; long ones: ${long.join(', ')}`);
 
 const browser = await launch();
 let failed = 0;
 for (const name of names) {
   console.log(name);
-  const spec = await import(pathToFileURL(join(dir, `${name}.mjs`)).href);
+  const spec = await import(pathToFileURL(join(dir, long.includes(name) ? '../long' : '.', `${name}.mjs`)).href);
   const server = await startServer(spec.serverArgs, spec.serverEnv);
   const t = new Test(name, server, browser);
   try {
     await spec.default(t);
+    await t.settled();
     if (t.problems.length > 0) throw new Error(`errors in the page:\n${t.problems.join('\n')}`);
     console.log('  passed');
   } catch (err) {

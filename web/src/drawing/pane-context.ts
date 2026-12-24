@@ -1,7 +1,7 @@
 import type { ChartController } from '../chart/controller';
 import { MAIN } from '../chart/panes';
 import { formatPrice } from '../core/format';
-import { measureText, type GeoCtx, type VolumeSource } from './context';
+import { measureText, type GeoCtx, type OlderBars, type VolumeSource } from './context';
 import { marketOf } from './trading-days';
 
 /** What must be the same for shapes computed earlier to be right still. */
@@ -50,18 +50,16 @@ function priceWriter(c: ChartController): (p: number) => string {
 }
 
 /** Everything a tool needs to compute its shapes in that view. */
-export function paneContext(c: ChartController, pane: string, { x0, spacing, w, h, version }: ViewState, volume?: VolumeSource): GeoCtx {
+export function paneContext(c: ChartController, pane: string, { x0, spacing, w, h, version }: ViewState, volume?: VolumeSource, older?: OlderBars): GeoCtx {
   const { data, time } = c;
   const n = data.length;
   const { bars } = data;
   const [first, last] = [bars[0].time, bars[n - 1].time];
-  const step = time.spacing();
   const pal = c.palette();
   const custom = c.settings.get().canvas;
   const index = (t: number): number => {
     // Beyond the bars whole steps; the small allowance absorbs times rounded to seconds.
-    if (t >= last) return n - 1 + Math.floor((t - last) / step + 0.02);
-    if (t < first) return Math.floor((t - first) / step + 0.02);
+    if (t >= last || t < first) return Math.floor((time.timeToLogical(t) ?? 0) + 0.02);
     return data.indexAt(t);
   };
   const timeAt = (i: number): number => bars[i]?.srcFrom ?? time.logicalToTime(i) ?? 0;
@@ -92,6 +90,7 @@ export function paneContext(c: ChartController, pane: string, { x0, spacing, w, 
     measure: measureText,
     version,
     volume,
+    older,
     market: marketOf(c.info),
   };
 }

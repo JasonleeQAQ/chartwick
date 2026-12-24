@@ -1,11 +1,12 @@
 import { toast } from '../ui/toast';
+import { shortSymbol } from '../core/format';
 import { t } from '../core/i18n';
 import { MAIN } from '../chart/panes';
 import type { GeoCtx } from './context';
 import { moveBy } from './edit';
 import type { DrawingManager } from './manager';
 import { newId, normalizeDoc, normalizeDrawing, type Drawing, type DrawingGroup } from './model';
-import { tool } from './registry';
+import { tool, toolsReady } from './registry';
 
 const KEY = 'chartwick.drawings';
 /** Marks our text on the system clipboard */
@@ -141,7 +142,20 @@ export function moveTo(prices: readonly number[], view: { low: number; high: num
   return Number.isFinite(to + scale) ? (p) => to + (p - mid) * scale : (p) => p;
 }
 
-export function pasteDrawings(m: DrawingManager, clip: Clip): void {
+/** While the bars of another symbol are on their way there are no prices to paste at: it is done as soon as they are there. */
+export function paste(m: DrawingManager, clip: Clip): void {
+  const put = (): void =>
+    m.arrival.when(
+      () => pasteDrawings(m, clip),
+      (symbol) => toast({ title: t('dr.paste.lost', { symbol: shortSymbol(symbol) }), kind: 'error' }),
+    );
+  // Copied on another page, of a tool that was not used on this one yet: its code settles it on its new place.
+  const coming = toolsReady(clip.items.map((d) => d.tool));
+  if (coming) void coming.catch(() => undefined).then(put);
+  else put();
+}
+
+function pasteDrawings(m: DrawingManager, clip: Clip): void {
   const { c } = m;
   const ctx = m.context();
   if (!ctx) return;

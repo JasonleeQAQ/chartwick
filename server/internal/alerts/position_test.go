@@ -21,7 +21,7 @@ func (b *bench) parts(prices ...float64) []string {
 	b.t.Helper()
 	out := []string{}
 	for _, p := range prices {
-		b.at = b.at.Add(time.Second)
+		b.setClock(b.at.Add(time.Second))
 		for _, e := range b.OnQuote("US:SPY", p) {
 			out = append(out, fmt.Sprint(e.Parts))
 		}
@@ -90,8 +90,8 @@ func TestAPositionIsFollowed(t *testing.T) {
 	a := b.create(on("US:SPY", "", TriggerOnce, position("long", 100, 110, 95)))
 	b.parts(99, 101)
 	at := testStart.Unix()
-	b.FollowDrawings("main~US:SPY", json.RawMessage(fmt.Sprintf(
-		`{"drawings":[{"id":"p1","tool":"long","points":[{"t":%d,"p":100},{"t":%d,"p":110},{"t":%d,"p":98}],"style":{}}]}`, at, at+3600, at+3600)))
+	b.FollowDrawings("main~US:SPY", 0, json.RawMessage(fmt.Sprintf(
+		`{"drawings":[{"id":"p1","tool":"long","points":[{"t":%d,"p":100},{"t":%d,"p":110},{"t":%d,"p":98}],"style":{}}]}`, at, at+3600, at+3600)), false)
 	if a = b.get(a.ID); a.Conditions[0].Right.Drawing.Points[2].P != 98 || a.Status != StatusActive {
 		t.Fatalf("%+v", a)
 	}

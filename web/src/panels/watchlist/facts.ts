@@ -26,6 +26,9 @@ class Facts {
     return f;
   }
 
+  /** What is known of it now; asks nobody. */
+  known = (symbol: string): SymbolInfo | null | undefined => this.map.get(symbol);
+
   /** Waits until all of them are known; throws when the server does not answer. */
   async of(symbols: readonly string[]): Promise<Array<SymbolInfo | null>> {
     const missing = symbols.filter((s) => this.map.get(s) === undefined);

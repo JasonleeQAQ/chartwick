@@ -195,7 +195,7 @@ func (s *Server) handleImport(w http.ResponseWriter, r *http.Request) {
 		s.deps.Alerts.WatchlistsChanged()
 		// Alerts are on drawings of both, of the file or here before.
 		for _, id := range s.deps.Alerts.DrawingDocs() {
-			s.drawingsChanged("drawings", id)
+			s.drawingsChanged("drawings", id, 0, true)
 		}
 	}
 	for _, d := range res.Docs {

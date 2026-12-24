@@ -1,0 +1,63 @@
+//@id gmma
+//@name.en Guppy Multiple Moving Average
+//@name.zh 顾比复合均线
+//@short GMMA
+//@category moving averages
+//@aliases GMMA Guppy multiple moving average ribbon short long group 顾比 顾比均线 复合均线 均线组 多条均线
+//@desc.en Six short averages for the traders and six long ones for the investors: a trend is sound while both groups are spread and apart.
+//@desc.zh 六条短期均线代表短线交易者，六条长期均线代表投资者；两组都散开且分离时趋势可靠。
+//@formula EMA of 3, 5, 8, 10, 12, 15 and of 30, 35, 40, 45, 50, 60 closes
+//@source D. Guppy, Trend Trading (2004)
+//@version=6
+indicator("Guppy Multiple Moving Average", "GMMA", overlay = true)
+kind = input.string("EMA", "Type", options = ["EMA", "SMA"])
+src = input.source(close, "Source")
+showShort = input.bool(true, "Show the short group", group = "Short group")
+s1 = input.int(3, "Short 1", minval = 1, maxval = 2000, step = 1, group = "Short group")
+s2 = input.int(5, "Short 2", minval = 1, maxval = 2000, step = 1, group = "Short group")
+s3 = input.int(8, "Short 3", minval = 1, maxval = 2000, step = 1, group = "Short group")
+s4 = input.int(10, "Short 4", minval = 1, maxval = 2000, step = 1, group = "Short group")
+s5 = input.int(12, "Short 5", minval = 1, maxval = 2000, step = 1, group = "Short group")
+s6 = input.int(15, "Short 6", minval = 1, maxval = 2000, step = 1, group = "Short group")
+showLong = input.bool(true, "Show the long group", group = "Long group")
+l1 = input.int(30, "Long 1", minval = 1, maxval = 2000, step = 1, group = "Long group")
+l2 = input.int(35, "Long 2", minval = 1, maxval = 2000, step = 1, group = "Long group")
+l3 = input.int(40, "Long 3", minval = 1, maxval = 2000, step = 1, group = "Long group")
+l4 = input.int(45, "Long 4", minval = 1, maxval = 2000, step = 1, group = "Long group")
+l5 = input.int(50, "Long 5", minval = 1, maxval = 2000, step = 1, group = "Long group")
+l6 = input.int(60, "Long 6", minval = 1, maxval = 2000, step = 1, group = "Long group")
+ma(simple int n) =>
+    e = ta.ema(src, n)
+    s = ta.sma(src, n)
+    kind == "EMA" ? e : s
+a1 = ma(s1)
+a2 = ma(s2)
+a3 = ma(s3)
+a4 = ma(s4)
+a5 = ma(s5)
+a6 = ma(s6)
+b1 = ma(l1)
+b2 = ma(l2)
+b3 = ma(l3)
+b4 = ma(l4)
+b5 = ma(l5)
+b6 = ma(l6)
+seen(bool on) => on ? display.all - display.price_scale - display.status_line : display.none
+plot(showShort ? a1 : na, "Short 1", color = #26a69a, display = seen(showShort))
+plot(showShort ? a2 : na, "Short 2", color = #26a69a, display = seen(showShort))
+plot(showShort ? a3 : na, "Short 3", color = #26a69a, display = seen(showShort))
+plot(showShort ? a4 : na, "Short 4", color = #26a69a, display = seen(showShort))
+plot(showShort ? a5 : na, "Short 5", color = #26a69a, display = seen(showShort))
+plot(showShort ? a6 : na, "Short 6", color = #26a69a, display = showShort ? display.all : display.none)
+plot(showLong ? b1 : na, "Long 1", color = #ef5350, display = seen(showLong))
+plot(showLong ? b2 : na, "Long 2", color = #ef5350, display = seen(showLong))
+plot(showLong ? b3 : na, "Long 3", color = #ef5350, display = seen(showLong))
+plot(showLong ? b4 : na, "Long 4", color = #ef5350, display = seen(showLong))
+plot(showLong ? b5 : na, "Long 5", color = #ef5350, display = seen(showLong))
+plot(showLong ? b6 : na, "Long 6", color = #ef5350, display = showLong ? display.all : display.none)
+shortest = math.min(a1, a2, a3, a4, a5, a6)
+longest = math.max(b1, b2, b3, b4, b5, b6)
+over = shortest > longest
+under = math.max(a1, a2, a3, a4, a5, a6) < math.min(b1, b2, b3, b4, b5, b6)
+alertcondition(over and not over[1], "Short group above", "The whole short group is above the long one")
+alertcondition(under and not under[1], "Short group below", "The whole short group is below the long one")

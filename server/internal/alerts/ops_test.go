@@ -86,6 +86,13 @@ func TestDrawingBounds(t *testing.T) {
 		{"before its begin", line, -60_000, math.NaN(), math.NaN()},
 		{"its end", Drawing{Shape: ShapeLine, Points: line.Points}, 6_000_000, math.NaN(), math.NaN()},
 		{"channel", channel, 6_000_000, 7, 12},
+		// Twice as much with each bar; the other side is half of it.
+		{"on a logarithmic scale", Drawing{Shape: ShapeLine, Points: []Anchor{{0, 100}, {6000, 400}}, LogScale: true}, 60_000, 200, 200},
+		{"the same, beyond its end", Drawing{Shape: ShapeLine, Points: []Anchor{{0, 100}, {60, 200}}, ExtendRight: true, LogScale: true}, 6_060_000, 800, 800},
+		{"level on it", Drawing{Shape: ShapeLine, Points: []Anchor{{0, 105.1}, {60, 105.1}}, ExtendRight: true, LogScale: true}, 6_060_000, 105.1, 105.1},
+		{"channel on it", Drawing{Shape: ShapeChannel, Points: []Anchor{{0, 100}, {60, 200}, {60, 100}}, ExtendRight: true, LogScale: true}, 6_000_000, 200, 400},
+		{"its middle", Drawing{Shape: ShapeChannel, Points: []Anchor{{0, 100}, {60, 200}, {60, 50}}, ExtendRight: true, LogScale: true, Edge: "middle"}, 6_000_000, 200, 200},
+		{"no logarithm below zero", Drawing{Shape: ShapeLine, Points: []Anchor{{0, -10}, {60, 10}}, ExtendRight: true, LogScale: true}, 6_000_000, 30, 30},
 		{"channel's middle", Drawing{Shape: ShapeChannel, Points: channel.Points, ExtendRight: true, Edge: "middle"}, 6_000_000, 9.5, 9.5},
 		{"box", Drawing{Shape: ShapeBox, Points: []Anchor{{0, 5}, {6000, 3}}}, 60_000, 3, 5},
 		{"horizontal", Drawing{Shape: ShapeLevel, Points: []Anchor{{0, 5}}}, 1 << 50, 5, 5},

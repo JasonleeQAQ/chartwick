@@ -1,4 +1,5 @@
 import type { ChartData } from './data';
+import type { Beyond } from './openings';
 
 /** Pixel position of integer logical indices; Lightweight Charts answers nothing in between. */
 export interface AxisScale {
@@ -8,11 +9,14 @@ export interface AxisScale {
 
 /**
  * Unix seconds (source time) ⇄ logical index ⇄ x. Between bars it interpolates,
- * outside the loaded bars it goes on with their usual spacing, so anchors in the
- * future or from another interval have a place.
+ * outside the loaded bars it goes on with the openings of the market, or, where
+ * those are not known, with their usual spacing, so anchors in the future or
+ * from another interval have a place.
  */
 export class TimeMap {
   private median: { bars: unknown; n: number; v: number } | null = null;
+  /** Set by what draws outside of the bars; the first picture does without */
+  beyond: Beyond | null = null;
 
   constructor(
     private readonly data: ChartData,
@@ -42,8 +46,9 @@ export class TimeMap {
     const n = bars.length;
     if (n === 0) return null;
     const i = this.data.indexAt(sec);
-    if (i < 0) return (sec - bars[0].time) / this.spacing();
-    if (i === n - 1) return i + (sec - bars[i].time) / this.spacing();
+    const from = (bar: number): number => this.beyond?.from(bar, sec) ?? (sec - bar) / this.spacing();
+    if (i < 0) return Math.min(0, from(bars[0].time));
+    if (i === n - 1) return i + Math.max(0, from(bars[i].time));
     const span = bars[i + 1].time - bars[i].time;
     return i + (sec - bars[i].time) / span;
   }
@@ -52,8 +57,10 @@ export class TimeMap {
     const { bars } = this.data;
     const n = bars.length;
     if (n === 0) return null;
-    if (logical <= 0) return Math.round(bars[0].time + logical * this.spacing());
-    if (logical >= n - 1) return Math.round(bars[n - 1].time + (logical - n + 1) * this.spacing());
+    if (logical <= 0 || logical >= n - 1) {
+      const [bar, by] = logical <= 0 ? [bars[0].time, logical] : [bars[n - 1].time, logical - n + 1];
+      return Math.round((by === 0 ? bar : this.beyond?.after(bar, by)) ?? bar + by * this.spacing());
+    }
     const i = Math.floor(logical);
     return Math.round(bars[i].time + (logical - i) * (bars[i + 1].time - bars[i].time));
   }

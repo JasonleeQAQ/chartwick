@@ -1,4 +1,5 @@
-import { PHONE, ready } from '../lib.mjs';
+import { closeDialog, openSettings, setField } from '../chart.mjs';
+import { PHONE, ready, until } from '../lib.mjs';
 import { run } from '../checks-panels.mjs';
 
 export const serverArgs = ['-tick', '0'];
@@ -58,11 +59,50 @@ export default async function (t) {
   });
 
   await t.step('the settings of the chart lead to those of the alerts', async () => {
-    await run(page, 'chart.settings', { tab: 'trading' });
+    await run(page, 'chart.settings', { tab: 'alerts' });
     await page.waitForSelector('.dialog [data-open="alert.settings"]');
     await t.shot(page, 'settings');
     await page.click('.dialog [data-open="alert.settings"]');
     await page.waitForSelector('.alert-settings');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('.dialog'));
+  });
+
+  await t.step('the page of events asks for notices of news: an alert, made and taken back', async () => {
+    const stories = () => page.evaluate(async () => { const r = await (await fetch('/api/alerts')).json(); return (r.alerts ?? r).filter((x) => x.conditions?.[0]?.left?.event?.kind === 'story').length; });
+    await run(page, 'chart.settings', { tab: 'events' });
+    const box = page.locator('.dialog [data-open="news.notify"] input');
+    await box.waitFor();
+    await t.shot(page, 'settings-events');
+    t.equal([await box.isChecked(), await stories()], [false, 0], 'at first');
+    await box.check();
+    await until(page, async () => { const r = await (await fetch('/api/alerts')).json(); return (r.alerts ?? r).some((x) => x.conditions?.[0]?.left?.event?.kind === 'story'); });
+    await page.keyboard.press('Escape');
+    await run(page, 'chart.settings', { tab: 'events' });
+    await box.waitFor();
+    t.equal(await box.isChecked(), true, 'when opened again');
+    await box.uncheck();
+    await until(page, async () => { const r = await (await fetch('/api/alerts')).json(); return !(r.alerts ?? r).some((x) => x.conditions?.[0]?.left?.event?.kind === 'story'); });
+    await page.keyboard.press('Escape');
+  });
+  await t.step('the hours of a share are among its settings', async () => {
+    await page.evaluate(() => { window.__chartwick.workspace.setSymbol('US:NVDA'); window.__chartwick.workspace.setInterval('15m'); });
+    await ready(page);
+    await page.waitForFunction(() => window.__chartwick.chart().info?.sessions?.length === 2);
+    const session = () => page.evaluate(() => window.__chartwick.chart().session ?? null);
+    await openSettings(page, 'symbol');
+    await setField(page, 'series.session', 'eth');
+    await page.waitForFunction(() => window.__chartwick.chart().session === 'eth');
+    await t.shot(page, 'settings-hours');
+    await closeDialog(page, 'Cancel');
+    t.equal(await session(), null, 'after Cancel');
+    await openSettings(page, 'symbol');
+    await setField(page, 'series.session', 'eth');
+    await closeDialog(page);
+    t.equal(await session(), 'eth', 'after OK');
+    await run(page, 'edit.undo');
+    t.equal(await session(), null, 'undone');
   });
   await page.context().close();
 

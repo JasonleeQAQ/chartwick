@@ -22,11 +22,12 @@ import (
 	"chartwick/internal/app"
 	"chartwick/internal/auth"
 	"chartwick/internal/derivs"
+	"chartwick/internal/mail"
 	"chartwick/internal/provider"
 	"chartwick/internal/state"
 )
 
-var version = "0.3.0"
+var version = "0.4.0"
 
 func main() {
 	showVersion := flag.Bool("version", false, "print version and exit")
@@ -156,10 +157,14 @@ func main() {
 			TrustXRealIP:   *trustXRealIP,
 			PublicOrigins:  origins,
 		},
-		WebFS:       chartwick.WebFS(),
-		Derivs:      derivs.New(),
-		NoLogos:     !*fetchLogos,
-		SECContact:  contact,
+		WebFS:      chartwick.WebFS(),
+		Derivs:     derivs.New(),
+		NoLogos:    !*fetchLogos,
+		SECContact: contact,
+		Mail: mail.Config{Settings: mail.Settings{ // the environment alone: a password is not for a command line
+			Server: os.Getenv("CHARTWICK_SMTP_SERVER"), User: os.Getenv("CHARTWICK_SMTP_USER"), Password: os.Getenv("CHARTWICK_SMTP_PASSWORD"),
+			From: os.Getenv("CHARTWICK_SMTP_FROM"), To: os.Getenv("CHARTWICK_SMTP_TO"),
+		}},
 		DefiLlama:   *defiLlama || envBool("CHARTWICK_DEFILLAMA", false),
 		CoinMetrics: *coinMetrics || envBool("CHARTWICK_COIN_METRICS", false),
 		Papers:      *papers || envBool("CHARTWICK_NEWS", false),

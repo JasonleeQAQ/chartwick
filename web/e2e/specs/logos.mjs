@@ -204,7 +204,7 @@ export default async function (t) {
   });
 
   await t.step('cards, the big table, the card beside a row, details', async () => {
-    // The fixture knows shares of Hong Kong by their number only.
+    // Shares of Hong Kong that are not among the known names have only their number.
     await page.route('**/api/symbol?symbols=*', async (r) => {
       const response = await r.fetch();
       const json = await response.json();
@@ -212,13 +212,13 @@ export default async function (t) {
       await r.fulfill({ response, json });
     });
     await page.evaluate(() => window.__chartwick.store.update((s) => {
-      s.watchlists = [{ id: 'l1', name: 'Mine', sections: [{ name: 'All', symbols: ['US:AAPL', 'TVC:SPX', 'CME:CL', 'CME:GC', 'ETHUSDT', 'FX:EURUSD', 'FX:USDJPY', 'US:TEST', 'HKEX:HSI', 'HKEX:00700', 'HKEX:09988'].map((symbol) => ({ symbol, display: symbol.split(':').pop() })) }] }];
+      s.watchlists = [{ id: 'l1', name: 'Mine', sections: [{ name: 'All', symbols: ['US:AAPL', 'TVC:SPX', 'CME:CL', 'CME:GC', 'ETHUSDT', 'FX:EURUSD', 'FX:USDJPY', 'US:TEST', 'HKEX:HSI', 'HKEX:08001', 'HKEX:09988'].map((symbol) => ({ symbol, display: symbol.split(':').pop() })) }] }];
       s.prefs['watch.view'] = { ...s.prefs['watch.view'], table: false };
     }));
     for (const s of ['US:AAPL', 'CME:CL', 'FX:EURUSD', 'FX:USDJPY']) await painted(page, row(s));
     t.equal(await page.locator(`${row('US:AAPL')} .logo`).evaluate((e) => e.offsetWidth), 30, 'size in a card');
     t.equal(await page.locator(`${row('FX:EURUSD')} .logo > img`).count(), 2, 'flags');
-    t.equal(await page.locator(`${row('HKEX:00700')} .logo`).textContent(), '00', 'a share with a number and without a name');
+    t.equal(await page.locator(`${row('HKEX:08001')} .logo`).textContent(), '01', 'a share with a number and without a name');
     await page.waitForSelector(`${row('HKEX:09988')} .logo-letter:text-is("A")`, { state: 'attached' });
     await page.hover(`${row('FX:EURUSD')} .wl-code`);
     await painted(page, '.wl-card');

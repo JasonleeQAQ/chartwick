@@ -26,10 +26,16 @@ func (t tickerSpec) build(bars []market.Bar, env Env) (out []market.Bar, ends []
 	price := func(b market.Bar) float64 { return b.C }
 	box := func(style, param int, def string) float64 {
 		size := t.num(param, 14)
-		if t.arg(style, def) != "ATR" {
-			return size
+		switch t.arg(style, def) {
+		case "ATR":
+			return lastATR(bars, max(int(size), 1))
+		case "PercentageLTP": // of the last price there is
+			if len(bars) == 0 {
+				return nan
+			}
+			return bars[len(bars)-1].C * size / 100
 		}
-		return lastATR(bars, max(int(size), 1))
+		return size
 	}
 	switch t.chart {
 	case "renko":
@@ -38,7 +44,7 @@ func (t tickerSpec) build(bars []market.Bar, env Env) (out []market.Bar, ends []
 		out, at = lineBreak(bars, max(int(t.num(0, 3)), 1))
 	case "kagi":
 		size := t.num(2, 0)
-		if t.arg(0, "ATR") == "ATR" || size <= 0 {
+		if t.arg(0, "ATR") != "Traditional" || size <= 0 {
 			size = box(0, 1, "ATR")
 		}
 		out, at = kagi(bars, size, price)

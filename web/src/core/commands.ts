@@ -27,6 +27,11 @@ export interface Command {
   keysWhen?: () => boolean;
   /** What the command gets when its keys are pressed, such as the place under the mouse. */
   keysArg?: () => unknown;
+  /**
+   * Whether an entry with this argument means the same as the keys would, for a menu that shows them.
+   * Without it, an entry names its own object or place unless it is a variant (see `variant`).
+   */
+  keysFor?: (arg?: unknown) => boolean;
   /** Both get the argument the command would run with (menus pass a context); the palette and hotkeys pass none. */
   when?: (arg?: unknown) => boolean;
   checked?: (arg?: unknown) => boolean;

@@ -1,4 +1,5 @@
-import { estimateOf, outcome, planned, PLANS, position, stepOf, type Kind, type Leg, type Outcome, type PlanId, type Position, type Side, type World } from '../../features/options/model';
+import { estimateOf, MOST_LEGS, outcome, planned, PLANS, position, stepOf, type Kind, type Leg, type Outcome, type PlanId, type Position, type Side, type World } from '../../features/options/model';
+import type { Bills } from '../../features/options/bills';
 import { marketOf } from '../trading-days';
 import type { GeoCtx } from '../context';
 import type { Anchor, Drawing } from '../model';
@@ -35,9 +36,10 @@ export interface OptionData {
   legs: OwnLeg[];
   /** Typed, in percent */
   vol?: number;
+  /** What US Treasury bills yielded when it was drawn; without it the typed interest of the style counts, as before 0.10 */
+  bills?: Bills;
 }
 
-export const MOST_LEGS = 6;
 const YEAR = 365 * 86_400;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 const within = (v: unknown, least: number, most: number): v is number => typeof v === 'number' && v >= least && v <= most;
@@ -57,7 +59,9 @@ export function dataOf(d: Drawing): OptionData {
   // Shares alone have no expiry and are no option.
   if (legs.length > 0 && legs.every((l) => l.kind === 'asset')) legs[0].kind = 'call';
   const vol = typedVol(d.data?.vol);
-  return { legs, ...(vol === undefined ? {} : { vol }) };
+  const b = d.data?.bills;
+  const bills = isObj(b) && within(b.value, -100, 100) && typeof b.day === 'string' ? { value: b.value, day: b.day.slice(0, 10) } : undefined;
+  return { legs, ...(vol === undefined ? {} : { vol }), ...(bills && { bills }) };
 }
 
 /** Strikes as they are usually listed: 1 at 500, 5 at 5,000. */
@@ -118,7 +122,7 @@ export function madeOf(d: Drawing, ctx: GeoCtx): Made | null {
 function make(d: Drawing, s: OptionStyle, own: OptionData, vol: Vol | null, size: number): Made | null {
   const [entry] = d.points;
   if (!vol || !(entry.p > 0)) return null;
-  const world: World = { spot: entry.p, vol: vol.value, rate: s.rate / 100, paid: s.paid / 100, size, now: entry.t * 1000, endOf: (x) => Number(x) * 1000 };
+  const world: World = { spot: entry.p, vol: vol.value, rate: (own.bills?.value ?? s.rate) / 100, paid: s.paid / 100, size, now: entry.t * 1000, endOf: (x) => Number(x) * 1000 };
   const bare = own.legs.map((l, i): Leg => {
     const { t, p } = d.points[i + 1];
     const asset = l.kind === 'asset';

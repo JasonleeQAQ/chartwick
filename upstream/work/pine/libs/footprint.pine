@@ -1,37 +1,104 @@
 //@version=6
-// What a request for a footprint gives: always na, for want of the trades it is made
-// of. The types and their methods are here so that a script with them runs.
+// The volume of a bar by price, out of its smaller bars: minutes, and hours
+// where the minutes end. What was bought of a small bar is what the source says,
+// and where it says nothing all or none of it: a bar that closes above its open
+// is bought, below it sold; where both are the same, it is what it is to the
+// close before, and what that one was where nothing has changed. Its volume lies
+// evenly between its low and its high.
 library("footprint")
 
 export type volume_row
-    float price
+    float low
+    float high
+    float bought
+    float sold
+    int lean
 
 export type footprint
-    float volume
+    array<float> highs
+    array<float> lows
+    array<float> volumes
+    array<float> buys
+    float step
+    float area
+    float times
+    float bought
+    float sold
+    array<volume_row> marks
 
-export method up_price(volume_row id) => float(na)
-export method down_price(volume_row id) => float(na)
-export method buy_volume(volume_row id) => float(na)
-export method sell_volume(volume_row id) => float(na)
-export method total_volume(volume_row id) => float(na)
-export method delta(volume_row id) => float(na)
-export method has_buy_imbalance(volume_row id) => false
-export method has_sell_imbalance(volume_row id) => false
+ask(simple int ticks_per_row, simple float va_percent = 70, simple float imbalance_percent = 300) =>
+    float size = footprint_size(ticks_per_row) * syminfo.mintick
+    int seconds = timeframe.in_seconds()
+    string fine = seconds >= 604800 ? "60" : seconds > 60 ? "1" : timeframe.period
+    string coarse = seconds > 3600 ? "60" : fine
+    [h1, l1, o1, c1, v1, b1] = request.security_lower_tf(syminfo.tickerid, fine, [high, low, open, close, volume, volume_bought()], ignore_invalid_symbol = true)
+    [h2, l2, o2, c2, v2, b2] = request.security_lower_tf(syminfo.tickerid, coarse, [high, low, open, close, volume, volume_bought()], ignore_invalid_symbol = true)
+    // The first bar that has minutes may lack those it began with.
+    bool here = not na(h1) and h1.size() > 0
+    var bool before = bar_index == 0
+    bool whole = before and here
+    before := here
+    var float last = na
+    var int side = 1
+    footprint out = na
+    if whole or coarse != fine and not na(h2)
+        array<float> opens = whole ? o1 : o2
+        array<float> closes = whole ? c1 : c2
+        array<float> volumes = whole ? v1 : v2
+        array<float> known = whole ? b1 : b2
+        array<float> buys = array.new<float>(volumes.size(), 0)
+        float bought = 0
+        float sold = 0
+        for [i, v] in volumes
+            float o = opens.get(i)
+            float c = closes.get(i)
+            side := c > o ? 1 : c < o ? -1 : na(last) or c == last ? side : c > last ? 1 : -1
+            last := c
+            if v > 0
+                float told = known.get(i)
+                float buy = na(told) ? (side > 0 ? v : 0) : math.min(told, v)
+                buys.set(i, buy)
+                bought += buy
+                sold += v - buy
+        if bought + sold > 0
+            out := footprint.new(whole ? h1 : h2, whole ? l1 : l2, volumes, buys, size, va_percent, imbalance_percent / 100, bought, sold)
+    out
 
-export method buy_volume(footprint id) => float(na)
-export method sell_volume(footprint id) => float(na)
-export method total_volume(footprint id) => float(na)
-export method delta(footprint id) => float(na)
-export method rows(footprint id) => array.new<volume_row>()
-export method poc(footprint id) =>
+// find gives rows: the three that are marked, all of them, or the one at a price.
+find(footprint id, int which, float price) =>
+    array<float> found = na(id) ? array.new<float>() : footprint_rows(id.highs, id.lows, id.volumes, id.buys, id.step, id.area, id.times, which, price)
+    array<volume_row> rows = array.new<volume_row>()
+    int i = 0
+    while i < found.size()
+        rows.push(volume_row.new(found.get(i), found.get(i + 1), found.get(i + 2), found.get(i + 3), int(found.get(i + 4))))
+        i += 5
+    rows
+
+mark(footprint id, int i) =>
     volume_row row = na
+    if not na(id)
+        if na(id.marks)
+            id.marks := find(id, 0, na)
+        row := id.marks.get(i)
     row
-export method vah(footprint id) =>
-    volume_row row = na
-    row
-export method val(footprint id) =>
-    volume_row row = na
-    row
+
+export method up_price(volume_row id) => id.high
+export method down_price(volume_row id) => id.low
+export method buy_volume(volume_row id) => id.bought
+export method sell_volume(volume_row id) => id.sold
+export method total_volume(volume_row id) => id.bought + id.sold
+export method delta(volume_row id) => id.bought - id.sold
+export method has_buy_imbalance(volume_row id) => id.lean % 2 == 1
+export method has_sell_imbalance(volume_row id) => id.lean >= 2
+
+export method buy_volume(footprint id) => id.bought
+export method sell_volume(footprint id) => id.sold
+export method total_volume(footprint id) => id.bought + id.sold
+export method delta(footprint id) => id.bought - id.sold
+export method rows(footprint id) => find(id, 1, na)
+export method poc(footprint id) => mark(id, 0)
+export method vah(footprint id) => mark(id, 1)
+export method val(footprint id) => mark(id, 2)
 export method get_row_by_price(footprint id, float price) =>
-    volume_row row = na
-    row
+    array<volume_row> rows = find(id, 2, price)
+    rows.size() > 0 ? rows.first() : na

@@ -6,6 +6,9 @@ export const serverArgs = ['-tick', '0'];
 
 const hidden = () => window.__chartwick.store.get().prefs['details.view']?.hidden ?? [];
 
+const order = () => window.__chartwick.store.get().prefs['details.view']?.order?.join() ?? '';
+const usual = (page) => page.evaluate(() => window.__chartwick.store.update((s) => { const { order: _, ...rest } = s.prefs['details.view'] ?? {}; s.prefs['details.view'] = rest; }));
+
 export const detailChecks = {
   ...checks,
   'details.copy': copies((text) => text.length > 0 && !text.includes('\t')),
@@ -22,6 +25,8 @@ export const detailChecks = {
   'note.edit': dialog('.note-dialog'),
   'symbol.copy': copies((text) => /^[A-Z]+:[A-Z.-]+$/.test(text)),
   'details.toggle': plain(hidden, { after: (page) => page.evaluate(() => window.__chartwick.store.update((s) => { s.prefs['details.view'] = { ...s.prefs['details.view'], hidden: [] }; })) }),
+  'details.move': plain(order, { after: usual }),
+  'details.order.reset': plain(order),
   'details.hide': plain(hidden, { after: (page) => page.evaluate(() => window.__chartwick.store.update((s) => { s.prefs['details.view'] = { ...s.prefs['details.view'], hidden: [] }; })) }),
   'details.below': plain(isBelow, { after: async (page) => { await run(page, 'details.below'); await page.evaluate(() => window.__chartwick.panels.open('details')); } }),
   'chart.interval': plain(() => window.__chartwick.chart().tf, { before: (page) => page.evaluate(() => window.__chartwick.workspace.setInterval('5m')), after: async (page) => { await page.evaluate(() => window.__chartwick.workspace.setInterval('1D')); await ready(page); } }),
@@ -152,6 +157,54 @@ export default async function (t) {
     await page.locator(block('seasons')).screenshot({ path: `${t.out}/seasons-table.png` });
   });
 
+  await t.step('the blocks are put in another order, by their titles and by the menu', async () => {
+    const blocks = () => page.locator('[data-panel="details"] .dt-block:not([hidden])').evaluateAll((l) => l.map((e) => e.dataset.block));
+    const before = await blocks();
+    const [, first, second, third] = before;
+    await page.evaluate(() => { document.querySelector('[data-panel="details"] .dt').scrollTop = 0; });
+    const title = async (id) => page.locator(`${block(id)} .dt-title`).boundingBox();
+    const drag = async (keep) => {
+      const [a, b] = [await title(second), await title(first)];
+      await page.mouse.move(a.x + 10, a.y + 6);
+      await page.mouse.down();
+      await page.mouse.move(a.x + 10, a.y - 10, { steps: 3 });
+      await page.mouse.move(b.x + 10, b.y, { steps: 5 });
+      t.ok(await page.locator('[data-panel="details"] .dt-drop').isVisible(), 'no line where it goes');
+      if (keep) await t.shot(page, 'block-drag');
+      else await page.keyboard.press('Escape');
+      await page.mouse.up();
+      await drawn(page);
+    };
+    await drag(false);
+    t.equal(await blocks(), before, 'Escape leaves them');
+    await drag(true);
+    t.equal((await blocks()).slice(1, 4), [second, first, third], 'dragged');
+    await page.waitForTimeout(700);
+    await page.reload();
+    await ready(page);
+    // The list has to have been there once, or there is nothing below it to switch off later.
+    await page.evaluate(() => window.__chartwick.panels.open('watchlist'));
+    await page.waitForSelector('.dt-below .dt-title');
+    await page.evaluate(() => window.__chartwick.panels.open('details'));
+    await page.waitForSelector(`${block(third)} .dt-title`);
+    t.equal((await blocks()).slice(1, 4), [second, first, third], 'after a reload');
+    const menu = async (text) => {
+      await page.locator(`${block(first)} .dt-title`).click({ button: 'right' });
+      await page.locator('.menu-item', { hasText: text }).click();
+      await drawn(page);
+    };
+    await menu('Move block down');
+    t.equal((await blocks()).slice(1, 4), [second, third, first], 'down by the menu');
+    await menu('Blocks in the usual order');
+    t.equal(await blocks(), before, 'as they were');
+    // Drawn before the blocks around it were known.
+    await page.locator(`${block(first)} .dt-range-text b`).first().click({ button: 'right' });
+    await page.waitForSelector('.menu-pop');
+    const said = await page.locator('.menu-pop .menu-item').allTextContents();
+    t.equal(['Move block up', 'Move block down'].map((x) => said.some((s) => s.includes(x))), [false, true], 'the first block goes down only');
+    await closeMenus(page);
+  });
+
   await t.step('every entry of the menus', async () => {
     await serverHelpers(page);
     const seen = { clicked: [], disabled: [], failures: [] };
@@ -163,7 +216,7 @@ export default async function (t) {
     await t.shot(page, 'menu');
     await closeMenus(page);
     await clickEvery(t, page, 'an end of a range', on(`${block('ranges')} .dt-range-text b`), detailChecks, seen);
-    const ids = ['details.copy', 'details.copyBlock', 'details.goTo', 'indicator.add', 'chart.interval', 'alert.create', 'details.hide'];
+    const ids = ['details.copy', 'details.copyBlock', 'details.goTo', 'indicator.add', 'chart.interval', 'alert.create', 'details.hide', 'details.move'];
     await clickEvery(t, page, 'a tile', on(`${block('performance')} .dt-tile`), detailChecks, seen, ids);
     await clickEvery(t, page, 'a gauge', on(`${block('rating')} .dt-gauge.averages`), detailChecks, seen, ids);
     await clickEvery(t, page, 'a vote', on(`${block('rating')} [data-vote="sma50"]`), detailChecks, seen, ids);

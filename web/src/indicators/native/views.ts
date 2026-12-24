@@ -77,7 +77,10 @@ export class FixedRangeView extends SpanView {
 
   constructor(c: ChartController, native: NativeHost) {
     super(c, native);
+    const hold = (): number[] => [Number(native.values().start), Number(native.values().end)];
+    c.holds.add(hold);
     this.off.add(
+      () => c.holds.delete(hold),
       c.pointer.use(
         {
           down: (p) => {

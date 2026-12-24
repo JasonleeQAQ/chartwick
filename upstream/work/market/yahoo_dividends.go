@@ -10,7 +10,9 @@ import (
 
 // Yahoo gives days with an adjusted close, minutes without one. So that five
 // minutes stand at the prices of the day they are in, they are multiplied by
-// that day's ratio of the two.
+// that day's ratio of the two. The volumes of its days are in the shares of
+// today, those of its minutes in the shares of then: a split among them would be
+// a jump (SNDK, NFLX and TQQQ, looked at on 24 December 2026).
 
 // PaysDividends is whether bars of id can be had with and without the
 // dividends taken out of the older ones: Yahoo's stocks and funds.
@@ -26,6 +28,7 @@ type dividendSteps struct {
 	err   error
 	from  []int64
 	ratio []float64
+	split []shareStep
 }
 
 func (s dividendSteps) of(t int64) float64 {
@@ -37,6 +40,9 @@ func (s dividendSteps) of(t int64) float64 {
 
 func stepsOf(days Chart, loc *time.Location) dividendSteps {
 	var s dividendSteps
+	for _, x := range days.splits {
+		s.split = append(s.split, shareStep{midnight(time.UnixMilli(x.from), loc), x.n})
+	}
 	for i, b := range days.Bars {
 		r := days.ratios[i]
 		// The ratio of two prices with six digits behind the point wobbles.
@@ -58,10 +64,11 @@ type keptSteps struct {
 	steps dividendSteps
 }
 
-// withDividends takes the dividends out of in's minutes. Without the days they
-// stay as they are; it is tried again a minute later.
+// withDividends takes the dividends out of in's minutes, and counts their volumes
+// in the shares of today. Without the days they stay as they are; it is tried
+// again a minute later.
 func (y Yahoo) withDividends(ctx context.Context, in Instrument, bars []Bar) {
-	if y.dividends == nil || y.SplitsOnly || len(bars) == 0 || !PaysDividends(in.ID) {
+	if y.dividends == nil || len(bars) == 0 || !PaysDividends(in.ID) {
 		return
 	}
 	y.dividends.mu.Lock()
@@ -98,8 +105,9 @@ func (y Yahoo) withDividends(ctx context.Context, in Instrument, bars []Bar) {
 	}
 	steps := k.steps
 	k.mu.Unlock()
+	countShares(bars, steps.split)
 	for i := range bars {
-		if r := steps.of(bars[i].T); r != 1 {
+		if r := steps.of(bars[i].T); r != 1 && !y.SplitsOnly {
 			b := &bars[i]
 			b.O, b.H, b.L, b.C = b.O*r, b.H*r, b.L*r, b.C*r
 		}

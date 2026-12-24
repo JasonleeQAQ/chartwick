@@ -50,6 +50,7 @@ type levelRun struct {
 type levelBook struct {
 	mu    sync.Mutex
 	asked map[provider.Series]levelAsk
+	finer map[provider.Series]time.Time // the same for the bars of footprints
 }
 
 type levelAsk struct {
@@ -238,7 +239,8 @@ func nearest(zones [][2]float64, price float64) float64 {
 }
 
 func (c *condPlan) follows() bool {
-	return c.right != nil && c.right.Type == SrcLevel || c.right2 != nil && c.right2.Type == SrcLevel
+	moves := func(s *source) bool { return s != nil && (s.Type == SrcLevel || s.Type == SrcFootprint) }
+	return moves(c.right) || moves(c.right2)
 }
 
 // follow takes st to where the levels of s are now: when the level moves over

@@ -1,5 +1,5 @@
 import type { ChartController } from '../chart/controller';
-import { chartSettingsTabs } from '../chart/settings';
+import { chartSettingsTabs } from '../chart/settings-tabs';
 import { typeOf } from '../chart/types/registry';
 import { commands } from '../core/commands';
 import { contextMenus } from '../core/contextmenu';
@@ -15,6 +15,7 @@ import { button, confirmDialog, openDialog } from '../ui/dialog';
 import { h } from '../ui/dom';
 import type { OptionSpec } from '../ui/options';
 import { toast } from '../ui/toast';
+import { brokenCell, dropLeft, leftOver } from './edits';
 import './left-messages';
 import { workspace } from './workspace';
 
@@ -99,12 +100,12 @@ const reason = (l: Left): string => l.error ?? t('left.unusable', { value: words
 /** Everything that is stored and not to be seen, by chart. */
 function groups(): Group[] {
   const seen = new Set<unknown>();
-  const out = workspace.left().map(({ cell, n, left }): Group => {
+  const out = leftOver().map(({ cell, n, left }): Group => {
     const c = cell?.chart ?? undefined;
     const at = c ?? cell?.snapshot();
     return {
       title: at ? t('left.place', { n, symbol: shortSymbol(at.symbol), tf: at.tf }) : t('left.layout'),
-      rows: left.map((l) => ({ what: nameOf(l, c), why: reason(l), remove: l.path[0] === 'plugin' ? undefined : () => workspace.dropLeft(cell, [l]) })),
+      rows: left.map((l) => ({ what: nameOf(l, c), why: reason(l), remove: l.path[0] === 'plugin' ? undefined : () => dropLeft(cell, [l]) })),
       again: cell && left.some((l) => l.error) ? () => cell.again() : undefined,
     };
   });
@@ -201,7 +202,7 @@ export function registerLeft(): () => void {
       action: { label: t('left.show'), run: openLeft },
     });
   }, 400);
-  const broken = (arg: unknown): ReturnType<typeof workspace.brokenCell> => workspace.brokenCell((arg as { cell?: string } | undefined)?.cell ?? '');
+  const broken = (arg: unknown): ReturnType<typeof brokenCell> => brokenCell((arg as { cell?: string } | undefined)?.cell ?? '');
   const off = [
     onLeft(tell),
     commands.register([

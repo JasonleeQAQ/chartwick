@@ -86,6 +86,8 @@ export interface Holding {
   dayOut: number;
   first: string;
   last: string;
+  /** Money-weighted, null before a year is over */
+  yearly: number | null;
 }
 
 export interface Fall {
@@ -111,6 +113,9 @@ export interface Span {
   benchmark: Known;
   deviation: Known;
   sharpe: Known;
+  sortino?: Known;
+  /** Moves with the benchmark: 1 as much as it does */
+  beta?: Known;
   perYear: number;
   fall: Fall | null;
 }
@@ -166,6 +171,8 @@ export interface Report {
   series: { t: string[]; value: number[]; invested: number[]; growth: Known[]; benchmark: Known[] };
   spans: Span[];
   years: Year[];
+  /** Dividends less tax by month, the newest year first; a server from before has none */
+  income?: Array<{ year: number; months: number[]; total: number }>;
   rates: Array<{ currency: string; pairs: string[]; rate: number; on: string; older?: string }>;
   /** The first of them; how many more there are */
   problems: Problem[];

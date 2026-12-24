@@ -11,7 +11,7 @@ import type { AlertItem, AlertStatus } from '../../net/types';
 import { menuTarget } from '../../ui/contextmenu';
 import { h, setText } from '../../ui/dom';
 import { icon } from '../../ui/icons';
-import { alertName, alertSummary, expiryText, isPast, momentOf, nearestLevel, targetName, triggerText } from './format';
+import { alertName, alertSummary, expiryText, isPast, momentOf, movingText, nearestLevel, targetName, triggerText } from './format';
 import { toggleLook } from './menus';
 import { arrange } from './order';
 import { alertPrefs } from './prefs';
@@ -67,7 +67,11 @@ export function createListTab(): PanelTab {
     if (last === undefined) return '';
     // One that is over waits for nothing any more.
     const level = a.enabled || a.status === 'paused' ? nearestLevel(a, last) : null;
-    if (level === null || last === 0) return formatPrice(last);
+    const moving = a.enabled || a.status === 'paused' ? movingText(a) : '';
+    if (level === null || last === 0) return [formatPrice(last), moving].filter(Boolean).join(' · ');
+    return [moving, away(level, last)].filter(Boolean).join(' · ');
+  };
+  const away = (level: number, last: number): string => {
     return t('alert.distance', { price: formatPrice(last), pct: formatPct((level - last) / last) });
   };
 
@@ -130,6 +134,16 @@ export function createListTab(): PanelTab {
     unsub = quotes.subscribe(new Set(shown.map((a) => a.symbol).filter(Boolean)), prices);
     old();
   };
+  /** The list was read again, and only where the conditions stand has changed. */
+  const moved = (): void => {
+    shown = shown.map((a) => alerts.get(a.id) ?? a);
+    prices(shown);
+  };
+  const follow = (): void => {
+    countdown();
+    if (++rounds % 2 === 0 && document.visibilityState === 'visible' && shown.some((a) => a.now)) void alerts.refreshNow();
+  };
+  let rounds = 0;
   const prices = (items: ReadonlyArray<{ symbol: string }>): void => {
     const fresh = new Set(items.map((q) => q.symbol));
     for (const a of shown) {
@@ -167,13 +181,14 @@ export function createListTab(): PanelTab {
     edit: (id) => commands.run('alert.edit', { ids: [id] }),
     remove: (ids, force) => commands.run('alert.delete', { ids, force }),
   });
-  const timer = window.setInterval(countdown, 30_000);
+  const timer = window.setInterval(follow, 30_000);
   draw();
   // After the tab is on the page: only then can it scroll.
   queueMicrotask(() => alerts.reveal && reveal(alerts.reveal));
   off.add(
     alerts.events.on('changed', draw),
     alerts.events.on('reveal', reveal),
+    alerts.events.on('now', moved),
     alertPrefs.onView(draw),
     workspace.events.on('active', () => {
       if (alertPrefs.view().onlySymbol) draw();

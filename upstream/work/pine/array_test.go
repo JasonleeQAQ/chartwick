@@ -75,6 +75,20 @@ func TestArrayIndexOutOfRange(t *testing.T) {
 	}
 }
 
+// A row or a column that is not there is an error of the script, also one beyond
+// what an int can be.
+func TestMatrixPlaceOutOfRange(t *testing.T) {
+	for _, call := range []string{"matrix.sort(a, 1e300)", "matrix.get(a, -1, 0)", "matrix.get(a, 2, 0)", "matrix.row(a, na)", "matrix.remove_col(a, 1e19)"} {
+		s, err := Compile("//@version=6\nindicator(\"x\")\na = matrix.new<float>(2, 2, 1)\n" + call + "\nplot(1)")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m := s.Run(nil, closes(1), nil, 0, Env{}); m.Err == nil || !strings.Contains(m.Err.Error(), "超出范围") {
+			t.Errorf("%s: error %v", call, m.Err)
+		}
+	}
+}
+
 // On a sorted array, binary_search finds a value or gives -1; leftmost and
 // rightmost give the elements either side of where a missing one would be.
 func TestBinarySearch(t *testing.T) {

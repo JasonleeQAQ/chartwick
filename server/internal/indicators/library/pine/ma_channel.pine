@@ -1,0 +1,28 @@
+//@id ma_channel
+//@name.en Moving Average Channel
+//@name.zh 高低均线通道
+//@short MA Channel
+//@category bands & channels
+//@aliases MAC moving average channel high low average 均线通道 高低均线 高点均线 低点均线
+//@desc.en One moving average of the highs and one of the lows: closes outside the channel show a trend.
+//@desc.zh 最高价的均线与最低价的均线构成的通道，收在通道外说明有趋势。
+//@formula upper = SMA(high, 20), lower = SMA(low, 20)
+//@source P. J. Kaufman, Trading Systems and Methods (2013), channels of highs and lows
+//@version=6
+indicator("Moving Average Channel", "MA Channel", overlay = true)
+upLen = input.int(20, "Upper length", minval = 1, maxval = 2000, step = 1)
+downLen = input.int(20, "Lower length", minval = 1, maxval = 2000, step = 1)
+kind = input.string("SMA", "MA type", options = ["SMA", "EMA", "SMMA (RMA)", "WMA"])
+ma(float source, int length) =>
+    switch kind
+        "EMA" => ta.ema(source, length)
+        "SMMA (RMA)" => ta.rma(source, length)
+        "WMA" => ta.wma(source, length)
+        => ta.sma(source, length)
+top = ma(high, upLen)
+bottom = ma(low, downLen)
+up = plot(top, "Upper", color = #2962ff)
+down = plot(bottom, "Lower", color = #ff6d00)
+fill(up, down, color = color.new(#2962ff, 94), title = "Background")
+alertcondition(ta.crossover(close, top), "Above the channel", "Close above the average of the highs")
+alertcondition(ta.crossunder(close, bottom), "Below the channel", "Close below the average of the lows")

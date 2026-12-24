@@ -39,7 +39,7 @@ func compileAside(ctx context.Context, source string, resolve pine.Resolver) (*p
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
-		s, err := guarded(source, pine.Options{Resolve: resolve, Stop: stop})
+		s, err := guarded(source, pine.Options{Resolve: resolve, Stop: stop, Names: true})
 		<-compiling.turn
 		if !errors.Is(err, pine.ErrStopped) {
 			return s, err
@@ -74,21 +74,23 @@ type compiled struct {
 	script  *pine.Script
 	hash    string
 	imports bool
+	named   bool // with the types of its names, which only an editor asks for
 	gen     int64
 }
 
 // Compile compiles Pine source with an in-memory compiled-script cache.
 func (e *Engine) Compile(source string) (*pine.Script, string, *ScriptError) {
-	now, serr, _ := e.compile(source, compile)
+	now, serr, _ := e.compile(source, false, compile)
 	if serr == nil {
 		e.keep(source, now)
 	}
 	return now.script, now.hash, serr
 }
 
-// compile gives source compiled, from the cache or by with. The error that
-// is not the script's is with's own.
-func (e *Engine) compile(source string, with func(string, pine.Resolver) (*pine.Script, error)) (compiled, *ScriptError, error) {
+// compile gives source compiled, from the cache or by with; one that was
+// compiled without names does not do where they are wanted. The error that is
+// not the script's is with's own.
+func (e *Engine) compile(source string, names bool, with func(string, pine.Resolver) (*pine.Script, error)) (compiled, *ScriptError, error) {
 	if len(source) > MaxSourceBytes {
 		return compiled{}, &ScriptError{Kind: "compile", Message: ErrSourceTooLarge.Error(), Zh: "脚本太长"}, nil
 	}
@@ -96,15 +98,16 @@ func (e *Engine) compile(source string, with func(string, pine.Resolver) (*pine.
 	gen := e.scripts.generation()
 	e.compMu.Lock()
 	was, ok := e.compiled[key]
-	if !ok && e.checked.key == key {
+	if e.checked.key == key && (!ok || names && !was.named) {
 		was, ok = e.checked.compiled, true
 	}
 	e.compMu.Unlock()
+	ok = ok && (was.named || !names)
 	if ok && (!was.imports || was.gen == gen) {
 		return was, nil, nil
 	}
 
-	now := compiled{gen: gen, hash: key}
+	now := compiled{gen: gen, hash: key, named: names}
 	used := map[string]string{} // compileAside may ask for one more than once
 	sc, err := with(source, func(user, name string, version int) (string, error) {
 		now.imports = true
@@ -127,7 +130,7 @@ func (e *Engine) compile(source string, with func(string, pine.Resolver) (*pine.
 		}
 		now.hash = sha256Hex(all.String())
 		if ok && was.hash == now.hash {
-			now.script = was.script
+			now.script, now.named = was.script, was.named
 		}
 	}
 	return now, nil, nil
@@ -170,6 +173,15 @@ type CompileReport struct {
 	Errors   []Diagnostic `json:"errors"`
 	Warnings []Diagnostic `json:"warnings"`
 	Inputs   []InputSpec  `json:"inputs"`
+	Names    []OwnName    `json:"names,omitempty"`
+}
+
+// OwnName is a name the script gives, with the type of what it holds or, for
+// a function, of what it gives.
+type OwnName struct {
+	Line int    `json:"line"`
+	Name string `json:"name"`
+	Type string `json:"type"`
 }
 
 // checkTimeout is how long a check may take, with its waiting for others.
@@ -185,7 +197,7 @@ func (e *Engine) Check(ctx context.Context, source string) (*CompileReport, erro
 	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()
 	r := &CompileReport{Errors: []Diagnostic{}, Warnings: []Diagnostic{}, Inputs: []InputSpec{}}
-	now, serr, err := e.compile(source, func(src string, resolve pine.Resolver) (*pine.Script, error) {
+	now, serr, err := e.compile(source, true, func(src string, resolve pine.Resolver) (*pine.Script, error) {
 		return compileAside(ctx, src, resolve)
 	})
 	if err != nil {
@@ -204,5 +216,8 @@ func (e *Engine) Check(ctx context.Context, source string) (*CompileReport, erro
 		r.Pane = "overlay"
 	}
 	r.Warnings, r.Inputs = diagnostics(sc.Warnings), extractInputSpecs(sc, nil, nil)
+	for _, n := range sc.Names {
+		r.Names = append(r.Names, OwnName(n))
+	}
 	return r, nil
 }

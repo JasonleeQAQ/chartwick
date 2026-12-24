@@ -14,7 +14,7 @@ the terms of each provider.** Any of them can change, slow down or refuse at any
 | Tencent (`qt.gtimg.cn`, `web.ifzq.gtimg.cn`) | daily bars, a second opinion on dividends and market values, tables of shares of Hong Kong, China and Tokyo | no |
 | Eastmoney (`push2`, `push2his`, `datacenter-web.eastmoney.com`, …) | Chinese shares, dividends | no |
 | Binance, Bitstamp, Bybit, Bitget, MEXC, Hyperliquid, Deribit | coins: bars, streams, order books, open interest, funding | yes, under each exchange's terms |
-| Cboe (`cdn.cboe.com`), NSE (`nsearchives.nseindia.com`), biquote.io | history of volatility indices, Indian shares, currencies | no |
+| Cboe (`cdn.cboe.com`), NSE (`nsearchives.nseindia.com`), biquote.io | history of volatility indices, Indian shares, currencies and metals | no |
 
 Where two sources stand in for each other the server says on the chart which it is and how late. Yahoo answers many data centres with 429; from
 such an address the program runs on the others. Dividends are taken where two of three sources agree, otherwise the mark says that they differ.
@@ -30,7 +30,10 @@ such an address the program runs on the others. Dividends are taken where two of
 | CoinPaprika (`api.coinpaprika.com`) | since when a coin is traded | yes, with limits for use without a key |
 | GeckoTerminal (`api.geckoterminal.com`) | pools of decentralised exchanges | yes, with limits for use without a key |
 | Deribit (`www.deribit.com`) | option chains of bitcoin and ether; **off until you turn it on** in the page, which says what its terms allow | yes, for personal use |
-| World Bank, OECD, Eurostat, BIS | figures of economies, see [THIRD-PARTY.md](THIRD-PARTY.md) | yes |
+| World Bank, OECD, Eurostat | figures of economies, see [THIRD-PARTY.md](THIRD-PARTY.md) | yes |
+| Twelve central banks (`markets.newyorkfed.org`, `data-api.ecb.europa.eu`, `www.bankofengland.co.uk`, `www.stat-search.boj.or.jp`, `data.snb.ch`, `www.bankofcanada.ca`, `api.riksbank.se`, `data.norges-bank.no`, `www.cnb.cz`, `static.nbp.pl`, `api.hkma.gov.hk`, `api.bcb.gov.br`) | policy rates, once a day while somebody looks, see [THIRD-PARTY.md](THIRD-PARTY.md) | yes |
+| Nasdaq Trader (`www.nasdaqtrader.com`), its feed of corporate actions | announced splits of US shares, with a link to each announcement | yes, [personal, non-commercial use only](https://www.nasdaqtrader.com/Trader.aspx?id=CopyDisclaimMain) |
+| Eastmoney (`datacenter.eastmoney.com`), Naver | new listings; price targets and ratings of analysts, one company at a time | no |
 | Wikipedia (`en`, `zh`) | the first words on a company, with a link | yes, CC BY-SA 4.0 |
 | Eastmoney | company profiles, dividend calendar | no |
 | Google News, and Yahoo's feed of headlines where Google has none | headlines on a symbol: its details, marks on the chart, overview, table of a watchlist; **only with `CHARTWICK_NEWS=true`**, see [News](#news) | feeds for readers |

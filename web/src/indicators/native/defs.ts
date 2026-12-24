@@ -54,7 +54,7 @@ const rowText = (v: Values): string => `${v.rowLayout === 'ticks' ? `${v.ticks}t
 const volume = (id: string, alias: string, inputs: OptionSpec[], defaults: Values, more: Pick<NativeDef, 'load'> & Partial<NativeDef>): NativeDef => ({
   id: `${NATIVE}${id}`,
   name: `native.${id}`,
-  alias: `volume profile ${id} ${alias}`,
+  alias: `volume profile ${id} ${alias} 成交量分布 筹码分布 筹码峰`,
   defaults: { ...volumeDefaults, ...defaults },
   tabs: tabs(
     [...inputs, ...(id === 'svphd' ? [] : rowSpecs), modeSpec, areaSpec],
@@ -115,7 +115,7 @@ registerNative(
   {
     id: `${NATIVE}tpo`,
     name: 'native.tpo',
-    alias: 'tpo market profile time price opportunity stpo',
+    alias: 'tpo market profile time price opportunity stpo 时间价格机会 市场轮廓 四度空间',
     defaults: { ...tpoDefaults },
     tabs: tabs([...tpoSpecs, ...partSpecs, ...hourSpecs], [...tpoLookSpecs, ...levelSpecs, ...tpoLevelSpecs, labelsSpec]),
     detail: (v) => `${v.block}m ${rowText(v)}`,

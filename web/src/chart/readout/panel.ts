@@ -1,5 +1,6 @@
 import { perFrame } from '../../core/scheduler';
 import { t } from '../../core/i18n';
+import { plotNames } from '../../indicators/plot-names';
 import { workspace } from '../../layout/workspace';
 import type { PanelInstance } from '../../panels/registry';
 import { menuTarget } from '../../ui/contextmenu';
@@ -64,7 +65,7 @@ export function createDataWindow(host: HTMLElement): PanelInstance {
     draw();
   };
   follow(charts.active());
-  const stop = workspace.events.on('active', follow);
+  const stops = [workspace.events.on('active', follow), plotNames.on('loaded', () => draw())];
   return {
     shown: (v) => {
       on = v;
@@ -72,7 +73,7 @@ export function createDataWindow(host: HTMLElement): PanelInstance {
     },
     destroy: () => {
       draw.cancel();
-      stop();
+      stops.forEach((f) => f());
       off.forEach((f) => f());
     },
   };

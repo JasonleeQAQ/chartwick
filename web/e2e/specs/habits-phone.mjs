@@ -58,10 +58,13 @@ export default async function (t) {
   await page.waitForTimeout(300);
   await t.shot(page, 'line');
   await habit('gone with the bin of its bar', 1, () => u.tap('[data-bar="trash"], [data-bar="remove"]'), drawings, 0);
-  await habit('and back with undo', 2, async () => { await u.tap('[data-command="app.menu"]'); await sheet(); await u.tap('.menu-sheet .menu-item:has(.menu-label:text-matches("^Undo"))'); }, drawings, 1);
+  await habit('and back with undo', 1, () => u.tap('.topbar [data-command="edit.undo"].only-phone'), drawings, 1);
 
   const from = await page.evaluate(() => window.__chartwick.chart().plugin('drawings').list()[0].points[0].p);
   await habit('it is touched and moved up', 2, async () => { const at = await spot(page, 'drawing', undefined, true); await u.tap(at); await u.swipe(at, { x: at.x, y: at.y - 60 }); }, (p) => window.__chartwick.chart().plugin('drawings').list()[0].points[0].p > p, from);
+
+  // The message about the alert is still there, as no person is that fast; it would lie on the legend of the new pane.
+  await page.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 20_000 });
 
   // --- An indicator ------------------------------------------------------------------------------
   await habit('an indicator', 3, async () => { await u.tap('.topbar [data-command="indicator.add"]'); await page.waitForSelector('.ind-row'); await u.type('rsi'); await page.waitForFunction(() => document.querySelector('.ind-row')?.dataset.id === 'lib:rsi'); await page.waitForTimeout(300); await u.tap('.ind-row[data-id="lib:rsi"] .ind-row-text'); }, () => !document.querySelector('.dialog') && window.__chartwick.chart().snapshot().indicators.length === 1);

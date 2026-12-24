@@ -52,6 +52,8 @@ func (s *source) loader() *loader {
 }
 
 func (s *source) total() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	n := 0
 	for _, k := range s.asked {
 		n += k
@@ -91,12 +93,17 @@ func TestWhatNobodyWaitsForIsNotAsked(t *testing.T) {
 			l.mu.Unlock()
 		}
 		time.Sleep(time.Minute)
-		if s.total() > 6 || s.ended != s.total() || s.most > atOnce {
-			t.Errorf("%d were asked, %d given up, %d at once", s.total(), s.ended, s.most)
+		total := s.total()
+		s.mu.Lock()
+		if total > 6 || s.ended != total || s.most > atOnce {
+			t.Errorf("%d were asked, %d given up, %d at once", total, s.ended, s.most)
 		}
+		s.mu.Unlock()
+		l.mu.Lock()
 		if len(l.got) != 0 || l.busy != 0 {
 			t.Errorf("%d are kept, %d at work", len(l.got), l.busy)
 		}
+		l.mu.Unlock()
 		l.close()
 	})
 }

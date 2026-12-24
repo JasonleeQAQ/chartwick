@@ -125,7 +125,7 @@ func TestFundsCoinsAndLists(t *testing.T) {
 		t.Errorf("%d %+v", s, funds)
 	}
 	// Funds and coins report nothing, and an empty answer would hide the mistake.
-	for _, q := range []string{"funds?cols=roe.t", "funds?sort=roe.t", "coins?f=roe.t:1:", "funds?f=roe.t:gt:1", "funds?cols=rsi.21", "funds?country=US", "coins?cols=extPct", "coins?sort=extPct", "lists?market=coins&cols=extPct", "coins?sort=country", "coins?f=price:gt:open", "coins?f=price:up:3", "lists?market=coins&f=price:up:3"} {
+	for _, q := range []string{"funds?cols=roe.t", "funds?sort=roe.t", "coins?f=roe.t:1:", "funds?f=roe.t:gt:1", "coins?cols=rsi.21", "funds?country=US", "coins?cols=extPct", "coins?sort=extPct", "lists?market=coins&cols=extPct", "coins?sort=country", "coins?f=price:gt:open", "coins?f=price:up:3", "lists?market=coins&f=price:up:3"} {
 		if s := env.call(t, cookie, "GET", "/api/markets/"+q, "", nil); s != 400 {
 			t.Errorf("%s = %d", q, s)
 		}

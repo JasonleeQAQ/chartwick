@@ -81,4 +81,23 @@ describe('undo stack', () => {
     }
     expect(n).toBe(3);
   });
+
+  it('tells steps that nobody can reach any more, each once', () => {
+    const stack = new UndoStack(2, () => 0);
+    const out: string[] = [];
+    const add = (label: string, mergeKey?: string): void => stack.push({ label, mergeKey, undo: () => undefined, redo: () => undefined, drop: () => out.push(label) });
+    add('a');
+    add('b', 'k');
+    add('c', 'k');
+    expect(out).toEqual([]);
+    add('d');
+    expect(out).toEqual(['a']);
+    stack.undo();
+    add('e');
+    expect(out).toEqual(['a', 'd']);
+    stack.group('g', () => (add('f'), add('h')));
+    expect(out).toEqual(['a', 'd', 'b', 'c']);
+    stack.clear();
+    expect(out).toEqual(['a', 'd', 'b', 'c', 'e', 'f', 'h']);
+  });
 });

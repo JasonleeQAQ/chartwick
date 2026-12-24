@@ -3,7 +3,10 @@ import { formatPct, formatSigned, formatVolume, shortSymbol } from '../../core/f
 import { t } from '../../core/i18n';
 import { formatClock, formatDate, isIntraday, wallClock } from '../../core/time';
 import { plotValues } from '../../indicators/data';
+import { valueText } from '../../indicators/legend-values';
 import { indicatorsOf } from '../../indicators/manager';
+import { plotName } from '../../indicators/plot-names';
+import { solid } from '../../ui/color';
 import { comparesOf } from '../compare/manager';
 import type { ChartController } from '../controller';
 import { MAIN } from '../panes';
@@ -63,15 +66,14 @@ export function readings(c: ChartController, index: number | null): ReadingGroup
   for (const inst of ind?.list() ?? []) {
     const r = ind?.result(inst.key);
     if (!r) continue;
-    const digits = Math.max(0, Math.min(8, r.precision));
     out.push({
       id: inst.key,
       title: ind?.label(inst.key) ?? inst.id,
       menu: { target: 'legend.indicator', pane: ind?.paneOf(inst.key), ids: [inst.key] },
       items: plotValues(r, b.srcTo).map((v, k) => ({
-        label: v.title || `${t('read.value')} ${k + 1}`,
-        text: v.value === null ? '—' : r.pane === 'overlay' ? c.formatPrice(v.value) : v.value.toFixed(digits),
-        color: v.color,
+        label: plotName(inst.id, v.title) || `${t('read.value')} ${k + 1}`,
+        text: valueText(c, r, v),
+        color: solid(v.color),
       })),
     });
   }

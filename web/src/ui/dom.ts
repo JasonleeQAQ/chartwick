@@ -68,7 +68,8 @@ function applyProps(el: HTMLElement, props: Props): void {
 export function setTip(el: HTMLElement, tip: string, keys?: string): void {
   el.dataset.tip = tip;
   if (keys) el.dataset.tipKeys = keys;
-  if (!el.textContent) el.setAttribute('aria-label', tip);
+  // An icon has blanks between its lines.
+  if (!el.textContent?.trim()) el.setAttribute('aria-label', tip);
 }
 
 export function append(el: Node, children: Child[]): void {
@@ -91,12 +92,8 @@ export function setText(el: Node, text: string): void {
 export const PHONE_MAX = 700;
 export const TABLET_MAX = 1024;
 export const isPhone = (): boolean => window.innerWidth <= PHONE_MAX;
+/** Held sideways a phone is as wide as a tablet, but has little height. */
+export const LOW_MAX = 500;
+export const isLow = (): boolean => window.innerHeight <= LOW_MAX && isTouch();
 export const isTouch = (): boolean => window.matchMedia('(hover: none)').matches;
 
-export function focusables(root: HTMLElement): HTMLElement[] {
-  return Array.from(
-    root.querySelectorAll<HTMLElement>(
-      'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])',
-    ),
-  ).filter((el) => el.offsetParent !== null);
-}

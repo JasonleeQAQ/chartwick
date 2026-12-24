@@ -1,4 +1,5 @@
 import { t } from '../core/i18n';
+import { backSteps } from '../ui/back';
 import { h } from '../ui/dom';
 import { books } from './book';
 import './drawing.css';
@@ -24,10 +25,12 @@ export function editText(m: DrawingManager, d: Drawing, fresh = false, part?: st
   const cell = def.editPart?.(d, part) ?? null;
   const wanted = cell?.part ?? 'text';
   // Laid out with something in it, so that an empty text has a place too.
-  const shape = def
-    .geometry({ ...d, text: d.text || t('dr.text.hint') }, { ...ctx, active: true })
-    .filter((s): s is TextShape => s.k === 'text' && s.part === wanted)
-    .at(-1);
+  const find = (x: Drawing): TextShape | undefined =>
+    def
+      .geometry(x, { ...ctx, active: true })
+      .filter((s): s is TextShape => s.k === 'text' && s.part === wanted)
+      .at(-1);
+  const shape = find({ ...d, text: d.text || t('dr.text.hint') }) ?? (cell ? find({ ...d, ...cell.apply(d, t('dr.text.hint')) }) : undefined);
   const box = shape ? layoutText(shape, ctx.measure) : { x: ctx.w / 2 - 60, y: ctx.h / 2 - 12, w: 120, h: 24 };
   const s = styleOf(d);
   const size = Math.max(12, Math.min(40, s.fontSize || 14));
@@ -56,6 +59,8 @@ export function editText(m: DrawingManager, d: Drawing, fresh = false, part?: st
     if (done) return;
     done = true;
     open = null;
+    backSteps.changed();
+    removeEventListener('keydown', early, true);
     const text = area.value.replace(/\s+$/, '');
     area.remove();
     if (cell) {
@@ -98,8 +103,16 @@ export function editText(m: DrawingManager, d: Drawing, fresh = false, part?: st
     area.focus({ preventScroll: true });
     area.setSelectionRange(area.value.length, area.value.length);
   };
+  // A letter that comes before the focus belongs to the text, not to the search of the chart.
+  const early = (ev: KeyboardEvent): void => {
+    if (document.activeElement === area || ev.key.length !== 1 || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    ev.stopPropagation();
+    focus();
+  };
+  addEventListener('keydown', early, true);
   m.c.root.append(area);
   open = { close, focus };
+  backSteps.changed();
   fit();
   // The press that made the drawing is still on its way; focus after it, or it would blur at once.
   setTimeout(focus, 0);

@@ -11,6 +11,15 @@ export interface AxisChoice {
 
 const nameOf = (axis: string): string => t(`axes.${axis.slice(0, -1) as Side}`, { n: axis.slice(-1) });
 
+/** Further axes at one edge, `right2` to `right4` */
+const MOST = 4;
+
+/** An axis nothing is on yet at one edge of a pane; undefined when there is no room for more. */
+function newAxis(used: readonly string[], side: Side): string | undefined {
+  for (let n = 2; n <= MOST; n++) if (!used.includes(side + n)) return side + n;
+  return undefined;
+}
+
 /** Further scales of a pane to pin something to: those there are, and a new one at each edge that has its own already. */
 export function axisChoices(c: ChartController, pane: string, now = ''): AxisChoice[] {
   const { scales } = c;
@@ -20,7 +29,7 @@ export function axisChoices(c: ChartController, pane: string, now = ''): AxisCho
   return [
     ...there.map((f) => ({ axis: f.axis, label: nameOf(f.axis) })),
     // One that is alone on its axis would only get the same again.
-    ...sides.filter((s) => !alone(s)).flatMap((s) => ((axis) => (axis ? [{ axis, label: t(`axes.new.${s}`) }] : []))(scales.newAxis(pane, s))),
+    ...sides.filter((s) => !alone(s)).flatMap((s) => ((axis) => (axis ? [{ axis, label: t(`axes.new.${s}`) }] : []))(newAxis(there.map((f) => f.axis), s))),
   ].map((x) => ({ scale: 'none', ...x }));
 }
 

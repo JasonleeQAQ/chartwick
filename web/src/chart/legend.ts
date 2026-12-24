@@ -10,8 +10,8 @@ import { icon } from '../ui/icons';
 import { symbolLogo } from '../ui/symbol-logo';
 import type { ChartController } from './controller';
 import { MAIN } from './panes';
-import { Lateness } from './lateness';
-import { clockOf, countdownText, previousClose } from './sessions';
+import { Lateness, tradesText } from './lateness';
+import { clockOf, previousClose } from './sessions';
 
 export interface LegendValue {
   text: string;
@@ -64,6 +64,9 @@ interface Built {
   actions: HTMLElement;
   key: string;
 }
+
+/** For how long it is open or closed: part of a tooltip, which can wait for the later part. */
+let marketText: typeof import('./market-time').marketText | undefined;
 
 /** Text over the panes: symbol and prices, indicators with their values, pane buttons. */
 export class Legend {
@@ -143,6 +146,12 @@ export class Legend {
     );
     const clock = window.setInterval(() => this.drawMarket(), 20_000);
     this.off.add(() => window.clearInterval(clock));
+    if (!marketText) {
+      void import('./market-time').then((m) => {
+        ({ marketText } = m);
+        this.drawMarket();
+      }, () => undefined);
+    }
     this.refresh();
   }
 
@@ -246,7 +255,7 @@ export class Legend {
     this.builtAdj = c.adj;
     const meta = [c.tf, back ? t('legend.back') : '', c.type === 'candles' ? '' : `${t(c.typeDef().title)} ${c.data.transformDetail}`.trim(), c.info?.exchange ?? '', s.source && source !== c.info?.exchange ? (source ?? '') : ''];
     setText(this.symbolMeta, meta.filter(Boolean).join(' · '));
-    setTip(this.symbolMeta, back ? t('legend.back.tip') : '');
+    setTip(this.symbolMeta, [back ? t('legend.back.tip') : '', tradesText(this.late.info)].filter(Boolean).join(' '));
     this.symbolRow.querySelector<HTMLElement>('.legend-title')!.hidden = !s.title;
 
     this.logo.el.hidden = !s.logo;
@@ -301,7 +310,10 @@ export class Legend {
     b.el.classList.toggle('off', !visible);
     b.el.classList.toggle('selected', row.selected?.() ?? false);
     b.el.classList.toggle('no-values', !values);
-    setText(b.title, row.title());
+    const title = row.title();
+    setText(b.title, title);
+    b.title.classList.toggle('long', title.length > 10);
+    b.title.classList.toggle('short', title.length < 9);
     const tip = row.tip?.() ?? '';
     setTip(b.title, tip === row.title() ? '' : tip);
     setText(b.detail, detail ? (row.detail?.() ?? '') : '');
@@ -365,12 +377,9 @@ export class Legend {
     const clock = clockOf(c.info);
     this.dot.hidden = !c.settings.get().status.market || !clock.known || c.replay !== null;
     if (this.dot.hidden) return;
-    const now = Date.now() / 1000;
-    const phase = clock.phase(now);
+    const phase = clock.state(Date.now() / 1000);
     this.dot.dataset.phase = phase;
-    const next = phase === 'regular' ? clock.barEnd(now, '1D') : clock.nextOpen(now);
-    const time = next === null ? null : countdownText(next, now);
-    setTip(this.dot, t(`market.${phase}`) + (time ? `, ${t(phase === 'regular' ? 'market.closes' : 'market.opens', { time })}` : ''));
+    setTip(this.dot, marketText?.(clock) ?? t(`market.${phase}`));
   }
 
   private day: { key: string; close: number | null } = { key: '', close: null };
@@ -387,6 +396,8 @@ export class Legend {
   private writeValues(): void {
     const { c } = this;
     const index = c.crosshair ? (c.crosshair.index ?? null) : null;
+    const { ohlc, change } = c.settings.get().status;
+    this.bar.classList.toggle('with-prices', ohlc && change);
     writeSpans(this.bar, this.barValues(index));
     const show = c.settings.get().status.indicatorValues;
     for (const b of this.built.values()) {

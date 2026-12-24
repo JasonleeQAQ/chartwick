@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"candle/market"
@@ -26,10 +27,12 @@ import (
 	"chartwick/internal/economy"
 	"chartwick/internal/events"
 	"chartwick/internal/fxrates"
+	"chartwick/internal/happening"
 	"chartwick/internal/hub"
 	"chartwick/internal/indicators"
 	"chartwick/internal/logos"
 	"chartwick/internal/macro"
+	"chartwick/internal/mail"
 	"chartwick/internal/markets"
 	"chartwick/internal/news"
 	"chartwick/internal/options"
@@ -38,6 +41,7 @@ import (
 	"chartwick/internal/provider"
 	"chartwick/internal/push"
 	"chartwick/internal/safehttp"
+	"chartwick/internal/screenwatch"
 	"chartwick/internal/server"
 	"chartwick/internal/state"
 	"chartwick/internal/stats"
@@ -82,10 +86,12 @@ type Options struct {
 	// MarketsPause is the time between two requests for the table, 0 for the
 	// polite one, below 0 for none.
 	MarketsPause time.Duration
+	PaperEvery   time.Duration // between two looks at the bars and dividends of paper accounts, 0 for a minute
 	// CollectMinutes fetches the bars of a minute of the watchlists once a day.
 	CollectMinutes bool
 	Webhooks       *safehttp.Client // nil for the one that reaches the public internet
 	Push           *safehttp.Client // the same for push messages
+	Mail           mail.Config      // none where nothing is set
 }
 
 // OldRates are dollars for a unit of each currency in list, by days.
@@ -101,11 +107,13 @@ type App struct {
 	bars       *bars.Store
 	hub        *hub.Hub
 	alerts     *alerts.Manager
+	screens    *screenwatch.Watcher
 	paper      *paper.Manager
 	portfolios *portfolio.Service
 	table      *markets.Store
 	logos      *logos.Service // nil for none or another one
 	push       *push.Manager
+	mail       *mail.Manager // nil for none
 	funds      *markets.Store
 	coins      *markets.CoinTable
 	pairs      *markets.PairTable // nil when the provider has none
@@ -314,7 +322,8 @@ func New(o Options) (*App, error) {
 	if o.Abroad == nil {
 		o.Abroad = markets.NewWeb(cacheDir)
 	}
-	abroad, err := markets.OpenAbroad(markets.AbroadConfig{Source: o.Abroad, Dir: filepath.Join(cacheDir, "markets"), Now: o.Now, Pause: o.MarketsPause})
+	abroad, err := markets.OpenAbroad(markets.AbroadConfig{Source: o.Abroad, Dir: filepath.Join(cacheDir, "markets"), Now: o.Now, Pause: o.MarketsPause,
+		Others: func() bool { return table.ReadsDays() || funds.ReadsDays() }})
 	if err != nil {
 		return nil, fmt.Errorf("init markets cache: %w", err)
 	}
@@ -350,11 +359,20 @@ func New(o Options) (*App, error) {
 	if err != nil { // the files stay as they are; alerts do not need it
 		log.Printf("push is off: %v", err)
 	}
+	mailMgr, err := mail.Open(o.Mail)
+	if err != nil { // a wrong setting is no reason to be without alerts
+		log.Printf("e-mail is off: %v", err)
+	}
+	screens := screenwatch.Open(screenwatch.Config{Path: filepath.Join(cacheDir, "markets", "screens.json"), Now: o.Now, Screen: func(id string) ([]byte, bool) {
+		d, err := docStore.Get("screener", id)
+		return d.Data, err == nil
+	}})
 	alertMgr, err := alerts.Open(alerts.Config{
 		DataDir: o.DataDir, SeedDir: o.SeedDir, SeedFS: seedFS,
 		Mapper: mapper, Bars: barStore, Indicators: engine, Now: o.Now,
-		Watchlist: stateStore.WatchlistSymbols, Webhooks: o.Webhooks, Push: pushAlerts(pushMgr), Events: stories.Happened, EventRoom: stories.Room,
+		Watchlist: stateStore.WatchlistSymbols, Webhooks: o.Webhooks, Push: pushAlerts(pushMgr), Email: mailAlerts(mailMgr), Events: happened(stories, screens), EventRoom: screenwatch.Rooms(stories.Room),
 		Companies: &valuations{table: table, dates: dates, now: now},
+		Splits:    splitsForAlerts(splitsOf(eventStore, prov.Zone), dates, prov.Zone),
 		Ticker: func(symbol string) string {
 			info, _ := prov.Info(context.Background(), symbol, false)
 			return info.Ticker
@@ -372,7 +390,7 @@ func New(o Options) (*App, error) {
 		Depth:            depth,
 		Now:              o.Now,
 	})
-	paperMgr, err := openPaper(o, prov, mapper, barStore, wsHub)
+	paperMgr, err := openPaper(o, prov, mapper, barStore, wsHub, eventStore)
 	if err != nil { // the file stays as it is; charts and alerts do not need it
 		log.Printf("paper trading is off: %v", err)
 	}
@@ -382,26 +400,56 @@ func New(o Options) (*App, error) {
 	if o.CollectMinutes {
 		go (&bars.Collector{Store: barStore, Symbols: stateStore.AllSymbols, Pause: 3 * time.Second, Now: now}).Run(collecting)
 	}
+	srv := server.New(server.Dependencies{
+		Auth: authMgr, Prov: prov, Mapper: mapper, Bars: barStore, State: stateStore, Docs: docStore,
+		Hub: wsHub, Indicators: engine, Alerts: alertMgr, Paper: paperMgr, Portfolios: portfolios, Events: eventStore, Push: pushMgr, Mail: mailMgr,
+		Markets: table, Funds: funds, Coins: coins, Pairs: pairs, Pools: pools, Abroad: abroad, Company: companies, Logos: o.Logos, Calendar: dates, News: stories, Yields: curves, World: world, Options: chains, Stats: figures, WebFS: o.WebFS,
+		Backup: backup.New(backup.Config{DataDir: o.DataDir, State: stateStore, Docs: docStore, Scripts: scriptStore, Alerts: alertMgr}),
+	})
+	screens.Bind(srv.ScreenRows)
 	return &App{
-		stop: stop,
-		Handler: server.New(server.Dependencies{
-			Auth: authMgr, Prov: prov, Mapper: mapper, Bars: barStore, State: stateStore, Docs: docStore,
-			Hub: wsHub, Indicators: engine, Alerts: alertMgr, Paper: paperMgr, Portfolios: portfolios, Events: eventStore, Push: pushMgr,
-			Markets: table, Funds: funds, Coins: coins, Pairs: pairs, Pools: pools, Abroad: abroad, Company: companies, Logos: o.Logos, Calendar: dates, News: stories, Yields: curves, World: world, Options: chains, Stats: figures, WebFS: o.WebFS,
-			Backup: backup.New(backup.Config{DataDir: o.DataDir, State: stateStore, Docs: docStore, Scripts: scriptStore, Alerts: alertMgr}),
-		}),
-		Auth: authMgr, state: stateStore, bars: barStore, hub: wsHub, alerts: alertMgr, paper: paperMgr, portfolios: portfolios, table: table, funds: funds, coins: coins, pairs: pairs, pools: pools, abroad: abroad, push: pushMgr,
+		stop: stop, screens: screens, Handler: srv,
+		Auth: authMgr, state: stateStore, bars: barStore, hub: wsHub, alerts: alertMgr, paper: paperMgr, portfolios: portfolios, table: table, funds: funds, coins: coins, pairs: pairs, pools: pools, abroad: abroad, push: pushMgr, mail: mailMgr,
 		dates: dates, stories: stories, yields: curves, world: world, firms: companies, chains: chains, logos: marks,
 	}, nil
 }
 
+// happened asks the one who knows of the kind of event.
+func happened(stories *news.Service, screens *screenwatch.Watcher) func(context.Context, happening.Watch) happening.Found {
+	return func(ctx context.Context, w happening.Watch) happening.Found {
+		if w.OfScreen() {
+			return screens.Happened(ctx, w)
+		}
+		return stories.Happened(ctx, w)
+	}
+}
+
 // pushAlerts hands what fired to m, nil when there is none.
-func pushAlerts(m *push.Manager) func(alerts.LogEntry) {
+func pushAlerts(m *push.Manager) func([]alerts.LogEntry) {
 	if m == nil {
 		return nil
 	}
-	return func(e alerts.LogEntry) {
-		m.Tell(push.Alert{ID: e.ID, Name: e.Name, Symbol: e.Symbol, TF: e.TF, Message: e.Message, At: e.FiredAt, Silent: e.Quiet})
+	one := func(e alerts.LogEntry) push.Alert {
+		return push.Alert{ID: e.ID, Name: e.Name, Symbol: e.Symbol, TF: e.TF, Message: e.Message, At: e.FiredAt, Silent: e.Quiet}
+	}
+	return func(list []alerts.LogEntry) {
+		a := one(list[0])
+		if len(list) > 1 {
+			for _, e := range list {
+				a.All = append(a.All, one(e))
+			}
+		}
+		m.Tell(a)
+	}
+}
+
+// mailAlerts is the same by e-mail.
+func mailAlerts(m *mail.Manager) func([]alerts.LogEntry, func(alerts.WebhookResult)) {
+	if m == nil {
+		return nil
+	}
+	return func(list []alerts.LogEntry, done func(alerts.WebhookResult)) {
+		m.Tell(server.AlertMail(list), func(r mail.Result) { done(server.MailResult(r)) })
 	}
 }
 
@@ -425,10 +473,19 @@ func (a *App) Close() {
 		a.paper.Close()
 	}
 	a.portfolios.Close()
-	a.alerts.Close()
-	if a.push != nil {
-		a.push.Close()
+	a.alerts.TellGathered()
+	// Both send what still waits, for a few seconds at most, and before the alerts
+	// are closed, which write down what became of the last.
+	var last sync.WaitGroup
+	if a.mail != nil {
+		last.Go(a.mail.Close)
 	}
+	if a.push != nil {
+		last.Go(a.push.Close)
+	}
+	last.Wait()
+	a.alerts.Close()
+	a.screens.Close()
 	if a.logos != nil {
 		a.logos.Close()
 	}

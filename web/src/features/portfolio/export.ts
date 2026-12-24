@@ -1,4 +1,5 @@
 import { t } from '../../core/i18n';
+import { monthName } from '../../core/time';
 import { toXlsx, XLSX_TYPE, type Cell, type SheetData } from '../../core/xlsx';
 import { saveFile } from '../../ui/download';
 import { writeCsv } from './csv';
@@ -21,23 +22,31 @@ export function sheetsOf(p: Portfolio, r: Report | null): SheetData[] {
   const c = (key: string): string => t(`pf.col.${key}`);
   const out: SheetData[] = [];
   if (r) {
+    const aside = r.holdings.reduce((n, h) => n + (h.short && h.value !== null && Number(h.qty) > 0 ? 2 * h.cost : 0), 0);
     out.push({
       name: t('pf.tab.holdings'),
       heads: 1,
       rows: [
         [c('symbol'), c('name'), c('side'), c('quantity'), c('currency'), c('average'), c('last'), c('priceOn'), c('rate'), `${c('cost')} (${r.currency})`, `${c('value')} (${r.currency})`, `${c('open')} (${r.currency})`, `${c('realised')} (${r.currency})`, `${c('income')} (${r.currency})`, c('fee')],
-        ...r.holdings.map((h): Cell[] => [h.symbol, h.name, t(h.short ? 'pf.side.short' : 'pf.side.long'), Number(h.qty), h.currency, h.average, h.price, h.priceOn, h.rate, h.cost, h.value, h.value === null ? null : h.value - h.cost, h.realised, h.income, h.fees]),
+        ...r.holdings.map((h): Cell[] => [h.symbol, h.name, t(h.short ? 'pf.side.short' : 'pf.side.long'), Number(h.qty), h.currency, h.average, h.price, h.priceOn, h.rate, h.cost, h.value === null || !h.short ? h.value : h.value - 2 * h.cost, h.value === null ? null : h.value - h.cost, h.realised, h.income, h.fees]),
         ...(r.cash ? [[t('pf.cash'), '', '', '', r.currency, '', '', '', '', '', r.free]] : []),
+        ...(aside > 0 ? [[t('pf.head.aside'), '', '', '', r.currency, '', '', '', '', '', aside]] : []),
       ],
     });
     out.push({
       name: t('pf.tab.performance'),
       heads: 1,
       rows: [
-        [t('pf.span'), t('pf.from'), t('pf.fig.return'), t('pf.fig.yearly'), t('pf.fig.money'), t('pf.fig.benchmark'), t('pf.fig.gain'), t('pf.fig.deviation'), t('pf.fig.sharpe'), t('pf.fig.fall')],
-        ...r.spans.map((s): Cell[] => [t(`pf.span.${s.id}`), s.from, s.return, s.yearly, s.money, s.benchmark, s.gain, s.deviation, s.sharpe, s.fall?.depth]),
+        [t('pf.span'), t('pf.from'), t('pf.fig.return'), t('pf.fig.yearly'), t('pf.fig.money'), t('pf.fig.benchmark'), t('pf.fig.gain'), t('pf.fig.deviation'), t('pf.fig.sharpe'), t('pf.fig.sortino'), t('pf.fig.beta'), t('pf.fig.fall')],
+        ...r.spans.map((s): Cell[] => [t(`pf.span.${s.id}`), s.from, s.return, s.yearly, s.money, s.benchmark, s.gain, s.deviation, s.sharpe, s.sortino ?? null, s.beta ?? null, s.fall?.depth]),
       ],
     });
+    if (r.income?.length)
+      out.push({
+        name: t('pf.income'),
+        heads: 1,
+        rows: [[t('pf.year'), ...Array.from({ length: 12 }, (_, m) => monthName(m)), t('pf.year.total')], ...r.income.map((y): Cell[] => [y.year, ...y.months, y.total])],
+      });
     out.push({
       name: t('pf.file.days'),
       heads: 1,

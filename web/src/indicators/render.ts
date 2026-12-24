@@ -13,14 +13,20 @@ import type { TipArea } from './draw/place';
 import { drawPlot, paintedPlot } from './draw/plots';
 import { Layer } from './layer';
 import { Handles } from './handles';
-import { digitsOf } from './legend-row';
+import { digitsOf } from './legend-values';
 import { declaredScale } from './manager-parts';
 import { shownAt } from './order';
 import { hasBack, hasFront, paintBack, paintFront, paintTables, split } from './paint';
+import { plotName } from './plot-names';
 import { addCandleSeries, addPlotSeries, candlePoints } from './plot-series';
 import { drawBackground, drawFill } from './draw/fills';
 
+export { barColors } from './bar-colors';
+export { mergeIndicatorUpdate, plotValues } from './data';
+export { pointerTip } from '../ui/pointer-tip';
 export { inputText } from './input-text';
+export { legendValues } from './legend-values';
+export { styled } from './styles';
 
 interface DrawnPlot {
   kind: 'plot' | 'candle';
@@ -321,7 +327,7 @@ export class IndicatorView {
         visible,
         priceScaleId: id,
         lastValueVisible: scales.indicatorValues && !p?.noScale && !(this.ownAxis && d.pane === this.pane),
-        title: scales.indicatorNames && !p?.noScale ? p?.title || this.result.short : '',
+        title: scales.indicatorNames && !p?.noScale ? (p && plotName(this.inst.id, p.title)) || this.result.short : '',
         priceLineVisible: p !== undefined && 'trackPrice' in p && Boolean(p.trackPrice),
         autoscaleInfoProvider: (base: () => AutoscaleInfo | null) => (ignore ? null : base()),
         priceFormat: this.priceFormat(d.pane, p),

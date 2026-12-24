@@ -87,6 +87,9 @@ func (res *RunResult) boundTexts() {
 			t.Cells[i].bound(&r)
 		}
 	}
+	for i := range res.Tiles {
+		res.Tiles[i].bound(&r)
+	}
 	for i := len(res.AlertEvents) - 1; i >= 0; i-- {
 		r.cut(&res.AlertEvents[i].Title)
 		r.cut(&res.AlertEvents[i].Message)

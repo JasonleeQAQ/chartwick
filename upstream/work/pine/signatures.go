@@ -56,6 +56,18 @@ func Signatures() []Signature {
 			out = append(out, s)
 		}
 	}
+	for n, params := range tileFuncs() {
+		s := Signature{Name: n, Params: params}
+		if kind, name, _ := tileFunc(n); name != "" && name != "header_cell" {
+			s.Method = kind
+		}
+		out = append(out, s)
+	}
+	for kind, methods := range footprintMethods {
+		for n, params := range methods {
+			on(kind, n, params)
+		}
+	}
 	on("array", "join", []string{"separator"})
 	on("matrix", "mult", []string{"id2"})
 	on("matrix", "sum", []string{"id2"})

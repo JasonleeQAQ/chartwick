@@ -61,6 +61,8 @@ export default async function alertsQuiet(t) {
     await page.waitForTimeout(600);
     await tick(symbol, level * 1.001);
   };
+  /** The market's clock stands still here: what fires next is after what has been read. */
+  const later = () => post('/__fixture/clock', { advance: 5 });
   const clear = () => send('POST', '/api/alerts/bulk', { action: 'delete', filter: {} });
   const closeToasts = () => page.evaluate(() => document.querySelectorAll('.toast button.icon-btn').forEach((b) => b.click()));
   await clear();
@@ -100,6 +102,63 @@ export default async function alertsQuiet(t) {
     await cross(close * 1.03);
     await page.waitForSelector('.toast.alert');
     await closeToasts();
+    await clear();
+  });
+
+  await t.step('fired in the quiet: once more after it when that is asked for, and one summary', async () => {
+    await run(page, 'alert.create', { symbol, price: Math.round(close * 1.06) });
+    await page.waitForSelector('.alert-dialog');
+    t.ok((await page.locator('[data-hint="again"]').innerText()).startsWith('It fires once and is over'), 'what happens without it');
+    await f('again').check();
+    t.ok((await page.locator('[data-hint="again"]').innerText()).startsWith('In a quiet time it is logged once and stays on'), 'and with it');
+    await t.shot(page, 'again');
+    await page.click('.alert-dialog button[type="submit"]');
+    await page.waitForSelector('.alert-dialog', { state: 'detached' });
+    await closeToasts();
+    const [a] = await list();
+    t.equal([a.notify.again, a.trigger], [true, 'once'], JSON.stringify(a));
+    const once = await make(close * 1.061, { name: 'plain' });
+    const before = (await log()).length;
+    await later();
+    await cross(close * 1.065);
+    await settled('both logged', async () => (await log()).length === before + 2);
+    const state = async (id) => (await list()).find((x) => x.id === id);
+    t.equal([(await state(a.id)).status, (await state(a.id)).hint?.code, (await state(once.id)).status], ['active', 'again', 'triggered'], 'only the one that was asked to stays on');
+    t.equal(await page.locator('.toast').count(), 0, 'nothing is said while it is quiet');
+    await t.shot(page, 'again-waits');
+
+    const summary = page.locator('.toast', { hasText: 'Fired in the quiet time: 2' });
+    await page.reload();
+    await ready(page);
+    await summary.waitFor();
+    const text = await summary.locator('.toast-body').innerText();
+    t.ok(/^BTCUSD.* · .* at [\d,.]+ · now [\d,.]+ \([+-]?[\d.]+%\)$/m.test(text) && text.split('\n').length === 2, text);
+    await t.shot(page, 'summary');
+    await summary.locator('.toast-action').click();
+    await page.waitForSelector('.alert-card[data-log]');
+    t.equal(await page.locator('.toast').count(), 0, 'closed');
+    await page.reload();
+    await ready(page);
+    await page.waitForTimeout(3500);
+    t.equal(await page.locator('.toast').count(), 0, 'told once');
+
+    // The end of the quiet time is another occasion, and there the first alert tells once more.
+    await page.evaluate(() => window.__chartwick.panels.open('alerts'));
+    await page.click('.alert-tabs [data-tab="list"], .alert-tabs button:nth-child(1)');
+    await make(close * 1.07, { name: 'later' });
+    await later();
+    await cross(close * 1.07);
+    await settled('logged', async () => (await log()).length === before + 3);
+    await page.click('.alert-quiet [data-f="quiet.until"]');
+    await item('alert.quiet.until').first().click();
+    await page.locator('.toast', { hasText: 'Fired in the quiet time: 1' }).waitFor();
+    await closeToasts();
+    await cross(close * 1.06);
+    await page.waitForSelector('.toast.alert');
+    await settled('and is over', async () => (await state(a.id)).status === 'triggered');
+    await closeToasts();
+    await run(page, 'alert.quiet.end');
+    await said('Quiet until 22:30');
     await clear();
   });
 
@@ -292,6 +351,18 @@ export default async function alertsQuiet(t) {
       const x = tools(p);
       const zh = look.lang === 'zh-CN';
       const wide = async (what) => t.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${what} is wider than the screen`);
+      await x.send('POST', '/api/alerts', { symbol, name: '', conditions: [{ left: { type: 'price' }, op: 'crossing', right: { type: 'value', value: Math.round(close * 1.08) } }], trigger: 'once', enabled: true, notify: { popup: true } });
+      await later();
+      await cross(close * 1.08);
+      await x.settled('fired in the quiet', async () => (await x.list())[0].status === 'triggered');
+      await p.reload();
+      await ready(p);
+      const summary = p.locator('.toast', { hasText: zh ? '安静时段内触发：1 次' : 'Fired in the quiet time: 1' });
+      await summary.waitFor();
+      await wide('the summary');
+      await t.shot(p, `phone-${look.theme}-summary`);
+      await summary.locator('.toast-head .icon-btn').tap();
+      await clear();
       await run(p, 'panel.alerts');
       await x.said(zh ? '安静至 20:00' : 'Quiet until 20:00');
       await t.shot(p, `phone-${look.theme}-quiet`);
@@ -317,6 +388,23 @@ export default async function alertsQuiet(t) {
       t.equal(await x.item('alert.preset.delete').count(), 1, 'the menu of a preset');
       await closeMenus(p);
       await wide('the editor');
+      await x.f('loud').uncheck();
+      await x.f('trigger').selectOption('once');
+      await x.f('again').scrollIntoViewIfNeeded();
+      await x.f('again').check();
+      await wide('the editor with the choice for quiet times');
+      await t.shot(p, `phone-${look.theme}-again`);
+      await x.f('c0.left').selectOption(await x.f('c0.left').locator('option').evaluateAll((l) => l.find((o) => /^(Volume|成交量)$/.test(o.textContent.trim()))?.value));
+      await x.f('c0.op').selectOption('crossing');
+      await x.f('c0.right.value').fill('1000');
+      await p.waitForSelector('[data-hint="volume"]');
+      await x.f('c0.greater').scrollIntoViewIfNeeded();
+      await wide('the hint on the volume');
+      await t.shot(p, `phone-${look.theme}-volume`);
+      await x.f('c0.greater').tap();
+      t.equal(await x.f('c0.op').inputValue(), 'greater', 'changed with one tap');
+      await x.f('c0.left').selectOption('price');
+      await x.f('c0.right.value').fill(String(Math.round(close)));
       await t.shot(p, `phone-${look.theme}-editor`);
       await p.locator('.alert-dialog button[type="submit"]').tap();
       await p.waitForSelector('.toast-actions');

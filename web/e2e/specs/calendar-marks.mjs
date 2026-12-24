@@ -1,4 +1,5 @@
 /** Releases of the economic calendar and headlines as marks on the chart, both off at first. */
+import { colours } from '../chart.mjs';
 import { chartChecks } from '../checks.mjs';
 import { PHONE, ready, until } from '../lib.mjs';
 import { clickEvery, clickItem, closeMenus, drawn, longPress, readMenu, rightClick, spot } from '../menus.mjs';
@@ -60,6 +61,23 @@ export default async function calendarMarks(t) {
     t.ok(got.some((m) => m.expected) && got.some((m) => !m.expected), 'none that is out, or none to come');
     const days = await page.evaluate(() => { const c = window.__chartwick.chart(); return c.plugin('event-marks').marks.flatMap((m) => m.events.filter((e) => e.kind === 'economic' && c.data.bars[m.at]).map((e) => [new Date(c.data.bars[m.at].srcFrom * 1000).toISOString().slice(0, 10), new Date(e.at * 1000).toISOString().slice(0, 10)])); });
     t.ok(days.length > 3 && days.every(([bar, day]) => bar >= day && Date.parse(bar) - Date.parse(day) < 4 * 86400e3), JSON.stringify(days));
+  });
+
+  await t.step('a line at each figure, and only those still to come', async () => {
+    const past = (await page.evaluate(marks, 'economic')).filter((m) => !m.expected).at(-1);
+    await look(page, past.id);
+    await run(page, 'chart.events.economicLine');
+    await page.evaluate(() => window.__chartwick.chart().settings.update({ events: { economicLineColor: '#ff00ff', economicLineStyle: 'solid' } }));
+    await drawn(page);
+    const bar = await page.evaluate((id) => window.__chartwick.chart().plugin('event-marks').marks.find((m) => m.events.some((e) => e.id === id)).at, past.id);
+    const seen = await colours(page, [60, 150, 260].flatMap((y) => [-1, 0, 1].map((dx) => ({ bar, y, dx }))));
+    t.ok(seen.filter(([r, g, b]) => r > 120 && b > 120 && g < 90).length >= 3, JSON.stringify(seen));
+    await t.shot(page, 'line');
+    await run(page, 'chart.events.economicNext');
+    const left = await page.evaluate(marks, 'economic');
+    t.ok(left.length > 0 && left.every((m) => m.expected), JSON.stringify(left.map((m) => m.expected)));
+    await page.evaluate(() => window.__chartwick.chart().settings.update({ events: { economicNext: false, economicLine: false, economicLineColor: '', economicLineStyle: 'dashed' } }));
+    await page.waitForFunction(() => window.__chartwick.chart().plugin('event-marks').marks.some((m) => m.events.some((e) => e.kind === 'economic' && !e.expected)));
   });
 
   await t.step('popup of a mark, and its menu: every entry', async () => {

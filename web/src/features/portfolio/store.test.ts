@@ -392,3 +392,25 @@ it('what has no portfolio any more is gone after signing out all the same, and i
   expect(kept()).toEqual([]);
   expect(await saved(c, 100)).toBe(true);
 });
+
+it('says since when a change of a closed tab waits, so that it is not sent after a month', async () => {
+  const a = await open('a');
+  const id = a.create(EMPTY);
+  await vi.advanceTimersByTimeAsync(100);
+  server.down = true;
+  a.change(id, [{ op: 'put', tx: buy('late') }], 'x');
+  window.dispatchEvent(new Event('pagehide'));
+  a.stop();
+  await vi.advanceTimersByTimeAsync(100);
+  server.down = false;
+  const { unsent } = await import('../../core/unsent');
+  vi.setSystemTime(Date.now() + 29 * 86_400_000);
+  unsent.sweep();
+  expect(kept()).toHaveLength(1);
+  vi.setSystemTime(Date.now() + 2 * 86_400_000);
+  unsent.sweep();
+  expect(kept()).toEqual([]);
+  await open('b');
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(server.ids(id)).toEqual([]);
+});

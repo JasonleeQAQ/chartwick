@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { deepDiff, deepEqual, deepMerge, getPath, setPath, shareStructure } from './equal';
+import { deepDiff, deepEqual, deepMerge, shareStructure } from './equal';
+import { getPath, setPath } from './paths';
 
 describe('structural helpers', () => {
   it('compares deeply', () => {

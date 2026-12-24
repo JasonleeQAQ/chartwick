@@ -5,7 +5,7 @@ import { registerIcons } from '../../ui/icons';
 import zoomIn from 'lucide-static/icons/zoom-in.svg?raw';
 import zoomOut from 'lucide-static/icons/zoom-out.svg?raw';
 import { onChart } from '../commands';
-import { editSettings } from '../host';
+import { editSettings } from '../edit';
 import type { CursorKind } from './cursor';
 import './messages';
 import { RANGES } from './range-list';

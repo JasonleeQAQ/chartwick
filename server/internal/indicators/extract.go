@@ -109,9 +109,6 @@ func extractPlots(s *pine.Script, m *pine.Machine, n int) []PlotResult {
 		if j < len(m.PlotWidth) && m.PlotWidth[j] > 0 {
 			width = m.PlotWidth[j]
 		}
-		if width <= 0 {
-			width = 1
-		}
 		offset := 0
 		if j < len(m.PlotOffset) {
 			offset = m.PlotOffset[j]
@@ -124,8 +121,8 @@ func extractPlots(s *pine.Script, m *pine.Machine, n int) []PlotResult {
 			Title:        p.Title,
 			Style:        plotStyleName(int(m.Look(key, "style", float64(p.Style)))),
 			Color:        uint32ToCSS(p.Color, false),
-			Width:        width,
-			Histbase:     m.Look(key, "histbase", p.Histbase),
+			Width:        penWidth(width),
+			Histbase:     finite(m.Look(key, "histbase", p.Histbase)),
 			Offset:       offset,
 			Hidden:       hidden,
 			ForceOverlay: p.ForceOverlay,
@@ -162,7 +159,7 @@ func extractHlines(s *pine.Script, m *pine.Machine) []HlineResult {
 		if !m.Shows("hline:"+strconv.Itoa(j), pine.DisplayPane) {
 			continue
 		}
-		if j >= len(m.HlinePrice) || math.IsNaN(m.HlinePrice[j]) || math.IsInf(m.HlinePrice[j], 0) {
+		if j >= len(m.HlinePrice) || !isFinite(m.HlinePrice[j]) {
 			continue
 		}
 		col := uint32ToCSS(h.Color, false)
@@ -172,17 +169,13 @@ func extractHlines(s *pine.Script, m *pine.Machine) []HlineResult {
 			}
 		}
 		key := "hline:" + strconv.Itoa(j)
-		w := m.Look(key, "linewidth", h.Width)
-		if w <= 0 {
-			w = 1
-		}
 		hlines = append(hlines, HlineResult{
 			Index: j,
 			Title: h.Title,
 			Price: m.HlinePrice[j],
 			Color: col,
 			Style: lineStyleName(int(m.Look(key, "linestyle", float64(h.Style)))),
-			Width: w,
+			Width: penWidth(m.Look(key, "linewidth", h.Width)),
 			Order: h.Order,
 		})
 	}
@@ -285,6 +278,9 @@ func extractShapes(s *pine.Script, m *pine.Machine, times []int64) []ShapeResult
 			}
 			pt := ShapePoint{T: times[bi]}
 			if location == pine.LocAbsolute || sh.Arrow {
+				if math.IsInf(v, 0) { // is at no price, and as an arrow would leave no height to the others
+					continue
+				}
 				pt.V = v
 			}
 			if j < len(m.ShapeCols) && i < len(m.ShapeCols[j]) {

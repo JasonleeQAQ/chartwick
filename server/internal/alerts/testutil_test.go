@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -24,7 +25,10 @@ type bench struct {
 	t       *testing.T
 	dir     string
 	at      time.Time
+	asked   atomic.Int64 // how often the clock was
+	clock   sync.RWMutex // for at and the bars, where others look at them while they are set
 	bars    []provider.Bar
+	of      map[string][]provider.Bar // instead of bars, by interval
 	lists   map[string][]string
 	scripts *indicators.ScriptStore
 	store   *bars.Store
@@ -32,9 +36,11 @@ type bench struct {
 	found   func(happening.Watch) happening.Found
 	firms   *firms
 	room    func([]happening.Watch) []bool
-	kept    atomic.Int32      // for how many alerts room was kept
-	silent  string            // the symbol no bars come of
-	late    provider.Lateness // of the source the bars come from now
+	kept    atomic.Int32                                   // for how many alerts room was kept
+	silent  string                                         // the symbol no bars come of
+	hold    func(ctx context.Context, symbol string) error // before bars come, if set
+	later   atomic.Int64                                   // seconds the clock is past at; may be set while others look at it
+	late    provider.Lateness                              // of the source the bars come from now
 }
 
 // feed is a market whose bars are the bench's.
@@ -43,12 +49,22 @@ type feed struct {
 	b *bench
 }
 
-func (f feed) Klines(ctx context.Context, symbol, _ string, end int64, limit int) ([]provider.Bar, error) {
+func (f feed) Klines(ctx context.Context, symbol, interval string, end int64, limit int) ([]provider.Bar, error) {
 	if symbol == f.b.silent {
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
+	if f.b.hold != nil {
+		if err := f.b.hold(ctx, symbol); err != nil {
+			return nil, err
+		}
+	}
+	f.b.clock.RLock()
+	defer f.b.clock.RUnlock()
 	list := f.b.bars
+	if own, ok := f.b.of[interval]; ok {
+		list = own
+	}
 	for len(list) > 0 && end > 0 && list[len(list)-1].T > end {
 		list = list[:len(list)-1]
 	}
@@ -65,13 +81,25 @@ func newBench(t *testing.T) *bench {
 	return b
 }
 
+// setClock sets the clock, which the manager looks at each second by itself.
+func (b *bench) setClock(at time.Time) {
+	b.clock.Lock()
+	defer b.clock.Unlock()
+	b.at = at
+}
+
 func (b *bench) open() {
 	b.t.Helper()
 	mapper, err := provider.LoadMapper("")
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	now := func() time.Time { return b.at }
+	now := func() time.Time {
+		b.asked.Add(1)
+		b.clock.RLock()
+		defer b.clock.RUnlock()
+		return b.at.Add(time.Duration(b.later.Load()) * time.Second)
+	}
 	if b.store, err = bars.NewStore(feed{b: b}, bars.Config{Now: now}); err != nil {
 		b.t.Fatal(err)
 	}
@@ -117,6 +145,8 @@ func (b *bench) reopen() {
 
 func (b *bench) create(in UpsertInput) Alert {
 	b.t.Helper()
+	// The test may go on with its own; the alert is being saved meanwhile.
+	in.Conditions = (&Alert{Conditions: in.Conditions}).clone().Conditions
 	a, err := b.Create(in)
 	if err != nil {
 		b.t.Fatalf("create %+v: %v", in, err)
@@ -162,6 +192,7 @@ func flat(n int, price float64) []provider.Bar {
 // bar sets the newest bar, or adds the next one.
 func (b *bench) bar(minute int, o, h, l, c float64) {
 	bar := provider.Bar{T: testStart.UnixMilli() + int64(minute)*60_000, O: o, H: h, L: l, C: c, V: 1}
+	b.clock.Lock()
 	if n := len(b.bars); n > 0 && b.bars[n-1].T == bar.T {
 		b.bars[n-1] = bar
 	} else {
@@ -170,7 +201,8 @@ func (b *bench) bar(minute int, o, h, l, c float64) {
 	if at := time.UnixMilli(bar.T + 1000); b.at.Before(at) {
 		b.at = at
 	}
-	if !b.store.MergeLive("US:SPY", "1m", bar, false) { // as the hub does
+	b.clock.Unlock()
+	if !b.store.MergeLive("US:SPY", "1m", bar) { // as the hub does
 		if _, _, err := b.store.Get(context.Background(), "US:SPY", "1m", 0, bars.DefaultLimit); err != nil {
 			b.t.Fatal(err)
 		}
@@ -208,7 +240,7 @@ func (b *bench) change(minute int) {
 	b.t.Helper()
 	at := testStart.UnixMilli() + int64(minute)*60_000
 	for _, bar := range b.bars {
-		if bar.T == at && !b.store.MergeLive("US:SPY", "1m", bar, false) {
+		if bar.T == at && !b.store.MergeLive("US:SPY", "1m", bar) {
 			b.t.Fatal("the store did not take it")
 		}
 	}

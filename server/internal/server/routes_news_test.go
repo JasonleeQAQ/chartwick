@@ -28,6 +28,13 @@ func TestNewsRoute(t *testing.T) {
 	env := newTestEnv(t)
 	cookie := env.setupAndCookie(t)
 	var got news.Reply
+	// A slow machine gets the first papers before the others have answered, as the reply says; the page asks again.
+	for range 100 {
+		if env.call(t, cookie, "GET", "/api/news/stories?limit=2", "", &got); got.Waiting == 0 {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 	if s := env.call(t, cookie, "GET", "/api/news/stories?limit=2", "", &got); s != 200 || len(got.Stories) != 2 || got.Total != 5 {
 		t.Errorf("%d %+v", s, got)
 	}

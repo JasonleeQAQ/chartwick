@@ -5,6 +5,7 @@ import type { StrategyProps } from '../features/strategy/types';
 import type { WSIndicatorErrorMsg, WSIndicatorUpdateMsg } from './indicator-types';
 
 export * from './indicator-types';
+export * from './tile-types';
 
 export type Theme = 'dark' | 'light';
 export type Session = 'rth' | 'eth';
@@ -30,6 +31,8 @@ export interface BarsResponse {
   l: number[];
   c: number[];
   v: number[];
+  /** How much of `v` was bought, null where that is not known; missing where the source does not say */
+  b?: Array<number | null>;
   more: boolean;
   /** Newer bars exist after the last one (only for a request with `to`) */
   newer?: boolean;
@@ -46,12 +49,16 @@ export interface Bar {
   low: number;
   close: number;
   volume: number;
+  /** How much of it was bought, where the source says */
+  buy?: number;
 }
 
 export interface SearchResult {
   symbol: string;
   code: string;
   name: string;
+  /** Chinese, where the server knows one; `name` is it already while the program is in Chinese */
+  nameZh?: string;
   kind: string;
   /** Where it is traded; missing for an expression */
   exchange?: string;
@@ -74,8 +81,11 @@ export interface SearchPlaces {
 export interface SymbolInfo {
   symbol: string;
   name?: string;
+  nameZh?: string;
   exchange?: string;
   kind?: string;
+  /** A "stock" that is a fund */
+  fund?: boolean;
   currency?: string;
   /** IANA zone of the exchange */
   timezone?: string;
@@ -88,8 +98,14 @@ export interface SymbolInfo {
   delay?: number | 'realtime' | 'unknown';
   /** The running session has no bar yet at the source in use */
   missing?: 'today';
+  /** First bar whose open, high and low are sure, Unix ms; missing where all are */
+  tradesFrom?: number;
+  /** What one point of price of a contract is worth, where that is not 1 */
+  point?: number;
   hasVolume?: boolean;
   hasSeconds?: boolean;
+  /** The server keeps its minutes while it is on a watchlist: the source gives those of the last days only */
+  collected?: boolean;
   /** With the prefix of its exchange, for lists other programs read */
   ticker?: string;
   /** Of a US company, in English; with many symbols at once only */
@@ -113,7 +129,12 @@ export interface TradingHours {
   extended: Array<[string, string]>;
   weekend: boolean;
   allDay: boolean;
+  /** Which holidays and short days it keeps; missing where they are not known */
+  calendar?: Calendar;
 }
+
+/** `market.Calendar` of the server: New York's shares and their indices, the VIX, the CME's futures on indices, its metals and oil */
+export type Calendar = 'us' | 'vix' | 'cme-index' | 'cme-goods';
 
 export interface WatchSymbol {
   symbol: string;
@@ -180,6 +201,7 @@ export type AlertOp =
   | 'moving_down'
   | 'moving_up_pct'
   | 'moving_down_pct'
+  | 'moving_pct'
   | 'fires'
   | 'reaches'
   | 'happens';
@@ -192,26 +214,40 @@ export interface AlertDrawing {
   docId?: string;
   id?: string;
   tool?: string;
-  shape?: 'level' | 'line' | 'channel' | 'box' | 'levels' | 'time' | 'plan';
+  shape?: 'level' | 'line' | 'channel' | 'box' | 'levels' | 'time' | 'plan' | 'vwap';
   points: Array<{ t: number; p: number }>;
   extendLeft?: boolean;
   extendRight?: boolean;
   edge?: 'upper' | 'lower' | 'middle';
   /** Ratio of a Fibonacci level */
   level?: number;
+  /** Several of them: any will do, and `level` is one of them */
+  levels?: number[];
+  /** What is written at its levels, for the message */
+  texts?: Array<{ v: number; text: string }>;
   reverse?: boolean;
+  /** The levels are spaced evenly on a logarithmic scale; the chart had one when the alert was made, where lines are straight in another way */
+  logLevels?: boolean;
+  logScale?: boolean;
+  /** Of an anchored VWAP: the price of a bar; one of its bands, so many deviations or percent wide, both sides of it without `edge` */
+  source?: string;
+  band?: string;
+  bandSize?: number;
+  percent?: boolean;
   /** It was deleted; the alert goes on with the last geometry */
   gone?: boolean;
+  /** Which version of the drawing this is (`Drawing.mod`): the server follows no older one */
+  mod?: number;
 }
 
 /** Something that is told, not a price: docs/API.md, "Alerts on events" */
 export interface AlertEvent {
-  kind: 'story' | 'earnings' | 'results' | 'filing';
+  kind: 'story' | 'earnings' | 'results' | 'filing' | 'enters' | 'leaves';
   /** Of a story: lists with commas, one of these must be in its title, none of those may be */
   words?: string;
   not?: string;
   lang?: 'en' | 'zh';
-  /** Id of a saved news flow, instead of a symbol */
+  /** Id of a saved news flow, instead of a symbol; of 'enters' and 'leaves', of a saved screen */
   flow?: string;
   /** Before a report */
   days?: number;
@@ -220,8 +256,8 @@ export interface AlertEvent {
 }
 
 export interface AlertOperand {
-  /** 'level': of a profile; which one is in `inputs`, see panels/alerts/level-text */
-  type: 'value' | 'price' | 'plot' | 'drawing' | 'condition' | 'alert' | 'order' | 'time' | 'event' | 'figure' | 'report' | 'forecast' | 'level';
+  /** 'level': of a profile, 'footprint': of a bar; which one is in `inputs`, see panels/alerts/level-text and footprint */
+  type: 'value' | 'price' | 'plot' | 'drawing' | 'condition' | 'alert' | 'order' | 'time' | 'event' | 'figure' | 'report' | 'forecast' | 'level' | 'footprint';
   value?: number;
   /** Of a time on the right: Unix seconds */
   at?: number;
@@ -266,10 +302,14 @@ export interface AlertNotify {
   popup: boolean;
   /** Also to devices without an open page */
   push?: boolean;
+  /** Where the server has a mail server set */
+  email?: boolean;
   sound?: { id: string; seconds?: number };
   webhook?: { url: string };
   /** Makes noise at quiet times too */
   loud?: boolean;
+  /** One that fires once stays on when that was at a quiet time, and tells again after it */
+  again?: boolean;
 }
 
 /** A time of the day at which alerts may make noise, by the clocks of `zone` */
@@ -315,6 +355,8 @@ export interface AlertUpsertInput {
   message?: string;
   notify?: AlertNotify;
   enabled?: boolean;
+  /** Of one that comes back: of when its prices are, Unix seconds */
+  pricedAt?: number;
 }
 
 export interface AlertItem {
@@ -334,6 +376,10 @@ export interface AlertItem {
   enabled: boolean;
   createdAt: number;
   updatedAt: number;
+  /** When its conditions were last changed, where that was not at `updatedAt` */
+  pricedAt?: number;
+  /** The last split its prices were converted for by themselves */
+  split?: { at: number; new: number; old: number };
   armedAt: number;
   lastTriggeredAt?: number;
   triggerCount?: number;
@@ -344,6 +390,16 @@ export interface AlertItem {
   hint?: { code: string; message: string; zh?: string };
   /** Of a watchlist: the error code of each symbol in trouble */
   symbolErrors?: Record<string, string>;
+  /** Where each condition stands, for what the page cannot work out itself; empty where that is not known */
+  now?: AlertSide[];
+}
+
+/** The two sides of a condition as of the bar at `t`; a line moves on with each bar. */
+export interface AlertSide {
+  left?: number;
+  right?: number;
+  right2?: number;
+  t?: number;
 }
 
 export interface AlertDelivery {
@@ -369,19 +425,20 @@ export interface AlertLogEntry {
   firedAt: number;
   /** The time it waited for: long before `firedAt` if the server was off then */
   dueAt?: number;
-  /** Which prices of a position were crossed */
-  parts?: Array<'entry' | 'target' | 'stop'>;
+  /** Which prices of a position were crossed (entry, target, stop), or which ratios of a Fibonacci drawing */
+  parts?: string[];
   /** Where to read of an event */
   url?: string;
   notify: { popup: boolean; push?: boolean; sound?: { id: string; seconds?: number } };
   /** It fired at a quiet time: `notify` is what was left of what the alert asks for */
   quiet?: boolean;
   webhook?: AlertDelivery;
+  email?: AlertDelivery;
   /** Set where it did not fire: its script fails, as `message` says */
   problem?: { code: string; message: string; zh?: string };
 }
 
-export type AlertBulkAction = 'pause' | 'resume' | 'restart' | 'delete' | 'push' | 'no_push' | 'loud' | 'no_loud';
+export type AlertBulkAction = 'pause' | 'resume' | 'restart' | 'delete' | 'push' | 'no_push' | 'email' | 'no_email' | 'loud' | 'no_loud';
 
 export interface AlertLogQuery {
   limit?: number;
@@ -429,6 +486,7 @@ export interface WSBarMsg {
   l: number;
   c: number;
   v: number;
+  b?: number;
   closed: boolean;
 }
 

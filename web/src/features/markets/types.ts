@@ -28,6 +28,9 @@ export interface StockRow extends Partial<Record<TechnicalId | FundamentalId | C
   price?: number;
   pct?: number;
   chg?: number;
+  /** Of the last hour and the last four of trading, where the server has read prices at that time */
+  pct60m?: number;
+  pct240m?: number;
   gap?: number;
   open?: number;
   high?: number;
@@ -91,6 +94,9 @@ export interface StockReply {
   /** Of the amounts, in the table of another country */
   currency?: string;
   asOf: number;
+  /** In the table of another country: when the newest trade in it was, and by how many minutes its source is late while the market trades */
+  priceAt?: number;
+  late?: number;
   earningsAt?: number;
   next?: number;
   /** When the SEC, and the second source of share numbers, are asked again after a refusal */

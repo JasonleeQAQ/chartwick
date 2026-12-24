@@ -338,7 +338,7 @@ async function desktop(t, { step }) {
     await t.shot(page, 'deep-trade');
     await page.click('[data-open="range"]');
     await page.click('.menu-item[data-item="range.custom"]');
-    await page.waitForSelector('.dialog input[type="date"]');
+    await page.waitForSelector('.dialog [data-field="from"]');
     await t.shot(page, 'range-dialog');
     await page.keyboard.press('Escape');
     await page.click('[data-open="range"]');

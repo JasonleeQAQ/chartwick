@@ -1,12 +1,12 @@
 import type { OptionSpec, Values } from '../../ui/options';
 import { withAlpha } from '../../ui/color';
 import { angle45 } from '../constrain';
-import { barsBetween, toPt, type GeoCtx } from '../context';
+import { barsBetween, lacking, toPt, type GeoCtx } from '../context';
 import { add, lerp, mid, sub, type Pt } from '../geometry';
 import { activeLevels, fillLevelDefaults, fillLevelProps, levelProps, makeLevels, tint, type Levels } from '../levels';
 import type { Anchor, Drawing } from '../model';
 import { defineTools, strokeOf, styleOf, type Handle, type Style, type ToolAction, type ToolDef } from '../registry';
-import { line, lineText, poly, text, type Shape, type Stroke } from '../shapes';
+import { line, lineText, poly, text, unknown, type Shape, type Stroke } from '../shapes';
 import { alignProps, BLUE, extendDefaults, extendProps, fillDefaults, fillProps, fontProps, lineDefaults, lineProps, ORANGE, RED, textDefaults } from '../style';
 import { sourceValue } from '../../ui/options';
 
@@ -236,6 +236,7 @@ interface RegressionStyle extends Style {
   lower: number;
   useUpper: boolean;
   useLower: boolean;
+  useBase: boolean;
   upColor: string;
   downColor: string;
   midColor: string;
@@ -287,6 +288,7 @@ defineTools({
     useUpper: true,
     upper: 2,
     useLower: true,
+    useBase: true,
     lower: -2,
     opacity: 15,
     pearson: true,
@@ -300,7 +302,8 @@ defineTools({
     { key: 'useLower', label: 'dr.lowerDev', kind: 'bool' },
     { key: 'lower', label: 'dr.lowerDev', kind: 'number', step: 0.1, inline: true },
     { key: 'downColor', label: 'dr.color', kind: 'color', opacity: true, inline: true },
-    { key: 'midColor', label: 'dr.midline', kind: 'color', opacity: true },
+    { key: 'useBase', label: 'dr.midline', kind: 'bool' },
+    { key: 'midColor', label: 'dr.color', kind: 'color', opacity: true, inline: true },
     { key: 'width', label: 'dr.width', kind: 'lineWidth' },
     { key: 'dash', label: 'dr.dash', kind: 'lineStyle', inline: true },
     { key: 'opacity', label: 'dr.background', kind: 'range', min: 0, max: 100 },
@@ -311,6 +314,8 @@ defineTools({
     const s = styleOf<RegressionStyle>(d);
     const [A, B] = d.points;
     if (!B) return [];
+    const lack = lacking(ctx, Math.min(A.t, B.t));
+    if (lack) return [unknown(lack, toPt(ctx, A.t < B.t ? A : B), { fontSize: 11, color: s.midColor }, ctx)];
     const { from, to, bars } = barsBetween(ctx, A.t, B.t);
     const fit = regression(bars.map((b) => sourceValue(b, s.source)));
     if (!fit) return [line(toPt(ctx, A), toPt(ctx, B), { ...strokeOf(s), color: s.midColor })];
@@ -328,7 +333,7 @@ defineTools({
     };
     if (s.useUpper) side(s.upper, s.upColor);
     if (s.useLower) side(s.lower, s.downColor);
-    out.push(line(m0, m1, { ...strokeOf(s), color: s.midColor }, ext));
+    if (s.useBase) out.push(line(m0, m1, { ...strokeOf(s), color: s.midColor }, ext));
     if (s.pearson) {
       const low = Math.max(m0.y, at(s.useLower ? s.lower : 0)[0].y);
       out.push(text(x0, low + 4, `R ${fit.r.toFixed(4).replace('-', '−')}`, 11, s.downColor, { v: 'top' }));
@@ -340,7 +345,7 @@ defineTools({
     if (!B) return [{ id: 'p0', ...toPt(ctx, A) }];
     const s = styleOf<RegressionStyle>(d);
     const { from, to, bars } = barsBetween(ctx, A.t, B.t);
-    const fit = regression(bars.map((b) => sourceValue(b, s.source)));
+    const fit = lacking(ctx, Math.min(A.t, B.t)) ? null : regression(bars.map((b) => sourceValue(b, s.source)));
     if (!fit) return d.points.map((p, i) => ({ id: `p${i}`, ...toPt(ctx, p) }));
     const first = A.t <= B.t ? ['p0', 'p1'] : ['p1', 'p0'];
     return [

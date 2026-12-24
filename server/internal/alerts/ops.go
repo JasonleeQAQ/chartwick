@@ -10,6 +10,7 @@ type sample struct {
 	c, lo, hi float64
 	r, r2     float64
 	base      float64 // moving: the furthest it was the other way within the bars
+	top       float64 // moving either way: the highest within them, base being the lowest
 }
 
 func (s sample) ok(op string) bool {
@@ -31,12 +32,13 @@ type condState struct {
 	// others on it.
 	Bar int64 `json:"b,omitempty"`
 
-	// Of a position: each of its prices, with when it was last told of; which
-	// were told of at all, and which are crossed now, as bits.
+	// Of a position or the levels of a drawing: each of the prices, with when it
+	// was last told of; which of a position were told of at all, and which are
+	// crossed now, as bits.
 	Each []condState `json:"e,omitempty"`
 	At   int64       `json:"at,omitempty"` // Unix seconds
 	Told uint8       `json:"told,omitempty"`
-	now  uint8
+	now  uint32
 }
 
 // holds judges op on s against the sample before, which s then becomes. The
@@ -77,6 +79,8 @@ func (st *condState) holds(op string, s sample) bool {
 		return finite(s.base) && s.base > 0 && (s.hi/s.base-1)*100 >= s.r
 	case OpMovingDownPct:
 		return finite(s.base) && s.base > 0 && (1-s.lo/s.base)*100 >= s.r
+	case OpMovingPct:
+		return finite(s.base) && s.base > 0 && ((s.hi/s.base-1)*100 >= s.r || (1-s.lo/s.top)*100 >= s.r)
 	}
 	if !prev.Init {
 		return false

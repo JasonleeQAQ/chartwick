@@ -43,6 +43,9 @@ const SOON = 5_000;
 /** The ends of the table of coins are of ones hardly anybody trades. */
 const LEAST: Partial<Record<HotMarket, string>> = { coins: '&f=cap:1e8:' };
 
+/** The codes of these exchanges are numbers. */
+const named = (symbol: string): boolean => /^(HKEX|SSE|SZSE|TSE):/.test(symbol);
+
 const rowMenu: MenuProvider = (x) => {
   const { symbol, price } = x.data as StockRow;
   return symbolSections(symbol, price);
@@ -51,7 +54,7 @@ const rowMenu: MenuProvider = (x) => {
 /** The movers beside the chart: a click on a row shows it there. */
 export function createHotPanel(host: HTMLElement): PanelInstance {
   const list = h('div', { class: 'hot-list' });
-  const choice = h('div', { class: 'hot-markets', role: 'group', 'aria-label': t('hot.market') });
+  const choice = h('div', { class: 'hot-markets hot-bar', role: 'group', 'aria-label': t('hot.market') });
   let last: { market: HotMarket; reply: ListsReply } | null = null;
   let failed = '';
   let asking: AbortController | null = null;
@@ -64,7 +67,7 @@ export function createHotPanel(host: HTMLElement): PanelInstance {
       'button',
       { type: 'button', class: `hot-row${r.symbol === charts.active()?.symbol ? ' current' : ''}`, tip: r.name, data: { symbol: r.symbol }, on: { click: () => commands.run('watchlist.open', { symbol: r.symbol }) } },
       rowLogo(r),
-      h('span', { class: 'hot-code' }, rowCode(r)),
+      h('span', { class: 'hot-code' }, rowCode(r), named(r.symbol) && h('span', { class: 'hot-name' }, r.name)),
       h('span', { class: 'hot-price' }, numberText('price', r.price)),
       h('span', { class: `hot-pct${tone}` }, numberText('pct', r.pct)),
     );
@@ -131,10 +134,11 @@ export function createHotPanel(host: HTMLElement): PanelInstance {
     );
   };
 
-  host.append(h('div', { class: 'panel-head' }, h('span', { class: 'panel-title' }, t('panel.hot')), h('span', { class: 'spacer' }), choice), list);
+  host.append(h('div', { class: 'panel-head' }, h('span', { class: 'panel-title' }, t('panel.hot'))), choice, list);
   let { market } = view.get();
   const off = [
     contextMenus.register('hot.row', rowMenu),
+    contextMenus.register('panel.tab', (x) => [{ id: 'own', order: 5, items: [x.ids?.[0] === 'hot' && { command: 'markets.movers' }] }]),
     prefs.on('panel.hot', () => {
       const now = view.get().market;
       draw();

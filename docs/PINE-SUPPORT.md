@@ -10,7 +10,7 @@ from the definition, not from the engine. "Partly" says what differs. The tester
 | Versions 1–6 by `//@version` | yes | Scripts of versions 1 to 5 run as pasted, see “Older versions” below. Without a version line a script is of version 1; one with `indicator(`, `ta.`, `request.` … may use old and new names side by side |
 | Types int float bool string color, qualifiers | partly | Qualifiers are read; a series value where a simple one is asked for is an error only where the engine needs a fixed one. An argument of a wrong type is a warning with line and column, and the script runs. A name that a function does not have, one argument too many, a missing one and a word that is no constant of the parameter are errors |
 | v6: bool never na, lazy `and`/`or`, `5 / 2 = 2.5`, dynamic requests | yes | Lenient: a number as a condition and `na(bool)` are accepted |
-| History `x[n]`, `var`, `varip` | partly | Expressions of built-in variables keep a bar-by-bar history behind a skipped operand; a value that a user function computes there has the last computed one, as documented. A `varip` array, matrix, map or object and a `varip` field of a type keep what they hold through the updates of a bar; a drawing made on the bar goes back with it, and a varip variable that held one is na |
+| History `x[n]`, `var`, `varip` | partly | In an `if`, a loop or behind `? :` a variable declared there, a parameter of a function called there and an expression have a past of the bars on which the script came by, as the manual describes it: `x[1]` is what it was the last time, however many bars ago. Built-in variables and expressions made of them only keep the past of every bar. A condition known before the first bar, as a setting, is no such place. A `varip` array, matrix, map or object and a `varip` field of a type keep what they hold through the updates of a bar; a drawing made on the bar goes back with it, and a varip variable that held one is na |
 | if, switch, for (`by`, bound read each time in v6), for…in, while, break, continue, once | yes | |
 | Functions, tuples, overloads, default arguments, methods on every type | yes | |
 | type (UDT), enum, `copy`, history of objects | yes | |
@@ -19,6 +19,8 @@ from the definition, not from the engine. "Partly" says what differs. The tester
 | library, import, export | yes | `import <anyone>/<Name>/<version>` finds the libraries saved on this server by the name in `library()`, each of the last 50 saved versions by its number; rings and missing versions are errors at the import line. At most 50 libraries, 10 deep, 1 MB of source together. Published community libraries are not reachable, but for `TradingView/ta/<any>`: under that name are functions of our own (`upstream/work/pine/libs/ta.pine`), written from the published formulas. One that is not among them is named in the error. `vStop`, `vStop2`, `stc`, `szo`, `rwi`, `frama`, `ft` and `t3Alt` are described only in outline: ours may give other numbers than the original, and a warning says so |
 | Errors | yes | Line and column at compile time and run time, several compile errors in one pass, warnings list. A name nearly right is answered with the one that is meant (“Unknown cloze: is it close?”), a missing argument by its name, and signs of other languages (`&&`, `{ }`, `return`, `x++`) with how Pine writes it |
 | Limits | partly | Ours: steps and array elements per run (work on long arrays and texts counts by length), 16M numbers kept by the bar, expressions 1,000 deep, regular expressions of 4,000 instructions, 40 requests, 100,000 bars a request, 500,000 in all. The documented 64 plots and 500 ms a loop are not enforced |
+| Comparisons | yes | Two numbers no more than 0.0000000001 apart are equal, at any size, and neither is the larger: `0.1 + 0.2 == 0.3`. (The manual says they are rounded to nine digits after the point; those who measured it found this distance.) With na none of `==` `!=` `<` `>` `<=` `>=` holds, so `x != x[1]` is false on the first bar; `x == na` written so is `na(x)`, with a warning |
+| Warnings of what does not compile elsewhere, or gives something else than one thinks | yes | `x = na` without a type; two members of an enum with one title; `const` changed; a function that changes its parameter or a variable outside of it; a number as a condition in version 6; `ta.*` and functions that look back, called where they do not run once on every bar (in `if`, loops, `? :`, behind `and` and `or`). The script runs here all the same |
 
 ## Functions and variables
 
@@ -28,19 +30,19 @@ from the definition, not from the engine. "Partly" says what differs. The tester
 | `str.*` | yes | Regular expressions are Go's (no look-around, no back references). na in a concatenation is empty text. `str.tostring(x)` has up to ten decimals. A letter that means nothing in the pattern of `str.format_time` stops the script with that letter; text goes in single quotes. `str.tonumber` does not read `1e5` (na), `str.tostring` knows no pattern with `E0` |
 | `array.*` `matrix.*` `map.*` | yes | `percentrank` divides by n − 1. An index that is na: `get` and `remove` give na, `set` does nothing, `insert` appends; `fill` and `slice` take it for the begin or the end, and stop the script for an index below 0 or past the end. An eigenvalue that is not real is na |
 | `color.*` | yes | |
-| `ta.*` | yes | `rci` gives ties their mean rank. `percentrank(x, n)` compares with the n values before the bar, itself not among them, so its first value is on bar n. `bbw` is in percent, `kcw` a ratio. `hma` rounds both its lengths down, as Hull's formula does. `mfi` is 100 where every value of the window rose. Anchored `vwap` with bands included |
-| `time`, `time_close`, `timestamp`, `year` … `weekofyear`, `time_tradingday` | yes | Time zones by IANA name or `UTC±h`. `time_close` is the end of the session where the hours are known: 16:00 for a day of a US stock. No exchange holidays and no short days |
+| `ta.*` | yes | A value that is na is left out: `ta.sma(x, 20)` is of the last 20 values of x that are numbers, and na on a bar where x is. Where the original goes by bars it does here (`linreg`, `alma`, `swma`, `dev`, `cci`, `correlation`, the percentiles: na while an na is in the window; `wma`: the value before counts again). `highest`, `lowest`, their `…bars`, `median`, `mode` and `cog` hold on such a bar. In an `if` or a loop a call knows only the values of the bars on which it ran, with a warning. `rising(x, n)` is n steps up in a row. `cross` remembers on which side it last was, and `crossover` and `crossunder` pass over na. Of equal values `pivothigh` and `pivotlow` take the newest; where a source begins there may be fewer before one. `rci` is the correlation of the ranks, equal values sharing theirs. `percentrank(x, n)` compares with the n values before the bar, itself not among them, so its first value is on bar n. `bbw` is in percent, `kcw` a ratio. `kc` and `kcw` begin with the second bar's true range. `hma` rounds both its lengths down, as Hull's formula does. `mfi` is 100 where nothing in the window fell. Anchored `vwap` with bands included |
+| `time`, `time_close`, `timestamp`, `year` … `weekofyear`, `time_tradingday` | yes | Time zones by IANA name or `UTC±h`. `time_close` is the end of the session where the hours are known: 16:00 for a day of a US stock, 13:00 on a short day. After that `session.ispostmarket` holds. Holidays and short days are known for US stocks and indices, the VIX and the CME's futures only |
 | `timeframe.*` `session.*` `barstate.*` | yes | `session.*` needs `SymbolInfo.Hours`. Tick timeframes do not exist here |
 | `syminfo.*` | partly | Known: ticker, type, currencies, description, time zone, tick, session. Of US stocks also the company's name, sector and industry (GICS words, others than the reference uses) and `shares_outstanding_total`, out of the table of stocks: the filed number, or one of three digits. Employees, holders, floating shares, recommendations and targets are na: no free source |
 | `chart.*` | partly | The visible range comes from the page; scripts that read it run again shortly after the view has moved. Elsewhere (alerts, lists) it is the first and the last bar |
-| `input.*` | yes | All 13 kinds with options, groups, `active`, `confirm` |
+| `input.*` | yes | All 13 kinds with options, groups, `active`, `confirm`. Those of one `inline` share a line: a warning tells when several of them have a title, for its later fields then stand behind names of other lengths. The first field of every row stands in one column; one with `title = ""` has no name before it and is called “Lengths 2” where a name is needed (tooltip, optimizer); of several tooltips the last is shown |
 | `log.*` `runtime.error` | yes | The newest 500 entries with bar, time and line, in the editor and in the panel “Script output”; filtered by level, words and line of the source |
 | `alert()` `alertcondition()` order alerts | yes | `Machine.AlertEvents`; placeholders as documented, also `{{strategy.*}}` |
 | `plot*` `hline` `fill` `bgcolor` `barcolor` | partly | All styles, `linestyle`, `trackprice`, `join`, `offset`, `show_last`, `display`, `force_overlay`, per-plot `format`/`precision` are shown. `editable` is read and ignored |
 | `label` `line` `box` `table` `linefill` `polyline` `chart.point` | partly | All of it is shown, with tooltips. A box or table text that does not fit is cut at the edge. Of several tables at one position the newest is shown. Tables can stand below the chart instead, as text |
 | `indicator()` | partly | Every argument is known. `calc_bars_count` runs the script on that many of the newest bars, so `bar_index` starts at the first of them. `max_bars_back` and `dynamic_requests` are read and have no effect: history reaches back as far as there are bars, and requests may always change. `timeframe`, `timeframe_gaps` and the choice in the settings are applied by the server: the script runs on those bars and its plots are put on the chart's. Drawings are placed by their time |
-| `bid` `ask` | na | No tick data |
-| `tile.*` (December 2026) | no | “OpenBar has no tiles (tile.*) yet: table.new draws a table on the chart”, with the line. The public pages could not be read when this was judged (23 December 2026), and names or defaults that are guessed would give a script something else than it asks for |
+| `bid` `ask` `aggressor_side` | na | No tick data. `aggressor.buy` and `aggressor.sell` exist |
+| `tile.*` (December 2026) | yes | `tile.table` with `header_cell`, `cell` and `clear`, `tile.chart` with `plot`, `push_x`, `set_y`, `length`, `clear` and `reset`, `tile.format.*`; written after the manual's page “Tiles”. They stand in the panel “Script output” below the chart, not on it, and show what they hold on the newest bar |
 
 ## Requests
 
@@ -52,9 +54,10 @@ from the definition, not from the engine. "Partly" says what differs. The tester
 | `request.dividends` `splits` `earnings` `currency_rate` | yes | Events are those of `/api/events` (US stocks), dividends and splits from their day on, earnings from the day after; `dividends.net` is na, `earnings.standardized` is the actual figure. Rates are the daily closes of the pair, known from the end of the day on |
 | `request.financial` | yes, US stocks | Figures of the SEC's company facts as first filed, from the day after the filing on; `FQ`, `FY` and `TTM`. Ids and limits are in `docs/ENGINE-GAPS.md`; others are na |
 | `request.financial` of a coin | own ids | `COIN_FEES`, `COIN_REVENUE`, `COIN_TVL`, `COIN_SUPPLY`, `COIN_ADDRESSES` (with a balance), `COIN_ACTIVE_ADDRESSES`, `COIN_TRANSACTIONS`, `COIN_HASH_RATE` (TH/s), `COIN_MVRV`, with the period `"D"`: the figure of a day (UTC), from six hours after its end on. In US dollars where it is money; na where no source has it. The ids are ours |
-| `request.economic` | ten figures of the US, nine of all countries | `CPI`, `CCPI`, `IRYY`, `IRMM`, `CIR`, `PPI`, `UR`, `LPR`, `UP`, `NFP` for `"US"`, by month for 20 years, from the Bureau of Labor Statistics. A value counts from the day on which such a figure is out in every usual month (jobs the 11th, consumer prices the 16th, producer prices the 20th of the next month), or from when the server first saw it, if that was earlier; it is the figure as revised since. For all countries, by ISO code with two letters: `GDP`, `GDPYY`, `IRYY`, `UR`, `INTR`, `POP`, `IPYY`, `RSYY`, `CAG` from the tables of the page "Economies of the world" (`EU` is the euro area here), counted from July after the year, two months after the quarter, one month after the month, or from when they were read. Other figures are na |
-| `request.seed` | partly | Only when the host knows the symbol |
-| `request.quandl` `request.footprint` | no | na with a warning. The types `footprint` and `volume_row` and their methods exist, so that a script with them runs |
+| `request.economic` | 25 fields of the US, twelve of all countries | For `"US"`, by month for 20 years, from the Bureau of Labor Statistics: `CPI` `CCPI` `IRYY` `IRMM` `CIR` `CPIT`, `PPI` `CPPI` `PPIMM` `PPIYY`, `IPRI` `EP`, `UR` `YUR` `LFPR` (also `LPR`) `UP` `EMR` `EMP`, `NFP` `NPP` `MP` `GPA` `AWH`, `JO`. A value counts from the minute of its release, 8:30 or 10:00 in New York, by the bureau's own calendar back to 2006, with the days the shutdowns of 2013 and 2025 moved; it is the figure as revised since. For all countries, by ISO code with two letters: `GDP`, `GDPYY`, `FYGDPG`, `IRYY`, `UR`, `LFPR`, `INTR`, `INBR`, `POP`, `IPYY`, `RSYY`, `CAG` from the tables of the page "Economies of the world" (`EU` is the euro area here), counted from July after the year, two months after the quarter, one month after the month, or from when they were read. Other figures are na: names whose meaning differs from what we have (`AHE`, `GDPPC`, `GBP` and others) are left out on purpose |
+| `request.seed` | partly | Only when the host knows the symbol. In the original it reads a repository of files that somebody keeps elsewhere; OpenBar has no place for a reader's own series, so there is nothing it could read here |
+| `request.footprint` | yes, estimated | From bars of a minute (of an hour on charts of more than an hour whose bars do not end on the minutes at hand): each bar's volume is spread evenly over the rows it touched. What of it was bought is what the source says (pairs and perpetuals of Binance). Everywhere else it is an estimate: all of it when the bar closed above its open, else above the close before it, else as the bar before. Elsewhere scripts get the estimate for coins too, so their figures there are others. The same numbers as on the footprint chart and in its alerts (`testdata/footprint.json`). All methods of `footprint` and `volume_row`. An imbalance is strictly more than the percentage. na where no smaller bars reach; before version 6 na with a warning |
+| `request.quandl` | no | na with a warning |
 
 ## What is known when
 
@@ -129,9 +132,10 @@ Checked by `TestWhenAScriptIsHeard`, `TestAnAlertBeginsWithinABar`, `TestTickerA
 `TestAStrategyIsHeardAtTheClose` and `TestBarsSeenLive` (`upstream/work/pine`). How it should be is what is generally known of the language; the
 official pages were not read for it.
 
-Not known here: exchange holidays and short days. A week that ends on a Thursday counts as complete from its Friday's close
-on when it is the newest, and with the Thursday later; on a day that ends at 13:00 what other markets did until 16:00 is
-taken as known. Positioning reports that a closed government held up for weeks are dated as if they had come in time.
+Holidays and short days are known for US stocks and indices, the VIX and the futures of the CME: a week that ends on a Thursday
+is complete at its close, and a day that ends at 13:00 then. Of the futures the minute is not known, so their short days count as
+over an hour late at most. They are not known for other exchanges: there such a week counts as complete from its Friday's close
+on when it is the newest. Positioning reports that a closed government held up for weeks are dated as if they had come in time.
 
 ## Strategies
 
@@ -149,7 +153,7 @@ taken as known. Positioning reports that a closed government held up for weeks a
 | `fill_orders_on_standard_ohlc` | no effect | Strategies always trade on the real bars here |
 | `calc_on_every_tick` | yes | The newest bar is run on every update either way; without it, what is ordered at the close (`process_orders_on_close`) fills only once the bar is complete |
 | `strategy.*` variables, `closedtrades.*`, `opentrades.*` | yes | Trades beyond 9,000 are kept, not trimmed |
-| Statistics | yes | Sharpe and Sortino from monthly returns, 2 % a year risk-free by default; formulas in `stratstats.go` |
+| Statistics | yes | Every definition with its source: [STRATEGY.md](STRATEGY.md#figures). Sharpe and Sortino are of what the trades of each month made, 2 % a year risk-free by default. Ours alone: these two by days in tests under 60 days, and drawdown and run-up at bar closes, whose peak has open profit in it |
 
 ## Older versions
 
@@ -176,13 +180,23 @@ Every message of the engine is there in English and in Chinese; the page shows t
 CodeMirror 6 with our own highlighter (`web/src/features/pine/lang/tokens.ts`). Suggestions, parameter hints, help and the reference panel read one
 table, `GET /api/pine/reference`, generated from the engine's own function list with descriptions in English and Chinese in our words. While one types the
 server compiles the text (`POST /api/pine/compile`; half a second after the last key) and the editor marks all errors and warnings.
-The formatter changes spaces and tabs only. The converter renames what is certain from version 1–5 to 6 and lists what a person has to decide
+What the script itself names is told of as well, under the pointer, in the hints and in the suggestions: `half(float x, float y = 1) → [float, bool]`, the types from the
+last check that found no error (of a function, from its calls; one never called has none), and what the comment above it says by `//@function`, `//@param`, `//@returns`, `//@variable`,
+`//@type`, `//@field`. The types are without `const`, `input`, `simple` or `series`.
+Behind `import` the saved libraries are suggested as `me/Name/version as Name`, and behind that name what they export, with parameters and comments. These come from the newest version of the library, also
+when the script imports an older one; what is compiled is the version that is written.
+A strategy that is run from the editor leaves the editor in its place; the button in the line below the text opens its report. A saved version can be restored, or opened as a new script beside the present one.
+Brackets and quotes close by themselves (not in a comment, in a text only the quotes) and go round what is selected. Enter within `x = a + b` puts brackets round the whole expression, in which
+lines may be broken anywhere; not where it stands in brackets already, or begins with `if`, `for`, `while`, `switch`. Behind the last bracket the next line stands where the statement began.
+The formatter changes spaces and tabs only, and nothing in a text of three quotes. The converter renames what is certain from version 1–5 to 6 and lists what a person has to decide
 (`when`, `transp` with a computed colour, a bool that is na).
 
 ## Not checked against another implementation
 
-There is no reference engine to compare with. Where the public documentation leaves something open (ties of high and low, rejected entries, ranks of
-ties) the choice above is ours.
+There is no reference engine to compare with. Where the public documentation leaves something open the choice above follows what the authors of
+PyneCore 6.18.1 (Apache-2.0) measured on the platform and wrote into its source, or is ours (rejected entries). On 24 December 2026 about 60 functions of `ta.*`
+were compared bar by bar with a calculation of our own in Python, written from the definitions and those notes, on 400 bars of three sources: prices, prices with many equal
+ones, and prices with gaps.
 
 ## What changed for scripts, by version
 
@@ -217,3 +231,32 @@ The scripts of the library give the values they gave before. A script of one's o
 | `{0, number, #.##}` in `str.format` | the space before the pattern was dropped | it is written, and a small negative number is `-0` | who writes the placeholder with spaces: the text has two |
 | How much a script holds | no limit on objects: a chain of 2.4 million ended the program | 500,000 arrays, matrices, maps, points and objects at a time, 128 MB in all without their texts; past that the script ends with an error (ours, the platform's limit is not known to us) | nobody we know of |
 | `calc_bars_count` | read and ignored | the script runs on that many bars | who has it: values before them are gone |
+
+### After 0.7.1 (compared with 0.7.1)
+
+Nothing changes for a script that gives `ta.*` prices without gaps, but for the rows that say so.
+
+| Name | Before | Now | Who notices it |
+|---|---|---|---|
+| `ta.*` and `math.sum` of a source that is na on some bars, as in `ta.sma(up ? close : na, 10)` | na while one was in the window; `ta.ema`, `ta.rma`, `ta.rsi` began anew after each | of the last values that are numbers | who has such a source: lines that were mostly holes are there now |
+| `ta.*`, and `x[1]` of a parameter or variable of a function, in an `if`, a loop or behind `? :` | `ta.*` read from the source's own past where it could; `x[1]` was na when the bar before had been passed over | both know only the bars on which they ran, as elsewhere, and a warning says so | who calls such a function there: other values. Worked out at the top level it is as before |
+| `ta.rising`, `ta.falling` | above each of the last n values | n steps in the same direction, one after the other | everyone who uses them with a length above 1: true less often (about one bar in nine, with 2) |
+| `ta.cross` | also true when a line left the other one on the side it came from | only when it changes sides | who compares prices that are often equal |
+| `ta.pivothigh`, `ta.pivotlow` | none where a bar before had the same price | the newest of equal ones (equal: but for rounding) | who marks pivots: a few more, also in the library's scripts that stand on them (zigzag, fractals, divergences, chart patterns, Elliott waves, trend lines) |
+| `ta.rci` | a formula for ranks that differ, also where values are equal | the correlation of the ranks | the same values unless some in the window are equal |
+| `ta.kc`, `ta.kcw` | began with the first bar's range | with the second's | the first bars after the beginning only, some 30 with a length of 5 |
+| `ta.mfi` of a window in which nothing changed | na | 100 | hardly anyone |
+| `==` `!=` `<` `>` `<=` `>=` | to the last bit | equal up to 0.0000000001 apart | who compares sums: `0.1 + 0.2 == 0.3` holds now |
+| `x != y` where one of them is na | true | false | `trend != trend[1]` is no longer true on the first bar |
+| `request.economic` of the US | from the 11th, 16th or 20th of the next month on | from the minute of the release | who tested with it: some values had been known up to weeks too early (2008 to 2010, 2013, 2015, from autumn 2025) |
+| `strategy.max_drawdown`, `_percent`, `strategy.risk.max_drawdown` | the peak was the highest equity, with open profit | the most the capital with all closed trades has been | nearly every strategy: a smaller drawdown |
+| `strategy.max_runup`, `_percent` | from the lowest equity, in percent of it | from the least at an entry, in percent of the upper end | nearly every strategy |
+| `strategy.netprofit`, `grossloss`, `avg_trade`, `avg_losing_trade`, `openprofit` while a position is open | its entry's commission was in `openprofit` | it is a loss already, and not in `openprofit`; `strategy.equity` is the same | who pays a commission |
+| `profit_percent`, `max_runup`, `max_drawdown` of a trade, `avg_*_percent` | without the commission of the entry | with it: percent of what the entry cost, and the excursions less that fee | who pays a commission |
+| Sharpe, Sortino in the report | months of the equity; Sortino by the deviation below 0 | months of the closed trades; below the risk-free rate | everyone: other values, Sortino mostly lower |
+| a width, border or place that is na or infinite, `input.float(na)` | the whole answer failed | a width is 1, an object without a price is left out, the setting begins empty | who had such a script: it runs now |
+| `x[n]` with n above 2 billion | an error | na | hardly anyone |
+| `request.footprint` | na | what was bought where the source tells, else an estimate from smaller bars | who has a script with it |
+
+After going back to the version before, a script with `tile.*` stays saved and says that it does not know the name, and `request.footprint` is na again.
+A comparison that comes out differently now can also change a colour: `close > x ? color.green : color.red` on a bar where the two are the same but for rounding is red now, always, and was one or the other by chance.

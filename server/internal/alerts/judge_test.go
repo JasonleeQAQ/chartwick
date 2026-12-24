@@ -60,7 +60,7 @@ func TestTriggersOnQuotes(t *testing.T) {
 		{30 * time.Second, 95, "c"},   // 95 s
 		{4 * time.Minute, 105, "bmc"}, // another 5 minutes' bar
 	} {
-		b.at = b.at.Add(c.after)
+		b.setClock(b.at.Add(c.after))
 		if got := quote(c.price); got != c.want {
 			t.Fatalf("at %s: %q, want %q", b.at.Format("15:04:05"), got, c.want)
 		}
@@ -80,7 +80,7 @@ func TestStatesThatLast(t *testing.T) {
 	cool := b.create(in)
 	n := map[string]int{}
 	for i, p := range []float64{101, 102, 103, 99, 104, 105} {
-		b.at = b.at.Add(25 * time.Second)
+		b.setClock(b.at.Add(25 * time.Second))
 		for _, e := range b.OnQuote("US:SPY", p) {
 			n[e.AlertID]++
 		}
@@ -116,7 +116,7 @@ func TestRestartNeitherRepeatsNorMisses(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.OnQuote("US:SPY", 104)
-	b.at = b.at.Add(time.Second)
+	b.setClock(b.at.Add(time.Second))
 	if _, err := b.Bulk(ActionResume, []string{a.ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestBarCloseWaitsForTheClose(t *testing.T) {
 	if n := len(b.judgeBars()); n != 0 {
 		t.Fatal("fired for a wick")
 	}
-	b.at = time.UnixMilli(b.bars[len(b.bars)-1].T + 66_000) // no trade follows
+	b.setClock(time.UnixMilli(b.bars[len(b.bars)-1].T + 66_000)) // no trade follows
 	b.tick0()
 	if n := len(b.Log(0)); n != 1 {
 		t.Fatalf("fired %d times at the close", n)
@@ -228,6 +228,38 @@ func TestSeveralConditionsMeetWithinABar(t *testing.T) {
 	b.tick(3, 101)
 	if n := b.tick(4, 103); n != 0 {
 		t.Fatal("the crossing was a bar ago")
+	}
+}
+
+func TestMovingEitherWay(t *testing.T) {
+	for name, c := range map[string]struct {
+		prices []float64
+		fires  bool // on the last one
+	}{
+		"up":                           {[]float64{104, 105.1}, true},
+		"down":                         {[]float64{96, 94.9}, true},
+		"neither":                      {[]float64{104, 101, 99.8}, false},
+		"down from the highest of two": {[]float64{104, 98.7}, true},
+		"up from the lowest of two":    {[]float64{96, 100.9}, true},
+	} {
+		b := newBench(t)
+		b.bars = flat(50, 100)
+		move := cond(OpMovingPct, 5)
+		move.Bars = 2
+		b.create(on("US:SPY", "1m", TriggerOnce, move))
+		b.judgeBars()
+		for i, p := range c.prices {
+			want := 0
+			if c.fires && i == len(c.prices)-1 {
+				want = 1
+			}
+			if got := b.tick(i+1, p); got != want {
+				t.Errorf("%s: %d fired at %v, want %d", name, got, p, want)
+			}
+		}
+		if log := b.Log(1); c.fires && log[0].Message != "SPY moving up or down 5% in 2 bars" {
+			t.Errorf("says %q", log[0].Message)
+		}
 	}
 }
 
@@ -361,7 +393,7 @@ if close > 120
 	want("with freq_all", "one, two 121, all 121")
 	b.bar(3, 121, 122, 121, 122)
 	want("too soon for freq_all", "")
-	b.at = b.at.Add(alwaysGap * time.Second)
+	b.setClock(b.at.Add(alwaysGap * time.Second))
 	want("the same price", "")
 	b.bar(3, 121, 123, 121, 123)
 	want("freq_all again", "all 123")
@@ -588,11 +620,11 @@ func TestDrawingToolsOfTheFrontEnd(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"id":"d","tool":"trendline","points":[{"t":0,"p":1},{"t":60,"p":2}],"style":{"extendL":true,"extendR":false}}`), &now); err != nil {
 		t.Fatal(err)
 	}
-	if !d.follow(now) || !d.ExtendLeft || d.ExtendRight {
+	if !d.follow(now, 1) || !d.ExtendLeft || d.ExtendRight {
 		t.Errorf("%+v", d)
 	}
 	now.Tool = strings.Repeat("x", 1000) // from a document, not checked like an alert
-	if d.follow(now); d.Tool != "trendline" {
+	if d.follow(now, 1); d.Tool != "trendline" {
 		t.Errorf("took over a tool's name of %d characters", len(d.Tool))
 	}
 }
@@ -612,11 +644,11 @@ func TestDrawingIsFollowed(t *testing.T) {
 		t.Fatal("the line was not crossed at 105")
 	}
 	doc := `{"drawings":[{"id":"d1","tool":"trendLine","points":[{"t":1,"p":110},{"t":2,"p":110}],"style":{"extend":"right"}}]}`
-	b.FollowDrawings("l~US:SPY", []byte(doc))
+	b.FollowDrawings("l~US:SPY", 0, []byte(doc), false)
 	if b.tick(3, 107) != 0 || b.tick(4, 111) != 1 {
 		t.Fatal("the edit was not followed")
 	}
-	b.FollowDrawings("l~US:SPY", nil)
+	b.FollowDrawings("l~US:SPY", 0, nil, false)
 	if d := b.get(a.ID).Conditions[0].Right.Drawing; !d.Gone || d.Points[0].P != 110 {
 		t.Fatalf("%+v", d)
 	}
@@ -721,7 +753,7 @@ func TestASlowScriptDelaysNoOtherAlert(t *testing.T) {
 	for _, symbol := range []string{"US:QQQ", "US:DIA", "US:IWM", "US:AAPL", "US:MSFT"} {
 		b.create(on(symbol, "1m", TriggerBarClose, Condition{Left: Operand{Type: SrcPlot, IndicatorID: id, PlotTitle: "P"}, Op: OpGreater, Right: number(1)}))
 	}
-	b.at = b.at.Add(2 * time.Minute)
+	b.setClock(b.at.Add(2 * time.Minute))
 	b.mu.Lock()
 	for _, g := range b.groups {
 		g.due = 1

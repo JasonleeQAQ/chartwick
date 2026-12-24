@@ -36,20 +36,20 @@ func TestATitleThatComesAgain(t *testing.T) {
 		list = append(list, h)
 	}
 	for i := range 4 {
-		b.at = b.at.Add(42 * 24 * time.Hour)
+		b.setClock(b.at.Add(42 * 24 * time.Hour))
 		publish("meeting" + strings.Repeat("x", i))
 		if got := b.told(time.Minute); len(got) != 1 {
 			t.Errorf("meeting %d: told %d times", i+1, len(got))
 		}
 		// The paper gives it another address and time.
-		b.at = b.at.Add(3 * time.Hour)
+		b.setClock(b.at.Add(3 * time.Hour))
 		publish("moved" + strings.Repeat("x", i))
 		if got := b.told(time.Minute); len(got) != 0 {
 			t.Errorf("the same story of meeting %d: told %d times", i+1, len(got))
 		}
 	}
 	for i := range 5 {
-		b.at = b.at.Add(24*time.Hour - time.Minute)
+		b.setClock(b.at.Add(24*time.Hour - time.Minute))
 		publish("day" + strings.Repeat("x", i))
 		for n := range 3 {
 			if got := b.told(time.Second); (len(got) == 1) != (n == 0) {
@@ -58,7 +58,7 @@ func TestATitleThatComesAgain(t *testing.T) {
 		}
 	}
 	// What is too old to be told of is not kept.
-	b.at = b.at.Add(8 * 24 * time.Hour)
+	b.setClock(b.at.Add(8 * 24 * time.Hour))
 	b.told(0)
 	b.mu.Lock()
 	defer b.mu.Unlock()

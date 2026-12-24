@@ -75,7 +75,7 @@ func BenchmarkSecond(b *testing.B) {
 			bar := last[s]
 			bar.C += float64(i%7+1) / 100
 			bar.H = max(bar.H, bar.C)
-			store.MergeLive(s.Symbol, s.Interval, bar, false)
+			store.MergeLive(s.Symbol, s.Interval, bar)
 			m.OnBars(context.Background(), s, 0)
 		}
 	}

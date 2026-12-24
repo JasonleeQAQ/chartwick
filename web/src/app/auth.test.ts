@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as api from '../net/api-auth';
 import { ApiError } from '../net/api-first';
-import { changePassword, showAuth } from './auth';
+import { changePassword, refusal, showAuth } from './auth';
 
 const root = document.createElement('div');
 document.body.append(root);
@@ -49,6 +49,27 @@ describe('signing in', () => {
   });
 });
 
+describe('a disk that takes nothing', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const no = (body: object): ApiError => new ApiError(500, 'login failed', undefined, { error: 'login failed', ...body });
+
+  it('is named by the sign-in', async () => {
+    vi.spyOn(api, 'postLogin').mockRejectedValueOnce(no({ disk: 'full' })).mockRejectedValueOnce(no({ disk: 'readonly' })).mockRejectedValueOnce(no({}));
+    showAuth(root, 'login', () => undefined);
+    inputs()[0].value = 'pass';
+    for (const words of ['disk of the server is full', 'cannot write to its disk', 'login failed']) {
+      await vi.waitFor(() => expect(root.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(false));
+      press();
+      await vi.waitFor(() => expect(error()).toContain(words));
+    }
+  });
+
+  it('is named beside the new password that counts already', () => {
+    expect(refusal(no({ changed: true, disk: 'full' }))).toMatch(/Sign in with the new password\. The disk of the server is full/);
+    showAuth(root, 'login', () => undefined);
+  });
+});
+
 describe('changing the password', () => {
   afterEach(() => vi.restoreAllMocks());
   const dialog = (): HTMLElement => document.querySelector<HTMLElement>('.dialog') as HTMLElement;
@@ -86,5 +107,19 @@ describe('changing the password', () => {
     await go();
     expect(await changed).toBe(true);
     expect(change).toHaveBeenLastCalledWith('pass', 'another-Horse-9', '123456');
+  });
+
+  it('says that the new one counts when the server could not store the session', async () => {
+    vi.spyOn(api, 'postChangePassword').mockRejectedValueOnce(new ApiError(500, 'english', undefined, { error: 'english', changed: true }));
+    void changePassword();
+    fields().forEach((f, i) => (f.value = i ? 'another-Horse-9' : 'pass'));
+    await go();
+    await vi.waitFor(() => expect(told()).toContain('Your password is the new one now'));
+    // The sessions are over, so the sign-in takes the place of the dialog.
+    showAuth(root, 'login', () => undefined);
+    expect(error()).toContain('Sign in with the new password');
+    showAuth(root, 'login', () => undefined);
+    expect(error()).toBe('');
+    dialog().remove();
   });
 });

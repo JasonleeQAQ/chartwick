@@ -21,6 +21,9 @@ func (s *Server) routesCalendar() {
 	s.handle("GET /api/calendar/economic/history", s.handleEconomicHistory)
 	s.handle("GET /api/calendar/dividends", s.handleDividends)
 	s.handle("GET /api/calendar/companies", s.handleCompanies)
+	s.handle("GET /api/calendar/splits", s.handleAnnouncedSplits)
+	s.handle("GET /api/calendar/listings", s.handleListings)
+	s.handle("GET /api/calendar/forecasts", s.handleForecasts)
 	s.handle("GET /api/yields", s.handleYields)
 	s.handle("GET /api/yields/spread", s.handleSpread)
 	s.handle("GET /api/yields/countries", s.handleYieldCountries)
@@ -123,20 +126,85 @@ func (s *Server) briefs(symbols []string) map[string]markets.Brief {
 }
 
 func (s *Server) handleCompanies(w http.ResponseWriter, r *http.Request) {
-	symbols := s.deps.State.AllSymbols()
-	if id := r.URL.Query().Get("list"); id != "" {
-		var ok bool
-		if symbols, ok = s.deps.State.WatchlistSymbols(id); !ok {
-			writeError(w, http.StatusBadRequest, "unknown list")
-			return
-		}
+	symbols, ok := s.symbolsOf(w, r)
+	if !ok {
+		return
 	}
 	answerIf(w, r, s.deps.Calendar != nil, func() any {
 		out := s.deps.Calendar.Companies(symbols)
 		return struct {
 			calendar.CompaniesReply
-			Names map[string]markets.Brief `json:"names,omitempty"`
-		}{out, s.briefs(symbols)}
+			names
+		}{out, names{s.briefs(symbols)}}
+	})
+}
+
+// symbolsOf are those of the watchlist in the query, of all without one. It is
+// false after an error was written.
+func (s *Server) symbolsOf(w http.ResponseWriter, r *http.Request) ([]string, bool) {
+	id := r.URL.Query().Get("list")
+	if id == "" {
+		return s.deps.State.AllSymbols(), true
+	}
+	symbols, ok := s.deps.State.WatchlistSymbols(id)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "unknown list")
+	}
+	return symbols, ok
+}
+
+type names struct {
+	Names map[string]markets.Brief `json:"names,omitempty"` // what the table of stocks knows
+}
+
+func (s *Server) handleAnnouncedSplits(w http.ResponseWriter, r *http.Request) {
+	answerIf(w, r, s.deps.Calendar != nil, func() any {
+		out := s.deps.Calendar.AnnouncedSplits(r.Context())
+		symbols := make([]string, len(out.List))
+		for i, x := range out.List {
+			symbols[i] = x.Symbol
+		}
+		return struct {
+			calendar.AnnouncedReply
+			names
+		}{out, names{s.briefs(symbols)}}
+	})
+}
+
+const mostListingYears = 3 // in one answer
+
+func (s *Server) handleListings(w http.ResponseWriter, r *http.Request) {
+	from, to := r.URL.Query().Get("from"), r.URL.Query().Get("to")
+	a, err := time.Parse(time.DateOnly, from)
+	b, err2 := time.Parse(time.DateOnly, to)
+	if err != nil || err2 != nil || b.Before(a) || b.After(a.AddDate(mostListingYears, 0, 0)) {
+		writeError(w, http.StatusBadRequest, "bad time")
+		return
+	}
+	answerIf(w, r, s.deps.Calendar != nil, func() any {
+		out := s.deps.Calendar.Listings(r.Context(), from, to)
+		symbols := make([]string, len(out.List))
+		for i, x := range out.List {
+			symbols[i] = x.Symbol
+		}
+		return struct {
+			calendar.ListingsReply
+			names
+		}{out, names{s.briefs(symbols)}}
+	})
+}
+
+func (s *Server) handleForecasts(w http.ResponseWriter, r *http.Request) {
+	symbols, ok := s.symbolsOf(w, r)
+	if !ok {
+		return
+	}
+	answerIf(w, r, s.deps.Calendar != nil, func() any {
+		out := s.deps.Calendar.Forecasts(symbols)
+		return struct {
+			calendar.ForecastsReply
+			names
+		}{out, names{s.briefs(symbols)}}
 	})
 }
 

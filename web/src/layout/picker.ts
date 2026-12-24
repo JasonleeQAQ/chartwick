@@ -196,12 +196,28 @@ export function openLayouts(anchor: HTMLElement): void {
     rows.replaceChildren(...(list.length > 0 ? list.map(row) : [h('div', { class: 'menu-header' }, t('layout.search.none'))]));
     pop?.reposition();
   };
-  input.addEventListener('input', draw);
+  /** The row that Enter opens: the first one, until the arrows choose another. */
+  let at = -1;
+  const mark = (to: number): void => {
+    const all = Array.from(rows.querySelectorAll<HTMLElement>('.layout-row'));
+    at = Math.max(-1, Math.min(to, all.length - 1));
+    all.forEach((el, i) => el.classList.toggle('selected', i === at));
+    all[at]?.scrollIntoView({ block: 'nearest' });
+  };
+  input.addEventListener('input', () => {
+    at = -1;
+    draw();
+  });
   input.addEventListener('keydown', (ev) => {
-    if (ev.key !== 'Enter') return;
-    ev.preventDefault();
-    const first = found(input.value)[0];
-    if (first) run('layout.open', { id: first.id });
+    if (ev.isComposing) return;
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      mark(at + (ev.key === 'ArrowDown' ? 1 : -1));
+    } else if (ev.key === 'Enter') {
+      ev.preventDefault();
+      const l = found(input.value)[Math.max(0, at)];
+      if (l) run('layout.open', { id: l.id });
+    }
   });
   sort.addEventListener('click', () => prefs.set(SORT, ORDERS[(ORDERS.indexOf(sorted()) + 1) % ORDERS.length]));
   const off = [workspace.events.on('layouts', draw), workspace.events.on('layout', draw), favorites.onChange(draw), prefs.on(SORT, draw)];

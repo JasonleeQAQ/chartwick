@@ -43,6 +43,51 @@ export default async function (t) {
     t.equal(await page.evaluate(() => window.__chartwick.store.get().prefs['panel.hot']), { market: 'stocks', open: ['losers', 'active', 'oversold', 'gainers'] }, 'kept');
   });
 
+  await t.step('rows drawn anew let go of the old ones, also where a picture did not come and is asked for again', async () => {
+    await until(page, async () => (await (await fetch('/api/markets/stocks?market=hk&limit=1')).json()).state === 'ok', undefined, { timeout: 60_000 });
+    const none = (r) => r.fulfill({ status: 200, contentType: 'image/png', body: '' });
+    await page.route('**/api/logo/HKEX*', none);
+    await page.evaluate((sel) => {
+      const n = (window.__rows = { failed: 0, old: [] });
+      document.addEventListener('error', (ev) => { if (ev.target.closest?.(sel)) n.failed++; }, true);
+    }, `${HOT} .hot-row[data-symbol^="HKEX:"]`);
+    await page.click(`${HOT} [data-market="hk"]`);
+    await until(page, () => window.__rows.failed >= 5);
+    // No handle of a row may be held by the test itself.
+    await page.evaluate((sel) => { window.__rows.old = Array.from(document.querySelectorAll(sel), (e) => new WeakRef(e)); }, `${HOT} .hot-row`);
+    await run(page, 'panel.hot');
+    await run(page, 'panel.hot');
+    await until(page, (sel) => { const now = document.querySelector(sel); return now !== null && !window.__rows.old.some((r) => r.deref() === now); }, `${HOT} .hot-row`);
+    const cdp = await page.context().newCDPSession(page);
+    let left = -1;
+    // Well below the 20 seconds after which a picture is asked for again
+    for (let i = 0; i < 12 && left !== 0; i++) {
+      await page.waitForTimeout(250);
+      await cdp.send('HeapProfiler.collectGarbage');
+      left = await page.evaluate(() => window.__rows.old.filter((r) => r.deref()).length);
+    }
+    await cdp.detach();
+    t.equal(left, 0, 'old rows that are still held');
+    await page.unroute('**/api/logo/HKEX*', none);
+    await page.click(`${HOT} [data-market="stocks"]`);
+    await until(page, (sel) => document.querySelector(sel) !== null, `${HOT} [data-top="gainers"] .hot-row[data-symbol^="US:"]`);
+  });
+
+  await t.step('the movers of Hong Kong, as a panel and as a list', async () => {
+    await until(page, async () => (await (await fetch('/api/markets/stocks?market=hk&limit=1')).json()).state === 'ok', undefined, { timeout: 60_000 });
+    await page.click(`${HOT} [data-market="hk"]`);
+    await page.waitForSelector(`${HOT} [data-top="active"] .hot-row[data-symbol^="HKEX:"]`, { timeout: 20_000 });
+    await t.shot(page, 'hot-hk');
+    await run(page, 'watchlist.switch', { id: 'hot:hk:active' });
+    await openPanel(page, 'watchlist');
+    await page.waitForSelector('.wl-row[data-symbol^="HKEX:"]');
+    t.equal(await page.locator('.wl-name-text').textContent(), 'Hong Kong: Most active', 'its name');
+    await run(page, 'watchlist.switch', { id: 'l1' });
+    await openPanel(page, 'hot');
+    await page.click(`${HOT} [data-market="stocks"]`);
+    await page.waitForSelector(`${HOT} [data-top="gainers"] .hot-row[data-symbol^="US:"]`);
+  });
+
   await t.step('the same list in the watchlist', async () => {
     await page.click(`${HOT} [data-top="losers"] .hot-head .icon-btn`);
     await page.waitForFunction(() => document.querySelector('.wl-name-text')?.textContent === 'Top losers');
@@ -79,6 +124,21 @@ export default async function (t) {
     await run(page, 'markets.close');
   });
 
+  await t.step('the reports of the lists: a click shows the company, the part is kept', async () => {
+    await openPanel(page, 'calendar');
+    await page.click(`${CAL} [data-part="earnings"]`);
+    await page.waitForSelector(`${CAL} .wd-report`, { timeout: 60_000 });
+    const days = await page.locator(`${CAL} .wd-day`).evaluateAll((l) => l.map((x) => x.dataset.day));
+    t.equal(days, [...new Set(days)].sort(), 'day after day');
+    await t.shot(page, 'reports');
+    const row = page.locator(`${CAL} .wd-report:not(.past)`).first();
+    const want = await row.getAttribute('data-symbol');
+    await row.click();
+    await page.waitForFunction((s) => window.__chartwick.chart().symbol === s, want);
+    await page.waitForSelector(`${CAL} .wd-report.current[data-symbol="${want}"]`);
+    t.equal(await page.evaluate(() => window.__chartwick.store.get().prefs['panel.calendar']), 'earnings', 'kept');
+  });
+
   const seen = { clicked: [], disabled: [], failures: [] };
   const right = (panel, selector) => async () => {
     if (await page.locator('.mk-page').count()) await run(page, 'markets.close');
@@ -113,6 +173,16 @@ export default async function (t) {
     await page.click('.menu-item >> nth=0');
     await page.waitForFunction(() => document.querySelector('.wl-name-text')?.textContent === 'Top losers');
     await run(page, 'watchlist.switch', { id: 'l1' });
+  });
+  await t.step('every entry: a report of a company', async () => {
+    const report = `${CAL} .wd-report:not(.past)`;
+    await right('calendar', report)();
+    await t.shot(page, 'menu-report');
+    await closeMenus(page);
+    await clickEvery(t, page, 'calendar.company, panel', right('calendar', report), own, seen);
+    await openPanel(page, 'calendar');
+    await page.click(`${CAL} [data-part="economic"]`);
+    await page.waitForSelector(`${CAL} .wd-event .wd-time`);
   });
   await t.step('every entry: a figure of the calendar and its list', async () => {
     await clickEvery(t, page, 'calendar.event, panel', right('calendar', `${CAL} .wd-event:not(.past)`), own, seen, (x) => x.id !== 'chart.events.economic');

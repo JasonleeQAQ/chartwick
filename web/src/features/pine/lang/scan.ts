@@ -1,4 +1,4 @@
-import { tokensOf, type Token } from './tokens';
+import { startOf, tokensOf, type Token } from './tokens';
 
 /** A name the script defines. */
 export interface Defined {
@@ -9,31 +9,48 @@ export interface Defined {
   /** Offset in the line */
   col: number;
   params?: string[];
+  /** As written before the name */
+  type?: string;
 }
 
 const TYPED = String.raw`(?:(?:var|varip|const|simple|series)\s+)*(?:[A-Za-z_][\w.]*(?:<[^=]*>)?(?:\[\])?\s+)?`;
 const FN = /^(\s*(?:export\s+)?(?:method\s+)?)([A-Za-z_]\w*)\s*\((.*)\)\s*=>/;
-const VAR = new RegExp(String.raw`^(\s*${TYPED})([A-Za-z_]\w*)\s*=(?![=>])`);
+const VAR = new RegExp(String.raw`^(\s*(?:export\s+)?${TYPED})([A-Za-z_]\w*)\s*=(?![=>])`);
 const TYPE = /^(\s*(?:export\s+)?(?:type|enum)\s+)([A-Za-z_]\w*)/;
 const TUPLE = /^(\s*\[)([^\]]*)\]\s*=/;
 const LOOP = /^(\s*for\s+\[?)([A-Za-z_]\w*)(?:\s*,\s*([A-Za-z_]\w*))?/;
 const IMPORT = /^(\s*import\s+\w+\/(\w+)\/\d+)(\s+as\s+([A-Za-z_]\w*))?/;
 
+/** `var array<float>` → `array<float>`; what is only a word of how it is kept says nothing. */
+const writtenType = (before: string): string | undefined => before.replace(/\b(?:export|var|varip|const|input|simple|series)\b/g, '').trim() || undefined;
+
+/** Is the start of each line inside a text over several lines? Asked only of scripts that have one. */
+function inLongText(lines: readonly string[]): boolean[] {
+  const st = startOf();
+  return lines.map((l) => {
+    const inside = st.long !== '';
+    tokensOf(l, st);
+    return inside;
+  });
+}
+
 /** Everything a script gives a name, in order of appearance. */
 export function definitions(source: string): Defined[] {
   const out: Defined[] = [];
-  source.split('\n').forEach((text, i) => {
+  const lines = source.split('\n');
+  const inside = /"""|'''/.test(source) ? inLongText(lines) : null;
+  lines.forEach((text, i) => {
     const line = i + 1;
-    if (/^\s*(\/\/|$)/.test(text)) return;
-    const put = (name: string, kind: Defined['kind'], col: number, params?: string[]): void => void out.push({ name, kind, line, col, params });
+    if (/^\s*(\/\/|$)/.test(text) || inside?.[i]) return;
+    const put = (name: string, kind: Defined['kind'], col: number, params?: string[], type?: string): void => void out.push({ name, kind, line, col, params, type });
     let m = FN.exec(text);
     if (m) {
       const params = m[3] ? m[3].split(/,(?![^<]*>)/).map((p) => p.trim()) : [];
       put(m[2], 'function', m[1].length, params);
       let at = text.indexOf('(') + 1;
       for (const p of params) {
-        const name = /([A-Za-z_]\w*)\s*(?:=.*)?$/.exec(p)?.[1];
-        if (name) put(name, 'variable', text.indexOf(name, at));
+        const m = /^(.*?)([A-Za-z_]\w*)\s*(?:=.*)?$/.exec(p);
+        if (m) put(m[2], 'variable', text.indexOf(m[2], at + m[1].length), undefined, writtenType(m[1]));
         at = text.indexOf(p, at) + p.length;
       }
       return;
@@ -54,7 +71,7 @@ export function definitions(source: string): Defined[] {
       }
       return;
     }
-    if ((m = VAR.exec(text)) && !/^(if|for|while|switch|else)$/.test(m[2])) put(m[2], 'variable', m[1].length);
+    if ((m = VAR.exec(text)) && !/^(if|for|while|switch|else)$/.test(m[2])) put(m[2], 'variable', m[1].length, undefined, writtenType(m[1]));
   });
   return out;
 }
@@ -83,10 +100,11 @@ export function callAt(before: string): CallAt | null {
   const stack: Array<CallAt & { from: number }> = [];
   let offset = lines.slice(0, Math.max(0, lines.length - HISTORY)).reduce((n, l) => n + l.length + 1, 0);
   let inText = false;
+  const state = startOf();
   lines.slice(-HISTORY).forEach((line, i, all) => {
     // A new statement at the left edge ends what was left open above it.
     if (/^[A-Za-z_]/.test(line) && !/^\s*(and|or)\b/.test(line)) stack.length = 0;
-    const tokens = tokensOf(line);
+    const tokens = tokensOf(line, state);
     tokens.forEach((t, k) => {
       if (t.text === '(' || t.text === '[') stack.push({ name: t.text === '(' ? nameBefore(tokens, k) : '', arg: 0, open: offset + t.from, from: offset + t.from + 1 });
       else if (t.text === ')' || t.text === ']') stack.pop();
@@ -97,7 +115,7 @@ export function callAt(before: string): CallAt | null {
       }
     });
     const last = tokens.at(-1);
-    if (i === all.length - 1) inText = last?.style === 'comment' || last?.style === 'meta';
+    if (i === all.length - 1) inText = last?.style === 'comment' || last?.style === 'meta' || state.long !== '';
     offset += line.length + 1;
   });
   if (inText) return null;
@@ -132,4 +150,12 @@ export function wordAt(line: string, col: number): { word: string; from: number;
   while (to < line.length && /\w/.test(line[to])) to++;
   while (from < to && !/[A-Za-z_]/.test(line[from])) from++;
   return to > from ? { word: line.slice(from, to), from, to } : null;
+}
+
+/** The same with what comes behind: `ta.sma` also at its `ta`. */
+export function chainAt(line: string, col: number): { word: string; from: number; to: number } | null {
+  const w = wordAt(line, col);
+  if (!w) return null;
+  const to = w.to + (/^(?:\.[A-Za-z_]\w*)*/.exec(line.slice(w.to))?.[0].length ?? 0);
+  return { word: line.slice(w.from, to), from: w.from, to };
 }

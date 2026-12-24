@@ -245,8 +245,12 @@ func over(l, r num) func(m *Machine) float64 {
 	return func(m *Machine) float64 { x := f(m); return divide(x, g(m)) }
 }
 
-// compareOf is l op r, op a comparison. Of a number and na only != holds, of
-// two na only ==; the comparisons of the processor are false for both.
+// compareOf is l op r, op a comparison. None holds where one of the two is na,
+// not even !=.
+//
+// Numbers no more than this apart are the same one: 0.1 + 0.2 is 0.3. The
+// manual says that numbers are rounded to nine digits after the point for this;
+// those who measured it found this distance instead, at every magnitude.
 func compareOf(op string, l, r num) func(m *Machine) bool {
 	switch op {
 	case "<":
@@ -260,73 +264,96 @@ func compareOf(op string, l, r num) func(m *Machine) bool {
 	case "==":
 		return equal(l, r)
 	}
-	same := equal(l, r)
-	return func(m *Machine) bool { return !same(m) }
+	return unequal(l, r)
+}
+
+const apart = 1e-10
+
+func under(x, y float64) bool   { return x-y < -apart }
+func upTo(x, y float64) bool    { return x-y <= apart || x == y }
+func sameNum(x, y float64) bool { d := x - y; return d <= apart && d >= -apart || x == y }
+
+func otherNum(x, y float64) bool {
+	d := x - y
+	return d > apart || d < -apart
 }
 
 func less(l, r num) func(m *Machine) bool {
 	a, b, f, g := l.reg, r.reg, l.f, r.f
 	switch {
 	case a >= 0 && b >= 0:
-		return func(m *Machine) bool { return m.regs[a] < m.regs[b] }
+		return func(m *Machine) bool { return under(m.regs[a], m.regs[b]) }
 	case a >= 0:
-		return func(m *Machine) bool { x := m.regs[a]; return x < g(m) }
+		return func(m *Machine) bool { x := m.regs[a]; return under(x, g(m)) }
 	case b >= 0:
-		return func(m *Machine) bool { x := f(m); return x < m.regs[b] }
+		return func(m *Machine) bool { x := f(m); return under(x, m.regs[b]) }
 	}
-	return func(m *Machine) bool { x := f(m); return x < g(m) }
+	return func(m *Machine) bool { x := f(m); return under(x, g(m)) }
 }
 
 func more(l, r num) func(m *Machine) bool {
 	a, b, f, g := l.reg, r.reg, l.f, r.f
 	switch {
 	case a >= 0 && b >= 0:
-		return func(m *Machine) bool { return m.regs[a] > m.regs[b] }
+		return func(m *Machine) bool { return under(m.regs[b], m.regs[a]) }
 	case a >= 0:
-		return func(m *Machine) bool { x := m.regs[a]; return x > g(m) }
+		return func(m *Machine) bool { x := m.regs[a]; return under(g(m), x) }
 	case b >= 0:
-		return func(m *Machine) bool { x := f(m); return x > m.regs[b] }
+		return func(m *Machine) bool { x := f(m); return under(m.regs[b], x) }
 	}
-	return func(m *Machine) bool { x := f(m); return x > g(m) }
+	return func(m *Machine) bool { x := f(m); return under(g(m), x) }
 }
 
 func atMost(l, r num) func(m *Machine) bool {
 	a, b, f, g := l.reg, r.reg, l.f, r.f
 	switch {
 	case a >= 0 && b >= 0:
-		return func(m *Machine) bool { return m.regs[a] <= m.regs[b] }
+		return func(m *Machine) bool { return upTo(m.regs[a], m.regs[b]) }
 	case a >= 0:
-		return func(m *Machine) bool { x := m.regs[a]; return x <= g(m) }
+		return func(m *Machine) bool { x := m.regs[a]; return upTo(x, g(m)) }
 	case b >= 0:
-		return func(m *Machine) bool { x := f(m); return x <= m.regs[b] }
+		return func(m *Machine) bool { x := f(m); return upTo(x, m.regs[b]) }
 	}
-	return func(m *Machine) bool { x := f(m); return x <= g(m) }
+	return func(m *Machine) bool { x := f(m); return upTo(x, g(m)) }
 }
 
 func atLeast(l, r num) func(m *Machine) bool {
 	a, b, f, g := l.reg, r.reg, l.f, r.f
 	switch {
 	case a >= 0 && b >= 0:
-		return func(m *Machine) bool { return m.regs[a] >= m.regs[b] }
+		return func(m *Machine) bool { return upTo(m.regs[b], m.regs[a]) }
 	case a >= 0:
-		return func(m *Machine) bool { x := m.regs[a]; return x >= g(m) }
+		return func(m *Machine) bool { x := m.regs[a]; return upTo(g(m), x) }
 	case b >= 0:
-		return func(m *Machine) bool { x := f(m); return x >= m.regs[b] }
+		return func(m *Machine) bool { x := f(m); return upTo(m.regs[b], x) }
 	}
-	return func(m *Machine) bool { x := f(m); return x >= g(m) }
+	return func(m *Machine) bool { x := f(m); return upTo(g(m), x) }
 }
 
 func equal(l, r num) func(m *Machine) bool {
 	a, b, f, g := l.reg, r.reg, l.f, r.f
 	switch {
 	case a >= 0 && b >= 0:
-		return func(m *Machine) bool { return eqNa(m.regs[a], m.regs[b]) }
+		return func(m *Machine) bool { return sameNum(m.regs[a], m.regs[b]) }
 	case a >= 0:
-		return func(m *Machine) bool { x := m.regs[a]; return eqNa(x, g(m)) }
+		return func(m *Machine) bool { x := m.regs[a]; return sameNum(x, g(m)) }
 	case b >= 0:
-		return func(m *Machine) bool { x := f(m); return eqNa(x, m.regs[b]) }
+		return func(m *Machine) bool { x := f(m); return sameNum(x, m.regs[b]) }
 	}
-	return func(m *Machine) bool { x := f(m); return eqNa(x, g(m)) }
+	return func(m *Machine) bool { x := f(m); return sameNum(x, g(m)) }
+}
+
+func unequal(l, r num) func(m *Machine) bool {
+	a, b, f, g := l.reg, r.reg, l.f, r.f
+	switch {
+	case a >= 0 && b >= 0:
+		return func(m *Machine) bool { return otherNum(m.regs[a], m.regs[b]) }
+	case a >= 0:
+		return func(m *Machine) bool { x := m.regs[a]; return otherNum(x, g(m)) }
+	case b >= 0:
+		return func(m *Machine) bool { x := f(m); return otherNum(x, m.regs[b]) }
+	}
+	return func(m *Machine) bool { x := f(m); return otherNum(x, g(m)) }
 }
 
 // both is whether all of tests hold, tried in turn up to the first that does

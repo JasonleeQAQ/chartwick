@@ -308,7 +308,7 @@ export default async function (t) {
     await page.waitForTimeout(300);
     const part = await boxOf(s);
     await t.shot(page, 'percent');
-    await page.evaluate((k) => window.__chartwick.chart().plugin('indicators').setInputs(k, { in_0: true, wide: true }), s);
+    await page.evaluate((k) => window.__chartwick.indicatorEdits().setInputs(window.__chartwick.chart().plugin('indicators'), k, { in_0: true, wide: true }), s);
     await page.waitForTimeout(1500);
     const full = await boxOf(s);
     await t.shot(page, 'percent-full');
@@ -382,6 +382,7 @@ export default async function (t) {
     await t.shot(p, 'phone-log');
     await p.evaluate(() => window.__chartwick.panels.close('right'));
     await p.click('[data-command="app.menu"]');
+    await p.click('.menu-sheet .menu-item:has-text("Further panels"), .menu-sheet .menu-item:has-text("其他面板")');
     await p.click('.menu-sheet .menu-item[data-item="panel.output"]');
     await p.waitForSelector('.dock-right:not([hidden]) .out .pine-row.log');
   });

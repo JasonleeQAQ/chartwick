@@ -28,7 +28,7 @@ func TestKnownAt(t *testing.T) {
 
 func TestFigureForScripts(t *testing.T) {
 	now := today
-	s := open(t, &scripted{fails: map[string]bool{BIS: true}}, t.TempDir(), &now)
+	s := open(t, &scripted{fails: map[string]bool{CentralBanks: true}}, t.TempDir(), &now)
 	ctx := context.Background()
 	for _, name := range []string{"gdp", "GDP", "inflation-m", "IRYY"} {
 		list, err := s.Figure(ctx, "de", name)

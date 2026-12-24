@@ -4,16 +4,19 @@ import { formatPrice, shortSymbol } from '../../core/format';
 import { t } from '../../core/i18n';
 import { formatDateTime, formatLocal, type Zone } from '../../core/time';
 import { catalog } from '../../indicators/catalog';
-import type { AlertCondition, AlertDelivery, AlertItem, AlertLogEntry, AlertOp, AlertOperand, AlertUpsertInput } from '../../net/types';
+import { plotName } from '../../indicators/plot-names';
+import type { AlertCondition, AlertDelivery, AlertDrawing, AlertItem, AlertLogEntry, AlertOp, AlertOperand, AlertUpsertInput } from '../../net/types';
 import { companyText, isCompany } from './company';
 import { eventText, flowNameOf, subjectOf } from './event';
+import { printText } from './footprint';
+import { anyLevels, ratioPrice } from './fib';
 import { levelText } from './level-text';
 import './messages';
 import { watchlists } from '../watchlist/service';
 
 export const CROSSINGS: readonly AlertOp[] = ['crossing', 'crossing_up', 'crossing_down'];
 export const CHANNEL: readonly AlertOp[] = ['entering', 'exiting', 'inside', 'outside'];
-export const MOVING: readonly AlertOp[] = ['moving_up', 'moving_down', 'moving_up_pct', 'moving_down_pct'];
+export const MOVING: readonly AlertOp[] = ['moving_up', 'moving_down', 'moving_up_pct', 'moving_down_pct', 'moving_pct'];
 export const COMPARES: readonly AlertOp[] = [...CROSSINGS, 'greater', 'less'];
 
 export const isChannel = (op: AlertOp): boolean => CHANNEL.includes(op);
@@ -38,8 +41,11 @@ export const isPast = (a: Pick<AlertItem, 'conditions'>): boolean => {
   return at !== null && at <= Date.now() / 1000;
 };
 
-/** The three prices of a position an alert watches at once. */
-export const planOf = (o: AlertOperand | undefined): number[] | null => (o?.drawing?.shape === 'plan' ? o.drawing.points.map((p) => p.p) : null);
+/** The prices an alert watches at once, each by itself: the three of a position, or any level of a Fibonacci drawing. */
+export const planOf = (o: AlertOperand | undefined): number[] | null => {
+  const d = o?.drawing;
+  return d?.shape === 'plan' ? d.points.map((p) => p.p) : d ? (anyLevels(d)?.map((v) => ratioPrice(d, v)) ?? null) : null;
+};
 
 export const listName = (id: string): string => watchlists.get(id)?.name ?? t('alert.list.gone');
 
@@ -52,12 +58,17 @@ export const indicatorName = (id = ''): string => {
   return i?.short || i?.name || id.replace(/^\w+:/, '');
 };
 
+/** "Upper band 2σ" of an anchored VWAP */
+export const bandName = (d: AlertDrawing, edge: 'upper' | 'lower' | 'both'): string => t(`alert.band.${edge}`, { size: `${d.bandSize ?? 1}${d.percent ? '%' : 'σ'}` });
+
 export function drawingName(o: AlertOperand): string {
   const d = o.drawing;
   if (!d) return t('alert.src.drawing');
   const key = `alert.shape.${d.shape ?? 'line'}`;
   const name = t(key);
+  if (anyLevels(d)) return t('alert.shape.levels.any');
   if (d.level !== undefined) return `${name} ${d.level}`;
+  if (d.shape === 'vwap') return d.band ? `${name} (${bandName(d, d.edge === 'upper' || d.edge === 'lower' ? d.edge : 'both')})` : name;
   return d.edge ? `${name} (${t(`alert.edge.${d.edge}`)})` : name;
 }
 
@@ -73,6 +84,8 @@ export function operandText(o: AlertOperand | undefined, withPrice = false): str
       return o.at ? timeText(o.at) : '';
     case 'level':
       return levelText(o);
+    case 'footprint':
+      return printText(o);
     case 'drawing':
       return drawingName(o);
     case 'alert':
@@ -81,7 +94,7 @@ export function operandText(o: AlertOperand | undefined, withPrice = false): str
       return t('alert.orders', { name: indicatorName(o.indicatorId) });
     default: {
       const name = indicatorName(o.indicatorId);
-      const title = o.plotTitle || `#${o.plot ?? 0}`;
+      const title = plotName(o.indicatorId, o.plotTitle ?? '') || `#${o.plot ?? 0}`;
       return title === name || title.startsWith(name) ? title : `${name}: ${title}`;
     }
   }
@@ -96,11 +109,11 @@ export function conditionText(c: AlertCondition): string {
   const op = t(`alert.op.${c.op}`);
   const at = timeOf(c.right);
   if (at !== null) return `${op} ${timeText(at)}${c.right?.drawing ? ` (${drawingName(c.right)})` : ''}`;
-  const plan = planOf(c.right);
+  const plan = c.right?.drawing?.shape === 'plan' && planOf(c.right);
   if (plan) return t('alert.text.plan', { op, entry: formatPrice(plan[0]), target: formatPrice(plan[1]), stop: formatPrice(plan[2]) });
   const right = operandText(c.right, true);
   const text = isMoving(c.op)
-    ? t(c.bars === 1 ? 'alert.text.moving1' : 'alert.text.moving', { op, by: `${right}${c.op.endsWith('_pct') ? '%' : ''}`, n: c.bars ?? 10 })
+    ? t(c.bars === 1 ? 'alert.text.moving1' : 'alert.text.moving', { op: op.replace(/ %$/, ''), by: `${right}${c.op.endsWith('_pct') ? '%' : ''}`, n: c.bars ?? 10 })
     : c.right2
       ? t('alert.text.channel', { op, a: right, b: operandText(c.right2, true) })
       : `${op} ${right}`;
@@ -133,22 +146,53 @@ export function expiryText(a: Pick<AlertItem, 'expiresAt' | 'status' | 'conditio
   return t('alert.expires.in', { span: span(a.expiresAt - now) });
 }
 
+/** Where the line, the level or the plot is that condition `i` compares with, as the server last saw it. */
+const movingLevels = (a: AlertItem, i: number): number[] => {
+  const [c, now] = [a.conditions[i], a.now?.[i]];
+  const at = (o: AlertOperand | undefined, v: number | undefined): number[] => (o && o.type !== 'value' && !planOf(o) && v !== undefined ? [v] : []);
+  // A channel is one side with two prices.
+  return [...at(c.right, now?.right), ...at(c.right2 ?? c.right, now?.right2)];
+};
+
+/** What the price is compared with where that has no fixed value: 'Trend line at 7,210.35' */
+export function movingText(a: AlertItem): string {
+  return a.conditions
+    .flatMap((c, i) => {
+      if (c.op === 'fires' || isMoving(c.op)) return [];
+      const levels = movingLevels(a, i);
+      const left = a.now?.[i]?.left;
+      const own = c.left.type !== 'price' && left !== undefined ? [t('alert.now.at', { what: operandText(c.left), value: formatPrice(left) })] : [];
+      if (levels.length === 0) return own;
+      const name = operandText(c.right?.type === 'value' ? c.right2 : c.right, true);
+      return [...own, t('alert.now.at', { what: name, value: levels.map((v) => formatPrice(v)).join('–') })];
+    })
+    .join(' · ');
+}
+
 /** The price a price alert waits for that is nearest to `price`; null when it waits for something else. */
 export function nearestLevel(a: AlertItem, price: number): number | null {
-  const levels = a.conditions
-    .filter((c) => c.left.type === 'price' && !isMoving(c.op))
-    .flatMap((c) => [c.right, c.right2])
-    .flatMap((o) => (o?.type === 'value' ? [o.value as number] : (planOf(o) ?? [])));
+  const levels = a.conditions.flatMap((c, i) => {
+    if (c.left.type !== 'price' || isMoving(c.op)) return [];
+    const fixed = [c.right, c.right2].flatMap((o) => (o?.type === 'value' ? [o.value as number] : (planOf(o) ?? [])));
+    return [...fixed, ...movingLevels(a, i)];
+  });
   return levels.reduce<number | null>((best, v) => (best === null || Math.abs(v - price) < Math.abs(best - price) ? v : best), null);
 }
 
-/** What its message need not say: which price of a position, and that it comes late. */
+/** What its message need not say: which price of a position or of a Fibonacci drawing, and that it comes late. */
 export const firedNote = (e: AlertLogEntry): string[] => [
-  ...(e.parts?.length ? [e.parts.map((p) => t(`dr.pos.level.${p}`)).join(', ')] : []),
+  ...(e.parts?.length ? [e.parts.map((p) => (Number.isNaN(Number(p)) ? t(`dr.pos.level.${p}`) : `${t('alert.shape.levels')} ${p}`)).join(', ')] : []),
   ...(e.dueAt && e.firedAt - e.dueAt > 60 ? [t('alert.time.late', { time: formatLocal(e.dueAt), span: span(e.firedAt - e.dueAt) })] : []),
 ];
 
 export const firedTitle = (e: AlertLogEntry): string => e.name || t('alert.fired', { symbol: subjectOf(e) });
+
+export function mailText(w: AlertDelivery): string {
+  if (w.status !== 'failed') return t(`alert.mail.${w.status}`);
+  const key = `alert.mail.why.${w.error ?? ''}`;
+  const why = t(key) === key ? t(`alert.hook.${w.error ?? 'network'}`) : t(key);
+  return t('alert.mail.failed', { error: w.code ? `${why} (${w.code})` : why });
+}
 
 export function deliveryText(w: AlertDelivery): string {
   if (w.status === 'ok') return t('alert.hook.ok', { code: w.code ?? 200 });

@@ -1,17 +1,18 @@
 import { getLang, t } from '../../core/i18n';
+import { formatClock } from '../../core/time';
+import { zoneNow } from '../../features/calendar/state';
+import { dateAt, dateText } from '../../features/calendar/week';
 import { h } from '../../ui/dom';
 import type { Headline } from './api';
 import type { Block } from './block';
 
 const FEW = 5;
 
-/** '14:32' of today, 'Dec 21' of before */
+/** '14:32' of today, 'Dec 21' of before, by the clock below the chart */
 export function newsTime(seconds: number, now = Date.now()): string {
-  const d = new Date(seconds * 1000);
-  const lang = getLang() === 'zh' ? 'zh-CN' : 'en-US';
-  return d.toDateString() === new Date(now).toDateString()
-    ? d.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', hour12: false })
-    : d.toLocaleDateString(lang, { month: 'short', day: 'numeric' });
+  const zone = zoneNow();
+  const day = dateAt(seconds, zone);
+  return day === dateAt(now / 1000, zone) ? formatClock(seconds, { zone }).slice(0, 5) : dateText(day);
 }
 
 /** Only pages of the web: addresses come from outside. */

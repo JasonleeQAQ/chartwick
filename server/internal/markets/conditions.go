@@ -11,6 +11,7 @@ import (
 )
 
 const (
+	byMost    = 1000
 	crossBars = 10 // how long ago a cross may have been, at most
 	// LinesMost is how many lines of a chosen length a question may name.
 	LinesMost = 8
@@ -58,7 +59,11 @@ var units = func() map[string]string {
 	out := map[string]string{}
 	for unit, ids := range map[string]string{
 		"price":   "price open high low yearHigh yearLow extPrice",
-		"percent": "pct extPct gap range perfW perfM perf3M perf6M perfYtd perfY",
+		"percent": "pct extPct gap range perfW perfM perf3M perf6M perfYtd perfY pct1h pct4h pct6h pct7d pct30d pct1y pct5 pct10 pct20 pct60 pctYtd pctY pct60m pct240m",
+		"money":   "cap turnover diluted liquidity",
+		"coins":   "supply maxSupply",
+		"sides":   "buys sells",
+		"people":  "buyers sellers",
 		"hundred": "rsi stoch",
 		"macd":    "macd macdSignal",
 		"shares":  "volume avgVolume extVolume",
@@ -69,6 +74,9 @@ var units = func() map[string]string {
 	}
 	return out
 }()
+
+// Units that go below 0, where "5% above" says nothing.
+var signed = map[string]bool{"percent": true, "macd": true}
 
 func unitOf(id string) string {
 	switch line, _, _ := lineOf(id); line {
@@ -94,12 +102,14 @@ type Compare struct {
 	Value    float64 // the lower end for "out"
 	High     float64 // the upper one
 	step     float64 // of the last decimal of Value, for "eq"
+	by       float64 // of "gt" and "lt" with a column: beyond it by so many percent
 	bars     int     // of "up" and "down": the last ones, one of which has the cross
 }
 
 var errCondition = errors.New("bad condition")
 
-// ParseCompare reads the parts of "column:op:right" or "column:op:right:bars".
+// ParseCompare reads the parts of "column:op:right", "column:op:right:bars" of
+// a cross, or "column:gt:right:percent" of two columns that are never below 0.
 func ParseCompare(part []string) (Compare, error) {
 	if len(part) < 3 || len(part) > 4 || !IsNumber(part[0]) || part[0] == candles {
 		return Compare{}, errCondition
@@ -111,9 +121,15 @@ func ParseCompare(part []string) (Compare, error) {
 	default:
 		return c, errCondition
 	}
-	if len(part) == 4 {
+	if len(part) == 4 && !cross {
+		by, err := strconv.ParseFloat(part[3], 64)
+		if err != nil || c.Op != "gt" && c.Op != "lt" || !(by > 0 && by <= byMost) || c.Op == "lt" && by >= 100 || signed[unitOf(c.Left)] || !IsNumber(part[2]) {
+			return c, errCondition
+		}
+		c.by = by
+	} else if len(part) == 4 {
 		n, err := strconv.Atoi(part[3])
-		if err != nil || !cross || n < 1 || n > crossBars {
+		if err != nil || n < 1 || n > crossBars {
 			return c, errCondition
 		}
 		c.bars = n
@@ -148,10 +164,8 @@ func ParseCompare(part []string) (Compare, error) {
 	return c, nil
 }
 
-// Daily is whether the condition needs what only the table of stocks has.
-func (c Compare) Daily() bool {
-	return c.Right != "" || c.Op == "up" || c.Op == "down" || IsLine(c.Left)
-}
+// Daily is whether the condition needs a line or the past of a column.
+func (c Compare) Daily() bool { return c.crosses() || IsLine(c.Left) || IsLine(c.Right) }
 
 func (c Compare) crosses() bool { return c.Op == "up" || c.Op == "down" }
 
@@ -179,6 +193,11 @@ func (c Compare) meets(r *Row) (in, known bool) {
 			return false, false
 		}
 		y = *of
+		if c.Op == "lt" {
+			y *= 1 - c.by/100
+		} else {
+			y *= 1 + c.by/100
+		}
 	}
 	switch c.Op {
 	case "gt":
@@ -229,6 +248,9 @@ func (c Compare) crossed(r *Row) (in, known bool) {
 // asks are the columns that q needs of all stocks, to choose or to sort.
 func (q Query) asks() []string {
 	out := []string{q.Sort}
+	for _, o := range q.Then {
+		out = append(out, o.Column)
+	}
 	for _, w := range q.Where {
 		out = append(out, w.Column)
 	}
@@ -261,9 +283,25 @@ func (q Query) lines() []string {
 	return out
 }
 
-// Daily is whether q needs what only the table of stocks has.
+// Placed is whether q asks where the companies are from: that is known of the
+// US stocks only.
+func (q Query) Placed() bool { return len(q.Countries) > 0 || slices.Contains(q.asks(), "country") }
+
+// coinRights are the columns of coins and pools another can be compared with.
+var coinRights = strings.Fields("price high low pct pct1h pct4h pct6h pct7d pct30d pct1y cap turnover diluted liquidity supply maxSupply buys sells buyers sellers")
+
+// Bare is whether q needs neither daily bars nor the prices of the last hours
+// that are remembered of US stocks and funds, so that coins can answer it.
+func (q Query) Bare() bool {
+	if asks := q.asks(); slices.Contains(asks, "pct60m") || slices.Contains(asks, "pct240m") {
+		return false
+	}
+	return !q.Daily() && !slices.ContainsFunc(q.Compare, func(c Compare) bool { return c.Right != "" && !slices.Contains(coinRights, c.Right) })
+}
+
+// Daily is whether q needs lines of a chosen length, or the past of a column.
 func (q Query) Daily() bool {
-	return len(q.Countries) > 0 || q.Sort == "country" || slices.ContainsFunc(slices.Concat(q.Cols, q.asks()), IsLine) || slices.ContainsFunc(q.Compare, Compare.Daily)
+	return slices.ContainsFunc(slices.Concat(q.Cols, q.asks()), IsLine) || slices.ContainsFunc(q.Compare, Compare.Daily)
 }
 
 // Lengths is how many different lines of a chosen length q names.

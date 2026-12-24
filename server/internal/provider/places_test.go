@@ -32,7 +32,7 @@ func testSearcher(t *testing.T) (*searcher, chan string) {
 	}
 	s.venues = map[string]string{"US:SOFI": "Nasdaq", "US:SO": "NYSE", "US:SOXX": "Nasdaq"}
 	now := time.Now()
-	for name, syms := range map[string][]string{"Binance": {"SOLIDR", "SOLUSDT", "SOLBTC"}, "Bitstamp": {"BITSTAMP:SOLUSD"}, "Binance.P": {"SOLUSDT.P"}, "Bitstamp.P": nil} {
+	for name, syms := range map[string][]string{"Binance": {"SOLIDR", "SOLUSDT", "SOLBTC"}, "Bitstamp": {"BITSTAMP:SOLUSD"}, "Binance.P": {"SOLUSDT.P"}, "Bitstamp.P": nil, "Bitget": {"BITGET:DOGEUSDT"}, "Bitget.P": {"BITGET:DOGEUSDT.P", "BITGET:XAUUSDT.P"}} {
 		l := &pairList{tried: now}
 		for _, sym := range syms {
 			l.list = append(l.list, market.Ticker{Symbol: sym, QuoteVolume: float64(1000 - 100*len(l.list))})
@@ -70,6 +70,11 @@ func TestSearchIsLimitedToAPlace(t *testing.T) {
 		{SearchQuery{Text: "sol", Exchange: "Binance", Kind: "stock"}, nil},
 		// The limit cuts what is left, not what was found first.
 		{SearchQuery{Text: "so", Kind: "crypto", Limit: 1}, []string{"BITSTAMP:SOLUSD"}},
+		{SearchQuery{Text: "dogeusdt", Kind: "crypto"}, []string{"BITGET:DOGEUSDT", "BITGET:DOGEUSDT.P"}},
+		{SearchQuery{Text: "dogeusdt.p", Kind: "crypto"}, []string{"BITGET:DOGEUSDT.P"}},
+		{SearchQuery{Text: "bitget:doge", Kind: "crypto"}, []string{"BITGET:DOGEUSDT", "BITGET:DOGEUSDT.P"}},
+		{SearchQuery{Text: "xauusd"}, []string{"BITGET:XAUUSDT.P", "Biquote:XAUUSD"}},
+		{SearchQuery{Text: "黄金", Kind: "fx"}, []string{"Biquote:XAUUSD"}},
 		{SearchQuery{Text: "gc", Exchange: "CME Group", Source: "Yahoo Finance"}, []string{"CME:GC"}},
 	} {
 		got := find(c.q)
@@ -79,6 +84,21 @@ func TestSearchIsLimitedToAPlace(t *testing.T) {
 		slices.Sort(got)
 		if !slices.Equal(got, c.want) {
 			t.Errorf("%+v: %v, want %v", c.q, got, c.want)
+		}
+	}
+}
+
+// A metal's future comes first, then its price, then the perpetual on it.
+func TestMetalsInOrder(t *testing.T) {
+	s, _ := testSearcher(t)
+	for q, want := range map[string][]string{"黄金": {"CME:GC", "CME:GC2!", "Biquote:XAUUSD", "BITGET:XAUUSDT.P"}, "xauusd": {"Biquote:XAUUSD", "BITGET:XAUUSDT.P"}} {
+		got, err := s.find(context.Background(), SearchQuery{Text: q, Limit: 4})
+		var syms []string
+		for _, r := range got {
+			syms = append(syms, r.Symbol)
+		}
+		if err != nil || !slices.Equal(syms, want) {
+			t.Errorf("%s: %v %v, want %v", q, syms, err, want)
 		}
 	}
 }
@@ -107,6 +127,24 @@ func TestOneExchangeIsAskedOnlyForItself(t *testing.T) {
 	}
 }
 
+// silent takes a request and never answers it.
+type silent struct{}
+
+func (silent) RoundTrip(r *http.Request) (*http.Response, error) {
+	<-r.Context().Done()
+	return nil, r.Context().Err()
+}
+
+func TestSearchDoesNotWaitForAnExchange(t *testing.T) {
+	c := &http.Client{Transport: silent{}}
+	s := newSearcher(&Upstream{HTTP: c, yahoo: market.Yahoo{HTTP: c}}, "")
+	start := time.Now()
+	s.cryptoFor(context.Background(), SearchQuery{Text: "AAPL"})
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("a search for a share waited %v for the lists of coins", d)
+	}
+}
+
 func TestPlaces(t *testing.T) {
 	exchanges, sources := Places()
 	kinds := map[string]string{}
@@ -122,6 +160,11 @@ func TestPlaces(t *testing.T) {
 	for name, kind := range map[string]string{"NYSE": "stock", "CME Group": "future", "Forex": "fx", "Binance": "crypto", "Hyperliquid": "crypto"} {
 		if kinds[name] != kind {
 			t.Errorf("%s: %q, want %q", name, kinds[name], kind)
+		}
+	}
+	for _, in := range spots {
+		if info, err := StaticInfo(in.ID); err != nil || info.Kind != "fx" || info.Code != in.Code || info.Currency != "USD" || kinds[info.Exchange] != "fx" {
+			t.Errorf("%s: %+v %v", in.ID, info, err)
 		}
 	}
 	t.Log(exchanges, sources)

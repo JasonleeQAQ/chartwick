@@ -1,6 +1,9 @@
 package market
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // usHoliday is whether the New York stock exchanges stay closed on a day that
 // is no weekend, by their standing rules (one-off closures are not in it), and
@@ -122,4 +125,91 @@ func LastUSClose(t int64) int64 {
 		}
 	}
 	return 0
+}
+
+// A Calendar is what a market on New York's clock makes of the holidays and
+// short days of the stock exchanges there; "" is none of it.
+type Calendar string
+
+const (
+	CalendarShares  Calendar = "us"        // shares, funds and the indices made of them
+	CalendarVIX     Calendar = "vix"       // it is told in the night of most holidays too
+	CalendarIndices Calendar = "cme-index" // the CME's futures on indices
+	CalendarGoods   Calendar = "cme-goods" // its metals and its oil
+)
+
+// CalendarOf is the calendar id keeps.
+func CalendarOf(id string) Calendar {
+	switch {
+	case IsUSStock(id), IsUSIndex(id):
+		return CalendarShares
+	case id == "CBOE:VIX":
+		return CalendarVIX
+	}
+	if in, ok := InstrumentOf(id); ok && in.Future && strings.HasPrefix(id, "CME:") {
+		switch strings.TrimSuffix(in.Code, nextMonth) {
+		case "GC", "MGC", "SI", "CL", "MCL":
+			return CalendarGoods
+		}
+		return CalendarIndices
+	}
+	return ""
+}
+
+// usEndings is when trading ends, in minutes of the day, on short days and on
+// the holidays on which it goes on: until the first there were trades, after the
+// second none. Where the two differ the minute is not known.
+//
+// They were read off bars of past days, for the CME lets no program read its
+// calendar (docs/DATA-SOURCES.md, "Holiday hours"). The page has the same table
+// (chart/sessions.ts); testdata/hours.json of the alerts holds both to it.
+var usEndings = map[Calendar]struct{ short, holiday [2]int }{
+	CalendarVIX:     {[2]int{13*60 + 15, 13*60 + 15}, [2]int{11*60 + 30, 11*60 + 30}},
+	CalendarIndices: {[2]int{13 * 60, 14 * 60}, [2]int{13 * 60, 13 * 60}},
+	CalendarGoods:   {[2]int{14 * 60, 15 * 60}, [2]int{14 * 60, 15 * 60}},
+}
+
+// usShut is whether a holiday is one on which nothing at all trades: New Year's
+// Day, Good Friday and Christmas. (Futures did for some hours on a Good Friday
+// with a report on jobs, as on 3 April 2026. That is not in it.)
+func usShut(d time.Time) bool {
+	switch m := d.Month(); m {
+	case time.January:
+		return d.Day() < 15
+	case time.March, time.April, time.December:
+		return true
+	}
+	return false
+}
+
+// Cut is what is left on the day of d of hours that are usually from–to, in
+// minutes from its midnight, below 0 on the evening before. Until sure there is
+// trading; between that and until it ends, at a minute that is not known. It is
+// false when nothing is left.
+func (c Calendar) Cut(d time.Time, from, to int) (start, until, sure int, ok bool) {
+	day := time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, time.UTC)
+	holiday := usHoliday(day)
+	if c == "" || !holiday && !usEarly(day) {
+		return from, to, to, true
+	}
+	if holiday && (c == CalendarShares || usShut(day)) {
+		return 0, 0, 0, false
+	}
+	if c == CalendarShares {
+		// Late trading begins and ends three hours earlier too.
+		if from >= 16*60 {
+			from -= 3 * 60
+		}
+		if to > 16*60 {
+			to -= 3 * 60
+		} else {
+			to = min(to, 13*60)
+		}
+		return from, to, to, true
+	}
+	end := usEndings[c].short
+	if holiday {
+		end = usEndings[c].holiday
+	}
+	return from, min(to, end[1]), min(to, end[0]), from < end[0]
 }

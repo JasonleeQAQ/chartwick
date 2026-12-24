@@ -2,7 +2,8 @@ import { docs as defaultDocs, type DocStore } from '../core/docs';
 import { deepEqual } from '../core/equal';
 import { Emitter, type Unsub } from '../core/events';
 import type { UndoStack } from '../core/undo';
-import { mergeDocs, normalizeDoc, storedDoc, type Drawing, type DrawingGroup, type DrawingsDoc } from './model';
+import { inSharesOf } from './split-model';
+import { docId, joinDocs, mergeDocs, newId, normalizeDoc, storedDoc, type Drawing, type DrawingGroup, type DrawingsDoc } from './model';
 
 const KIND = 'drawings';
 const SAVE_MS = 700;
@@ -28,6 +29,19 @@ const isGroup = (c: AnyChange): c is GroupChange => 'group' in c;
 const reversed = (list: readonly AnyChange[]): AnyChange[] =>
   list.map((c): AnyChange => (isGroup(c) ? { ...c, before: c.after, after: c.before } : { ...c, before: c.after, after: c.before })).reverse();
 
+/** `now` with what differs between `from` and `to`; what somebody else has changed besides stays. */
+function carried<T extends object>(now: T, from: T, to: T): T {
+  const out = { ...now } as Record<string, unknown>;
+  const [a, b] = [from, to] as Array<Record<string, unknown>>;
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    if (k === 'mod' || deepEqual(a[k], b[k])) continue;
+    if (k === 'style' && out.style) out.style = carried(out.style, a.style as object, b.style as object);
+    else if (b[k] === undefined) delete out[k];
+    else out[k] = b[k];
+  }
+  return out as T;
+}
+
 /** One stored document: the drawings of a symbol in a layout, or its globally synced ones. */
 export class Book {
   readonly items = new Map<string, Drawing>();
@@ -37,10 +51,15 @@ export class Book {
   unread: readonly unknown[] = [];
   /** Those that were removed, for the ones without an id */
   private readonly unwanted: unknown[] = [];
-  loaded = false;
+  /** The newest version of the server this page has read or written, and what was in it: id → revision */
+  rev = 0;
+  private there = new Map<string, number>();
   /** Drawings shown in a passing state (being dragged) → what they really are; null for new ones */
   readonly held = new Map<string, Drawing | null>();
-  ready: Promise<void> = Promise.resolve();
+  /** Read from the server; false when that failed and is tried again */
+  ready: Promise<boolean> = Promise.resolve(true);
+  /** Drawings that somebody else has changed while this page showed them */
+  readonly foreign = new Set<string>();
 
   constructor(readonly id: string) {}
 
@@ -59,6 +78,20 @@ export class Book {
     this.unread = this.unread.filter((x) => !list.includes(x));
   }
 
+  /** What the server had when this page last heard of it: with it a later page can tell what is of this one. */
+  base = (): Record<string, number> => Object.fromEntries(this.there);
+
+  /** Remembers a version of the server, unless a newer one is known already. */
+  seen(rev: number, d: DrawingsDoc): void {
+    if (rev < this.rev) return;
+    this.rev = rev;
+    this.there = new Map([...d.items, ...(d.groups ?? [])].map((x) => [x.id, x.mod ?? 0]));
+  }
+
+  join(theirs: DrawingsDoc, mine: DrawingsDoc = this.data()): DrawingsDoc {
+    return joinDocs(theirs, mine, this.there);
+  }
+
   /** What the server has, without what was removed here. */
   read(raw: unknown): DrawingsDoc {
     const { unread, ...d } = normalizeDoc(raw);
@@ -67,21 +100,29 @@ export class Book {
   }
 }
 
+/** Copies under names of their own, in groups of their own. */
+function named(items: readonly Drawing[], groups: readonly DrawingGroup[]): { copies: Drawing[]; theirs: DrawingGroup[] } {
+  const names = new Map(groups.map((g) => [g.id, newId('g')]));
+  const of = (g: string | undefined): string | undefined => (g === undefined ? undefined : names.get(g));
+  return { copies: items.map((d) => ({ ...d, id: newId(), group: of(d.group) })), theirs: groups.map((g) => ({ ...g, id: names.get(g.id) as string, parent: of(g.parent) })) };
+}
+
 /**
  * The documents in use, shared by all charts of the page. Every change goes through
  * `commit`, which stamps it, stores it and records how to undo it.
  */
 export class Books {
-  readonly events = new Emitter<{ changed: { doc: string }; error: { error: unknown } }>();
+  readonly events = new Emitter<{ changed: { doc: string }; /** The server has answered */ well: { doc: string }; error: { error: unknown; reading?: boolean } }>();
   private readonly map = new Map<string, Book>();
   private off: Unsub | null = null;
   private last = 0;
   /** Documents the server has; most symbols have none, and asking for those would be an error */
   private index: Promise<Set<string>> | null = null;
-  private retry = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Those that could not be read, to be asked for again */
+  private unanswered = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(
-    private readonly docs: Pick<DocStore, 'get' | 'ids' | 'put' | 'onChange' | 'isDirty'> = defaultDocs,
+    private readonly docs: Pick<DocStore, 'get' | 'ids' | 'put' | 'onChange' | 'waits'> = defaultDocs,
     private readonly now: () => number = () => Date.now(),
   ) {}
 
@@ -96,10 +137,7 @@ export class Books {
     });
     const book = new Book(id);
     this.map.set(id, book);
-    book.ready = this.pull(id).finally(() => {
-      book.loaded = true;
-      this.events.emit('changed', { doc: id });
-    });
+    book.ready = this.pull(id).finally(() => this.events.emit('changed', { doc: id }));
     return book;
   }
 
@@ -117,31 +155,40 @@ export class Books {
     this.off?.();
     this.off = null;
     this.map.clear();
-    for (const timer of this.retry.values()) clearTimeout(timer);
-    this.retry.clear();
+    this.unanswered.forEach((timer) => clearTimeout(timer));
+    this.unanswered.clear();
   }
 
   /** Reads the server's version and joins it with this tab's. */
-  private async pull(id: string): Promise<void> {
+  private async pull(id: string): Promise<boolean> {
     const book = this.map.get(id);
-    if (!book) return;
+    if (!book) return false;
+    clearTimeout(this.unanswered.get(id));
+    this.unanswered.delete(id);
     try {
       this.index ??= this.docs.ids(KIND).then((ids) => new Set(ids));
-      if (!(await this.index).has(id)) return;
-      const d = await this.docs.get<unknown>(KIND, id);
-      if (!d || this.map.get(id) !== book) return;
-      this.adopt(book, book.read(d.data));
-      // A write that waits holds older data than this and would now pass the revision check.
-      if (this.docs.isDirty(KIND, id)) this.save(book);
+      const d = (await this.index).has(id) ? await this.docs.get<unknown>(KIND, id) : null;
+      if (this.map.get(id) !== book) return false;
+      if (d) this.adopt(book, book.read(d.data), d.rev);
+      // A write that waits, or is to be sent again, holds older data than this and would now pass the revision check.
+      if (d && this.docs.waits(KIND, id)) this.save(book);
+      this.events.emit('well', { doc: id });
+      return true;
     } catch (error) {
       this.index = null;
-      this.events.emit('error', { error });
+      if (this.map.get(id) !== book) return false;
+      this.events.emit('error', { error, reading: true });
+      if (!this.unanswered.has(id)) this.unanswered.set(id, setTimeout(() => void this.pull(id), RETRY_MS));
+      return false;
     }
   }
 
-  private adopt(book: Book, theirs: DrawingsDoc): void {
-    const merged = mergeDocs(theirs, book.data());
+  private adopt(book: Book, theirs: DrawingsDoc, rev: number): void {
+    // An answer that a newer version has overtaken says nothing about what was removed.
+    const merged = rev < book.rev ? mergeDocs(theirs, book.data()) : book.join(theirs);
+    book.seen(rev, theirs);
     const shown = Array.from(book.held.keys(), (id) => book.items.get(id));
+    for (const d of merged.items) if (book.items.has(d.id) && book.items.get(d.id)?.mod !== d.mod) book.foreign.add(d.id);
     book.items.clear();
     for (const d of merged.items) book.items.set(d.id, d);
     for (const d of shown) {
@@ -193,9 +240,63 @@ export class Books {
     undo?.stack.push({
       label: undo.label,
       mergeKey: undo.mergeKey,
-      undo: () => this.apply(reversed(changes)),
-      redo: () => this.apply(changes),
+      undo: () => this.apply(this.asItIs(reversed(changes))),
+      redo: () => this.apply(this.asItIs(changes)),
     });
+  }
+
+  /** A step back or forth. Where another device had its hands on a drawing too, only what the step had changed is touched, and what is gone stays gone. */
+  private asItIs = (changes: readonly AnyChange[]): AnyChange[] =>
+    changes.flatMap((c): AnyChange[] => {
+      const book = this.open(c.doc);
+      if (isGroup(c) || !c.before || !c.after) return [c];
+      const now = book.items.get(c.id);
+      if (!now) return [];
+      if (!book.foreign.has(c.id)) return [c];
+      // A step that turned it itself brings its marks along.
+      const [before, after] = deepEqual(c.before.splits, c.after.splits) ? [inSharesOf(c.before, now), inSharesOf(c.after, now)] : [c.before, c.after];
+      return [{ ...c, after: carried(now, before, after) }];
+    });
+
+  /** Puts the drawings of one layout, or those on one symbol of it, into another, under names of their own. */
+  async copyLayout(from: string, to: string, symbol?: string): Promise<void> {
+    const start = docId(from, '');
+    const only = symbol && docId(from, symbol);
+    const ids = new Set([...(await this.docs.ids(KIND)), ...this.map.keys()]);
+    for (const id of ids) {
+      if (only ? id !== only : !id.startsWith(start)) continue;
+      const book = this.map.get(id);
+      if (book && !(await book.ready) && !(await this.pull(id))) throw new Error('drawings could not be read');
+      const { items, groups = [] } = book?.data() ?? normalizeDoc((await this.docs.get<unknown>(KIND, id))?.data);
+      const doc = docId(to, '') + id.slice(start.length);
+      const { copies, theirs } = named(items, groups);
+      // Never past the book: who opens the symbol before all is stored has the copies too, and what is drawn on it then joins them.
+      if (copies.length > 0) this.commit([...theirs.map((g): GroupChange => ({ doc, group: g.id, before: null, after: g })), ...copies.map((d): Change => ({ doc, id: d.id, before: null, after: d }))]);
+    }
+  }
+
+  /** What was drawn on one chart of a layout alone, on another of its charts too, whatever symbol it is on. */
+  async copyCell(layout: string, from: string, to: string): Promise<void> {
+    const start = docId(layout, '');
+    const stored = await this.docs.ids(KIND);
+    const index = await this.index;
+    stored.forEach((id) => index?.add(id));
+    for (const doc of new Set([...stored, ...this.map.keys()])) {
+      if (!doc.startsWith(start)) continue;
+      const book = this.open(doc);
+      if (!(await book.ready) && !(await this.pull(doc))) throw new Error('drawings could not be read');
+      const { items, groups = [] } = book.data();
+      const own = items.filter((d) => d.cell === from && d.sync !== 'layout' && d.sync !== 'global');
+      if (own.length === 0) continue;
+      // With the groups around their groups
+      const used = new Set(own.map((d) => d.group));
+      for (let n = 0; n !== used.size; ) {
+        n = used.size;
+        for (const g of groups) if (used.has(g.id)) used.add(g.parent);
+      }
+      const { copies, theirs } = named(own, groups.filter((g) => used.has(g.id)));
+      this.commit([...theirs.map((g): GroupChange => ({ doc, group: g.id, before: null, after: g })), ...copies.map((d): Change => ({ doc, id: d.id, before: null, after: { ...d, cell: to } }))]);
+    }
   }
 
   private apply(changes: readonly AnyChange[]): void {
@@ -230,25 +331,25 @@ export class Books {
   }
 
   private save(book: Book): void {
-    const timer = this.retry.get(book.id);
-    if (timer) clearTimeout(timer);
-    this.retry.delete(book.id);
     const data = storedDoc(book.data());
     this.docs
       .put<DrawingsDoc>(KIND, book.id, data, {
         debounceMs: SAVE_MS,
-        merge: (server, mine) => storedDoc(mergeDocs(book.read(server), book.read(mine))),
+        base: book.base(),
+        merge: (server, mine) => storedDoc(book.join(book.read(server), book.read(mine))),
       })
       .then(
         (d) => {
           void this.index?.then((ids) => ids.add(book.id));
+          if (this.map.get(book.id) !== book) return;
           // Another tab had stored something meanwhile: take its part over.
-          if (d.data !== data && this.map.get(book.id) === book) this.adopt(book, book.read(d.data));
+          if (d.data !== data) this.adopt(book, book.read(d.data), d.rev);
+          else book.seen(d.rev, book.read(data));
+          this.events.emit('well', { doc: book.id });
         },
         (error: unknown) => {
-          if (this.map.get(book.id) !== book || this.retry.has(book.id)) return;
-          this.events.emit('error', { error });
-          this.retry.set(book.id, setTimeout(() => this.save(book), RETRY_MS));
+          // core/docs-later.ts sends it again.
+          if (this.map.get(book.id) === book) this.events.emit('error', { error });
         },
       );
   }

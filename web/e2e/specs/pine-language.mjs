@@ -121,8 +121,10 @@ plot(up, "Up", color.green)
 plot(down, "Down", color.red)
 plot(ta.uo(7, 14, 28), "UO", color.orange)
 plot(ta.rsi(close, 14), "RSI", color.purple)
+// On every bar: in the branch below they would know the last bar alone.
+same = ta.dema(close, 9) == 2 * ta.ema(close, 9) - ta.ema(ta.ema(close, 9), 9)
 if barstate.islast
-    log.info("same {0}", ta.dema(close, 9) == 2 * ta.ema(close, 9) - ta.ema(ta.ema(close, 9), 9))
+    log.info("same {0}", same)
 `;
 
 /** What the language can do, checked by what scripts say and draw in the page. */

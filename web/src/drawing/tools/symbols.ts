@@ -1,4 +1,4 @@
-import { contrastText } from '../../ui/color';
+import { contrastText } from '../../ui/contrast';
 import type { OptionSpec } from '../../ui/options';
 import { toPt, type GeoCtx } from '../context';
 import { ellipsePts, rotate, type Pt } from '../geometry';

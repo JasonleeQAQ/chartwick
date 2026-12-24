@@ -33,7 +33,8 @@ func (l *looped) passed(m *Machine) (stop bool) {
 func (c *compiler) loopBody(body []stmt, sc *scope, value bool) (looped, error) {
 	c.local++
 	c.loops++
-	defer func() { c.local--; c.loops-- }()
+	c.forks++
+	defer func() { c.local--; c.loops--; c.forks-- }()
 	nothing := func(*Machine) {}
 	if !value {
 		return looped{ss: c.block(body, sc), begin: nothing}, nil
@@ -161,6 +162,11 @@ func (c *compiler) forStmt(st *forS, sc *scope, value bool) (func(*Machine), cx,
 	inner := newScope(sc)
 	slot := c.newLocal(false)
 	inner.vars[st.v] = &variable{k: kFloat, slot: slot, tok: st.t, ref: join(from, or(by, 1)), local: true, counter: true}
+	counts := ref{num: "float"}
+	if typeOf(from) == "int" && (st.by == nil || typeOf(by) == "int") {
+		counts.num = "int"
+	}
+	c.named(st.t, st.v, &variable{k: kFloat, ref: counts})
 	body, err := c.loopBody(st.body, inner, value)
 	if err != nil {
 		return nil, cx{}, err
@@ -220,10 +226,12 @@ func (c *compiler) forIn(st *forInS, sc *scope, value bool) (func(*Machine), cx,
 		if r.num == "string" {
 			slot := c.newStr()
 			inner.vars[name] = &variable{k: kStr, slot: slot, tok: st.t, local: true, counter: true}
+			c.named(st.t, name, inner.vars[name])
 			return func(m *Machine, v float64) { m.str[slot] = m.unbox(v) }
 		}
 		slot := c.newLocal(false)
 		inner.vars[name] = &variable{k: kFloat, slot: slot, ref: r, tok: st.t, local: true, counter: true}
+		c.named(st.t, name, inner.vars[name])
 		return func(m *Machine, v float64) { m.regs[slot] = v }
 	}
 	setIdx := func(*Machine, float64) {}
@@ -307,8 +315,10 @@ func (c *compiler) onceStmt(st *onceS, sc *scope) (func(*Machine), error) {
 	}
 	done := c.newLocal(true)
 	c.local++
+	c.forks++
 	body := c.block(st.body, newScope(sc))
 	c.local--
+	c.forks--
 	test := c.when(cond)
 	return func(m *Machine) {
 		if m.regs[done] != 1 && test(m) {

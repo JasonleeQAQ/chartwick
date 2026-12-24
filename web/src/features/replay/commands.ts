@@ -11,7 +11,7 @@ import { grainsOf } from './feed';
 import './icons';
 import './messages';
 import { firstBar, formatSpeed, lastReplay, randomBar, registerReplayService, replay, replayUi, startReplay } from './service';
-import { SPEEDS } from './session';
+import { SPEEDS } from './state';
 
 const chart = (arg?: unknown): ReturnType<typeof chartOf> => chartOf(arg) ?? replay.leader();
 const hasBars = (arg?: unknown): boolean => (chart(arg)?.data.length ?? 0) > 0;
@@ -68,8 +68,7 @@ const list: Command[] = [
       if (!s || !c) return;
       replayUi.cancel();
       if (s.symbol !== c.symbol || s.tf !== c.tf) await c.switchTo({ symbol: s.symbol, tf: s.tf });
-      // The bar that was the last one opened before that time.
-      if (await replay.start(c, s.time - 1, { all: s.all })) replay.setGrain(s.grain);
+      await replay.resume(c, s);
     },
   },
   {
@@ -98,6 +97,7 @@ const list: Command[] = [
       await replay.step();
     },
   },
+  { id: 'replay.back', title: 'replay.back', category: 'replay', icon: 'replay-back', keys: ['Shift+Left'], when: () => replay.on, run: async () => void (await replay.back()) },
   { id: 'replay.live', title: 'replay.live', category: 'replay', icon: 'replay-live', when: () => replay.on, run: async () => void (await replay.exit()) },
   { id: 'replay.exit', title: 'replay.exit', category: 'replay', icon: 'x', when: () => replay.on, run: async () => void (await replay.exit()) },
   {
@@ -143,12 +143,13 @@ function controls(): ContextEntry[] {
   return [
     { command: 'replay.play', label: replay.playing ? 'replay.pause' : 'replay.play', icon: replay.playing ? 'pause' : 'play', checked: undefined },
     { command: 'replay.step' },
+    { command: 'replay.back' },
     { label: 'replay.speed', submenu: SPEEDS.map((n) => ({ command: 'replay.speed', arg: { n }, label: 'replay.perSecond', vars: { n: formatSpeed(n) } })) },
     {
       label: 'replay.interval',
       icon: 'clock',
       submenu: [
-        { command: 'replay.interval', arg: { grain: '' }, label: 'replay.interval.auto', vars: { tf } },
+        { command: 'replay.interval', arg: { grain: '' }, label: replay.auto === tf ? 'replay.interval.auto' : 'replay.interval.common', vars: { tf: replay.auto } },
         ...grainsOf(tf).map((grain) => ({ command: 'replay.interval', arg: { grain }, label: grain })),
       ],
     },

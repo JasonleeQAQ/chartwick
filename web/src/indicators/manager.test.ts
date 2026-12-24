@@ -13,7 +13,7 @@ class Fake extends IndicatorEdits {
   paneOf(key: string): string {
     return this.panes.get(key) ?? MAIN;
   }
-  protected declaredScale = (): 'pane' => 'pane';
+  declaredScale = (): 'pane' => 'pane';
   protected names = (): Map<string, string> => new Map();
   apply = (): void => undefined;
 }

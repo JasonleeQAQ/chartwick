@@ -25,6 +25,11 @@ const (
 	abroadFile  = "abroad.json"
 	abroadPause = 3 * time.Second  // between two requests, for all the markets together
 	abroadLate  = 30 * time.Minute // after the close until the day's numbers are the last
+	// paceAfter is how long after the open the pace of trading says something:
+	// the source has the volume a minute since the open against the average minute
+	// of five days, and the first minutes have the auction in them. On 24 December
+	// 2026 that was 14.8, 8.7, 3.9 and 2.4 for 00700 after 1, 2, 6 and 16 minutes.
+	paceAfter = 15 * time.Minute
 )
 
 // abroad.txt has the companies of Wikidata, without their sectors.
@@ -42,6 +47,7 @@ type abroadPlace struct {
 type abroadMarket struct {
 	currency, index string
 	hours           Hours
+	late            time.Duration // how late its prices come, by the rule of the exchange
 	stocks          []abroadPlace
 }
 
@@ -56,7 +62,7 @@ var abroadMarkets = sync.OnceValue(func() map[string]*abroadMarket {
 	out := map[string]*abroadMarket{
 		"hk": {currency: "HKD", hours: Hours{"Asia/Hong_Kong", [][2]string{{"09:30", "12:00"}, {"13:00", "16:00"}}}},
 		"cn": {currency: "CNY", hours: Hours{"Asia/Shanghai", [][2]string{{"09:30", "11:30"}, {"13:00", "15:00"}}}},
-		"jp": {currency: "JPY", hours: Hours{"Asia/Tokyo", [][2]string{{"09:00", "11:30"}, {"12:30", "15:30"}}}},
+		"jp": {currency: "JPY", late: 20 * time.Minute, hours: Hours{"Asia/Tokyo", [][2]string{{"09:00", "11:30"}, {"12:30", "15:30"}}}},
 	}
 	for l := range strings.Lines(abroadList) {
 		f := strings.Split(strings.TrimSpace(l), "|")
@@ -128,10 +134,12 @@ func (q Query) AbroadOnly() bool {
 	return slices.ContainsFunc(q.asks(), func(id string) bool { return abroadOwn[id] })
 }
 
-// Abroad is whether the tables of other countries can answer q.
+// Abroad is whether the tables of other countries can answer q. There is no
+// index at hand to say a beta against.
 func (q Query) Abroad() bool {
-	return len(q.Cols) == 0 && len(q.Countries) == 0 && !slices.ContainsFunc(q.Compare, Compare.crosses) &&
-		!slices.ContainsFunc(q.asks(), func(id string) bool { return id != "" && !abroadColumns[id] })
+	return len(q.Countries) == 0 && !slices.ContainsFunc(slices.Concat(q.Cols, q.asks()), func(id string) bool {
+		return id == "beta" || id != "" && !abroadColumns[id] && !IsTechnical(id)
+	})
 }
 
 // AbroadSource is where the prices come from.
@@ -150,15 +158,20 @@ type AbroadConfig struct {
 	Dir    string
 	Now    func() time.Time
 	Pause  time.Duration // below 0 for none
+	// Others is whether other work on daily histories is still to go first: it
+	// asks the same source. Nil for none.
+	Others func() bool
 }
 
 // Abroad has the tables of other countries, each read while someone looks at it.
 type Abroad struct {
-	src   AbroadSource
-	file  string
-	now   func() time.Time
-	pause time.Duration
-	turn  chan struct{} // one request at a time: it is one source
+	src    AbroadSource
+	file   string
+	now    func() time.Time
+	pause  time.Duration
+	days   *abroadDays // nil without daily bars
+	others func() bool
+	turn   chan struct{} // one request at a time: it is one source
 
 	ctx  context.Context
 	stop context.CancelFunc
@@ -194,7 +207,7 @@ func OpenAbroad(c AbroadConfig) (*Abroad, error) {
 	}
 	ctx, stop := context.WithCancel(context.Background())
 	a := &Abroad{
-		src: c.Source, file: filepath.Join(c.Dir, abroadFile), now: c.Now, pause: max(c.Pause, 0), turn: make(chan struct{}, 1),
+		src: c.Source, file: filepath.Join(c.Dir, abroadFile), now: c.Now, pause: max(c.Pause, 0), others: c.Others, turn: make(chan struct{}, 1),
 		ctx: ctx, stop: stop, busy: map[string]bool{}, step: make(chan struct{}),
 	}
 	if err := readJSON(a.file, &a.kept); err != nil {
@@ -209,6 +222,7 @@ func OpenAbroad(c AbroadConfig) (*Abroad, error) {
 			a.kept.Tables[name] = &abroadTable{Quotes: map[string]market.AbroadQuote{}}
 		}
 	}
+	a.openDays(c.Source, c.Dir)
 	return a, nil
 }
 
@@ -223,9 +237,9 @@ func (a *Abroad) told() {
 }
 
 // due is whether a table read at round (Unix ms) is old: while its market
-// trades after a few minutes, else when a day has ended since. Holidays are not
+// trades after age, else when a day has ended since. Holidays are not
 // known here; on one of them a table that is looked at is read for nothing.
-func (h Hours) due(round int64, now time.Time) bool {
+func (h Hours) due(round int64, now time.Time, age time.Duration) bool {
 	zone, err := time.LoadLocation(h.Zone)
 	if err != nil {
 		return true
@@ -245,16 +259,39 @@ func (h Hours) due(round int64, now time.Time) bool {
 			return round < over.UnixMilli()
 		}
 		if !now.Before(at(d, h.Sessions[0][0])) {
-			return now.UnixMilli()-round >= openAge.Milliseconds()
+			return now.UnixMilli()-round >= age.Milliseconds()
 		}
 	}
 	return round == 0
 }
 
+// trades is whether the market may be trading at now, or has just closed and its
+// last numbers are not in yet. Holidays are not known.
+func (h Hours) trades(now time.Time) bool {
+	day := now.In(h.zone())
+	if day.Weekday() == time.Saturday || day.Weekday() == time.Sunday {
+		return false
+	}
+	clock := day.Format("15:04")
+	return clock >= h.Sessions[0][0] && now.UnixMilli() < h.overAt(h.dayAt(now.UnixMilli()))
+}
+
+// paced says of a trade, Unix ms, whether its day was long enough open then for
+// the pace of trading to mean something.
+func (h Hours) paced() func(at int64) bool {
+	zone := h.zone()
+	open, _ := time.Parse("15:04", h.Sessions[0][0])
+	from := time.Duration(open.Hour())*time.Hour + time.Duration(open.Minute())*time.Minute + paceAfter
+	return func(at int64) bool {
+		t := time.UnixMilli(at).In(zone)
+		return time.Duration(t.Hour())*time.Hour+time.Duration(t.Minute())*time.Minute >= from
+	}
+}
+
 // look starts a round of a market when its table is old. The caller holds a.mu.
 func (a *Abroad) look(name string) {
 	now := a.now()
-	if a.busy[name] || now.UnixMilli() < a.kept.Down.Until || a.ctx.Err() != nil || !abroadMarkets()[name].hours.due(a.kept.Tables[name].Round, now) {
+	if a.busy[name] || now.UnixMilli() < a.kept.Down.Until || a.ctx.Err() != nil || !abroadMarkets()[name].hours.due(a.kept.Tables[name].Round, now, openAge) {
 		return
 	}
 	a.busy[name] = true
@@ -270,6 +307,10 @@ func (a *Abroad) look(name string) {
 		a.told()
 		a.mu.Unlock()
 		a.write()
+		if err == nil {
+			a.workOut(name) // before somebody asks
+			a.wakeDays()
+		}
 	})
 }
 
@@ -402,6 +443,7 @@ func abroadCodeOf(symbol string) string {
 // List answers q from the table of a market, as Store.Stocks does.
 func (a *Abroad) List(ctx context.Context, name string, q Query) Reply {
 	m := abroadMarkets()[name]
+	a.wantDays(name)
 	a.mu.Lock()
 	a.look(name)
 	t := a.kept.Tables[name]
@@ -419,7 +461,7 @@ func (a *Abroad) List(ctx context.Context, name string, q Query) Reply {
 		a.mu.Lock()
 	}
 	hours := m.hours
-	out := Reply{State: "ok", AsOf: t.Round / 1000, Sources: []string{"Tencent"}, Market: name, Currency: m.currency, Hours: &hours}
+	out := Reply{State: "ok", AsOf: t.Round / 1000, Sources: []string{"Tencent"}, Market: name, Currency: m.currency, Hours: &hours, Stale: hours.due(t.Round, a.now(), staleAge)}
 	switch {
 	case a.now().UnixMilli() < a.kept.Down.Until:
 		out.State, out.Next = "unavailable", a.kept.Down.Until/1000
@@ -428,23 +470,40 @@ func (a *Abroad) List(ctx context.Context, name string, q Query) Reply {
 	}
 	quotes := maps.Clone(t.Quotes)
 	a.mu.Unlock() // choosing and sorting is for nobody to wait for
-	rows := make([]Row, 0, len(quotes))
+	rows, paced, now := make([]Row, 0, len(quotes)), hours.paced(), a.now()
 	for _, p := range m.stocks {
 		if quote, ok := quotes[p.symbol]; ok {
-			rows = append(rows, abroadRow(m, p, quote))
+			r := abroadRow(m, p, quote)
+			if !paced(quote.At) {
+				r.RelVolume = nil
+			}
+			rows = append(rows, r)
+			out.PriceAt = max(out.PriceAt, min(quote.At, now.UnixMilli())/1000)
 		}
 	}
+	if hours.trades(now) {
+		out.Late = int(m.late / time.Minute)
+	}
 	out.Count = len(rows)
-	return q.answer(out, rows)
+	if q.technical() {
+		out.Technical = a.addFigures(name, rows, q.lines())
+	}
+	out = q.answer(out, rows)
+	q.columns(out.Rows)
+	return out
 }
 
-// abroadTops leave out what these tables cannot say.
+// abroadTops are those of a market of whose stocks no days are at hand yet.
 var abroadTops = slices.DeleteFunc(slices.Clone(stockTops), func(t topOf) bool { return t.by == "rsi" })
 
 // Lists are those of the stocks of a market that q chooses.
 func (a *Abroad) Lists(ctx context.Context, name string, q Query, n int) Lists {
-	q.Limit, q.Offset = LimitMost, 0
-	return listsOf(abroadTops, a.List(ctx, name, q), n, q.ByIndustry)
+	q.Limit, q.Offset, q.Cols = LimitMost, 0, []string{"rsi"}
+	r := a.List(ctx, name, q)
+	if r.Technical == nil || r.Technical.Stocks == 0 {
+		return listsOf(abroadTops, r, n, q.ByIndustry)
+	}
+	return listsOf(stockTops, r, n, q.ByIndustry)
 }
 
 // abroadIs is whether a text, in capitals, is of the Chinese name or the

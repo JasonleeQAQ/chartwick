@@ -65,6 +65,8 @@ export type MenuTarget =
   /** A table of a script: over the bars, and in the panel for what scripts write */
   | 'script.table'
   | 'script.output'
+  /** A tile of a script there: a table or a chart of its own */
+  | 'script.tile'
   /** A script in that panel */
   | 'script.tab'
   | 'alert.item'
@@ -85,11 +87,17 @@ export type MenuTarget =
   | 'session'
   /** The key or the recovery codes of the two-step sign-in */
   | 'twostep'
+  /** A note in the list of all */
+  | 'note.item'
   /** A picture of the chart in a note */
   | 'note.picture'
   /** A device that gets alerts without an open page */
   | 'push.device'
   | 'panel.tab'
+  /** The edge of the panels, and what lies around their buttons */
+  | 'panel.area'
+  /** The bar with the drawing tools, and the one with the favourite tools */
+  | 'draw.bar'
   /** A button of the top or the status bar, and the empty places of one */
   | 'bar.part'
   | 'bar'
@@ -111,6 +119,8 @@ export type MenuTarget =
   /** A stock in the screener or the heatmap */
   | 'markets.stock'
   | 'markets.header'
+  /** A condition or a filter above the table */
+  | 'markets.filter'
   /** A column of the Pine screener */
   | 'scan.header'
   /** Its rows beside the chart, one or several */
@@ -162,6 +172,7 @@ export type MenuTarget =
   /** A portfolio, a holding and a transaction of it, and its trade on a chart */
   | 'portfolio.item'
   | 'portfolio.holding'
+  | 'portfolio.holdings'
   | 'portfolio.tx'
   | 'portfolio.mark'
   /** The pictures and the tables of returns, and a part of the breakdown */
@@ -196,6 +207,7 @@ interface ItemLook {
   hint?: string;
   /** Colour of the icon */
   color?: string;
+  /** Without it the command says it; `undefined` written down means no tick, whatever the command says. */
   checked?: boolean;
   disabled?: boolean;
   danger?: boolean;
@@ -409,19 +421,26 @@ export class ContextMenus {
   private resolveCommand(it: CommandEntry): ResolvedItem | null {
     const c = this.registry.get(it.command);
     if (!c) return null;
-    return {
-      id: it.command,
-      label: t(it.label ?? c.title, it.vars),
-      icon: it.icon ?? c.icon,
-      keys: it.variant ? undefined : c.keys?.[0],
-      hint: it.hint,
-      color: it.color,
-      checked: it.checked ?? c.checked?.(it.arg),
-      disabled: it.disabled ?? !this.registry.enabled(it.command, it.arg),
-      danger: it.danger ?? false,
-      ...(it.keepOpen || it.toggle ? { keepOpen: true, toggle: it.toggle, now: () => it.checked ?? c.checked?.(it.arg) } : {}),
-      run: () => this.registry.start(it.command, it.arg),
-    };
+    const checked = (): boolean | undefined => ('checked' in it ? it.checked : c.checked?.(it.arg));
+    try {
+      return {
+        id: it.command,
+        label: t(it.label ?? c.title, it.vars),
+        icon: it.icon ?? c.icon,
+        keys: it.variant || c.keysFor?.(it.arg) === false ? undefined : c.keys?.[0],
+        hint: it.hint,
+        color: it.color,
+        checked: checked(),
+        disabled: it.disabled ?? !this.registry.enabled(it.command, it.arg),
+        danger: it.danger ?? false,
+        ...(it.keepOpen || it.toggle ? { keepOpen: true, toggle: it.toggle, now: checked } : {}),
+        run: () => this.registry.start(it.command, it.arg),
+      };
+    } catch (err) {
+      // One broken entry must not take the whole menu away.
+      console.error(`menu entry "${it.command}" failed`, err);
+      return null;
+    }
   }
 }
 

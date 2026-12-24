@@ -19,6 +19,10 @@ type view struct {
 	runs   map[string]*indicators.RunResult
 	errs   map[string]*Problem // of the runs that failed
 	levels map[string]*levelRun
+	prints map[string]*printRun
+	whole  bool // there are no bars before these
+	vwaps  map[vwapKey]*vwapRun
+	again  int64 // when to look anew, though no bar has come: Unix ms
 	size   int64 // of the bars, ms
 }
 
@@ -40,6 +44,7 @@ type hit struct {
 	plots        []indicators.PlotResult
 	at           int
 	event        *Happening
+	due          int64 // when it was, Unix seconds, if it is told of late
 	figure       *toldFigure
 }
 
@@ -98,7 +103,12 @@ func (s *source) at(v *view, i int) (lo, hi float64) {
 		}
 	case SrcLevel:
 		one = s.level(v, i)
+	case SrcFootprint:
+		one = s.printAt(v, i)
 	case SrcDrawing:
+		if s.Drawing.Shape == ShapeVWAP {
+			return v.vwapAt(s.Drawing, i)
+		}
 		return s.Drawing.bounds(v.axis, v.bars[i].T)
 	case SrcPlot:
 		res := v.runs[s.run]
@@ -116,7 +126,7 @@ func (s *source) at(v *view, i int) (lo, hi float64) {
 
 func (c *condPlan) sample(v *view, i int, went span) sample {
 	x, _ := c.left.at(v, i)
-	s := sample{c: x, lo: x, hi: x, base: math.NaN()}
+	s := sample{c: x, lo: x, hi: x, base: math.NaN(), top: math.NaN()}
 	if c.left.Type == SrcPrice && c.left.Field == "" {
 		s.lo, s.hi = min(went.lo, x), max(went.hi, x)
 	}
@@ -133,9 +143,9 @@ func (c *condPlan) sample(v *view, i int, went span) sample {
 			switch {
 			case !finite(w):
 			case !finite(s.base):
-				s.base = w
-			case c.op == OpMovingUp || c.op == OpMovingUpPct:
-				s.base = min(s.base, w)
+				s.base, s.top = w, w
+			case c.op == OpMovingUp || c.op == OpMovingUpPct || c.op == OpMovingPct:
+				s.base, s.top = min(s.base, w), max(s.top, w)
 			default:
 				s.base = max(s.base, w)
 			}
@@ -154,6 +164,9 @@ func (r *runner) step(v *view, i int, went span) bool {
 		holds := false
 		if c.plan != nil {
 			holds = st.cross(c.sample(v, i, went), c.plan)
+		} else if c.left.Type == SrcFootprint && c.op == OpFires {
+			n, _ := c.left.at(v, i)
+			holds = st.more(n, bar)
 		} else if c.op == OpFires {
 			if res := v.runs[c.left.run]; res != nil && res.Alerts != nil {
 				if n := findCond(res, c.left.Operand); n >= 0 {
@@ -189,8 +202,16 @@ func (r *runner) lets(holds bool, bar, now int64) bool {
 	if !holds || st.Done {
 		return false
 	}
+	if r.tooSoon(now) {
+		st.Was = false
+		return false
+	}
 	if r.conds[0].plan != nil {
 		return r.letsPlan(bar, now)
+	}
+	unheard := r.unheard()
+	if unheard && st.Unheard {
+		return false
 	}
 	switch r.a.Trigger {
 	case TriggerPerBar:
@@ -207,7 +228,7 @@ func (r *runner) lets(holds bool, bar, now int64) bool {
 		}
 	}
 	st.FiredAt, st.FiredBar = now, bar
-	st.Done = r.a.Trigger == TriggerOnce
+	st.Done, st.Unheard = r.a.Trigger == TriggerOnce && !unheard, unheard
 	for k := range st.Conds {
 		st.Conds[k].Bar = 0
 	}
@@ -265,7 +286,14 @@ func (r *runner) addPlots(h *hit, v *view) {
 // it all night.
 func (r *runner) quote(price float64, bar, now int64) (hit, bool) {
 	st := r.st
-	st.fed = true
+	st.fed, st.At = true, now
+	minute := now / 60 * 60_000
+	st.meet(price, minute)
+	if st.Bar != minute {
+		st.Bar, st.High, st.Low = minute, price, price
+	} else {
+		st.High, st.Low = max(st.High, price), min(st.Low, price)
+	}
 	if st.Done || st.Seen && st.Last == price {
 		return hit{}, false
 	}
@@ -275,6 +303,7 @@ func (r *runner) quote(price float64, bar, now int64) (hit, bool) {
 	if !r.lets(holds, bar, now) {
 		return hit{}, false
 	}
+	r.told(minute)
 	return r.hit(v, 0), true
 }
 
@@ -283,6 +312,7 @@ func (r *runner) quote(price float64, bar, now int64) (hit, bool) {
 func (r *runner) judge(v *view, now int64) []hit {
 	st, n := r.st, len(v.bars)
 	st.fed, st.problem = true, r.trouble(v)
+	r.where(v)
 	if n == 0 || st.Done || st.problem != nil && st.problem.Code != ErrDrawingEnded {
 		return nil
 	}
@@ -295,6 +325,10 @@ func (r *runner) judge(v *view, now int64) []hit {
 
 	if r.a.Trigger == TriggerBarClose {
 		last := v.last
+		for last >= 0 && r.awaits(v, last, now*1000) {
+			last--
+			v.again = now*1000 + printAgain.Milliseconds()
+		}
 		if last < 0 {
 			return nil
 		}
@@ -309,7 +343,7 @@ func (r *runner) judge(v *view, now int64) []hit {
 			if st.Closed != 0 && !r.early(b) && r.lets(holds, b.T, now) {
 				out = r.add(out, r.hit(v, i))
 			}
-			st.Closed, st.Seen = b.T, true
+			st.Closed, st.Seen, st.Last = b.T, true, b.C
 		}
 		return out
 	}
@@ -319,7 +353,7 @@ func (r *runner) judge(v *view, now int64) []hit {
 		if newest.T < st.Bar && !sameBar(newest.T, st.Bar, r.size) {
 			return nil // older than what is known
 		}
-		if sameBar(newest.T, st.Bar, r.size) && newest.H == st.High && newest.L == st.Low && newest.C == st.Last {
+		if sameBar(newest.T, st.Bar, r.size) && newest.H == st.High && newest.L == st.Low && newest.C == st.Last && newest.V == st.Vol {
 			return nil
 		}
 		first = max(min(r.after(v.bars, st.Bar)-1, n-1), n-catchUp, 0)
@@ -339,7 +373,7 @@ func (r *runner) judge(v *view, now int64) []hit {
 			}
 		}
 		holds := r.step(v, i, went)
-		st.Seen, st.Bar, st.High, st.Low, st.Last = true, b.T, b.H, b.L, b.C
+		st.Seen, st.Bar, st.High, st.Low, st.Last, st.Vol = true, b.T, b.H, b.L, b.C, b.V
 		if !r.early(b) && r.lets(holds, b.T, now) {
 			out = r.add(out, r.hit(v, i))
 		}
@@ -383,11 +417,20 @@ func (r *runner) trouble(v *view) *Problem {
 			if p := s.levelTrouble(v); p != nil {
 				return p
 			}
-			if s.Type == SrcLevel {
+			if p := s.printTrouble(v); p != nil {
+				return p
+			}
+			if s.Type == SrcLevel || s.Type == SrcFootprint {
 				continue
 			}
 			if p := v.errs[s.run]; p != nil && s.run != "" {
 				return p
+			}
+			if s.Drawing != nil && s.Drawing.Shape == ShapeVWAP {
+				if p := v.vwapTrouble(s.Drawing); p != nil {
+					return p
+				}
+				continue
 			}
 			if s.Drawing != nil && s.Drawing.over(newest) {
 				return &Problem{Code: ErrDrawingEnded, Message: "the drawing ends before now: extend it to the right or move its end", Zh: "画线在现在之前就结束了：请向右延长，或移动它的终点"}

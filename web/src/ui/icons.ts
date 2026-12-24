@@ -1,4 +1,5 @@
-// lucide-static (ISC). Each icon is imported by name so that only used ones are bundled.
+/*! Icons: lucide-static, ISC License, https://github.com/lucide-icons/lucide */
+// Each icon is imported by name so that only used ones are bundled.
 import alarm from 'lucide-static/icons/alarm-clock.svg?raw';
 import arrowDown from 'lucide-static/icons/arrow-down.svg?raw';
 import arrowUp from 'lucide-static/icons/arrow-up.svg?raw';
@@ -17,6 +18,7 @@ import eye from 'lucide-static/icons/eye.svg?raw';
 import eyeOff from 'lucide-static/icons/eye-off.svg?raw';
 import filter from 'lucide-static/icons/list-filter.svg?raw';
 import flame from 'lucide-static/icons/flame.svg?raw';
+import funnel from 'lucide-static/icons/funnel.svg?raw';
 import fullscreen from 'lucide-static/icons/fullscreen.svg?raw';
 import globe from 'lucide-static/icons/globe.svg?raw';
 import indicators from 'lucide-static/icons/chart-spline.svg?raw';
@@ -75,6 +77,7 @@ registerIcons({
   'eye-off': eyeOff,
   filter,
   flame,
+  funnel,
   fullscreen,
   globe,
   indicators,

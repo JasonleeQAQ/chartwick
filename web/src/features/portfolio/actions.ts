@@ -8,18 +8,19 @@ import { writeText } from '../../ui/clipboard';
 import { saveFile } from '../../ui/download';
 import { toast } from '../../ui/toast';
 import { toCsv, toTabs } from '../paper/csv';
+import { askHeld } from './adjust';
 import type { NewEntry } from './commands';
 import { desk, shown } from './current';
-import { getLook, GROUPS, PLOTS, setLook, SHAPES, TABS } from './desk';
+import { COLS, getLook, GROUPS, PLOTS, setLook, SHAPES, TABS } from './desk';
 import { openForm } from './form';
 import { registerMenus } from './menus';
-import { heldAt, localToday, newId, symbolsOf, type Op } from './model';
+import { decimal, heldAt, localToday, newId, symbolsOf, type Op } from './model';
 import { openOffers, skipOffers, takeOffers } from './offers';
 import { freeName, mayCreate, openSettings } from './settings';
 import { showPortfolio } from './show';
 import { portfolios } from './store';
 import { txText } from './text';
-import { SPANS, type Offer, type Portfolio, type Tx, type TxType } from './types';
+import { SPANS, type Holding, type Offer, type Portfolio, type Tx, type TxType } from './types';
 
 /** What a command is about; the open portfolio where none is named */
 export interface PfArg {
@@ -37,6 +38,11 @@ const of = (raw: unknown): PfArg => (raw ?? {}) as PfArg;
 const idOf = (raw: unknown): string => of(raw).portfolio ?? desk()?.id ?? '';
 const dataOf = (raw: unknown): Portfolio | undefined => portfolios.get(idOf(raw));
 const txOf = (raw: unknown): Tx | undefined => dataOf(raw)?.txs.find((x) => x.id === of(raw).tx);
+/** The line of the report; only of the open portfolio is there one. */
+const holdingOf = (raw: unknown): Holding | undefined => {
+  const d = desk();
+  return d?.fresh && d.id === idOf(raw) ? d.report?.holdings.find((x) => x.symbol === of(raw).symbol && x.short === (of(raw).short ?? false)) : undefined;
+};
 const failed = (err: unknown): void => void toast({ title: t('pf.failed'), body: (err as Error).message, kind: 'error' });
 
 /** A form for a new entry, of a portfolio that is made first when there is none */
@@ -49,7 +55,7 @@ export async function addEntry(e: NewEntry & { portfolio?: string; type?: TxType
   const form = (id: string): void =>
     openForm({
       portfolio: id,
-      tx: { type: e.type ?? 'buy', symbol: e.symbol, date: e.date && e.date <= localToday() ? e.date : undefined, qty: e.qty, price: e.price === undefined ? undefined : String(Number(e.price.toPrecision(10))) },
+      tx: { type: e.type ?? 'buy', symbol: e.symbol, date: e.date && e.date <= localToday() ? e.date : undefined, qty: e.qty, price: e.price === undefined ? undefined : decimal(e.price, 10) },
       onSaved: (to) => {
         setLook({ id: to });
         if (!desk()) toast({ title: t('pf.added', { name: portfolios.get(to)?.name ?? '' }), action: { label: t('pf.show'), run: () => void showPortfolio(to) } });
@@ -113,6 +119,8 @@ const list = (): Command[] => [
   { ...hidden, id: 'portfolio.plot', title: 'pf.plot', checked: (raw) => getLook().plot === raw, run: (raw) => setLook({ plot: PLOTS.find((x) => x === raw) }) },
   { ...hidden, id: 'portfolio.group', title: 'pf.group', checked: (raw) => getLook().group === raw, run: (raw) => setLook({ group: GROUPS.find((x) => x === raw) }) },
   { ...hidden, id: 'portfolio.shape', title: 'pf.shape', checked: (raw) => getLook().shape === raw, run: (raw) => setLook({ shape: SHAPES.find((x) => x === raw) }) },
+  { ...hidden, id: 'portfolio.cols', title: 'pf.cols', checked: (raw) => getLook().cols === raw, run: (raw) => setLook({ cols: COLS.find((x) => x === raw) }) },
+  { ...hidden, id: 'portfolio.by', title: 'pf.by', checked: (raw) => getLook().by === raw, run: (raw) => setLook({ by: GROUPS.find((x) => x === raw) }) },
   { ...hidden, id: 'portfolio.closed', title: 'pf.closed', checked: () => getLook().closed, run: () => setLook({ closed: !getLook().closed }) },
   { ...hidden, id: 'portfolio.undo', title: 'cmd.undo', icon: 'undo', keys: ['Mod+Z'], keysFirst: true, when: () => desk() !== null, run: () => portfolios.back() },
   { ...hidden, id: 'portfolio.redo', title: 'cmd.redo', icon: 'redo', keys: ['Mod+Y', 'Mod+Shift+Z'], keysFirst: true, when: () => desk() !== null, run: () => portfolios.back(true) },
@@ -121,7 +129,7 @@ const list = (): Command[] => [
     const p = dataOf(raw);
     const out = a.type === 'sell' || a.type === 'cover';
     const qty = out && p && a.symbol ? heldAt(p, a.symbol, a.type === 'cover', localToday()) : 0;
-    return addEntry({ portfolio: idOf(raw) || undefined, symbol: a.symbol, type: a.type, qty: qty > 0 ? String(qty) : undefined });
+    return addEntry({ portfolio: idOf(raw) || undefined, symbol: a.symbol, type: a.type, qty: qty > 0 ? decimal(qty) : undefined });
   } },
   { ...hidden, id: 'portfolio.tx.edit', title: 'pf.tx.edit', icon: 'pencil', when: (raw) => txOf(raw) !== undefined, run: (raw) => {
     const was = txOf(raw);
@@ -137,6 +145,10 @@ const list = (): Command[] => [
   } },
   { ...hidden, id: 'portfolio.tx.chart', title: 'pf.tx.chart', icon: 'type-candles', when: (raw) => Boolean(txOf(raw)?.symbol), run: (raw) => showOnChart(txOf(raw) as Tx) },
   { ...hidden, id: 'portfolio.copyText', title: 'pf.copy', icon: 'copy', run: (raw) => copied(of(raw).text ?? '') },
+  { ...hidden, id: 'portfolio.holding.set', title: 'pf.holding.set', icon: 'pencil', when: (raw) => holdingOf(raw) !== undefined, run: async (raw) => {
+    const x = holdingOf(raw);
+    if (x) await askHeld(idOf(raw), x);
+  } },
   { ...hidden, id: 'portfolio.holding.txs', title: 'pf.holding.txs', icon: 'table', run: (raw) => {
     const { symbol } = of(raw);
     filter.set(symbol ? shortSymbol(symbol) : '');

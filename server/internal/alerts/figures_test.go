@@ -86,7 +86,9 @@ func ptr(v float64) *float64 { return &v }
 func (b *bench) judged(d time.Duration) []LogEntry {
 	b.t.Helper()
 	before := len(b.Log(0))
+	b.clock.Lock()
 	b.at = b.at.Add(d)
+	b.clock.Unlock()
 	b.LookAtFigures()
 	log := b.Log(0)
 	return log[:len(log)-before]
@@ -244,7 +246,7 @@ func TestAReportAgainstItsForecast(t *testing.T) {
 	if a := b.get(above.ID); a.Hint != nil {
 		t.Errorf("%+v", a.Hint)
 	}
-	b.at = time.Date(2027, 1, 28, 22, 0, 0, 0, time.UTC)
+	b.setClock(time.Date(2027, 1, 28, 22, 0, 0, 0, time.UTC))
 	next := &Report{Date: "2027-01-28", Period: "Dec 2026", At: b.at.Add(-time.Hour).Unix(), Source: "Nasdaq"}
 	b.firms.results["US:AAPL"] = Results{Read: bothRead, EPS: next}
 	if got := b.judged(0); len(got) != 0 {
@@ -270,7 +272,7 @@ func TestAReportAgainstItsForecast(t *testing.T) {
 		t.Errorf("twice: %+v", got)
 	}
 	// The next one never gets a forecast.
-	b.at = time.Date(2027, 4, 30, 12, 0, 0, 0, time.UTC)
+	b.setClock(time.Date(2027, 4, 30, 12, 0, 0, 0, time.UTC))
 	b.firms.results["US:AAPL"] = Results{Read: bothRead, EPS: &Report{Date: "2027-04-29", Value: ptr(1), Source: "SEC"}}
 	b.judged(0)
 	if a := b.get(above.ID); a.Status != StatusActive || a.Hint == nil {

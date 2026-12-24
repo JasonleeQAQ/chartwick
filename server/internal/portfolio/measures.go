@@ -134,6 +134,47 @@ func swings(returns []float64, n, riskFree float64) (deviation, sharpe float64, 
 	return deviation, sharpe, true
 }
 
+// sortino is what was earned above a safe rate for each unit of the swings
+// below it: those of all days, the better ones counted as 0.
+func sortino(returns []float64, n, riskFree float64) (float64, bool) {
+	k, safe := float64(len(returns)), riskFree/100/n
+	if len(returns) < fewReturns {
+		return 0, false
+	}
+	sum, low := 0.0, 0.0
+	for _, r := range returns {
+		x := r - safe
+		sum += x
+		low += min(x, 0) * min(x, 0)
+	}
+	if low/k < 1e-24 {
+		return 0, false
+	}
+	return sum / k * n / math.Sqrt(low/k*n), true
+}
+
+// beta is how far own moves with other for each move of it: their covariance
+// over the variance of other.
+func beta(own, other []float64) (float64, bool) {
+	k := float64(len(own))
+	if len(own) < fewReturns || len(own) != len(other) {
+		return 0, false
+	}
+	a, b := 0.0, 0.0
+	for i := range own {
+		a, b = a+own[i]/k, b+other[i]/k
+	}
+	both, one := 0.0, 0.0
+	for i := range own {
+		both += (own[i] - a) * (other[i] - b)
+		one += (other[i] - b) * (other[i] - b)
+	}
+	if one/k < 1e-24 {
+		return 0, false
+	}
+	return both / one, true
+}
+
 // fall is the deepest fall of the growth from a peak, as a fraction below
 // 0, with the places of the peak, the bottom and the recovery (-1 for none
 // yet). The place -1 of a peak is the beginning, before the first factor.

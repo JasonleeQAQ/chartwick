@@ -1,7 +1,9 @@
 import { isAbort } from '../../net/api';
 import type { Adj, Bar, Session, SymbolInfo, WSBarMsg } from '../../net/types';
-import { intervalSeconds } from '../../core/time';
+import { t } from '../../core/i18n';
+import { intervalSeconds, intervalWords } from '../../core/time';
 import { toBars, type MarketApi } from '../loader';
+import { isSeconds, likelySeconds } from '../seconds';
 import { AlignedBars } from './align';
 
 const PAGE = 5000;
@@ -62,6 +64,7 @@ export class CompareFeed {
     const { signal } = (this.abort = new AbortController());
     const { owner } = this;
     this.bars.clear();
+    this.hole = null;
     this.loading = true;
     this.error = '';
     this.from = from;
@@ -73,6 +76,11 @@ export class CompareFeed {
       if (signal.aborted) return;
       this.info = info;
       this.setZones();
+      // A share beside a coin on seconds: nothing to ask for.
+      if (isSeconds(owner.tf()) && !(info?.hasSeconds ?? likelySeconds(this.symbol))) {
+        this.api.unsubscribe(this.id);
+        throw new Error(t('cmp.seconds', { tf: intervalWords(owner.tf()) }));
+      }
       await this.fetch(from, to, signal);
       if (signal.aborted) return;
     } catch (err) {
@@ -90,15 +98,27 @@ export class CompareFeed {
     this.bars.setZones(this.owner.tf(), this.owner.zone(), this.info?.timezone ?? this.owner.zone());
   }
 
+  /** Newest bar before a break whose bars did not come: live ones stand behind the hole already. */
+  private hole: number | null = null;
+  /** The connection is back: from `from` on there is what it missed. */
+  async resume(from: number, to?: number): Promise<void> {
+    // It may have failed for want of a connection.
+    if (this.error) return this.load(from, to);
+    const at = (this.hole ??= Math.max(from, this.bars.last?.time ?? 0));
+    if (await this.extend(at, to)) this.hole = null;
+  }
+
   /** Another page: older bars, or those a lost connection missed. */
-  async extend(from: number, to?: number): Promise<void> {
-    if (this.loading || this.error) return;
+  async extend(from: number, to?: number): Promise<boolean> {
+    if (this.loading || this.error) return false;
     const { signal } = this.abort;
     try {
       await this.fetch(from, to, signal);
       if (!signal.aborted) this.owner.changed('bars');
+      return true;
     } catch {
       // What is there stays; the next page or reconnect asks again.
+      return false;
     }
   }
 

@@ -155,3 +155,14 @@ def _(b, i):
     band = [i("ATR multiplier", 2.0) * a for a in atr(b, i("ATR length", 14))]
     return {"Median": m, "Median EMA": ema(m, n), "Upper band": each(lambda p, q: p + q, m, band),
             "Lower band": each(lambda p, q: p - q, m, band)}
+
+
+@ref("gmma", {"Type": "SMA", "Short 1": 2, "Long 6": 90}, {"Show the short group": False, "Source": "hl2", "Long 1": 20})
+def _(b, i):
+    avg, x, out = {"EMA": ema, "SMA": sma}[i("Type", "EMA")], b.src(i("Source", "close")), {}
+    for name, shown, lengths in (("Short", "Show the short group", (3, 5, 8, 10, 12, 15)), ("Long", "Show the long group", (30, 35, 40, 45, 50, 60))):
+        on = i(shown, True)
+        for k, n in enumerate(lengths, 1):
+            line = avg(x, i("%s %d" % (name, k), n))
+            out["%s %d" % (name, k)] = line if on else [NA] * b.n
+    return out

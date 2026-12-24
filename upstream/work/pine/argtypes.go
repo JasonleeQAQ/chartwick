@@ -54,13 +54,13 @@ var argKinds = kindsOf(map[argKind]string{
 		ta.barssince.condition ta.change.source ta.valuewhen.condition ta.valuewhen.source ticker.modify.session ticker.new.session time.session time.timezone
 		time_close.session time_close.timezone fill.color`,
 	argNumber: `color.from_gradient.value input.float.defval input.int.defval input.price.defval input.time.defval strategy.convert_to_account.value
-		strategy.convert_to_symbol.value`,
+		strategy.convert_to_symbol.value tile.chart.plot.set_y.position tile.chart.plot.style tile.chart.plot.linestyle`,
 	argText: `input.session.defval input.symbol.defval input.text_area.defval input.timeframe.defval str.contains.source str.endswith.source str.lower.source
 		str.match.source str.pos.source str.repeat.source str.replace.replacement str.replace.source str.replace_all.replacement str.replace_all.source
 		str.startswith.source str.substring.source str.trim.source str.upper.source strategy.cancel.id strategy.close.id strategy.entry.id strategy.exit.id
-		strategy.order.id ticker.kagi.style ticker.pointfigure.source ticker.pointfigure.style ticker.renko.source ticker.renko.style`,
-	argColor: `input.color.defval`,
-	argSize:  `strategy.risk.allow_entry_in.value`,
+		strategy.order.id tile.chart.plot.plot_id ticker.kagi.style ticker.pointfigure.source ticker.pointfigure.style ticker.renko.source ticker.renko.style`,
+	argColor: `input.color.defval tile.chart.plot.color tile.chart.plot.set_y.color`,
+	argSize:  `strategy.risk.allow_entry_in.value tile.table.cell.text`,
 })
 
 func kindsOf(names map[argKind]string) map[string]argKind {
@@ -79,7 +79,12 @@ func kindOf(fn, param string) (k argKind, of string) {
 		return k, ""
 	}
 	switch param {
+	case "tile_id":
+		return argObject, objTileTable
 	case "id":
+		if kind, name, ok := tileFunc(fn); ok && name != "" {
+			return argObject, kind
+		}
 		if i := strings.IndexByte(fn, '.'); i > 0 && objMethods[fn[:i]] != nil {
 			return argObject, fn[:i]
 		}

@@ -10,6 +10,7 @@ import { placeAt, sectionAt } from './moves';
 import { picked } from './picked';
 import { isHotList, watchlists } from './service';
 import { viewSettings } from './settings';
+import { openShelf, type Shelf } from './shelf';
 import type { WatchView } from './view';
 
 /** A press that moves less is a click. */
@@ -36,6 +37,8 @@ interface Carried {
   head: Extract<Item, { kind: 'head' }> | null;
   ghost: HTMLElement;
   line: HTMLElement;
+  /** The other lists, while rows are carried */
+  shelf: Shelf | null;
 }
 
 /** Moves rows and whole sections with the mouse, or with a finger after a long press. */
@@ -44,7 +47,7 @@ export function dragging(v: WatchView): Unsub {
   const { el } = v.rows;
   let press: Press | null = null;
   let carried: Carried | null = null;
-  let at = { x: 0, y: 0 };
+  let at = { x: 0, y: 0, shift: false };
   let frame = 0;
   let marked: Element | null = null;
 
@@ -63,6 +66,7 @@ export function dragging(v: WatchView): Unsub {
       cancelAnimationFrame(frame);
       carried.ghost.remove();
       carried.line.remove();
+      carried.shelf?.remove();
       marked?.classList.remove('drop-into');
       marked = null;
       document.documentElement.classList.remove('wl-dragging');
@@ -105,7 +109,7 @@ export function dragging(v: WatchView): Unsub {
     } else name = item.name;
     const ghost = h('div', { class: 'wl-ghost' }, name);
     const line = h('div', { class: 'wl-drop', data: { stay: '' } });
-    carried = { symbols, head: item.kind === 'head' ? item : null, ghost, line };
+    carried = { symbols, head: item.kind === 'head' ? item : null, ghost, line, shelf: symbols && openShelf(el.parentElement ?? el, symbols) };
     document.body.append(ghost);
     el.append(line);
     document.documentElement.classList.add('wl-dragging');
@@ -119,8 +123,14 @@ export function dragging(v: WatchView): Unsub {
     scroll();
   };
 
-  const target = (): { line: number; into?: number; drop(): void } | null => {
+  const target = (): { line?: number; into?: number; drop(): void } | null => {
     if (!carried) return null;
+    const { shift } = at;
+    const list = carried.shelf?.over(at.x, at.y, shift);
+    if (list && carried.symbols) {
+      const arg = { id: list, symbols: carried.symbols };
+      return { drop: () => commands.run(shift && commands.enabled('watchlist.moveTo', arg) ? 'watchlist.moveTo' : 'watchlist.addTo', arg) };
+    }
     const r = el.getBoundingClientRect();
     // Beside the list is no place: letting go there changes nothing.
     if (at.x < r.left - 30 || at.x > r.right + 30 || at.y < r.top - 60 || at.y > r.bottom + 60) return null;
@@ -144,8 +154,8 @@ export function dragging(v: WatchView): Unsub {
     carried.ghost.style.transform = `translate(${at.x + 12}px, ${at.y + (press?.touch ? -44 : 8)}px)`;
     const p = target();
     carried.ghost.classList.toggle('nowhere', !p);
-    carried.line.hidden = !p || p.into !== undefined;
-    if (p) carried.line.style.top = `${v.rows.tops[p.line]}px`;
+    carried.line.hidden = p?.line === undefined || p.into !== undefined;
+    if (p?.line !== undefined) carried.line.style.top = `${v.rows.tops[p.line]}px`;
     const into = p?.into === undefined ? null : (v.rows.element(`#${p.into}`) ?? null);
     if (into === marked) return;
     marked?.classList.remove('drop-into');
@@ -156,7 +166,8 @@ export function dragging(v: WatchView): Unsub {
   /** Near its edges the list scrolls, faster the nearer. */
   const scroll = (): void => {
     const r = el.getBoundingClientRect();
-    const over = at.y < r.top + EDGE ? at.y - r.top - EDGE : at.y > r.bottom - EDGE ? at.y - r.bottom + EDGE : 0;
+    const beside = at.x < r.left - 30;
+    const over = beside ? 0 : at.y < r.top + EDGE ? at.y - r.top - EDGE : at.y > r.bottom - EDGE ? at.y - r.bottom + EDGE : 0;
     if (over !== 0) el.scrollTop += Math.max(-18, Math.min(18, over / 3));
     show();
     frame = requestAnimationFrame(scroll);
@@ -179,11 +190,11 @@ export function dragging(v: WatchView): Unsub {
       }, LIFT_MS);
     }
     press = p;
-    at = { x: ev.clientX, y: ev.clientY };
+    at = { x: ev.clientX, y: ev.clientY, shift: ev.shiftKey };
   });
   off.listen(window, 'pointermove', (ev) => {
     if (!press || ev.pointerId !== press.id) return;
-    at = { x: ev.clientX, y: ev.clientY };
+    at = { x: ev.clientX, y: ev.clientY, shift: ev.shiftKey };
     if (carried) return ev.preventDefault();
     if (Math.hypot(at.x - press.x, at.y - press.y) <= SLOP) return;
     if (press.lifted) begin();
@@ -191,7 +202,7 @@ export function dragging(v: WatchView): Unsub {
   });
   off.listen(window, 'pointerup', (ev) => {
     if (!press || ev.pointerId !== press.id) return;
-    at = { x: ev.clientX, y: ev.clientY };
+    at = { x: ev.clientX, y: ev.clientY, shift: ev.shiftKey };
     const drop = target()?.drop;
     end();
     drop?.();
@@ -199,6 +210,7 @@ export function dragging(v: WatchView): Unsub {
   off.listen(window, 'pointercancel', (ev) => press?.id === ev.pointerId && end());
   // Says at the start of a touch that its moves may be refused; only then the browser waits for `refuse`.
   off.listen(el, 'touchmove', () => undefined, { passive: false });
+  for (const type of ['keydown', 'keyup'] as const) off.listen(window, type, (ev) => ev.key === 'Shift' && (at = { ...at, shift: type === 'keydown' }), { capture: true });
   off.listen(window, 'keydown', (ev) => {
     if (ev.key !== 'Escape' || !carried) return;
     ev.preventDefault();

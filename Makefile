@@ -1,6 +1,6 @@
 BIN := bin/chartwick
 DIST := dist
-VERSION ?= 0.3.0
+VERSION ?= 0.4.0
 LISTEN ?= 127.0.0.1:8787
 DATA ?= ./data
 SEED ?= ./seed

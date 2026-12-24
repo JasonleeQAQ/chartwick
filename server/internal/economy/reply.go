@@ -46,6 +46,7 @@ type IndicatorReply struct {
 	Updated string            `json:"updated,omitempty"` // the day the office last changed something
 	First   string            `json:"first,omitempty"`   // the period that `at` counts from: 2025, 2026-Q3 or 2026-11
 	Last    string            `json:"last,omitempty"`
+	Missing []string          `json:"missing,omitempty"` // areas whose own office did not answer
 	Areas   map[string]Series `json:"areas"`
 }
 
@@ -61,7 +62,7 @@ func (s *Store) Indicator(ctx context.Context, id string) (IndicatorReply, bool)
 	s.mu.Unlock()
 	out.State = state
 	if k != nil { // a table is never changed once it is there
-		out.Updated, out.First, out.Areas = k.Updated, nameOf(x.Step, k.First), k.Areas
+		out.Updated, out.First, out.Areas, out.Missing = k.Updated, nameOf(x.Step, k.First), k.Areas, k.Missing
 		last := k.First
 		for _, v := range k.Areas {
 			last = max(last, k.First+v.At+len(v.V)-1)

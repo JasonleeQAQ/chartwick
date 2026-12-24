@@ -6,7 +6,7 @@ import type { ChartController } from '../controller';
 import { MAIN } from '../panes';
 import type { ChartPlugin } from '../plugins';
 import type { PointerInfo } from '../pointer';
-import { FONT } from '../theme';
+import { dashOf, FONT } from '../theme';
 import './events.css';
 import { t } from '../../core/i18n';
 import { bunchTarget, drawCount, openBunch, type BunchItem } from './bunch';
@@ -208,20 +208,25 @@ export class EventMarksPlugin implements ChartPlugin {
       draw: (target) => {
         if (this.marks.length === 0) return;
         target.useMediaCoordinateSpace(({ context: ctx, mediaSize }) => {
-          const line = c.settings.get().events.earningsLine;
+          const s = c.settings.get().events;
+          const lines = [
+            { kind: 'earnings', on: s.earningsLine, color: s.earningsLineColor, dash: dashOf(s.earningsLineStyle) },
+            { kind: 'economic', on: s.economicLine, color: s.economicLineColor, dash: dashOf(s.economicLineStyle) },
+          ].filter((l) => l.on);
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.font = `600 10px ${FONT}`;
           const yOf = (k: number): number => mediaSize.height - R - 4 - k * (R * 2 + 2);
           const bunches = this.bunches();
-          for (const b of line ? bunches : []) {
-            for (const m of b.parts) {
-              const k = m.events.findIndex((e) => e.kind === 'earnings');
+          for (const b of lines.length > 0 ? bunches : []) {
+            for (const m of b.parts) for (const l of lines) {
+              const k = m.events.findIndex((e) => e.kind === l.kind);
               const x = k < 0 ? null : c.time.logicalToX(m.at);
               if (x === null || x < -R || x > mediaSize.width + R) continue;
-              ctx.globalAlpha = 0.5;
-              ctx.strokeStyle = m.events[k].color;
-              ctx.setLineDash([3, 3]);
+              // A colour of his own has an opacity of its own.
+              ctx.globalAlpha = l.color ? 1 : 0.5;
+              ctx.strokeStyle = l.color || m.events[k].color;
+              ctx.setLineDash(l.dash);
               ctx.beginPath();
               ctx.moveTo(x, 0);
               ctx.lineTo(x, yOf(b.many ? 0 : k) - R);
@@ -284,9 +289,10 @@ export class EventMarksPlugin implements ChartPlugin {
       c.events.on('symbol', load),
       c.events.on('info', build),
       c.events.on('settings', () => {
-        const { marks, earnings, dividends, splits, rolls, earningsLine, economic, news } = c.settings.get().events;
-        const now = [marks, earnings, dividends, splits, rolls, earningsLine, economic, news].join();
-        if (now === kinds) return;
+        const { marks, earnings, dividends, splits, rolls, economic, economicNext, news } = c.settings.get().events;
+        const now = [marks, earnings, dividends, splits, rolls, economic, economicNext, news].join();
+        // Lines and their looks are asked for when they are drawn.
+        if (now === kinds) return update?.();
         kinds = now;
         build();
         more();
@@ -304,7 +310,7 @@ export class EventMarksPlugin implements ChartPlugin {
     const s = this.c?.settings.get().events;
     if (!s?.marks) return [];
     const on: Record<string, boolean> = { earnings: s.earnings, dividend: s.dividends, split: s.splits, roll: s.rolls, economic: s.economic, news: s.news };
-    return Array.from(this.batches.values()).flatMap((b) => b.events.filter((e) => (on[e.kind] ?? true) && this.known(e)));
+    return Array.from(this.batches.values()).flatMap((b) => b.events.filter((e) => (on[e.kind] ?? true) && (e.kind !== 'economic' || !s.economicNext || e.expected) && this.known(e)));
   }
 
   /** In a replay an event is there from its day on, results of a company when that day is over. */

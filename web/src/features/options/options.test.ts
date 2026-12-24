@@ -3,6 +3,7 @@ import type { SymbolInfo } from '../../net/types';
 import { follows500, fridayNear, priced, volHint, worldOf, type Basis } from './basis';
 import { coinOf } from './coins';
 import { atMoney, greeksHere, ivAt, nameOf, nearMoney, totals, type Expiry, type Quote } from './data';
+import { position, premiumText } from './model';
 import { usual } from './smile';
 import { emptyDraft, readLook } from './state';
 
@@ -65,6 +66,16 @@ describe('suggested premiums', () => {
     expect(got[0].premium).toBeGreaterThan(0);
     expect(got[1].premium).toBe(7);
     expect(got[2].premium).toBe(w.spot);
+  });
+  it('count as they are shown: a spread is worth what its two premiums say', () => {
+    const legs = ([730, 750] as const).map((strike, i) => ({ kind: 'call' as const, side: i ? (-1 as const) : (1 as const), count: 1, strike, expiry: '2028-01-21', premium: 0, from: 'estimate' as const }));
+    const b = basis({ closes: basis().closes.map((c) => c * 7.31) });
+    const w = worldOf(b, { ...emptyDraft('US:SPY'), vol: 30, legs }, now);
+    const got = priced(b, legs, w);
+    for (const l of got) expect(Number(premiumText(l))).toBe(l.premium);
+    const p = position(got, w);
+    expect(p.cost).toBeCloseTo((Number(premiumText(got[0])) - Number(premiumText(got[1]))) * 100, 9);
+    expect(Math.abs(p.at(w.spot, now))).toBeLessThan(0.01);
   });
   it('end on a third Friday', () => {
     expect(fridayNear(Date.UTC(2027, 0, 22))).toBe('2027-01-15');

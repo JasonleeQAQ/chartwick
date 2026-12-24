@@ -13,6 +13,7 @@ import { toast } from '../../ui/toast';
 import { CHART, empty, flip, hidePaper, isFiltered, isOnlyPaper, isSet, LANGS, MOST_WORDS, ofList, ofSymbol, onlyMarket, onlyPaper, ownLang, readFlow, without, type Flow, type Lang, type Market, type Part, type What } from './flow';
 import { flows } from './flows';
 import './icons';
+import { ownMenu } from '../../panels/own-menu';
 import { flowMenu, partMenu, listMenu, storyMenu } from './menus';
 import './messages';
 import { canNotice, hasNotice, makeNotice, noticeOf } from './notice';
@@ -300,6 +301,7 @@ export function registerNews(): () => void {
     contextMenus.register('news.flow', flowMenu),
     contextMenus.register('news.filter', partMenu),
     contextMenus.register('news.list', listMenu),
+    ownMenu('news', 'news.list', () => ({ on: 'panel' })),
     contextMenus.register('chart.event', (x) => {
       const symbol = x.chart?.symbol;
       if ((x.data as ChartEvent | undefined)?.kind !== 'news' || !symbol) return [];

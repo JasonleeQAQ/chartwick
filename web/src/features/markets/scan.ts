@@ -13,6 +13,7 @@ import { PAGE } from './data';
 import { rowCode } from './format';
 import { rowLogo } from './logo';
 import { Grid } from './grid';
+import { dateAt, dateText } from '../calendar/week';
 import type { View } from './page';
 import { createScanBar, setupName, visibleColumns } from './scan-bar';
 import './scan.css';
@@ -29,7 +30,7 @@ const widthsOf = (cols: readonly string[]): number[] => [isPhone() ? FIRST_PHONE
 const template = (cols: readonly string[]): string => widthsOf(cols).map((w, i) => `minmax(${w}px, ${i === 0 ? 2 : 1}fr)`).join(' ');
 const n = (v: number): string => v.toLocaleString('en-US');
 /** Of a bar, stamped with the beginning of its day in UTC */
-const dayText = (seconds: number): string => new Date(seconds * 1000).toLocaleDateString([], { month: 'short', day: 'numeric', timeZone: 'UTC' });
+const dayText = (seconds: number): string => dateText(dateAt(seconds, 'UTC'));
 
 /** What is wrong with a scan that has ended, or '' */
 export function errorText(r: ScanReply): string {
@@ -83,6 +84,7 @@ export function createScan(): View {
     load: (offset) => Promise.resolve({ rows: rows.slice(offset, offset + PAGE), total: rows.length, count: rows.length } as unknown as StockReply),
     head,
     row,
+    place: () => JSON.stringify(['pine', scanSetup.get()]),
     width: () => widthsOf(cols).reduce((a, b) => a + b, 0),
     answered: () => undefined,
     failed: () => undefined,

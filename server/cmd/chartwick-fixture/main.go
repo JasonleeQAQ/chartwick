@@ -21,6 +21,8 @@ import (
 	"chartwick/internal/app"
 	"chartwick/internal/auth"
 	"chartwick/internal/fixture"
+	"chartwick/internal/mail"
+	"chartwick/internal/mail/mailtest"
 	"chartwick/internal/provider"
 )
 
@@ -30,8 +32,10 @@ func main() {
 	seedDir := flag.String("seed", "", "seed directory, empty for the embedded seed")
 	now := flag.Int64("now", fixture.DefaultNow.Unix(), "where the market clock begins, Unix seconds")
 	tick := flag.Duration("tick", time.Second, "real time between ticks, each a second on the market clock; 0 stops it")
+	paperEvery := flag.Duration("paper-every", 0, "real time between two looks at the bars and dividends of paper accounts; 0 for a minute")
 	web := flag.String("web", "", "serve this built front end instead of the embedded one")
 	contact := flag.String("sec-contact", "fixture", "as that of chartwick: empty for a server without segments")
+	withMail := flag.Bool("mail", false, "with a mail server set, which keeps what it gets")
 	tied := flag.Bool("tied", false, "end when standard input closes, as it does when the program that started this one is gone")
 	flag.Parse()
 	log.SetFlags(log.LstdFlags)
@@ -56,6 +60,15 @@ func main() {
 		log.Fatal(err)
 	}
 	defer pushes.close()
+	mails, err := mailtest.New()
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer mails.Close()
+	var mailing mail.Config
+	if *withMail {
+		mailing = mails.Config()
+	}
 	prov := fixture.New(time.Unix(*now, 0), *tick)
 	desk := &fixture.NewsDesk{P: prov}
 	a, err := app.New(app.Options{
@@ -77,12 +90,14 @@ func main() {
 		Options:      fixture.OptionSource{P: prov},
 		OldRates:     fixture.OldRates,
 		MarketsPause: -1,
+		PaperEvery:   *paperEvery,
 		Auth:         auth.Config{SecureCookies: false},
 		WebFS:        webFS,
 		Now:          prov.Now,
 		Derivs:       fixture.Derivs{},
 		Webhooks:     hooks.client(),
 		Push:         pushes.client(),
+		Mail:         mailing,
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -91,7 +106,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	srv := app.HTTPServer(control(a.Handler, prov, desk, hooks, pushes))
+	srv := app.HTTPServer(control(a.Handler, prov, desk, hooks, pushes, mails))
 	// What every request waits for, when a browser test finds one that hangs
 	stacks := make(chan os.Signal, 1)
 	signal.Notify(stacks, syscall.SIGUSR1)

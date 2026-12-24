@@ -5,6 +5,8 @@ import (
 	"math"
 	"strings"
 	"time"
+
+	"candle/market"
 )
 
 // SymbolInfo is what a script can ask about the symbol of the chart, or of
@@ -24,10 +26,12 @@ type SymbolInfo struct {
 	Sector         string
 	VolumeType     string // "base", "quote" or "tick"
 	ISIN           string
-	Contract       string // the contract a continuous future stands for
-	Hours          string // the exchange's hours in its own time, "0930-1600", for session.*; empty for round the clock
-	Trades         string // the hours its bars cover, where those are others: "1700-1600" from the evening before
-	Weekdays       bool   // it rests at the weekend: 3 days are three from Monday to Friday
+	Contract       string          // the contract a continuous future stands for
+	Hours          string          // the exchange's hours in its own time, "0930-1600", for session.*; empty for round the clock
+	Trades         string          // the hours its bars cover, where those are others: "1700-1600" from the evening before
+	Calendar       market.Calendar // which holidays and short days change them, "" where that is not known
+	Weekdays       bool            // it rests at the weekend: 3 days are three from Monday to Friday
+	TellsBought    bool            // Bar.Buy is what was bought of its volume, below 0 where a bar does not know
 	MinTick        float64
 	PointValue     float64 // 1 when 0
 	MinContract    float64 // the least quantity traded, 1 when 0
@@ -45,7 +49,7 @@ func (a *SymbolInfo) equal(b *SymbolInfo) bool {
 		a.Type == b.Type && a.Currency == b.Currency && a.BaseCurrency == b.BaseCurrency && a.Timezone == b.Timezone &&
 		a.Session == b.Session && a.Country == b.Country && a.Industry == b.Industry && a.Sector == b.Sector &&
 		a.VolumeType == b.VolumeType && a.ISIN == b.ISIN && a.Contract == b.Contract && a.Hours == b.Hours &&
-		a.Trades == b.Trades && a.Weekdays == b.Weekdays &&
+		a.Trades == b.Trades && a.Calendar == b.Calendar && a.Weekdays == b.Weekdays && a.TellsBought == b.TellsBought &&
 		a.MinTick == b.MinTick && a.PointValue == b.PointValue && a.MinContract == b.MinContract &&
 		a.ExpirationDate == b.ExpirationDate && maps.Equal(a.Numbers, b.Numbers)
 }
@@ -215,11 +219,14 @@ func init() {
 		builtinVars[k] = func(*compiler) cx { return strX(v) }
 	}
 	for k, v := range map[string]float64{"text.format_none": 0, "text.format_bold": 1, "text.format_italic": 2, "text.wrap_auto": 1, "text.wrap_none": 0,
+		"aggressor.buy": 1, "aggressor.sell": 2,
 		"plot.linestyle_solid": LineSolid, "plot.linestyle_dashed": LineDashed, "plot.linestyle_dotted": LineDotted} {
 		builtinVars[k] = func(*compiler) cx { return konstX(v) }
 	}
 	builtinVars["bid"] = func(*compiler) cx { return naX }
 	builtinVars["ask"] = func(*compiler) cx { return naX }
+	// Who took the trade is known of single trades only, the timeframe "1T".
+	builtinVars["aggressor_side"] = func(*compiler) cx { return typed(numX(func(*Machine) float64 { return nan }), "int") }
 }
 
 // priceScale is the tick as minmove / pricescale, pricescale a power of ten.

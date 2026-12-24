@@ -1,5 +1,8 @@
+// @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
-import { EMPTY, isFiltered, parseNumber, presetIds, presetScreen, queryOf, rangeText, readScreen, shortNumber, unfiltered, withCondition } from './model';
+import { readOwnSets } from './column-sets';
+import { askOf } from './screens';
+import { EMPTY, isFiltered, MOST_THEN, parseNumber, presetIds, presetScreen, queryOf, rangeText, readScreen, shortNumber, unfiltered, withCondition } from './model';
 
 describe('a screen', () => {
   it('is read from what another version stored', () => {
@@ -15,6 +18,23 @@ describe('a screen', () => {
     expect(decodeURIComponent(queryOf(s, { offset: 100, limit: 50 }))).toBe('sort=cap&dir=desc&offset=100&limit=50&q=a&b&sector=tech,other&index=500&venue=NYSE&industry=Gas,+Oil&list=flag:red&f=pct::-2&f=cap:10000000000:200000000000');
     expect(isFiltered(s)).toBe(true);
     expect(isFiltered(unfiltered(s))).toBe(false);
+  });
+
+  it('is ordered by more columns, those that say something and as many as the server takes', () => {
+    const s = readScreen({ sort: 'sector', then: [{ col: 'pct', up: false }, { col: 'sector', up: true }, { col: 'pct', up: true }, null, { col: 'nosuch' }, { col: 'cap' }, { col: 'price' }, { col: 'pe' }] });
+    expect(s.then).toEqual([{ col: 'pct', up: false }, { col: 'cap', up: false }, { col: 'price', up: false }].slice(0, MOST_THEN));
+    expect(new URLSearchParams(queryOf(s, { offset: 0, limit: 1 })).getAll('then')).toEqual(s.then.map((x) => `${x.col}:${x.up ? 'asc' : 'desc'}`));
+    expect(readScreen({ sort: 'cap' }).then).toEqual([]);
+  });
+
+  it('is asked by the server for an alert without the page of the table', () => {
+    const ask = new URLSearchParams(askOf({ ...EMPTY, sectors: ['tech'], where: [{ col: 'pct', from: 3 }] }));
+    expect([ask.get('sector'), ask.getAll('f'), ask.has('offset'), ask.has('limit')]).toEqual(['tech', ['pct:3:'], false, false]);
+  });
+
+  it('has sets of columns with names, of which only what can be read is kept', () => {
+    expect(readOwnSets([{ name: 'A', cols: ['price', 'pct', 'nosuch'] }, { name: 'A', cols: ['pe'] }, { name: '', cols: ['pe'] }, { name: 'B', cols: ['nosuch'] }, null, 5, { name: 'C' }])).toEqual([{ name: 'A', cols: ['price', 'pct'] }]);
+    expect([readOwnSets(undefined), readOwnSets('x')]).toEqual([[], []]);
   });
 
   it('has one condition for a column', () => {

@@ -12,7 +12,8 @@ import './icons';
 import './later-messages';
 import { favorites, recent } from './lists';
 import { count } from './model';
-import { COLOUR, isFlagList, isHotList, watchlists, type Colour } from './service';
+import { isFlagList, isHotList, watchlists, type Colour } from './service';
+import { COLOUR } from './colours';
 
 /** All lists: to search, open, mark as favourites, and to rename, copy or delete without opening them. */
 export function openListsDialog(): void {

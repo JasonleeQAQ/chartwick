@@ -62,7 +62,8 @@ describe('a condition as it is typed', () => {
   it('knows only the columns of the market', () => {
     expect(first('price > ema50', MARKETS.coins)).toBeUndefined();
     expect(first('fdv > 1b', MARKETS.coins)).toEqual({ col: 'diluted', op: 'gt', right: '1000000000' });
-    expect(first('rsi < 30', MARKETS.hk)).toBeUndefined();
+    expect(first('rsi < 30', MARKETS.hk)).toBeDefined();
+    expect(first('rsi < 30', MARKETS.coins)).toBeUndefined();
     expect(first('rsi < 30', MARKETS.funds)).toEqual({ col: 'rsi', op: 'lt', right: '30' });
   });
   it('reads lengths and numbers', () => {

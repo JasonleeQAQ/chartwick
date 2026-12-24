@@ -3,11 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setLang } from '../../core/i18n';
 import type { EconomicEvent } from './api';
 import { aboutFigure, officeOf } from './about';
-import { comingOf, filedText, pastOf } from './companies';
+import { inOrder } from './announced';
+import { comingOf, filedText, habitOf, pastOf } from './companies';
 import { asBars, points } from './detail';
 import { yieldOf } from './dividends';
 import { passes } from './economic';
 import { againstForecast, countryName, periodText, shortFigure, valueText } from './figures';
+import { ratingName, sorted, upsideOf } from './forecasts';
+import { changeSince, isShell, ranked } from './listings';
 import { countriesOf, economicMark, join } from './marks';
 import { englishName } from './names';
 import { counted, redraw } from './parts';
@@ -168,6 +171,51 @@ describe('companies', () => {
   ];
   it('to come: without dates that went by', () => expect(comingOf(list, '2026-12-16').map((c) => c.symbol)).toEqual(['US:B']));
   it('past: the newest first, none that is only expected', () => expect(pastOf(list, 'reports', '2026-12-16', '2025-12-16').map((e) => e.date)).toEqual(['2026-11-02', '2026-10-29']));
+});
+
+describe('the hours of the last reports', () => {
+  const at = (date: string, time: string) => ({ kind: 'earnings' as const, date, filedAt: Date.parse(`${date}T${time}Z`) / 1000 });
+  it('are told only when they were always the same', () => {
+    const late = [at('2026-10-29', '20:31:00'), at('2026-07-30', '20:05:00'), at('2026-04-30', '20:32:00')];
+    expect(habitOf(late)).toEqual({ when: 'after', times: ['16:31', '16:05', '16:32'] });
+    expect(habitOf([...late, at('2026-01-29', '12:00:00')])).toBeNull();
+    // Longer ago than the last four counts no more.
+    expect(habitOf([...late, at('2026-01-29', '21:30:00'), at('2025-10-29', '12:00:00')])?.when).toBe('after');
+    expect(habitOf(late.slice(0, 1))).toBeNull();
+    expect(habitOf([{ kind: 'earnings', date: '2026-10-29' }])).toBeNull();
+    expect(habitOf(undefined)).toBeNull();
+  });
+});
+
+describe('announced splits, listings, forecasts', () => {
+  it('the next split first, those that were behind them', () => {
+    const split = (symbol: string, date: string) => ({ symbol, date, name: '', notice: '', link: '' });
+    expect(inOrder([split('A', '2026-12-01'), split('B', '2027-01-04'), split('C', '2026-12-16'), split('D', '2026-12-10')], '2026-12-16').map((x) => x.symbol)).toEqual(['C', 'B', 'D', 'A']);
+  });
+  it('a share against the price it was sold at', () => {
+    expect(changeSince(20, 25)).toBeCloseTo(25);
+    expect(changeSince(undefined, 25)).toBeNull();
+    expect(changeSince(20, undefined)).toBeNull();
+    expect([isShell({ symbol: 'A', name: '', date: '', kind: 'unit' }), isShell({ symbol: 'A', name: '', date: '', shell: true }), isShell({ symbol: 'A', name: '', date: '', kind: 'receipt' })]).toEqual([true, true, false]);
+  });
+  it('the largest first, those without a figure last', () => {
+    const of = (symbol: string, price?: number, first?: number, shares?: number) => ({ symbol, name: '', date: '', price, first, shares });
+    const list = [of('A'), of('B', 10, -5, 100), of('C', 20, 30, 10)];
+    const by = (sort: 'date' | 'first' | 'since' | 'raised') => ranked(list, sort, (x) => ({ B: 30, C: 21 })[x.symbol]).map((x) => x.symbol).join('');
+    expect([by('date'), by('first'), by('since'), by('raised')]).toEqual(['ABC', 'CBA', 'BCA', 'BCA']);
+  });
+  it('compares a target only with a price in the same money', () => {
+    const now = { date: '2026-12-17', low: 80, mean: 120, high: 150, rating: 4 };
+    expect(upsideOf({ price: 100, now })).toBeCloseTo(20);
+    expect(upsideOf({ price: 100, now: { ...now, currency: 'KRW' } })).toBeNull();
+    expect(upsideOf({ now })).toBeNull();
+    const of = (symbol: string, price: number | undefined, rating: number | undefined) => ({ symbol, name: '', price, now: { ...now, rating } });
+    const list = [of('A', 110, 3), of('B', undefined, 5), of('C', 100, undefined)];
+    expect(sorted(list, 'upside').map((x) => x.symbol)).toEqual(['C', 'A', 'B']);
+    expect(sorted(list, 'rating').map((x) => x.symbol)).toEqual(['B', 'A', 'C']);
+    expect(sorted(list, 'symbol').map((x) => x.symbol)).toEqual(['A', 'B', 'C']);
+  });
+  it('names a rating', () => expect([5, 4.06, 3, 2, 1].map(ratingName)).toEqual(['strongBuy', 'buy', 'hold', 'sell', 'strongSell']));
 });
 
 describe('dividends', () => {

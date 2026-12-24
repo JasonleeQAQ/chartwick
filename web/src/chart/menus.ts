@@ -1,17 +1,20 @@
 import { commands } from '../core/commands';
 import { contextMenus, type ContextEntry, type MenuContext, type MenuSection } from '../core/contextmenu';
 import { formatVolume } from '../core/format';
+import { t } from '../core/i18n';
 import './menu-messages';
 import { isIntraday } from '../core/time';
 import { marksMenu } from './events/commands';
 import { monthsMenu, sessionLabel } from './futures';
 import { CURSORS } from './nav/cursor';
-import { BARS, GENERAL, shaped } from './menu-shape';
+import { BARS, BARS_TOUCH, GENERAL, GENERAL_TOUCH, PANE, PRICE_AXIS, PRICE_AXIS_TOUCH, shaped } from './menu-shape';
+import { charts } from './host';
 import { MAIN } from './panes';
 import { CROSSHAIR_LINES } from './settings';
+import { isTouch } from '../ui/dom';
 import { zoneChoices } from './zones';
 import { templates } from './templates';
-import { chartTypes } from './types/registry';
+import { chartTypes } from './types/menu';
 
 /** Shares of the pane, in percent */
 const VOLUME_HEIGHTS = [10, 15, 20, 30, 40, 50];
@@ -60,7 +63,7 @@ const bidAsk = (x: MenuContext): string[] => (x.chart?.info?.kind === 'crypto' &
 
 const labelMenu = (x: MenuContext): ContextEntry => ({
   label: 'menu.labels',
-  submenu: ['lastPrice', 'symbolName', 'countdown', 'prevClose', 'ext', ...bidAsk(x), 'highLow', 'average', 'indicatorNames', 'indicatorValues', 'align'].map((k) => cmd(`chart.label.${k}`, chartArg(x))),
+  submenu: [...((x.pane ?? MAIN) === MAIN ? ['lastPrice', 'symbolName', 'countdown', 'prevClose', 'ext', ...bidAsk(x), 'highLow', 'average'] : []), 'indicatorNames', 'indicatorValues', 'align'].map((k) => cmd(`chart.label.${k}`, chartArg(x))),
 });
 
 const lineMenu = (x: MenuContext): ContextEntry => ({
@@ -184,8 +187,10 @@ const paneItems = (x: MenuContext): ContextEntry[] => {
  */
 export function registerChartMenus(): () => void {
   const off = [
-    contextMenus.shape('chart.empty', (l) => shaped(GENERAL, l)),
-    ...(['chart.series', 'legend.symbol'] as const).map((target) => contextMenus.shape(target, (l) => shaped(BARS, l))),
+    contextMenus.shape('chart.empty', (l) => shaped(isTouch() ? GENERAL_TOUCH : GENERAL, l)),
+    contextMenus.shape('chart.pane', (l) => shaped(PANE, l)),
+    contextMenus.shape('chart.priceAxis', (l) => shaped(isTouch() ? PRICE_AXIS_TOUCH : PRICE_AXIS, l)),
+    ...(['chart.series', 'legend.symbol'] as const).map((target) => contextMenus.shape(target, (l) => shaped(isTouch() ? BARS_TOUCH : BARS, l))),
     contextMenus.register('chart.empty', (x) => [
       {
         id: 'view',
@@ -193,7 +198,10 @@ export function registerChartMenus(): () => void {
         items: [
           when(x.chart?.moved, cmd('chart.reset', chartArg(x))),
           cmd('chart.goTo', chartArg(x)),
-          ...['edit.undo', 'edit.redo'].map((k) => when(commands.get(k)?.when?.(chartArg(x)), cmd(k, chartArg(x)))),
+          ...(['undo', 'redo'] as const).map((k) => {
+            const step = charts.host?.undo[k === 'undo' ? 'last' : 'next'];
+            return when(step !== undefined, cmd(`edit.${k}`, chartArg(x), step?.label ? { label: 'cmd.step', vars: { name: t(`cmd.${k}`), what: step.label } } : {}));
+          }),
         ],
       },
       { id: 'price', order: 20, items: [copyPrice(x), lockLine(x)] },
@@ -240,6 +248,7 @@ export function registerChartMenus(): () => void {
     ]),
     contextMenus.register('chart.priceAxis', (x) => {
       const all = scaleMenu(x);
+      const main = (x.pane ?? MAIN) === MAIN;
       const cut = (n: number): number => all.reduce<number[]>((s, i, k) => (i === 'separator' ? [...s, k] : s), [])[n];
       const part = (from: number, to: number): ContextEntry[] => all.slice(from, to).filter((i) => i !== 'separator');
       return [
@@ -247,7 +256,7 @@ export function registerChartMenus(): () => void {
         { id: 'scale', order: 10, items: part(0, cut(0)) },
         { id: 'mode', order: 15, items: part(cut(0), cut(1)) },
         { id: 'price', order: 20, items: [copyPrice(x)] },
-        { id: 'look', order: 60, items: [...part(cut(1), all.length), labelMenu(x), lineMenu(x), cmd('chart.plus', chartArg(x)), sessionMenu(x), monthsMenu(x), adjItem(x)] },
+        { id: 'look', order: 60, items: [...part(cut(1), all.length), labelMenu(x), main && lineMenu(x), cmd('chart.plus', chartArg(x)), ...(main ? [sessionMenu(x), monthsMenu(x), adjItem(x)] : [])] },
         settings(x, 'scales', 'menu.moreSettings'),
       ];
     }),

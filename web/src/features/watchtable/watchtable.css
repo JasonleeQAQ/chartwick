@@ -23,6 +23,54 @@
   min-height: 0;
 }
 
+.wt-table {
+  position: relative;
+}
+
+/* Behind the right edge there are more columns: the rows fade out there, and an arrow goes on. */
+.wt-table.has-more::after {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  right: 0;
+  bottom: 24px;
+  width: 36px;
+  background: linear-gradient(to right, transparent, var(--bg));
+  content: '';
+  pointer-events: none;
+}
+
+.wt-more {
+  position: absolute;
+  z-index: 4;
+  top: 4px;
+  right: 2px;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--raised);
+  box-shadow: var(--shadow);
+  color: var(--text-strong);
+  place-items: center;
+}
+
+.wt-more[hidden] {
+  display: none;
+}
+
+.wt-more .icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* Reached more easily with a finger than it looks */
+.wt-more::after {
+  position: absolute;
+  inset: -8px;
+  content: '';
+}
+
 .wt-scroll {
   flex: 1 1 auto;
   min-height: 0;
@@ -356,6 +404,12 @@
 
   .wt-row .mk-name {
     display: none;
+  }
+
+  /* BTCUSD with its mark */
+  .wt-row > .wt-first {
+    gap: 5px;
+    padding-right: 0;
   }
 
   .wt-section {

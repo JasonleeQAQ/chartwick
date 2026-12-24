@@ -4,17 +4,16 @@ import { charts } from '../../chart/host';
 import { docs } from '../../core/docs';
 import { Emitter } from '../../core/events';
 import { t } from '../../core/i18n';
-import { debounce } from '../../core/scheduler';
 import { prefs } from '../../core/store';
 import { workspace } from '../../layout/workspace';
 import { getBars } from '../../net/api';
 import { toast } from '../../ui/toast';
 import { firstTime } from './feed';
 import { pickBar } from './picker';
-import { ReplaySession, SPEEDS, type ReplayState } from './session';
+import { ReplaySession } from './session';
+import { SPEEDS, type ReplayState } from './state';
 import { readTab, vetReplay, writeTab } from './tab';
 
-/** Of this tab, so that a reload finds the replay before the first chart is made. */
 /** The last replay, for any device */
 const DOC = 'replay';
 
@@ -40,6 +39,7 @@ class ReplayUi {
     this.cancel();
     this.stop = pickBar(
       replay.on && !replay.all ? charts.all().filter(replay.has) : charts.all(),
+      wantsAll,
       (c, time) => {
         this.stop = null;
         void replay.start(c, time, { all: wantsAll() });
@@ -92,23 +92,32 @@ export async function randomBar(c: ChartController): Promise<number | null> {
 let last: ReplayState | null = null;
 export const lastReplay = (): ReplayState | null => last;
 
-const saveDoc = debounce((s: ReplayState) => {
-  void docs.put('misc', DOC, s).catch(() => undefined);
-}, 1500);
+/** Three seconds after the first change, however many follow: a debounce would never save while it plays. */
+let unsaved: ReplayState | null = null;
+let saving: ReturnType<typeof setTimeout> | undefined;
+function saveNow(): void {
+  clearTimeout(saving);
+  saving = undefined;
+  const s = unsaved;
+  unsaved = null;
+  if (s) void docs.put('misc', DOC, s).catch(() => undefined);
+}
+function saveSoon(s: ReplayState): void {
+  unsaved = s;
+  saving ??= setTimeout(saveNow, 3000);
+}
 
 export function registerReplayService(): () => void {
   const speed = prefs.get<number>('replaySpeed', 1);
   if (SPEEDS.some((x) => x === speed)) replay.setSpeed(speed);
   const stored = readTab();
   if (stored) replay.restore(stored);
+  const read = async (): Promise<void> => {
+    const s = vetReplay((await docs.get<unknown>('misc', DOC))?.data);
+    if (s && !replay.on) last = s;
+  };
   // Not the whole list: the pictures are of this kind too.
-  docs
-    .ids('misc')
-    .then((ids) => (ids.includes(DOC) ? docs.get<unknown>('misc', DOC) : null))
-    .then(
-      (d) => (last ??= vetReplay(d?.data)),
-      () => undefined,
-    );
+  docs.ids('misc').then((ids) => (ids.includes(DOC) ? read() : undefined)).catch(() => undefined);
 
   let strip: (() => void) | null = null;
   const show = (): void => {
@@ -139,10 +148,20 @@ export function registerReplayService(): () => void {
     writeTab(s);
     if (s) {
       last = s;
-      saveDoc(s);
-    } else saveDoc.flush();
+      saveSoon(s);
+    } else saveNow();
   };
+  // Before the page sends what is not stored yet: it may be closed for good.
+  const leave = (): void => saveNow();
+  window.addEventListener('pagehide', leave, true);
+  document.addEventListener('visibilitychange', leave, true);
   const off = [
+    () => window.removeEventListener('pagehide', leave, true),
+    () => document.removeEventListener('visibilitychange', leave, true),
+    // Also during a replay of its own: the next save then knows of that of the other device.
+    docs.onChange('misc', (id, rev, remote) => {
+      if (remote && rev > 0 && id === DOC) void read().catch(() => undefined);
+    }),
     replay.events.on('changed', () => {
       show();
       store();

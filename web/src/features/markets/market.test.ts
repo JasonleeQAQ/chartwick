@@ -29,7 +29,7 @@ describe('the markets', () => {
     }
     expect(MARKETS.stocks.numbers.some(isCoinNumber)).toBe(false);
     expect([MARKETS.stocks, MARKETS.funds, MARKETS.coins, MARKETS.pairs].some((m) => m.numbers.some(isPoolNumber))).toBe(false);
-    expect([MARKETS.coins, MARKETS.hk, MARKETS.cn, MARKETS.jp].some((m) => m.numbers.some(isTechnical))).toBe(false);
+    expect([MARKETS.coins, MARKETS.pools].some((m) => m.numbers.some(isTechnical))).toBe(false);
     expect(MARKETS.funds.numbers).toContain('perfYtd');
   });
 
@@ -131,7 +131,8 @@ describe('the stocks of other countries', () => {
     expect(MARKETS.jp.sets.overview).toEqual(['price', 'pct', 'volume', 'cap', 'sector', 'industry']);
     expect(MARKETS.cn.columns).toContain('pctY');
     expect(MARKETS.hk.columns).not.toContain('pctY');
-    expect(readScreen({ industries: ['Banks', 'Copper'], where: [{ col: 'pct20', from: 0 }, { col: 'rsi', to: 30 }], index: ['500'] }, MARKETS.hk)).toMatchObject({ industries: ['Banks'], where: [{ col: 'pct20' }], index: [] });
+    expect(readScreen({ industries: ['Banks', 'Copper'], where: [{ col: 'pct20', from: 0 }, { col: 'beta', to: 1 }, { col: 'rsi', to: 30 }], index: ['500'] }, MARKETS.hk)).toMatchObject({ industries: ['Banks'], where: [{ col: 'pct20' }, { col: 'rsi' }], index: [] });
+    expect(readScreen({ index: ['topix100', '500'] }, MARKETS.jp).index).toEqual(['topix100']);
     expect(floors()[0]).toBe(0);
     market.set('stocks');
   });

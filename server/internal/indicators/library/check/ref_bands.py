@@ -2,7 +2,7 @@
 import math
 
 from refcore import (NA, Ev, Obj, atr, ema, each, highest, isna, line_fit, lowest, ma, pearson, ref, sma, stdev,
-                     true_range, wilder)
+                     true_range, wilder, windows, DAY)
 
 
 def plus(x, y, k=1.0):
@@ -144,3 +144,38 @@ def _(b, i):
     m, sd = [NA] * first + m[first:], [NA] * first + sd[first:]
     return {"VWAP": m, "Upper band": plus(m, sd), "Lower band": plus(m, sd, -1.0),
             "shape:Anchor": Ev([0 if kind == "Auto" else int(s) for s in starts])}
+
+
+@ref("std_error_bands", {"Length": 10, "Standard errors": 1.5, "Smoothing": 1}, {"Length": 50, "Source": "hlc3", "Smoothing": 5})
+def _(b, i):
+    n, k, m = i("Length", 21), i("Standard errors", 2.0), i("Smoothing", 3)
+
+    def end(w):
+        a, slope = line_fit(w)
+        return a + slope * (n - 1)
+
+    def error(w):
+        a, slope = line_fit(w)
+        return math.sqrt(math.fsum((v - a - slope * j) ** 2 for j, v in enumerate(w)) / (n - 2))
+    x = b.src(i("Source", "close"))
+    mid, room = sma(windows(x, n, end), m), sma(windows(x, n, error), m)
+    return {"Regression": mid, "Upper": each(lambda p, q: p + k * q, mid, room), "Lower": each(lambda p, q: p - k * q, mid, room)}
+
+
+@ref("high_low_52w", {"Weeks": 13, "Of closes instead of highs and lows": True}, {"@": "aapl", "Weeks": 4})
+def _(b, i):
+    span, closes = i("Weeks", 52) * 7 * DAY, i("Of closes instead of highs and lows", False)
+    top, bottom = (b.c, b.c) if closes else (b.h, b.l)
+    hi, lo = [NA] * b.n, [NA] * b.n
+    for j in range(b.n):
+        # The hourly series has no daily one beside it in the tests; before the first bar nothing is known.
+        if not b.intraday and b.t[0] < b.t[j] - span:
+            inside = [k for k in range(j + 1) if b.t[k] >= b.t[j] - span]
+            hi[j], lo[j] = max(top[k] for k in inside), min(bottom[k] for k in inside)
+    return {"High": hi, "Low": lo, "Below the high %": each(lambda c, v: 100 * (c / v - 1), b.c, hi), "Above the low %": each(lambda c, v: 100 * (c / v - 1), b.c, lo)}
+
+
+@ref("ma_channel", {"MA type": "EMA", "Upper length": 10}, {"MA type": "WMA", "Lower length": 55})
+def _(b, i):
+    kind = i("MA type", "SMA")
+    return {"Upper": ma(b, b.h, i("Upper length", 20), kind), "Lower": ma(b, b.l, i("Lower length", 20), kind)}

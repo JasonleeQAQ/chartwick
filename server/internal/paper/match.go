@@ -29,7 +29,7 @@ func (s *step) price(sym string, b Bar, size int64) {
 	s.phase, s.barT = atOpen, b.T
 	mark(b.O)
 	s.each(sym, b, size, func(o *Order) bool {
-		p, ok := s.at(o, b.O, size > 0)
+		p, ok := s.at(o, b.O, size > 0 || s.opens)
 		return ok && s.execute(o, p, b.T)
 	})
 	s.liquidate(sym, b, b.O)
@@ -88,6 +88,7 @@ func (s *step) price(sym string, b Bar, size int64) {
 // try, stop-losses first, until none is filled any more.
 func (s *step) each(sym string, b Bar, size int64, try func(*Order) bool) {
 	list := slices.Clone(s.a.Orders)
+	s.nearer(list, b.O)
 	for r := range 3 {
 		for _, o := range list {
 			// A fill may have ended others.

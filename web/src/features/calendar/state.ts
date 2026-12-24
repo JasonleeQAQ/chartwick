@@ -4,11 +4,12 @@ import { prefs } from '../../core/store';
 import { isZone, type Zone } from '../../core/time';
 import { workspace } from '../../layout/workspace';
 import { TOPICS, type Topic } from './api';
+import { zoneFrom } from './clock';
 
 const VIEW = 'calendar.view';
 const TAB = 'chartwick.calendar.tab';
 
-export const PARTS = ['economic', 'earnings', 'dividends', 'splits'] as const;
+export const PARTS = ['economic', 'earnings', 'dividends', 'splits', 'listings', 'forecasts'] as const;
 export type Part = (typeof PARTS)[number];
 
 export const MAJOR = ['US', 'EU', 'CN', 'JP', 'GB', 'DE', 'CA', 'AU', 'CH'] as const;
@@ -35,9 +36,11 @@ export interface CalendarView {
   mine: boolean;
   /** Dividends of companies worth at least so much */
   cap: number;
+  /** New listings with units and shell companies */
+  shells: boolean;
 }
 
-export const EMPTY: CalendarView = { level: 2, countries: [], topics: [], zone: 'chart', list: '', mine: false, cap: 0 };
+export const EMPTY: CalendarView = { level: 2, countries: [], topics: [], zone: 'chart', list: '', mine: false, cap: 0, shells: false };
 
 /** What is stored may come from another version. */
 export function readView(raw: unknown): CalendarView {
@@ -51,6 +54,7 @@ export function readView(raw: unknown): CalendarView {
     list: typeof o.list === 'string' ? o.list : '',
     mine: o.mine === true,
     cap: CAPS.find((x) => x === o.cap) ?? 0,
+    shells: o.shells === true,
   };
 }
 
@@ -70,6 +74,7 @@ export function zoneNow(v = view.get()): Zone {
   const want = c?.settings.get().symbol.timezone ?? 'local';
   return want === 'exchange' ? (c?.zone() ?? 'local') : want;
 }
+zoneFrom(() => zoneNow());
 /** Another chart is active, or its zone is another now. */
 export function onChartZone(fn: () => void): Unsub {
   let off: Unsub | undefined;

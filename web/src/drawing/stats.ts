@@ -49,9 +49,10 @@ export function spanOf(a: Anchor, b: Anchor, ctx: GeoCtx): Span {
 }
 
 export const percent = (v: number, digits = 2): string => (Number.isFinite(v) ? `${signed((Math.abs(v) * 100).toFixed(digits), v)}%` : '—');
+export const priceText = (s: Span, ctx: GeoCtx): string => signed(ctx.price(Math.abs(s.dp)), s.dp);
+export const tickText = (s: Span): string => signed(String(Math.abs(s.ticks)), s.ticks);
 /** '3.20 (1.55%) 320' */
-export const priceLine = (s: Span, ctx: GeoCtx): string =>
-  `${signed(ctx.price(Math.abs(s.dp)), s.dp)} (${percent(s.pct)}) ${signed(String(Math.abs(s.ticks)), s.ticks)}`;
+export const priceLine = (s: Span, ctx: GeoCtx): string => `${priceText(s, ctx)} (${percent(s.pct)}) ${tickText(s)}`;
 export const barsText = (n: number): string => t(Math.abs(n) === 1 ? 'dr.bar' : 'dr.bars', { n: signed(String(Math.abs(n)), n) });
 export const timeLine = (s: Span): string => `${barsText(s.bars)}, ${duration(s.sec)}`;
 export const volumeLine = (s: Span): string => t('dr.vol', { v: formatVolume(s.volume) });

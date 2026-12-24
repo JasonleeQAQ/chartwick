@@ -16,13 +16,14 @@ import (
 type vkind uint8
 
 const (
-	kFloat   vkind = iota // numbers, bools (1, 0), colors (packed RGBA) and ids
-	kStr                  // strings
-	kTuple                // [a, b, …] of floats
-	kVoid                 // what plot's siblings that give nothing give
-	kPlot                 // a plot, for fill
-	kHline                // a level, for fill
-	kMissing              // an argument not given
+	kFloat    vkind = iota // numbers, bools (1, 0), colors (packed RGBA) and ids
+	kStr                   // strings
+	kTuple                 // [a, b, …] of floats
+	kVoid                  // what plot's siblings that give nothing give
+	kPlot                  // a plot, for fill
+	kHline                 // a level, for fill
+	kTileHead              // the head of a tile table's column
+	kMissing               // an argument not given
 )
 
 // cx is a compiled expression.
@@ -47,7 +48,8 @@ type cx struct {
 	source      string // which bar value a series is, for input.source
 	hasInputSrc bool
 	inputSrc    int  // input slot of an input.source
-	id          int  // a plot's or level's index
+	id          int  // a plot's, a level's or a head's index
+	tile        int  // the number plus one, in Script.Tiles, of the tile it is, 0 when that is not known
 	ref              // what a kFloat refers to
 	mixed       bool // kVoid for blocks that end with values of different kinds
 }
@@ -100,6 +102,7 @@ type variable struct {
 	konst       *cx
 	hasInputSrc bool
 	inputSrc    int
+	tile        int // as cx's
 	varip       int // its place in Script.varips, counted from 1
 }
 
@@ -132,15 +135,17 @@ func (s *scope) find(name string) *variable {
 }
 
 type compiler struct {
-	s     *Script
-	mod   *module              // whose code is being compiled
-	types map[string]*udt      // by id, of every module
-	enums map[string]*enumType // likewise
-	libs  map[string]*module   // the libraries read, by path; nil for one being read
-	files []*module            // the script's and the libraries' sources, in order of base
-	next  int                  // the base of the next
-	pre   []instr              // what each bar starts with: the libraries' globals
-	errs  []*Error
+	forks   int         // above 0 where the script does not come by on every bar, see counted.go
+	counted map[int]int // the slots whose past goes by their own count, and the register with it
+	s       *Script
+	mod     *module              // whose code is being compiled
+	types   map[string]*udt      // by id, of every module
+	enums   map[string]*enumType // likewise
+	libs    map[string]*module   // the libraries read, by path; nil for one being read
+	files   []*module            // the script's and the libraries' sources, in order of base
+	next    int                  // the base of the next
+	pre     []instr              // what each bar starts with: the libraries' globals
+	errs    []*Error
 
 	resolve   Resolver
 	asked     int // the libraries looked for
@@ -159,6 +164,7 @@ type compiler struct {
 	// Of a request's expression: the compiler of the script around, the
 	// global scopes, which are its own, and what it runs first (see slice.go).
 	from     *compiler
+	asks     token // where that expression is
 	globs    map[*module]*scope
 	preRun   []instr
 	subs     []*Script // the scripts of the requests compiled so far
@@ -168,8 +174,12 @@ type compiler struct {
 
 	runningAt map[string]int // the slots of the built-in variables in running
 	constants map[uint64]int // the registers of constants, by their bits
+	naming    *naming        // nil when nobody asks for Script.Names
 	barRegs   map[string]int // those of the bar's own values, by name
 	nobody    int            // the register, plus one, for values nobody wants
+
+	tileHeadsMade []TileHead
+	tilesPlotted  bool // a plot is made on a chart of which it is not known which
 }
 
 // glob is the scope of mod's globals.
@@ -279,6 +289,9 @@ func CompileWith(src string, opt Options) (*Script, error) {
 	if at := versionRE.FindStringIndex(src); at != nil && mod.version > newestVersion {
 		c.warn(token{start: at[0], end: at[1]}, "Chartwick 认识版本 1 到 %d，这个脚本按版本 %d 来读", newestVersion, newestVersion)
 	}
+	if opt.Names {
+		c.naming = &naming{vars: map[nameAt][]*variable{}, gives: map[nameAt][]string{}}
+	}
 	body, errs := parse(src, 0)
 	for _, e := range errs {
 		c.report(e)
@@ -288,6 +301,7 @@ func CompileWith(src string, opt Options) (*Script, error) {
 	}
 	c.declareAll(mod, body)
 	run := c.block(body, mod.global)
+	c.tilesDone()
 	if stopped {
 		return nil, ErrStopped
 	}
@@ -297,8 +311,12 @@ func CompileWith(src string, opt Options) (*Script, error) {
 	if err := c.failed(); err != nil {
 		return nil, err
 	}
+	c.advise(body)
 	c.finish()
 	c.s.spent = c.spent
+	if c.naming != nil {
+		s.Names = c.naming.list(src)
+	}
 	for _, w := range s.Warnings {
 		place(c.files, w)
 	}
@@ -351,7 +369,8 @@ func (c *compiler) finish() {
 	c.lay()
 }
 
-func (c *compiler) previousSlot() int { return c.slot(1, false) }
+// previousSlot is for what a function needs of the last time it was called.
+func (c *compiler) previousSlot() int { return c.slot(1, c.forks > 0) }
 
 func (c *compiler) newLocal(carry bool) int {
 	if carry {
@@ -508,7 +527,7 @@ func (v cx) effect() func(m *Machine) {
 // set.
 func (c *compiler) declared(st stmt, sc *scope) (cx, error) {
 	name := func(n string, t token) (cx, error) {
-		if vr := sc.find(n); n == "_" || vr == nil || vr.k == kPlot || vr.k == kHline {
+		if vr := sc.find(n); n == "_" || vr == nil || vr.k == kPlot || vr.k == kHline || vr.k == kTileHead {
 			return naX, nil
 		}
 		t.text = n
@@ -651,7 +670,7 @@ func (c *compiler) stmt(st stmt, sc *scope) (instr, error) {
 		}
 		c.directPlot(st.x, v)
 		switch v.k {
-		case kFloat, kPlot, kHline, kVoid:
+		case kFloat, kPlot, kHline, kTileHead, kVoid:
 			if v.f == nil {
 				return instr{}, nil
 			}
@@ -709,6 +728,7 @@ func (c *compiler) tupleDecl(st *tupleDeclS, sc *scope) (instr, error) {
 		return instr{}, errAt(st.t, "右边有 %d 个值，左边是 %d 个变量", v.n, len(st.names))
 	}
 	slots, isText := make([]int, len(st.names)), make([]bool, len(st.names))
+	var times []int
 	for i, n := range st.names {
 		if n.text == "_" {
 			slots[i] = -1
@@ -726,12 +746,17 @@ func (c *compiler) tupleDecl(st *tupleDeclS, sc *scope) (instr, error) {
 		} else {
 			vr.slot = c.newLocal(false)
 		}
+		if c.counts(n.text) {
+			times = append(times, c.count(vr))
+		}
 		slots[i], sc.vars[n.text] = vr.slot, vr
+		c.named(n, n.text, vr)
 	}
 	if v.parts != nil { // the names are new, so that no part can read one
 		first, parts := v.first, v.parts
 		return does(func(m *Machine) {
 			first(m)
+			m.cameAll(times)
 			for i := range parts {
 				x := parts[i].get(m)
 				switch s := slots[i]; {
@@ -747,6 +772,7 @@ func (c *compiler) tupleDecl(st *tupleDeclS, sc *scope) (instr, error) {
 	tu := v.tu
 	return does(func(m *Machine) {
 		vals := tu(m)
+		m.cameAll(times)
 		for i, s := range slots {
 			switch {
 			case s < 0:
@@ -797,14 +823,21 @@ func (c *compiler) decl(st *declS, sc *scope) (instr, error) {
 			return instr{}, errAt(v.tok, "各个分支的值不是一类")
 		}
 		return instr{}, errAt(st.t, "右边没有值")
-	case kPlot, kHline: // p = plot(…), for fill: the name stands for the plot
+	case kPlot, kHline, kTileHead: // p = plot(…), for fill: the name stands for the plot
 		c.directPlot(st.x, v)
 		sc.vars[st.name] = &variable{k: v.k, slot: v.id, tok: st.t}
+		c.named(st.t, st.name, sc.vars[st.name])
 		return c.runs(v), nil
 	case kStr:
 		text := v.s
 		slot := c.newStr()
-		sc.vars[st.name] = &variable{k: kStr, slot: slot, simple: v.simple && st.mode == "", tok: st.t, konst: konst}
+		vr := &variable{k: kStr, slot: slot, simple: v.simple && st.mode == "", tok: st.t, konst: konst}
+		sc.vars[st.name] = vr
+		c.named(st.t, st.name, vr)
+		if st.mode == "" && c.counts(st.name) {
+			times := c.count(vr)
+			return does(func(m *Machine) { m.str[slot] = text(m); m.came(times) }), nil
+		}
 		if st.mode != "" {
 			init := c.newLocal(true)
 			if st.mode == "varip" {
@@ -828,11 +861,20 @@ func (c *compiler) decl(st *declS, sc *scope) (instr, error) {
 	}
 	vr := &variable{k: kFloat, slot: slot, simple: v.simple && st.mode == "", ref: v.ref, tok: st.t, konst: konst,
 		hasInputSrc: v.hasInputSrc && st.mode == "", inputSrc: v.inputSrc}
+	if !c.reassigned(st.name) {
+		vr.tile = v.tile
+	}
 	if st.mode == "varip" {
 		vr.varip = len(c.s.varips)
 	}
 	sc.vars[st.name] = vr
+	c.named(st.t, st.name, vr)
+	times := -1
+	if st.mode != "varip" && c.counts(st.name) {
+		times = c.count(vr)
+	}
 	if st.mode != "" {
+		slot := vr.slot
 		c.held = append(c.held, vr)
 		init := c.newLocal(true)
 		if st.mode == "varip" {
@@ -844,7 +886,14 @@ func (c *compiler) decl(st *declS, sc *scope) (instr, error) {
 				m.regs[init] = 1
 				m.regs[slot] = value(m)
 			}
+			if times >= 0 {
+				m.came(times)
+			}
 		}), nil
+	}
+	if times >= 0 {
+		slot, value := vr.slot, v.f
+		return does(func(m *Machine) { m.regs[slot] = value(m); m.came(times) }), nil
 	}
 	return puts(slot, v), nil
 }
@@ -865,7 +914,9 @@ func (c *compiler) as(v cx, typ, name string, t token) (cx, error) {
 		}
 		v.ref = r
 		return v, nil
-	case v.k == kVoid || v.k == kMissing || v.k == kTuple || v.k == kPlot || v.k == kHline:
+	case v.k == kTileHead && r.obj != objTileHead:
+		return cx{}, errAt(t, "%s 是 %s，右边是 %s", name, refText(r), objTileHead)
+	case v.k == kVoid || v.k == kMissing || v.k == kTuple || v.k == kPlot || v.k == kHline || v.k == kTileHead:
 		return v, nil
 	case r.held() && !v.held() && v.k == kFloat && v.obj == "" && typeOf(v) == "":
 		return cx{}, errAt(t, "%s 是 %s，右边也要是", name, refText(r))
@@ -910,6 +961,9 @@ func (c *compiler) assign(st *assignS, sc *scope) (instr, error) {
 	}
 	if vr.k == kPlot || vr.k == kHline {
 		return instr{}, errAt(st.t, "%s 是 plot/hline，不能改", st.name)
+	}
+	if vr.k == kTileHead {
+		return instr{}, errAt(st.t, "%s 是磁贴的表头，不能用 := 改", st.name)
 	}
 	if vr.bad {
 		c.value(st.x, sc)
@@ -1077,6 +1131,7 @@ func (c *compiler) expr1(x expr, sc *scope) (cx, error) {
 		if err != nil {
 			return cx{}, err
 		}
+		defer c.fork(!cond.simple)()
 		a, err := c.expr(x.a, sc)
 		if err != nil {
 			return cx{}, err
@@ -1093,6 +1148,7 @@ func (c *compiler) expr1(x expr, sc *scope) (cx, error) {
 		if cond.k != kFloat {
 			return cx{}, errAt(x.c.at(), "? 前面要是真假值")
 		}
+		c.adviseBool(cond, x.c.at())
 		if cond.konst && a.konst && b.konst { // a constant, as an input's default may be
 			if truth(cond.kv) {
 				return a, nil
@@ -1155,7 +1211,9 @@ func (c *compiler) binary(x *binaryX, sc *scope) (cx, error) {
 	if err != nil {
 		return cx{}, err
 	}
+	back := c.fork((x.op == "and" || x.op == "or") && c.mod.lazy() && !l.simple)
 	r, err := c.expr(x.r, sc)
+	back()
 	if err != nil {
 		return cx{}, err
 	}
@@ -1182,10 +1240,16 @@ func (c *compiler) binary(x *binaryX, sc *scope) (cx, error) {
 			out.texts = texts
 		case "==", "!=":
 			same := x.op == "=="
-			test := func(m *Machine) bool { s := a(m); return (s == b(m)) == same }
-			if r.konst { // as mode == "Fast"
+			test := func(m *Machine) bool {
+				s, t := a(m), b(m)
+				return (s == t) == same && s != naStr && t != naStr
+			}
+			if l.konst && l.ks == naStr || r.konst && r.ks == naStr {
+				c.warnNa(x)
+				test = func(m *Machine) bool { return (a(m) == b(m)) == same }
+			} else if r.konst { // as mode == "Fast"
 				ks := r.ks
-				test = func(m *Machine) bool { return (a(m) == ks) == same }
+				test = func(m *Machine) bool { s := a(m); return (s == ks) == same && s != naStr }
 			}
 			out = typed(flagX(test), "bool")
 		default:
@@ -1232,12 +1296,21 @@ func (c *compiler) binary(x *binaryX, sc *scope) (cx, error) {
 			out.num = "float"
 		}
 	case "==", "!=", "<", ">", "<=", ">=":
+		if (op == "==" || op == "!=") && (writtenNa(x.l) || writtenNa(x.r)) {
+			c.warnNa(x)
+			a, b := c.operand(l), c.operand(r)
+			out = flagX(func(m *Machine) bool { x := a.get(m); return eqNa(x, b.get(m)) == (op == "==") })
+			out.num = "bool"
+			break
+		}
 		out = flagX(compareOf(op, c.operand(l), c.operand(r)))
 		if l.konst && r.konst {
 			out = konstX(boolF(compareOf(op, fixedNum(l.kv), fixedNum(r.kv))(nil)))
 		}
 		out.num = "bool"
 	case "and", "or":
+		c.adviseBool(l, x.l.at())
+		c.adviseBool(r, x.r.at())
 		out = c.logic(op == "and", l, r)
 		if l.konst && r.konst {
 			out = konstX(boolF(out.test(nil)))
@@ -1252,6 +1325,15 @@ func (c *compiler) binary(x *binaryX, sc *scope) (cx, error) {
 		out.lit = "bool"
 	}
 	return out, nil
+}
+
+// writtenNa is whether x is the word na, not something that works out to it.
+func writtenNa(x expr) bool { _, ok := x.(*naLit); return ok }
+
+// warnNa is for x == na. Elsewhere that never holds, or is an error; here it was
+// always taken for na(x).
+func (c *compiler) warnNa(x *binaryX) {
+	c.warn(x.t, "不要用 %s 和 na 比较，要写 na(x)：这里按 na(x) 算，别处永远是 false", x.op)
 }
 
 // fixedNum is the constant v without a register, for what is worked out as
@@ -1304,7 +1386,9 @@ func (c *compiler) ifExpr(x *ifX, sc *scope) (cx, error) {
 		if cond.k != kFloat {
 			return cx{}, errAt(ce.at(), "if 的条件要是真假值")
 		}
+		c.adviseBool(cond, ce.at())
 		tests[i] = c.cond(cond)
+		defer c.fork(!cond.simple)() // what comes is not of every bar, the conditions after this one included
 		if blocks[i], vals[i], err = c.blockValue(x.blocks[i], newScope(sc)); err != nil {
 			return cx{}, err
 		}
@@ -1328,7 +1412,7 @@ func (c *compiler) branches(t token, tests []cond, first func(m *Machine) int, b
 	k, mixed := kVoid, false
 	for _, v := range all {
 		switch {
-		case v.k == kVoid || v.k == kPlot || v.k == kHline || isNaX(v):
+		case v.k == kVoid || v.k == kPlot || v.k == kHline || v.k == kTileHead || isNaX(v):
 		case k == kVoid:
 			k = v.k
 		case k != v.k:
@@ -1478,6 +1562,7 @@ func (c *compiler) switchExpr(x *switchX, sc *scope) (cx, error) {
 	}
 	c.local++
 	defer func() { c.local-- }()
+	defer c.fork(x.subject == nil || !subject.simple || !literal(x.cases))()
 	var conds []cx
 	var blocks [][]instr
 	var vals []cx
@@ -1542,7 +1627,7 @@ func (c *compiler) switchExpr(x *switchX, sc *scope) (cx, error) {
 		first = func(m *Machine) int {
 			v := of(m)
 			for i := range nums {
-				if v == nums[i].get(m) {
+				if sameNum(v, nums[i].get(m)) {
 					return i
 				}
 			}
@@ -1579,6 +1664,9 @@ func (c *compiler) index(x *indexX, sc *scope) (cx, error) {
 	if buf >= 0 {
 		c.requireHistory(buf, off)
 		c.refHist = append(c.refHist, holder{buf, base.ref})
+		if times, ok := c.counted[buf]; ok {
+			hist, buf = countedHist(buf, times), -1
+		}
 	}
 	if base.konst { // a constant was the same on every bar before
 		kv := base.kv
@@ -1590,12 +1678,25 @@ func (c *compiler) index(x *indexX, sc *scope) (cx, error) {
 		}
 	}
 	if hist == nil { // kept as it is worked out
-		at := c.newLocal(false)
+		timeless := c.timeless(x.x, sc)
+		at, times := 0, 0
+		if c.forks > 0 && !timeless {
+			at, times = c.countedSlot()
+		} else {
+			at = c.newLocal(false)
+		}
 		c.requireHistory(at, off)
 		c.refHist = append(c.refHist, holder{at, base.ref})
-		if c.timeless(x.x, sc) { // year[1]: known on every bar, even where this is passed over
+		if timeless { // year[1]: known on every bar, even where this is passed over
 			c.pre = append(c.pre, puts(at, base))
 			buf, hist = at, bufHist(at)
+		} else if c.forks > 0 {
+			eval, past := base.f, countedHist(at, times)
+			buf, hist = -1, func(m *Machine, k int) float64 {
+				m.regs[at] = eval(m)
+				m.came(times)
+				return past(m, k)
+			}
 		} else {
 			eval := base.f
 			buf, hist = -1, func(m *Machine, k int) float64 {
@@ -1653,7 +1754,7 @@ func (c *compiler) back(hist func(m *Machine, k int) float64, buf int, off cx) f
 		if !(k >= 0) {
 			return nan
 		}
-		n := int(k)
+		n := int(min(k, math.MaxInt32))
 		if buf < 0 {
 			return hist(m, n)
 		}
@@ -1690,13 +1791,19 @@ func (c *compiler) textIndex(base, off cx, t token) (cx, error) {
 	eval, buf := func(*Machine) {}, 0
 	if base.histSlot > 0 {
 		buf = c.textHistory(base.histSlot - 1)
+	} else if text := base.s; c.forks > 0 {
+		at, times := c.countedSlot()
+		buf, eval = at, func(m *Machine) { m.regs[at] = m.box(text(m)); m.came(times) }
 	} else {
 		buf = c.newLocal(false)
-		text := base.s
 		eval = func(m *Machine) { m.regs[buf] = m.box(text(m)) }
 	}
 	c.requireHistory(buf, off)
 	now, by := base.s, off.f
+	past := bufHist(buf)
+	if times, ok := c.counted[buf]; ok {
+		past = countedHist(buf, times)
+	}
 	return cx{k: kStr, s: func(m *Machine) string {
 		k := by(m)
 		eval(m)
@@ -1706,7 +1813,7 @@ func (c *compiler) textIndex(base, off cx, t token) (cx, error) {
 		case k == 0:
 			return now(m)
 		}
-		return m.unbox(m.history(buf, int(k)))
+		return m.unbox(past(m, int(k)))
 	}}, nil
 }
 
@@ -1729,11 +1836,12 @@ func (c *compiler) valueOf(v *variable) cx {
 	switch v.k {
 	case kStr:
 		return cx{k: kStr, simple: v.simple, s: func(m *Machine) string { return m.str[slot] }, histSlot: slot + 1}
-	case kPlot, kHline:
+	case kPlot, kHline, kTileHead:
 		return cx{k: v.k, id: slot}
 	}
 	x := inReg(slot)
 	x.simple, x.ref, x.histSlot, x.hist, x.hasInputSrc, x.inputSrc = v.simple, v.ref, slot+1, bufHist(slot), v.hasInputSrc, v.inputSrc
+	x.tile = v.tile
 	return x
 }
 
@@ -1744,7 +1852,9 @@ var running = map[string]bool{"ta.obv": true, "ta.accdist": true, "ta.vwap": tru
 func (c *compiler) runningVar(name string, b func(*compiler) cx) cx {
 	slot, ok := c.runningAt[name]
 	if !ok {
+		back := c.atTop()
 		v := b(c)
+		back()
 		if slot = c.newLocal(false); c.runningAt == nil {
 			c.runningAt = map[string]int{}
 		}
@@ -1815,6 +1925,20 @@ func (mod *module) reassigned(name string) bool {
 	return mod.assigned[name]
 }
 
+// indexed is whether the script asks for the past of something named name,
+// read off its text as well.
+func (mod *module) indexed(name string) bool {
+	if mod.pasts == nil {
+		mod.pasts = map[string]bool{}
+		for _, m := range indexRE.FindAllStringSubmatch(mod.src, -1) {
+			mod.pasts[m[1]] = true
+		}
+	}
+	return mod.pasts[name]
+}
+
+var indexRE = regexp.MustCompile(`([A-Za-z_][A-Za-z_0-9]*)\s*\[`)
+
 var assignRE = regexp.MustCompile(`([A-Za-z_][A-Za-z_0-9]*)\s*(?::=|\+=|-=|\*=|/=|%=)`)
 
 // shadowedCall is whether ns.name(…), ns a variable of the script's named as
@@ -1864,6 +1988,9 @@ func (c *compiler) method(recv cx, name string, x *callX, sc *scope) (cx, error)
 	}
 	if u := c.types[recv.obj]; u != nil && !recv.held() {
 		return c.udtCall(u, name, &recv, x, sc)
+	}
+	if isTile(recv.obj) && !recv.held() {
+		return c.tileCall(recv.obj, name, &recv, x, sc)
 	}
 	switch {
 	case recv.arr:
@@ -1921,6 +2048,9 @@ func (c *compiler) hasMethod(recv cx, name string) bool {
 		return name == "copy"
 	case recv.obj == objPoint:
 		return name == "copy"
+	case isTile(recv.obj):
+		_, ok := tileParams[recv.obj][name]
+		return ok && name != "" && name != "header_cell"
 	case recv.obj != "":
 		_, ok := objMethods[recv.obj][name]
 		return ok || objIgnored[recv.obj+"."+name]
@@ -1968,6 +2098,8 @@ func (c *compiler) call(x *callX, sc *scope) (cx, error) {
 		return c.security(x, sc)
 	case x.fn == "timestamp":
 		return compileTimestamp(c, x, sc)
+	case x.fn == "request.footprint" && c.mod.imports[footprintLib] != nil:
+		return c.callUser(c.mod.imports[footprintLib].funcs["ask"], x, sc)
 	}
 	if dotted && c.find(sc, ns) != nil && !shadowedCall(ns, name, x) { // a.push(x), l.delete()
 		recv, err := c.name(token{kind: tkIdent, text: ns, start: x.t.start, end: x.t.start + len(ns)}, sc)
@@ -2032,6 +2164,10 @@ func (c *compiler) call(x *callX, sc *scope) (cx, error) {
 			}
 			return c.pointCall(pn, raw, x.t)
 		}
+	case "tile":
+		if kind, of, ok := tileFunc(x.fn); ok {
+			return c.tileCall(kind, of, nil, x, sc)
+		}
 	case "fill":
 		if !dotted {
 			if c.local > 0 || c.depth > 0 {
@@ -2050,6 +2186,9 @@ func (c *compiler) call(x *callX, sc *scope) (cx, error) {
 		return voidX(func(*Machine) {}), nil // done by the script itself, on its own bars
 	}
 	b, ok := builtinFuncs[x.fn]
+	if !ok && c.mod.own {
+		b, ok = innerFuncs[x.fn]
+	}
 	if !ok {
 		if x.fn == "offset" && c.mod.version < 5 {
 			b, ok = offsetFn, true
@@ -2226,11 +2365,20 @@ func (c *compiler) args(x *callX, params []string, sc *scope) ([]cx, error) {
 		if err != nil {
 			return nil, err
 		}
-		v.tok = a.x.at()
+		if v.tok = a.x.at(); nothing(v) {
+			return nil, noValue(v.tok, x.fn, params[at])
+		}
 		out[at] = v
 	}
 	foldTransp(params, out, transp, unset)
 	return out, nil
+}
+
+// nothing is whether v is no value: that of a function that gives none, or several.
+func nothing(v cx) bool { return v.k == kTuple || v.k == kVoid }
+
+func noValue(t token, fn, param string) error {
+	return errAt(t, "%s 的参数 %s 要是数值或文字", fn, strings.Trim(param, "_?…"))
 }
 
 func variadic(params []string) bool {
@@ -2385,6 +2533,7 @@ func (c *compiler) inline(f *funcS, x *callX, args []argv) (cx, error) {
 	glob := c.glob(f.mod)
 	inner := newScope(glob)
 	var binds []bind
+	var times []int // of the parameters whose past goes by the calls
 	var err error
 	for i, arg := range args {
 		a, p := arg.v, f.params[i]
@@ -2416,19 +2565,28 @@ func (c *compiler) inline(f *funcS, x *callX, args []argv) (cx, error) {
 			inner.vars[p.t.text] = &variable{k: kStr, slot: slot, simple: a.simple, konst: konst, local: true}
 			if konst == nil {
 				binds = append(binds, bind{slot: slot, text: a.s})
+				if c.counts(p.t.text) {
+					times = append(times, c.count(inner.vars[p.t.text]))
+				}
 			}
 		case kFloat:
 			slot := c.newLocal(false)
 			inner.vars[p.t.text] = &variable{k: kFloat, slot: slot, simple: a.simple, ref: a.ref, konst: konst, local: true,
 				hasInputSrc: a.hasInputSrc && !c.reassigned(p.t.text), inputSrc: a.inputSrc}
 			if konst == nil {
+				if c.counts(p.t.text) {
+					vr := inner.vars[p.t.text]
+					times = append(times, c.count(vr))
+					slot = vr.slot
+				}
 				binds = append(binds, bind{slot: slot, num: c.operand(a)})
 			}
-		case kPlot, kHline:
+		case kPlot, kHline, kTileHead:
 			inner.vars[p.t.text] = &variable{k: a.k, slot: a.id}
 		default:
 			return cx{}, errAt(cmpTok(a.tok, x.t), "这个参数要是数值或文字")
 		}
+		c.named(p.t, p.t.text, inner.vars[p.t.text])
 	}
 	c.depth++
 	c.local++
@@ -2445,6 +2603,7 @@ func (c *compiler) inline(f *funcS, x *callX, args []argv) (cx, error) {
 	if len(c.errs) > before {
 		return cx{}, errPoison
 	}
+	c.gave(f, v)
 	// What comes after the call is of the statement it is in.
 	mine := !f.mod.prelude
 	line := int32(-1) // of f(x) => an expression, which has no block to run
@@ -2461,6 +2620,7 @@ func (c *compiler) inline(f *funcS, x *callX, args []argv) (cx, error) {
 				m.regs[b.slot] = b.num.get(m)
 			}
 		}
+		m.cameAll(times)
 		if bare && m.prof == nil {
 			if line >= 0 {
 				m.at = line

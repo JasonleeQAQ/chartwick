@@ -21,6 +21,7 @@ func (s *Server) routesAlerts() {
 	s.handle("POST /api/alerts", s.withAlerts(s.handleCreateAlert))
 	s.handle("POST /api/alerts/bulk", s.withAlerts(s.handleBulkAlerts))
 	s.handle("POST /api/alerts/webhook-test", s.withAlerts(s.handleTestWebhook))
+	s.handle("POST /api/alerts/email-test", s.withAlerts(s.handleTestEmail))
 	s.handle("POST /api/alerts/levels", s.withAlerts(s.handleAlertLevels))
 	s.handle("GET /api/alerts/quiet", s.withAlerts(s.handleQuiet))
 	s.handle("PUT /api/alerts/quiet", s.withAlerts(s.handleSetQuiet))
@@ -55,7 +56,7 @@ func writeAlertError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, err.Error())
 	default:
 		log.Printf("alerts error: %v", err)
-		writeError(w, http.StatusInternalServerError, "failed to save alerts")
+		writeNotStored(w, err, "failed to save alerts")
 	}
 }
 
@@ -79,7 +80,7 @@ func (s *Server) handleListAlerts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{
-		"alerts": s.deps.Alerts.Find(alertFilter(r.URL.Query())), "max": alerts.MaxAlerts,
+		"alerts": s.deps.Alerts.Find(alertFilter(r.URL.Query())), "max": alerts.MaxAlerts, "email": s.deps.Mail != nil,
 	})
 }
 
@@ -108,7 +109,7 @@ func (s *Server) handleCreateAlert(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, maxAlertBody, &in, "invalid alert JSON") {
 		return
 	}
-	s.replyAlert(w, r, http.StatusCreated)(s.deps.Alerts.Create(in))
+	s.replyAlert(w, r, http.StatusCreated)(s.asDrawn(s.deps.Alerts.Create(in)))
 }
 
 func (s *Server) handleUpdateAlert(w http.ResponseWriter, r *http.Request) {
@@ -116,7 +117,7 @@ func (s *Server) handleUpdateAlert(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, maxAlertBody, &in, "invalid alert JSON") {
 		return
 	}
-	s.replyAlert(w, r, http.StatusOK)(s.deps.Alerts.Update(r.PathValue("id"), in))
+	s.replyAlert(w, r, http.StatusOK)(s.asDrawn(s.deps.Alerts.Update(r.PathValue("id"), in)))
 }
 
 func (s *Server) handlePatchAlert(w http.ResponseWriter, r *http.Request) {
@@ -260,16 +261,39 @@ func (s *Server) replyQuiet(w http.ResponseWriter, r *http.Request) func(alerts.
 	}
 }
 
-// drawingsChanged lets the alerts on the drawings of a document follow it.
-func (s *Server) drawingsChanged(kind, id string) {
+// asDrawn is an alert that was just saved, on its drawings as they are stored
+// now: the page it comes from may not know yet that they were moved elsewhere.
+func (s *Server) asDrawn(a alerts.Alert, err error) (alerts.Alert, error) {
+	if err != nil {
+		return a, err
+	}
+	followed := false
+	for _, id := range a.DrawingDocs() {
+		if d, err := s.deps.Docs.Get("drawings", id); err == nil {
+			s.deps.Alerts.FollowDrawings(id, d.Rev, d.Data, false)
+			followed = true
+		}
+	}
+	if followed {
+		if now, ok := s.deps.Alerts.Get(a.ID); ok {
+			return now, nil
+		}
+	}
+	return a, nil
+}
+
+// drawingsChanged lets the alerts on the drawings of a document follow it; rev
+// is its revision, 0 where that is not known, and anew that it was put back to
+// an older state on purpose.
+func (s *Server) drawingsChanged(kind, id string, rev int64, anew bool) {
 	if kind != "drawings" || s.deps.Alerts == nil {
 		return
 	}
 	var data json.RawMessage
 	if d, err := s.deps.Docs.Get(kind, id); err == nil {
-		data = d.Data
+		data, rev = d.Data, d.Rev
 	}
-	s.deps.Alerts.FollowDrawings(id, data)
+	s.deps.Alerts.FollowDrawings(id, rev, data, anew)
 }
 
 func intParam(q url.Values, key string, def, most int) int {

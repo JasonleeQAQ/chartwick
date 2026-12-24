@@ -221,9 +221,6 @@ func (c *compiler) noName(t token, sc *scope) *Error {
 
 // noFunc is what is wrong with t, the name of no function.
 func (c *compiler) noFunc(t token, fn string) *Error {
-	if strings.HasPrefix(fn, "tile.") {
-		return errAt(t, "Chartwick 还没有磁贴（tile.*）；表格可以用 table.new 画在图上")
-	}
 	var names []string
 	for n := range c.mod.funcs {
 		names = append(names, n)

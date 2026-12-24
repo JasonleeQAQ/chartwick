@@ -1,6 +1,7 @@
 package events
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -146,4 +147,62 @@ func TestLastYearOfEvents(t *testing.T) {
 	check("nothing answered", Reply{Status: "unavailable"}, now, 0, 0, false)
 	r.Events[2].EPS = nil
 	check("one is missing between", r, now, 0, 2, true)
+}
+
+// The same ratio within a few days is one split, whose first day counts; a
+// week later, or by another ratio, it is another one.
+func TestASplitIsToldOnce(t *testing.T) {
+	r := Reply{Status: "ok"}
+	for _, e := range [][2]string{{"2026-12-18", "8:2"}, {"2026-12-17", "4:1"}, {"2026-12-18", "2:1"}, {"2026-12-25", "4:1"}, {"2027-03-01", "4:1"}} {
+		r.Events = append(r.Events, Event{Kind: Split, Date: e[0], Ratio: e[1]})
+	}
+	got, _ := r.Divisions()
+	want := []Division{{"2026-12-17", 4, 1}, {"2026-12-18", 2, 1}, {"2026-12-25", 4, 1}, {"2027-03-01", 4, 1}}
+	if !slices.Equal(got, want) {
+		t.Errorf("%+v", got)
+	}
+}
+
+// A split told for one day and later for another, or before its day, is one
+// split: what is kept is divided by it once.
+func TestACorrectedSplitDividesOnce(t *testing.T) {
+	v := func(x float64) *float64 { return &x }
+	at := func(day int) time.Time { return time.Date(2026, 12, day, 22, 0, 0, 0, time.UTC) }
+	split := func(day string) Event { return Event{Kind: Split, Date: "2026-12-" + day, Ratio: "4:1"} }
+	for name, told := range map[string][]string{
+		"a day later":        {"17", "18", "18"},
+		"there and back":     {"17", "18", "17", "18"},
+		"a day earlier":      {"17", "16", "16"},
+		"before it happened": {"21", "21", "21"},
+	} {
+		r := Reply{Status: "ok", AsOf: at(16).Unix(), Events: []Event{{Kind: Earnings, Date: "2025-10-21", Period: "Sep 2025", EPS: v(8), Forecast: v(4)}, {Kind: Dividend, Date: "2025-10-01", Amount: 2}}}
+		for i, day := range told {
+			got := []Event{split(day)}
+			now := at(17 + i)
+			r = Reply{Status: "ok", AsOf: now.Unix(), Events: merge(r.divided(got, nil), got, now)}
+		}
+		if e := r.Events; *e[1].EPS != 2 || *e[1].Forecast != 1 || e[0].Amount != 0.5 {
+			t.Errorf("%s: earnings %v, expected %v, dividend %v", name, *e[1].EPS, *e[1].Forecast, e[0].Amount)
+		}
+	}
+	// Another one of the same ratio, half a year on, counts.
+	r := Reply{Status: "ok", AsOf: at(20).Unix(), Events: []Event{split("17"), {Kind: Earnings, Period: "Sep 2025", EPS: v(2)}}}
+	if e := r.divided([]Event{split("17"), {Kind: Split, Date: "2027-06-17", Ratio: "4:1"}}, nil); *e[1].EPS != 0.5 {
+		t.Errorf("after another split: %v", *e[1].EPS)
+	}
+}
+
+// Asked on the morning of a split, a source may not know of it yet; what was
+// kept then is still of the old shares.
+func TestASplitLaterOnTheDayOfTheQuestion(t *testing.T) {
+	eps := 8.0
+	r := Reply{Status: "ok", AsOf: time.Date(2026, 12, 17, 2, 0, 0, 0, time.UTC).Unix(), Events: []Event{{Kind: Earnings, Date: "2025-10-21", Period: "Sep 2025", EPS: &eps}}}
+	got := []Event{{Kind: Split, Date: "2026-12-17", Ratio: "4:1"}}
+	if e := r.divided(got, nil); *e[0].EPS != 2 {
+		t.Errorf("%v", *e[0].EPS)
+	}
+	r.Lacks = []string{"splits"} // nobody could have said so: the earnings may be of the new ones
+	if e := r.divided(got, nil); *e[0].EPS != 8 {
+		t.Errorf("without an answer about splits: %v", *e[0].EPS)
+	}
 }

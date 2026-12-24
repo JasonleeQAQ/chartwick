@@ -40,6 +40,8 @@ interface UiState {
   below?: string | null;
   /** Part of the height that the upper one has */
   share?: number;
+  /** On a phone or an upright tablet: the panel stands beside the chart instead of over it */
+  beside?: boolean;
 }
 
 const KEY = 'chartwick.panels';
@@ -65,6 +67,7 @@ class Panels {
         size: only(raw?.size, (v) => typeof v === 'number'),
         place: only(raw?.place, (v) => v === 'right' || v === 'bottom' || v === 'float'),
         share: typeof raw?.share === 'number' ? raw.share : undefined,
+        beside: raw?.beside === true,
       };
     } catch {
       // Blocked storage or damaged value: start with the defaults.
@@ -130,6 +133,22 @@ class Panels {
     if (!below) return;
     this.state.below = this.current('right');
     this.set('right', below);
+  }
+
+  /** What was tapped in a panel is on the chart now, which on a phone lies under the panel. */
+  uncover(): void {
+    if (isPhone() && !this.beside) this.close('right');
+  }
+
+  /** Does the right panel leave the chart in sight where there is no room for both? Under it on a phone, else at its side. */
+  get beside(): boolean {
+    return this.state.beside === true;
+  }
+
+  setBeside(on: boolean): void {
+    this.state.beside = on;
+    this.store();
+    this.events.emit('open', { area: 'right', id: this.current('right') });
   }
 
   get share(): number {

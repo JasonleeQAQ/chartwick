@@ -63,7 +63,7 @@ export function createNews(): Part {
             link,
             h('span', { class: 'wt-news-paper' }, n.paper ?? ''),
           );
-          itemMenu(row, { symbol: n.symbols[0], block: 'news', large: true, all: values }, () => ({ label: newsTime(n.time), value: n.title, url: n.url }));
+          itemMenu(row, () => ({ symbol: n.symbols[0], block: 'news', large: true, all: values }), () => ({ label: newsTime(n.time), value: n.title, url: n.url }));
           return row;
         }),
         ...(news.length === 0 ? [h('div', { class: 'empty' }, t(off ? 'wt.news.off' : waiting > 0 ? 'det.wait' : 'wt.news.none'))] : []),

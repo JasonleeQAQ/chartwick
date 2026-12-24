@@ -1,5 +1,6 @@
 import { type Command, commands } from '../../core/commands';
 import { t } from '../../core/i18n';
+import { panels } from '../../panels/registry';
 import { writeText } from '../../ui/clipboard';
 import { toast } from '../../ui/toast';
 import { desk } from '../portfolio/current';
@@ -15,6 +16,7 @@ import { isTableOnly } from './tabs';
 import { barHidden, heat, screen } from './state';
 import { displayCommands } from './display';
 import { paramCommands } from './params-menu';
+import { ownSetCommands } from './column-sets';
 import { chartCommands } from './tiles';
 
 interface Arg {
@@ -30,15 +32,23 @@ export const screenCommands = (view: () => View | null): Command[] => {
   const hidden = { category: 'view', hidden: true } as const;
   const at = (pill: string): HTMLElement | null => view()?.el.querySelector<HTMLElement>(`[data-pill="${pill}"]`) ?? null;
   const onScreener = (): boolean => view()?.el.querySelector('.mk-grid') !== null && view() !== null;
+  /** The panel has no room for small charts, and a button of its own for the bar. */
+  const onPage = (): boolean => onScreener() && !view()?.side;
   /** The bar must be there for a menu to hang on. */
   const shownBar = (pill: string): HTMLElement | null => {
+    const side = view()?.side;
+    if (side) {
+      side.showBar();
+      return at(pill);
+    }
     if (barHidden.get()) barHidden.set(false);
     return at(pill);
   };
   return [
-    ...chartCommands(onScreener),
+    ...chartCommands(onPage),
     ...displayCommands(),
     ...paramCommands(),
+    ...ownSetCommands(),
     ...pinCommands(),
     autoSaveCommand,
     { ...hidden, id: 'markets.addCondition', title: 'mkt.condition', icon: 'plus', keys: ['Shift+F'], keysFirst: true, when: onScreener, run: () => { const el = shownBar('add'); if (el) openAdd(el); } },
@@ -78,7 +88,27 @@ export const screenCommands = (view: () => View | null): Command[] => {
         if (id === undefined) screen.named(copy);
       },
     },
-    { ...hidden, id: 'markets.bar', title: 'mkt.bar', icon: 'filter', keys: ['Shift+H'], keysFirst: true, checked: () => !barHidden.get(), when: onScreener, run: () => barHidden.set(!barHidden.get()) },
+    {
+      ...hidden,
+      id: 'markets.alertScreen',
+      title: 'mkt.screen.alert',
+      category: 'alert',
+      icon: 'alarm',
+      when: (raw) => read(raw).id !== undefined || onScreener(),
+      // The server looks at what is saved: what is not saved as it stands is saved first.
+      run: async (raw) => {
+        let { id } = read(raw);
+        if (id === undefined) {
+          if (!openedAs().own || openedAs().changed) await commands.start('markets.saveScreen');
+          const { own, changed } = openedAs();
+          if (!own || changed) return;
+          id = own.id;
+        }
+        await screens.ready(id);
+        await commands.start('alert.create', { event: { kind: 'enters', flow: id } });
+      },
+    },
+    { ...hidden, id: 'markets.bar', title: 'mkt.bar', icon: 'filter', keys: ['Shift+H'], keysFirst: true, checked: () => !barHidden.get(), when: onPage, run: () => barHidden.set(!barHidden.get()) },
     {
       ...hidden,
       id: 'markets.asHeatmap',
@@ -102,6 +132,7 @@ export const screenCommands = (view: () => View | null): Command[] => {
         commands.run('markets.close');
       },
     },
+    { ...hidden, id: 'markets.beside', title: 'mkt.beside', icon: 'panes', when: onPage, run: () => { panels.open('screen'); commands.run('markets.close'); } },
     { ...hidden, id: 'markets.copySymbols', title: 'mkt.copyList', icon: 'copy', run: (raw) => writeText((read(raw).symbols ?? []).filter(hasChart).join('\n')) },
     { ...hidden, id: 'markets.forgetRecent', title: 'mkt.screens.forget', icon: 'x', when: () => recent.list().length > 0, run: () => recent.clear() },
   ];

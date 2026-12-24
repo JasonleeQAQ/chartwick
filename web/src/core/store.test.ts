@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppState } from '../net/types';
 import { mergeState } from './merge';
 import { normalizeState, Store } from './store';
+import { takeUnsaved } from './unsaved-left';
 
 const base: AppState = normalizeState({
   activeWatchlist: 'w1',
@@ -23,7 +24,7 @@ describe('store', () => {
     put.mockReset();
     put.mockResolvedValue(undefined);
     s = new Store();
-    s.useMerge(mergeState);
+    s.useMerge(mergeState, takeUnsaved);
     s.init(clone(base), { put });
   });
   afterEach(() => vi.useRealTimers());
@@ -134,7 +135,7 @@ class Server {
   }
   device(id: string): Store {
     const s = new Store();
-    if (!this.slow.has(id)) s.useMerge(mergeState);
+    if (!this.slow.has(id)) s.useMerge(mergeState, takeUnsaved);
     this.devices.set(id, s);
     s.init(this.now, {
       put: async (state, tag) => {
@@ -218,7 +219,7 @@ describe('two devices', () => {
     add(a, 'A');
     await vi.advanceTimersByTimeAsync(3000);
     expect(symbols(c.get())).toBe('SPY C');
-    c.useMerge(mergeState);
+    c.useMerge(mergeState, takeUnsaved);
     await vi.advanceTimersByTimeAsync(3000);
     expect(symbols(server.state).split(' ').sort()).toEqual(['A', 'C', 'SPY']);
     expect(symbols(c.get())).toBe(symbols(server.state));

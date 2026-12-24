@@ -12,6 +12,9 @@ export function nameOf(code: string): string {
   if (isGroup(code)) return t(`ec.group.${code}`);
   return code.startsWith('x-') ? t(`ec.place.${code.slice(2)}`) : countryName(code);
 }
+/** What the server calls all central banks together */
+export const BANKS = 'Central banks';
+export const officeName = (source: string): string => (source === BANKS ? t('ec.source.banks') : source);
 export const titleOf = (id: string): string => t(`ec.${id}`);
 export const unitOf = (unit: Unit): string => t(`ec.unit.${unit}`);
 

@@ -109,7 +109,7 @@ func TestPatchCloneAndBulk(t *testing.T) {
 	if err != nil || res.Done != 2 || len(res.Missing) != 1 {
 		t.Fatalf("%v %+v", err, res)
 	}
-	b.at = b.at.Add(3 * time.Hour)
+	b.setClock(b.at.Add(3 * time.Hour))
 	b.SweepExpired()
 	if got := b.get(a.ID); got.Status != StatusExpired {
 		t.Fatalf("%+v", got)
@@ -156,7 +156,7 @@ func TestLogSearchAndCSV(t *testing.T) {
 	in.Name, in.Message = "=Mine", "at {{close}}, \"now\""
 	a := b.create(in)
 	for _, p := range []float64{99, 101, 99, 102, 98} {
-		b.at = b.at.Add(time.Minute)
+		b.setClock(b.at.Add(time.Minute))
 		b.OnQuote("US:SPY", p)
 	}
 	all, total := b.Search(LogQuery{})

@@ -11,17 +11,36 @@ const LITERAL = new Set(['true', 'false', 'na']);
 export interface PineState {
   /** Last thing on the line that counts: decides whether a word is a member */
   dot: boolean;
+  /** The three quotes of a text that goes on in the next line, else empty */
+  long: string;
 }
+
+export const startOf = (): PineState => ({ dot: false, long: '' });
 
 const NUMBER = /^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/;
 const OPERATOR = /^(?::=|=>|==|!=|<=|>=|[+\-*/%]=|[+\-*/%<>=?:])/;
 
-/** Colours for Pine source. It reads line by line: nothing but blocks goes over lines in Pine. */
+/** Reads a text in three quotes up to its end, or to that of the line. */
+function longText(s: StringStream, st: PineState): string {
+  while (!s.eol()) {
+    if (s.match(st.long)) {
+      // Of more than three quotes the last three end it.
+      while (s.eat(st.long[0]));
+      st.long = '';
+      break;
+    }
+    if (s.next() === '\\') s.next();
+  }
+  return 'string';
+}
+
+/** Colours for Pine source. Read line by line: only a text in three quotes goes over lines. */
 export const pineParser: StreamParser<PineState> = {
   name: 'pine',
-  startState: () => ({ dot: false }),
+  startState: startOf,
   token(s, st) {
     if (s.sol()) st.dot = false;
+    if (st.long) return longText(s, st);
     if (s.eatSpace()) return null;
     if (s.match('//@')) {
       s.skipToEnd();
@@ -33,6 +52,10 @@ export const pineParser: StreamParser<PineState> = {
     }
     const ch = s.peek();
     if (ch === '"' || ch === "'") {
+      if (s.match(ch.repeat(3))) {
+        st.long = ch.repeat(3);
+        return longText(s, st);
+      }
       s.next();
       let c: string | void;
       while ((c = s.next())) {
@@ -67,7 +90,7 @@ export const pineParser: StreamParser<PineState> = {
   },
   languageData: {
     commentTokens: { line: '//' },
-    closeBrackets: { brackets: ['(', '[', '"', "'"] },
+    closeBrackets: { brackets: ['(', '[', '"', "'", '"""', "'''"] },
     wordChars: '',
   },
 };
@@ -79,10 +102,9 @@ export interface Token {
   style: string | null;
 }
 
-/** The tokens of one line: for the formatter, the converter and tests. */
-export function tokensOf(line: string): Token[] {
+/** The tokens of one line: for the formatter, the converter and tests. `st` goes on from line to line. */
+export function tokensOf(line: string, st = startOf()): Token[] {
   const s = new StringStream(line, 4, 4);
-  const st: PineState = { dot: false };
   const out: Token[] = [];
   while (!s.eol()) {
     s.start = s.pos;

@@ -1,14 +1,14 @@
 import type { CorporateEvent } from '../../chart/events/source';
-import { commands } from '../../core/commands';
 import { formatVolume, shortSymbol } from '../../core/format';
 import { t } from '../../core/i18n';
 import { store } from '../../core/store';
 import { isAbort } from '../../net/api';
 import { watchlists } from '../../panels/watchlist/service';
-import { menuTarget } from '../../ui/contextmenu';
 import { h } from '../../ui/dom';
 import { openMenu } from '../../ui/menu';
 import { getCompanies, type CompaniesReply, type CompanyRow } from './api';
+import { announcedPart } from './announced';
+import { companyHead, companyRow, type Cell } from './company-row';
 import { perShare } from './figures';
 import type { CompanyData } from './menus';
 import { ageOf, Again, counted, dayHead, groupBy, isoToday, none, pause, pill, redraw, trouble, type Frame, type Sheet, type Table } from './parts';
@@ -30,6 +30,20 @@ const filedTag = (at: number): HTMLElement => {
   return h('em', { class: 'cal-guess filed', tip: t(`cal.filed.${when}`, { time }) }, time);
 };
 
+/** The hours of the market in which the last reports were filed, when it was always the same: what was, not what will be. */
+export function habitOf(reports: readonly CorporateEvent[] = []): { when: 'before' | 'during' | 'after'; times: string[] } | null {
+  const last = reports
+    .filter((e) => e.filedAt && !e.expected)
+    .sort((a, b) => (a.date < b.date ? 1 : -1))
+    .slice(0, 4)
+    .map((e) => filedText(e.filedAt as number));
+  return last.length >= 2 && last.every((x) => x.when === last[0].when) ? { when: last[0].when, times: last.map((x) => x.time) } : null;
+}
+const habitTag = (of: CompanyRow | undefined): HTMLElement | undefined => {
+  const x = habitOf(of?.reports);
+  return x ? h('em', { class: 'cal-guess filed habit', tip: t('cal.habit.tip', { times: x.times.join(', ') }) }, t(`cal.habit.${x.when}`)) : undefined;
+};
+
 export type Coming = NonNullable<CompanyRow['next']> & { symbol: string };
 export type Past = CorporateEvent & { symbol: string };
 
@@ -49,14 +63,14 @@ export const pastOf = (list: readonly CompanyRow[], of: 'reports' | 'splits', to
 
 const yearAgo = (today: string): string => `${Number(today.slice(0, 4)) - 1}${today.slice(4)}`;
 
-
 /** Reports or splits of the companies in the watchlists. */
 export function createCompanies(f: Frame, of: 'reports' | 'splits'): Sheet {
   let last: CompaniesReply | null = null;
   let asking: AbortController | null = null;
   let failed = '';
-  /** Reports to come, or those that were */
-  let side: 'next' | 'past' = of === 'splits' ? 'past' : 'next';
+  /** What is to come, or what was */
+  let side: 'next' | 'past' = f.kept === 'past' ? 'past' : 'next';
+  const announced = of === 'splits' ? announcedPart(() => side === 'next' && draw()) : null;
   const el = h('div', { class: 'cal-list', role: 'table' });
   const sides = (['next', 'past'] as const).map(
     (x) =>
@@ -66,7 +80,7 @@ export function createCompanies(f: Frame, of: 'reports' | 'splits'): Sheet {
           side = x;
           draw();
           if (el.parentElement) el.parentElement.scrollTop = 0;
-        } } }, t(x === 'next' ? 'cal.coming' : 'cal.reported')),
+        } } }, t(of === 'splits' ? (x === 'next' ? 'cal.announced.side' : 'cal.splits.side') : x === 'next' ? 'cal.coming' : 'cal.reported')),
       ] as const,
   );
   const lists = pill('list', 'cal.list', (a) =>
@@ -75,25 +89,17 @@ export function createCompanies(f: Frame, of: 'reports' | 'splits'): Sheet {
   /** A list that was deleted meanwhile is no filter. */
   const listNow = (): string => (watchlists.all().some((w) => w.id === view.get().list) ? view.get().list : '');
   let asked = listNow();
+  /** The symbols of the list that is chosen; announcements are shown of all shares without one. */
+  const own = (): Set<string> | null => (listNow() ? new Set(watchlists.symbols(listNow())) : null);
 
   const nameOf = (symbol: string): string => last?.names?.[symbol]?.name ?? '';
   const capOf = (symbol: string): string => {
     const cap = last?.names?.[symbol]?.cap;
     return cap === undefined ? '—' : formatVolume(cap);
   };
-  const row = (id: string, symbol: string, cells: Array<[string, string, string?]>, data: Omit<CompanyData, 'symbol' | 'price' | 'text'> & { text: string }, date: string, tag?: HTMLElement): HTMLElement => {
-    const open = (): void => void commands.run('markets.chart', { symbol });
-    const r = h(
-      'div',
-      { class: `cal-row co-row ${of} ${side}`, role: 'row', tabIndex: 0, data: { id, symbol }, on: { click: open, keydown: (ev) => ev.key === 'Enter' && open() } },
-      h('span', { class: 'cal-cell date', role: 'cell' }, date, tag),
-      h('span', { class: 'cal-cell who', role: 'cell' }, h('b', null, shortSymbol(symbol)), h('span', null, nameOf(symbol))),
-      cells.map(([c, text, cls = '']) => h('span', { class: `cal-cell num ${c} ${cls}`, role: 'cell', data: { label: t(`cal.col.${c}`) } }, text)),
-    );
-    menuTarget(r, () => ({ target: 'calendar.company', title: [shortSymbol(symbol), nameOf(symbol)].filter(Boolean).join(' · '), data: { ...data, symbol, price: last?.names?.[symbol]?.price, text: [shortSymbol(symbol), nameOf(symbol), data.text].filter(Boolean).join(' · ') } satisfies CompanyData }));
-    return r;
-  };
-  const head = (cells: string[]): HTMLElement => h('div', { class: `cal-row co-row ${of} ${side} cal-head`, role: 'row' }, h('span', { class: 'cal-cell date', role: 'columnheader' }, t('cal.col.date')), h('span', { class: 'cal-cell who', role: 'columnheader' }, t('cal.col.company')), cells.map((c) => h('span', { class: `cal-cell num ${c}`, role: 'columnheader' }, t(`cal.col.${c}`))));
+  const row = (id: string, symbol: string, cells: Cell[], data: Pick<CompanyData, 'next'> & { text: Array<string | false | undefined> }, date: string, ...tags: Array<HTMLElement | undefined>): HTMLElement =>
+    companyRow({ id, symbol, name: nameOf(symbol), cls: `co-row ${of} ${side}`, lead: [date, ...tags], cells, data: { ...data, price: last?.names?.[symbol]?.price } });
+  const head = (cells: string[]): HTMLElement => companyHead(`co-row ${of} ${side}`, cells);
   const reports = (today: string): Array<Node | false> => {
     const companies = last?.companies ?? [];
     const waiting = Boolean(last?.left);
@@ -109,9 +115,10 @@ export function createCompanies(f: Frame, of: 'reports' | 'splits'): Sheet {
             `next ${c.symbol}`,
             c.symbol,
             [['epsForecast', number(c.forecast)], ['cap', capOf(c.symbol)]],
-            { next: c.date > today ? { date: c.date, what: 'report' } : undefined, text: `${c.date}${c.guessed ? ` (${t('cal.guessed')})` : ''}` },
+            { next: c.date > today ? { date: c.date, what: 'report' } : undefined, text: [`${c.date}${c.guessed ? ` (${t('cal.guessed')})` : ''}`] },
             dateText(c.date),
             c.guessed ? h('em', { class: 'cal-guess', tip: t('cal.guessed.tip') }, t('cal.guessed')) : undefined,
+            habitTag(companies.find((x) => x.symbol === c.symbol)),
           ),
         ),
       ]),
@@ -128,7 +135,7 @@ export function createCompanies(f: Frame, of: 'reports' | 'splits'): Sheet {
             `${e.symbol} ${e.date}`,
             e.symbol,
             [['period', e.period ?? '—'], ['eps', number(e.eps)], ['epsForecast', number(e.forecast)], ['surprise', surprise(e), e.surprise ? (e.surprise > 0 ? 'up' : 'down') : ''], ['cap', capOf(e.symbol)]],
-            { text: [e.date, e.period, `${t('cal.col.eps')} ${number(e.eps)}`, e.forecast !== undefined && `${t('cal.col.epsForecast')} ${number(e.forecast)}`].filter(Boolean).join(' · ') },
+            { text: [e.date, e.period, `${t('cal.col.eps')} ${number(e.eps)}`, e.forecast !== undefined && `${t('cal.col.epsForecast')} ${number(e.forecast)}`] },
             dateText(e.date),
             e.filedAt ? filedTag(e.filedAt) : undefined,
           ),
@@ -139,7 +146,7 @@ export function createCompanies(f: Frame, of: 'reports' | 'splits'): Sheet {
   const splits = (today: string): Array<Node | false> => {
     const past = pastOf(last?.companies ?? [], 'splits', today);
     if (past.length === 0) return [!last?.left && none(t('cal.splits.none'))];
-    return [h('p', { class: 'cal-hint' }, t('cal.splits.past')), head(['ratio']), ...groupBy(past, (e) => e.date.slice(0, 4)).flatMap(([year, list]) => [dayHead(year, year, list.length), ...list.map((e) => row(`${e.symbol} ${e.date}`, e.symbol, [['ratio', e.ratio ?? '—']], { text: `${e.date} · ${e.ratio ?? ''}` }, dateText(e.date)))])];
+    return [h('p', { class: 'cal-hint' }, t('cal.splits.past')), head(['ratio']), ...groupBy(past, (e) => e.date.slice(0, 4)).flatMap(([year, list]) => [dayHead(year, year, list.length), ...list.map((e) => row(`${e.symbol} ${e.date}`, e.symbol, [['ratio', e.ratio ?? '—']], { text: [e.date, e.ratio] }, dateText(e.date)))])];
   };
 
   function draw(): void {
@@ -148,9 +155,10 @@ export function createCompanies(f: Frame, of: 'reports' | 'splits'): Sheet {
       b.setAttribute('aria-pressed', String(x === side));
     });
     lists.set(listNow() ? t(watchlists.get(listNow())?.name || 'watch.unnamed') : '');
+    if (announced && side === 'next') return redraw(el, announced.draw(f, own()));
     if (!last) return redraw(el, [failed === '' && none(t('cal.loading'))]);
     const { total, left = 0 } = last;
-    f.say(trouble(last, last.companies.length === 0));
+    f.say(failed || trouble(last, last.companies.length === 0));
     f.status.plain(left > 0 ? t('cal.companies.left', { done: total - left, n: total }) : counted('cal.companies', total, { source: ageOf(Math.max(0, ...last.companies.map((c) => c.asOf))) }));
     if (total === 0) return redraw(el, [none(t('cal.companies.none'))]);
     const rows = of === 'reports' ? reports(isoToday()) : splits(isoToday());
@@ -190,13 +198,19 @@ export function createCompanies(f: Frame, of: 'reports' | 'splits'): Sheet {
   ];
   draw();
   load();
+  announced?.feed.load();
   return {
     el,
-    tools: [...(of === 'reports' ? [h('div', { class: 'cal-parts' }, sides.map(([, b]) => b))] : []), lists.el],
-    refresh: load,
+    tools: [h('div', { class: 'cal-parts' }, sides.map(([, b]) => b)), lists.el],
+    keep: () => side,
+    refresh: () => {
+      load();
+      announced?.feed.load();
+    },
     table: (): Table => {
       const today = isoToday();
       const companies = last?.companies ?? [];
+      if (announced && side === 'next') return { name: 'announced-splits', head: ['date', 'symbol', 'company', 'ratio', 'becomes', 'bulletin'].map((c) => t(`cal.col.${c}`)), rows: announced.rows(own()).map((x) => [x.date, shortSymbol(x.symbol), x.name, x.ratio ?? '', x.to ? shortSymbol(x.to) : '', x.notice]) };
       if (of === 'splits') return { name: 'splits', head: ['date', 'symbol', 'company', 'ratio'].map((c) => t(`cal.col.${c}`)), rows: pastOf(companies, 'splits', today).map((e) => [e.date, shortSymbol(e.symbol), nameOf(e.symbol), e.ratio ?? '']) };
       return {
         name: `${side === 'next' ? 'expected-earnings' : 'earnings'}-${today}`,
@@ -210,6 +224,7 @@ export function createCompanies(f: Frame, of: 'reports' | 'splits'): Sheet {
     destroy: () => {
       off.forEach((x) => x());
       again.destroy();
+      announced?.feed.destroy();
       asking?.abort();
     },
   };

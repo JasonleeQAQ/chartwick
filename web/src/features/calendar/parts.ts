@@ -7,7 +7,7 @@ import type { Status } from '../markets/status';
 import type { CalendarState } from './api';
 import { view, zoneNow } from './state';
 import { formatClock, formatDate } from '../../core/time';
-import { addDays, dateAt, dateText, mondayOf, weekText } from './week';
+import { addDays, dateAt, dateText, dayText, mondayOf, shortDay, weekText } from './week';
 
 /** The rows as they are shown, for the clipboard and for a file */
 export interface Table {
@@ -25,6 +25,8 @@ export interface Sheet {
   /** Goes to a time, Unix seconds */
   show?(at: number): void;
   toggle?(id: string): void;
+  /** What is chosen in it, for when one comes back */
+  keep?(): unknown;
   table(): Table;
   destroy(): void;
 }
@@ -33,6 +35,8 @@ export interface Frame {
   status: Status;
   /** Over the list, about what is wrong with it; '' for nothing */
   say(text: string): void;
+  /** What `keep` of this calendar said when it was left a little while ago */
+  kept?: unknown;
 }
 
 export const nowSec = (): number => Date.now() / 1000;
@@ -102,8 +106,8 @@ export interface WeekNav {
 }
 
 /** A week with buttons for the ones beside it and a field for a date */
-export function weekNav(changed: (date: string) => void): WeekNav {
-  let monday = mondayOf(dateAt(nowSec(), zoneNow()));
+export function weekNav(changed: (date: string) => void, begin?: string): WeekNav {
+  let monday = mondayOf(begin ?? dateAt(nowSec(), zoneNow()));
   const name = h('span', { class: 'cal-week' });
   const field = dateField('', { time: false, today: dateAt(nowSec(), zoneNow()) });
   field.input.classList.add('cal-date');
@@ -126,8 +130,37 @@ export function weekNav(changed: (date: string) => void): WeekNav {
     today.classList.toggle('on', monday === mondayOf(dateAt(nowSec(), zoneNow())));
   };
   draw();
-  field.input.value = dateAt(nowSec(), zoneNow());
+  field.input.value = begin ?? dateAt(nowSec(), zoneNow());
   return { el: h('div', { class: 'cal-nav' }, step(-7, 'cal.week.prev', 'chevron-left', 'prev'), today, step(7, 'cal.week.next', 'chevron-right', 'next'), name, field.el), monday: () => monday, go, draw };
+}
+
+export interface DayStrip {
+  /** The day that is chosen, '' for the whole week */
+  day(): string;
+  clear(): void;
+  /** The days of a week with how much each has */
+  el(monday: string, counts: ReadonlyMap<string, number>): HTMLElement;
+}
+
+/** One day of the week, or all of it */
+export function dayStrip(changed: () => void, day = ''): DayStrip {
+  const chip = (date: string, text: string, tip: string, n?: number): HTMLElement =>
+    h('button', { type: 'button', class: `cal-chip${date === day ? ' on' : ''}${date !== '' && date === dateAt(nowSec(), zoneNow()) ? ' today' : ''}`, tip, 'aria-pressed': String(date === day), disabled: n === 0 && date !== day, data: { id: `day ${date}` }, on: { click: () => { day = date === day ? '' : date; changed(); } } }, text, n !== undefined && h('i', null, String(n)));
+  return {
+    day: () => day,
+    clear: () => {
+      day = '';
+    },
+    el: (monday, counts) =>
+      h('div', { class: 'cal-days', role: 'group', 'aria-label': t('cal.days') }, chip('', t('cal.days.all'), t('cal.days.all')), [0, 1, 2, 3, 4, 5, 6].map((n) => addDays(monday, n)).map((date) => chip(date, shortDay(date), dayText(date), counts.get(date) ?? 0))),
+  };
+}
+
+/** How many of a list fall on each day */
+export function countBy<T>(list: readonly T[], day: (x: T) => string): Map<string, number> {
+  const by = new Map<string, number>();
+  for (const x of list) by.set(day(x), (by.get(day(x)) ?? 0) + 1);
+  return by;
 }
 
 export interface Pill {

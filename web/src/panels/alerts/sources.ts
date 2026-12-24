@@ -8,6 +8,7 @@ import type { AlertOperand, IndicatorInfo } from '../../net/types';
 import { companySources } from './company';
 import { isPlain, scriptOf, sourceKey } from './draft';
 import { eventSourcesOf } from './event';
+import { isPrint, isPrintPrice, printOperand, printOptions, tellsBought } from './footprint';
 import { drawingName, indicatorName } from './format';
 import { isLevel } from './level-text';
 import { PRESETS, profileName } from './profile-level';
@@ -36,7 +37,17 @@ const present = (o: AlertOperand): Source =>
     : script(o.inputs || o.strategy ? t('alert.src.own', { name: indicatorName(o.indicatorId) }) : indicatorName(o.indicatorId), o);
 
 /** Everything one side of a condition can be, in groups; `used` are the operands to keep in the list. */
-export function sourceGroups(c: ChartController | null, used: readonly AlertOperand[], infos: readonly IndicatorInfo[]): SourceGroup[] {
+export function sourceGroups(c: ChartController | null, used: readonly AlertOperand[], infos: readonly IndicatorInfo[], symbol = ''): SourceGroup[] {
+  const options = printOptions(c);
+  // As it was set last.
+  const last = (is: (o: AlertOperand) => boolean): AlertOperand | undefined => [...used].reverse().find(is);
+  const prints: Source[] =
+    tellsBought(symbol) || used.some(isPrint)
+      ? [
+          { key: 'footprint', label: t('alert.print'), make: () => last((o) => isPrint(o) && !isPrintPrice(o)) ?? printOperand('delta', options) },
+          { key: 'footprint:price', label: t('alert.print.prices'), make: () => last(isPrintPrice) ?? printOperand('poc', { ...options, back: 1 }) },
+        ]
+      : [];
   const m = indicatorsOf(c);
   const market: Source[] = [
     { key: 'price', label: t('alert.src.price'), make: () => ({ type: 'price' }) },
@@ -46,7 +57,7 @@ export function sourceGroups(c: ChartController | null, used: readonly AlertOper
   const known = new Set<string>();
   const fresh = (list: Source[]): Source[] => list.filter((s) => !known.has(s.key) && known.add(s.key));
   const groups: SourceGroup[] = [
-    { label: '', items: fresh(market) },
+    { label: '', items: fresh([...market, ...prints]) },
     { label: t('alert.src.events'), items: fresh(eventSourcesOf()) },
     { label: t('alert.src.company'), items: fresh(companySources()) },
     { label: t('alert.src.onChart'), items: fresh(onChart) },

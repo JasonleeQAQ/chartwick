@@ -62,6 +62,15 @@ dayofweek|int|Day of the week of a time, Sunday is 1.|某个时间是星期几�
 fill|void|Shades the space between two plots or two levels.|填充两条线或两条水平线之间的区域。
 fixnan|series|The value, or the last one that was not na.|值为 na 时用之前最近的非 na 值。
 float|float|Turns a value into a number with decimals.|转成小数。
+footprint.buy_volume|float|Volume bought within the bar.|这根 K 线内的主动买量。
+footprint.delta|float|Volume bought less volume sold within the bar.|这根 K 线内买量减卖量。
+footprint.get_row_by_price|volume_row|The row a price lies in, na when it lies in none.|某个价格所在的那一行；不在任何一行里时为 na。
+footprint.poc|volume_row|The row with the most volume.|成交量最大的一行（POC）。
+footprint.rows|array|All rows, the lowest first.|全部各行，从最低价开始。
+footprint.sell_volume|float|Volume sold within the bar.|这根 K 线内的主动卖量。
+footprint.total_volume|float|Volume bought and sold within the bar.|这根 K 线内买卖合计的量。
+footprint.vah|volume_row|The highest row of the value area.|价值区最高的一行（VAH）。
+footprint.val|volume_row|The lowest row of the value area.|价值区最低的一行（VAL）。
 hline|hline|A level drawn across the whole pane.|横贯整个窗格的水平线。
 hour|int|Hour of a time.|某个时间的小时。
 iff|series|One of two values by a condition (old versions; use ? :).|按条件二选一（旧版本用法，现在写 ? :）。
@@ -193,7 +202,7 @@ request.dividends|float|Dividends of a stock.|股票的分红。
 request.earnings|float|Earnings per share, reported or expected.|每股收益，公布值或预期值。
 request.economic|float|An economic figure of a country.|某个国家的经济数据。
 request.financial|float|A figure of a company's statements.|公司财报中的某个数据。
-request.footprint|footprint|Volume traded at each price within a bar.|每根 K 线内各价位的成交量。
+request.footprint|footprint|Volume bought and sold at each price within the bar, out of its minutes or hours.|由更小周期（1 分钟或 1 小时）的 K 线统计每根 K 线内各价位的买卖量。
 request.quandl|float|Data of a provider that no longer exists.|已停用的数据来源。
 request.security|series|Works an expression out on another symbol or timeframe.|在另一个品种或周期上计算表达式。
 request.security_lower_tf|array|The values of an expression on the smaller bars within each bar.|每根 K 线内更小周期上的各个值，作为数组。
@@ -317,5 +326,24 @@ timeframe.change|bool|True on the first bar of a new period of a timeframe.|是�
 timeframe.from_seconds|string|The timeframe of a number of seconds.|秒数对应的周期。
 timeframe.in_seconds|int|Length of a timeframe in seconds.|周期的秒数。
 timestamp|int|The time of a date, in milliseconds.|日期对应的毫秒时间戳。
+volume_row.buy_volume|float|Volume bought in the row.|这一行的主动买量。
+volume_row.delta|float|Volume bought less volume sold in the row.|这一行买量减卖量。
+volume_row.down_price|float|Lower price of the row.|这一行的下沿价格。
+volume_row.has_buy_imbalance|bool|Whether what was bought exceeds what was sold in the row below by the percentage asked for.|买量是否按给定百分比超过下一行的卖量。
+volume_row.has_sell_imbalance|bool|Whether what was sold exceeds what was bought in the row above by the percentage asked for.|卖量是否按给定百分比超过上一行的买量。
+volume_row.sell_volume|float|Volume sold in the row.|这一行的主动卖量。
+volume_row.total_volume|float|Volume bought and sold in the row.|这一行买卖合计的量。
+volume_row.up_price|float|Upper price of the row.|这一行的上沿价格。
 weekofyear|int|Week of the year of a time.|某个时间是一年中的第几周。
 year|int|Year of a time.|某个时间的年份。
+tile.table|tile.table|A table beside the chart, in a tile of the panel below. Three tiles a script at most.|在图表下方面板的磁贴里放一张表格。一个脚本最多三个磁贴。
+tile.table.header_cell|tile.table.header_cell|The head of a column of a tile's table: its name and how its numbers are written.|磁贴表格一列的表头：列名和数字的写法。
+tile.table.cell|void|Fills a cell with a text or a number, in place of all it had.|用文字或数字填写单元格，替换原来的全部内容。
+tile.table.clear|void|Empties a block of cells, all of them without one.|清空一块单元格，不写范围就清空全部。
+tile.chart|tile.chart|A chart of its own beside the main one, in a tile of the panel below. It needs one tile.chart.plot() at least.|在图表下方面板的磁贴里放一张独立的小图，至少要有一个 tile.chart.plot()。
+tile.chart.push_x|void|Adds the next value to the x axis; it must be greater than the last. Past 2,000 the oldest 200 go.|在横轴末尾加一个值，必须比前一个大。超过 2000 个时去掉最早的 200 个。
+tile.chart.length|int|How many x values the chart was given since it was cleared, those that are gone too.|清空以来给过多少个横轴值，已经去掉的也算。
+tile.chart.clear|void|Takes all x values and plots off the chart.|去掉小图上所有的横轴值和绘图。
+tile.chart.plot|tile.chart.plot|A line, steps, columns or an area on the chart of a tile. Declare it with var, or give it a plot_id. Ten a chart at most.|小图上的一条线、阶梯线、柱或面积。用 var 声明，或给 plot_id。一张小图最多十条。
+tile.chart.plot.set_y|void|Sets the plot's value at a position of the x axis, na for a gap, and its color there.|设置绘图在横轴某个位置的值（na 为断开）和该处的颜色。
+tile.chart.plot.reset|void|Takes all values off the plot.|去掉绘图的所有值。

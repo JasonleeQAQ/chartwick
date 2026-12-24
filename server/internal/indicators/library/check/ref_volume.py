@@ -2,8 +2,8 @@
 import math
 from bisect import bisect_right
 
-from refcore import (DAY, NA, SMOOTH_BB, SMOOTH_EMA, atr, diff, each, ema, highest, isna, lag, lowest, ma, ref, sma,
-                     smoothing, stdev, total, true_range)
+from refcore import (DAY, NA, SMOOTH_BB, SMOOTH_EMA, above, atr, diff, each, ema, highest, isna, lag, lowest, ma, ref, sma,
+                     smoothing, stdev, total, true_range, windows)
 
 
 def running(x):
@@ -28,11 +28,33 @@ def _(b, i):
     return {"ADR": a, "ADR % of price": each(lambda v, c: 100 * v / c, a, b.c)}
 
 
-@ref("historical_volatility", {"Length": 20, "Days in a year": 252}, {"Length": 30})
+@ref("historical_volatility", {"Length": 20, "Days in a year": 252}, {"Length": 30}, {"Estimator": "Zero mean"}, {"Estimator": "Parkinson"},
+     {"Estimator": "Garman-Klass", "Length": 21}, {"Estimator": "Rogers-Satchell"}, {"Estimator": "Yang-Zhang", "Length": 21}, {"Estimator": "Yang-Zhang", "Length": 5})
 def _(b, i):
-    x = b.src(i("Source", "close"))
+    x, n, how = b.src(i("Source", "close")), i("Length", 10), i("Estimator", "Close to close")
     r = [NA] + [math.log(q) - math.log(p) for p, q in zip(x, x[1:])]
-    return {"HV": [100 * s * math.sqrt(i("Days in a year", 365)) for s in stdev(r, i("Length", 10))]}
+    o, h, l, c = ([math.log(v) for v in s] for s in (b.o, b.h, b.l, b.c))
+
+    def var(w):  # of a sample
+        m = math.fsum(w) / n
+        return math.fsum((v - m) ** 2 for v in w) / (n - 1)
+    tall = each(lambda p, q: (p - q) ** 2, h, l)
+    rogers = sma(each(lambda p, q, s, e: (q - e) * (q - p) + (s - e) * (s - p), o, h, l, c), n)
+    if how == "Zero mean":
+        v = sma([d * d for d in r], n)
+    elif how == "Parkinson":
+        v = [m / math.log(16) for m in sma(tall, n)]
+    elif how == "Garman-Klass":
+        v = sma(each(lambda t, p, e: t / 2 - (math.log(4) - 1) * (e - p) ** 2, tall, o, c), n)
+    elif how == "Rogers-Satchell":
+        v = rogers
+    elif how == "Yang-Zhang":
+        k = 0.34 / (1.34 + (n + 1) / (n - 1))
+        gaps, days = windows([NA] + [q - p for p, q in zip(c, o[1:])], n, var), windows(each(lambda p, e: e - p, o, c), n, var)
+        v = each(lambda g, d, s: g + k * d + (1 - k) * s, gaps, days, rogers)
+    else:
+        v = [s * s for s in stdev(r, n)]
+    return {"HV": [NA if isna(s) else 100 * math.sqrt(max(s, 0) * i("Days in a year", 365)) for s in v]}
 
 
 @ref("choppiness", {"Length": 30, "Offset": 5})
@@ -107,7 +129,7 @@ def _(b, i):
 def _(b, i):
     x, n = b.src(i("Source", "hlc3")), i("Length", 14)
     d = [0.0] + diff(x)[1:]
-    p, q = (total([v * w if s * z > 0 else 0.0 for v, w, z in zip(x, b.v, d)], n) for s in (1, -1))
+    p, q = (total([v * w if above(s * z, 0) else 0.0 for v, w, z in zip(x, b.v, d)], n) for s in (1, -1))
     return {"MF": each(lambda u, w: 100 * u / (u + w) if u + w else (NA if isna(u) else 50), p, q)}
 
 
@@ -159,10 +181,9 @@ def _(b, i):
 
 @ref("klinger", {"Volume input": "Signed volume"}, {"Fast length": 20, "Slow length": 40, "Signal length": 9})
 def _(b, i):
-    way = [-1] + [1 if d > 0 else -1 for d in diff(b.hlc3)[1:]]
-    # hlc3 is rounded once more than the plain sum; equal sums must stay equal.
+    way = [-1] * b.n
     for j in range(1, b.n):
-        way[j] = 1 if b.h[j] + b.l[j] + b.c[j] > b.h[j - 1] + b.l[j - 1] + b.c[j - 1] else -1
+        way[j] = 1 if above(b.h[j] + b.l[j] + b.c[j], b.h[j - 1] + b.l[j - 1] + b.c[j - 1]) else -1
     span, flow, begin = each(lambda h, l: h - l, b.h, b.l), [], 0
     for j in range(b.n):
         if j and way[j] != way[j - 1]:
@@ -215,3 +236,16 @@ def _(b, i):
         got = [b.c[k] * b.v[k] for k in range(max(0, j - 800), j + 1) if t - b.t[k] < span]
         out.append(math.fsum(got) if t - b.t[0] + b.span >= span else NA)
     return {"Turnover": out}
+
+
+@ref("stdev", {"Length": 50, "Source": "hlc3", "Deviations": 2.0}, {"Length": 5})
+def _(b, i):
+    n, x, k = i("Length", 20), b.src(i("Source", "close")), i("Deviations", 1.0)
+    dev = [k * v for v in stdev(x, n)]
+    return {"Standard deviation": dev, "In percent of the mean": each(lambda d, m: 100 * d / m, dev, sma(x, n))}
+
+
+@ref("chaikin_volatility", {"Average length": 5, "Compared with bars back": 20}, {"Average length": 21})
+def _(b, i):
+    e = ema(each(lambda h, l: h - l, b.h, b.l), i("Average length", 10))
+    return {"Chaikin Volatility": each(lambda now, was: NA if isna(was) or was == 0 else 100 * (now / was - 1), e, lag(e, i("Compared with bars back", 10)))}

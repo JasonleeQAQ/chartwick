@@ -5,16 +5,15 @@ import { button, openDialog } from '../../ui/dialog';
 import { h, setText } from '../../ui/dom';
 import { toast } from '../../ui/toast';
 import { FIELDS, guess, MOST_LINES, readCells, readEntries, readSettings, repeated, type DateOrder, type Entry, type Field, type Line, type Reading } from './csv';
-import { apply, localToday, nextSeq, symbolsOf, type Op } from './model';
+import { apply, localToday, nextSeq, type Op } from './model';
 import './portfolio.css';
-import { blank, freeName, mayCreate } from './settings';
+import { previewOf } from './preview';
+import { blank, freeName, mayCreate, noRoom } from './settings';
 import { portfolios } from './store';
-import { exact, priceText, txText, typeText } from './text';
-import { MOST_SYMBOLS, MOST_TXS, type Portfolio, type Tx } from './types';
+import { txText } from './text';
+import type { Portfolio, Tx } from './types';
 
 const MOST_BYTES = 8 * 1024 * 1024;
-/** Lines the preview shows; the rest is counted */
-const SHOWN = 200;
 const WRONG_SHOWN = 500;
 
 export interface Judged {
@@ -204,7 +203,7 @@ export function openImport(into?: string, done?: (id: string) => void): void {
             h('ul', { class: 'pf-import-bad', tabIndex: 0, data: { nativeMenu: '' } }, bad.slice(0, WRONG_SHOWN).map((e) => h('li', { data: { line: String(e.line) } }, h('b', null, t('pf.import.line', { n: e.line })), ` ${why(e)}`)), bad.length > WRONG_SHOWN && h('li', null, t('pf.import.more', { n: bad.length - WRONG_SHOWN }))),
           ),
         unlisted.length > 0 && h('p', { class: 'muted' }, t('pf.import.unlisted', { names: unlisted.slice(0, 20).join(', ') })),
-        good.length > 0 && preview(list),
+        good.length > 0 && previewOf(list),
         same > 0 && h('p', { class: 'pf-warn' }, t('pf.import.same', { n: same })),
         several > 1 && target.value === '' && h('p', { class: 'muted' }, t('pf.import.several', { n: several })),
       ].filter((x) => x !== false),
@@ -214,37 +213,14 @@ export function openImport(into?: string, done?: (id: string) => void): void {
     go.disabled = list.length === 0;
   };
 
-  const preview = (list: ReadonlyArray<Entry & { tx: Tx }>): HTMLElement =>
-    h(
-      'div',
-      { class: 'pf-import-table', tabIndex: 0 },
-      h(
-        'table',
-        { class: 'table' },
-        h('thead', null, h('tr', null, ['line', 'date', 'type', 'symbol', 'quantity', 'price', 'amount', 'fee', 'note'].map((f, i) => h('th', { scope: 'col', class: i >= 4 && i < 8 ? 'right' : 'left' }, t(`pf.col.${f}`))))),
-        h(
-          'tbody',
-          null,
-          list.slice(0, SHOWN).map(({ line, tx: x }) =>
-            h('tr', null, h('td', { class: 'muted' }, line), h('td', null, x.date), h('td', null, typeText(x.type)), h('td', null, x.symbol ?? ''), h('td', { class: 'right' }, x.qty ? exact(x.qty) : (x.ratio ?? '')), h('td', { class: 'right' }, x.price ? priceText(Number(x.price)) : ''), h('td', { class: 'right' }, x.amount ? exact(x.amount) : ''), h('td', { class: 'right' }, x.fee ? exact(x.fee) : ''), h('td', { class: 'pf-cut' }, x.note ?? '')),
-          ),
-          list.length > SHOWN && h('tr', null, h('td', { colSpan: 9, class: 'muted' }, t('pf.import.more', { n: list.length - SHOWN }))),
-        ),
-      ),
-    );
-
   const store = (): void => {
     const { list } = chosen();
     if (list.length === 0) return;
     const old = names();
     const groups = new Map<string, Array<Entry & { tx: Tx }>>();
     for (const e of list) groups.set(old ? '' : e.portfolio, [...(groups.get(old ? '' : e.portfolio) ?? []), e]);
-    const room = (have: Portfolio | undefined, txs: readonly Tx[]): string => {
-      if ((have?.txs.length ?? 0) + txs.length > MOST_TXS) return t('pf.import.full', { n: MOST_TXS });
-      return new Set([...(have ? symbolsOf(have) : []), ...symbolsOf({ txs: [...txs] })]).size > MOST_SYMBOLS ? t('pf.import.symbols', { n: MOST_SYMBOLS }) : '';
-    };
     for (const part of groups.values()) {
-      const no = room(old, part.map((e) => e.tx));
+      const no = noRoom(old, part.map((e) => e.tx));
       if (no) return fail(no);
     }
     let id = target.value;

@@ -13,12 +13,13 @@ import { commandItem, compactItems, openMenu } from '../../ui/menu';
 import { askRows, Poll } from './data';
 import { numberText, rowCode, sectorName } from './format';
 import { createCard } from './heat-card';
-import { picture } from './heatmap-picture';
+import { createLegend, hiddenSteps, seenBy } from './heat-legend';
+import { LogoLayer, picture } from './heatmap-picture';
 import { market, mt } from './market';
 import type { View } from './page';
-import { colorOf, css, legendSteps, textOn } from './scale';
-import { heat, HEAT_PART_IDS, heatParts, heatQuery, isDepth, isRise, spanOf, SPANS, type Heat } from './state';
-import type { Status } from './status';
+import { colorOf, css, textOn } from './scale';
+import { heat, HEAT_PART_IDS, heatParts, heatQuery, spanOf, type Heat } from './state';
+import { waiting, type Status } from './status';
 import { fillsSoon } from './technical-view';
 import { layoutGroups, within, type Box, type Group, type Tile } from './treemap';
 import type { NumberId } from './model';
@@ -35,14 +36,19 @@ export function createHeatmap(status: Status): View {
   /** The card was opened by a tap: it has a button, so no pointer passing by takes it away. */
   let held = false;
   let asking: AbortController | null = null;
+  /** The question that what is drawn answers */
+  let answered = '';
+  const wait = waiting();
 
   const canvas = h('canvas', { class: 'heat-canvas', role: 'img', tabIndex: 0 });
   const none = h('div', { class: 'mk-none', hidden: true }, h('p', null, mt('mkt.none')));
-  const area = h('div', { class: 'heat-area' }, canvas, none);
+  const logos = new LogoLayer();
+  const area = h('div', { class: 'heat-area' }, canvas, logos.el, none, wait);
   const card = createCard(area);
   picture.canvas = canvas;
+  picture.logos = logos;
 
-  const pills = HEAT_PART_IDS.filter((p) => p !== 'palette' && p !== 'title' && p !== 'value').map((part) => {
+  const pills = HEAT_PART_IDS.filter((p) => p !== 'palette' && p !== 'title' && p !== 'value' && p !== 'logo').map((part) => {
     const text = h('span', { class: 'mk-pill-text' });
     const el: HTMLButtonElement = h(
       'button',
@@ -65,45 +71,24 @@ export function createHeatmap(status: Status): View {
     );
     return { part, el, text };
   });
-  const partItems = (part: 'palette' | 'title' | 'value'): Parameters<typeof compactItems>[0] => [
+  const partItems = (part: 'palette' | 'title' | 'value' | 'logo'): Parameters<typeof compactItems>[0] => [
     { header: `heat.${part}` },
     ...heatParts()[part].map((value) => commandItem('markets.heat', { arg: { [part]: value }, label: `heat.${part}.${value}`, icon: undefined, keepOpen: true, now: () => heat.get()[part] === value })),
   ];
   const tiles: HTMLButtonElement = h(
     'button',
-    { type: 'button', class: 'mk-pill', 'aria-haspopup': 'true', data: { pill: 'tiles' }, on: { click: () => void openMenu(tiles, compactItems([...partItems('palette'), ...partItems('title'), ...partItems('value')]), { sheet: true, title: t('heat.tiles') }) } },
+    { type: 'button', class: 'mk-pill', 'aria-haspopup': 'true', data: { pill: 'tiles' }, on: { click: () => void openMenu(tiles, compactItems([...partItems('palette'), ...partItems('title'), ...partItems('value'), ...partItems('logo')]), { sheet: true, title: t('heat.tiles') }) } },
     t('heat.tiles'),
     icon('chevron-down'),
   );
   const back = h('button', { type: 'button', class: 'mk-pill on heat-back', on: { click: () => commands.run('markets.heat', { only: '' }) } }, icon('chevron-left'), h('span'));
-  const legend: HTMLButtonElement = h('button', {
-    type: 'button',
-    class: 'heat-legend',
-    'aria-haspopup': 'true',
-    tip: t('heat.span'),
-    on: {
-      click: () =>
-        void openMenu(
-          legend,
-          compactItems([...SPANS[set.color]].sort((a, b) => a - b).map((span) => commandItem('markets.heat', { arg: { span }, label: spanText(span), icon: undefined }))),
-          { sheet: true, title: t('heat.span'), align: 'end' },
-        ),
-    },
-  });
-  const spanText = (v: number): string => (set.color === 'relVolume' ? `${v}×` : isRise(set.color) ? `${v}%` : isDepth(set.color) ? `−${v}%` : `±${v}%`);
+  const legend = createLegend();
 
   const drawBar = (): void => {
     for (const p of pills) setText(p.text, `${mt(`heat.${p.part}`)}: ${mt(`heat.${p.part}.${set[p.part]}`)}`);
     back.hidden = set.only === '';
     setText(back.lastChild as Node, mt('heat.back'));
-    const theme = currentTheme();
-    legend.replaceChildren(
-      ...legendSteps(spanOf(set), set.color).map((v) => {
-        const c = colorOf(v, spanOf(set), set.palette, theme);
-        const text = set.color === 'relVolume' ? `${Number(v.toFixed(1))}×` : `${v > 0 && !isRise(set.color) ? '+' : ''}${Number(v.toFixed(1))}%`;
-        return h('span', { style: c ? { background: css(c), color: textOn(c) } : {} }, text);
-      }),
-    );
+    legend.draw();
   };
 
   const draw = perFrame(() => {
@@ -121,12 +106,14 @@ export function createHeatmap(status: Status): View {
     const [bg, headText, strong] = ['--bg', '--text', '--text-strong'].map((n) => look.getPropertyValue(n).trim());
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, tall);
-    const shown = set.only ? rows.filter((r) => (r.sector ?? 'other') === set.only) : rows;
+    const seen = seenBy(set);
+    const shown = rows.filter((r) => (!set.only || (r.sector ?? 'other') === set.only) && seen(r));
     groups = layoutGroups(shown, sizeOf(set), set.group === 'sector' || set.only ? (r) => r.sector ?? 'other' : null, { x: 0, y: 0, w, h: tall }, set.layout === 'equal');
     const drawn = groups.reduce((n, g) => n + g.tiles.length, 0);
     none.hidden = drawn > 0 || rows.length === 0;
     canvas.setAttribute('aria-label', mt('heat.label', { n: drawn, size: mt(`heat.size.${set.size}`), color: mt(`heat.color.${set.color}`) }));
     const theme = currentTheme();
+    logos.begin();
     for (const g of groups) {
       if (g.head) {
         ctx.fillStyle = headText;
@@ -137,6 +124,7 @@ export function createHeatmap(status: Status): View {
       }
       for (const tile of g.tiles) paint(ctx, tile, theme);
     }
+    logos.end();
     const mark = (tile: Tile<StockRow> | undefined, color: string, width: number): void => {
       if (!tile) return;
       const { x, y, w: a, h: b } = tile.box;
@@ -172,26 +160,39 @@ export function createHeatmap(status: Status): View {
     const c = colorOf(item[set.color], spanOf(set), set.palette, theme);
     ctx.fillStyle = c ? css(c) : theme === 'dark' ? '#23262f' : '#eceef3';
     ctx.fillRect(x, y, w, tall);
+    // The words stand in what the logo leaves.
+    const logo = set.logo === 'show' ? LogoLayer.sizeIn(box) : 0;
+    const words = logo ? logo + 6 : 0;
     const by: NumberId | null = set.value === 'none' ? null : set.value === 'price' ? 'price' : set.value === 'color' ? set.color : set.size;
     const title = set.title === 'none' ? '' : set.title === 'name' ? item.name : rowCode(item);
     const number = by ? numberText(by, item[by]) : '';
     const [main, below] = title ? [title, number] : [number, ''];
-    if (!main) return;
+    if (!main) {
+      if (logo) logos.put(item, Math.round(x + (w - logo) / 2), Math.round(y + (tall - logo) / 2), logo);
+      return;
+    }
     // A name may be cut off, but its first word has to fit.
     const least = set.title === 'name' && title ? title.split(' ')[0] : main;
     ctx.font = `600 20px ${FONT}`;
-    const size = Math.min(least === main ? 26 : 15, Math.floor(Math.min(tall / 2.4, ((w - 6) * 20) / Math.max(30, ctx.measureText(least).width))));
-    if (size < 8) return;
+    const size = Math.min(least === main ? 26 : 15, Math.floor(Math.min((tall - words) / 2.4, ((w - 6) * 20) / Math.max(30, ctx.measureText(least).width))));
+    if (size < 8) {
+      if (logo) logos.put(item, Math.round(x + (w - logo) / 2), Math.round(y + (tall - logo) / 2), logo);
+      return;
+    }
     ctx.fillStyle = c ? textOn(c) : theme === 'dark' ? '#d1d4dc' : '#131722';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = `10px ${FONT}`;
     const small = below ? Math.min(Math.round(size * (least === main ? 0.6 : 0.85)), Math.floor(((w - 6) * 10) / ctx.measureText(below).width)) : 0;
     ctx.font = `${small}px ${FONT}`;
-    const two = small >= 8 && tall > size + small + 8;
-    if (two) ctx.fillText(below, x + w / 2, y + tall / 2 + size * 0.62);
+    const two = small >= 8 && tall - words > size + small + 8;
+    // The logo and the words together stand in the middle.
+    const top = y + (tall - (words + size * 1.15 + (two ? small * 1.1 : 0))) / 2;
+    const middle = logo ? top + words + size * 0.55 + (two ? small * 0.55 : 0) : y + tall / 2;
+    if (logo) logos.put(item, Math.round(x + (w - logo) / 2), Math.round(top), logo);
+    if (two) ctx.fillText(below, x + w / 2, middle + size * 0.62);
     ctx.font = `600 ${size}px ${FONT}`;
-    ctx.fillText(fit(ctx, [main], w - 4), x + w / 2, y + tall / 2 - (two ? small * 0.55 : 0));
+    ctx.fillText(fit(ctx, [main], w - 4), x + w / 2, middle - (two ? small * 0.55 : 0));
   };
 
   const find = (symbol: string): Tile<StockRow> | undefined => {
@@ -257,11 +258,14 @@ export function createHeatmap(status: Status): View {
     asking?.abort();
     const own = new AbortController();
     asking = own;
+    const query = heatQuery(set);
     area.classList.add('busy');
-    askRows(heatQuery(set), own.signal).then(
+    askRows(query, own.signal).then(
       (r) => {
         if (own.signal.aborted) return;
         area.classList.remove('busy');
+        wait.hidden = true;
+        answered = query;
         rows = r.rows;
         poll.answered(fillsSoon(r) ? 'reading' : r.state);
         const out = set.layout === 'equal' ? 0 : rows.filter((x) => !(sizeOf(set)(x) > 0)).length;
@@ -270,8 +274,10 @@ export function createHeatmap(status: Status): View {
       },
       (err: Error) => {
         if (own.signal.aborted || isAbort(err)) return;
-        area.classList.remove('busy');
-        poll.answered('ok');
+        // Of what was chosen before: it stays pale.
+        area.classList.toggle('busy', answered !== query);
+        wait.hidden = true;
+        poll.failed();
         status.failed(err);
       },
     );
@@ -289,6 +295,10 @@ export function createHeatmap(status: Status): View {
       if (heatQuery(before) !== heatQuery(set) || before.size !== set.size || before.layout !== set.layout) load();
       draw();
     }),
+    hiddenSteps.on(() => {
+      hover(null);
+      draw();
+    }),
     onTheme(() => {
       drawBar();
       draw();
@@ -300,7 +310,7 @@ export function createHeatmap(status: Status): View {
   ];
   drawBar();
   load();
-  const el = h('div', { class: 'mk-view' }, h('div', { class: 'mk-bar', role: 'toolbar' }, back, pills.map((p) => p.el), tiles, h('span', { class: 'spacer' }), h('span', { class: 'heat-tools' }, legend, saveButton())), area);
+  const el = h('div', { class: 'mk-view' }, h('div', { class: 'mk-bar', role: 'toolbar' }, back, pills.map((p) => p.el), tiles, h('span', { class: 'spacer' }), h('span', { class: 'heat-tools' }, legend.el, saveButton())), area);
   menuTarget(el, () => ({ target: 'markets.heat', data: {}, title: t('mkt.heatmap') }));
   return {
     el,
@@ -312,7 +322,8 @@ export function createHeatmap(status: Status): View {
       poll.destroy();
       asking?.abort();
       card.destroy();
-      if (picture.canvas === canvas) picture.canvas = null;
+      legend.destroy();
+      if (picture.canvas === canvas) picture.canvas = picture.logos = null;
     },
   };
 }

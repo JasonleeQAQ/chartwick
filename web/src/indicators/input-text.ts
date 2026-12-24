@@ -1,6 +1,7 @@
 import type { IndicatorInstance } from '../chart/state';
 import type { InputSpec } from '../net/types';
-import { optionName, settingNames } from './option-names';
+import { settingNames } from './option-names';
+import { optionName } from './variants';
 import { isPoint } from './sources';
 
 /** As many numbers as tell one from another; a script may have dozens. */
@@ -18,7 +19,7 @@ export function inputText(inst: IndicatorInstance, specs: readonly InputSpec[], 
     const from = inst.sources?.[s.id];
     if (from) return [feeds(from.key) ?? ''];
     // Not `s.value`: that is what the last run took, which is over once this changes.
-    const value = inst.inputs?.[s.id] ?? inst.inputs?.[s.title] ?? s.default;
+    const value = inst.inputs?.[s.id] ?? inst.inputs?.[s.title] ?? s.default ?? '';
     const changed = String(value) !== String(s.default);
     const number = s.kind === 'int' || s.kind === 'float';
     // An offset of 0 says nothing.

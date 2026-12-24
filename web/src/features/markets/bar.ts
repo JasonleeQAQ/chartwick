@@ -9,11 +9,12 @@ import { commandItem, compactItems, openMenu, type MenuItem } from '../../ui/men
 import { openAddColumn, openAddCondition } from './add-list';
 import { countryItems, countryName } from './countries';
 import { openCondition } from './condition-form';
+import type { FilterData } from './filters';
 import { groupName, sectorName } from './format';
 import { INDUSTRIES_ZH } from './industries';
 import { isAbroad, isTableOnly } from './tabs';
 import { colName, market, mt } from './market';
-import { INDICES, isFiltered, keyOf, presetIds, withoutCondition, type Screen } from './model';
+import { isFiltered, keyOf, presetIds, withoutCondition, type Screen } from './model';
 import { createPins, pinAction } from './pins';
 import { openedAs, recent, screens } from './screens';
 import { condName, display, DISPLAY_PARTS, rateText } from './display';
@@ -55,10 +56,10 @@ function openIndices(anchor: HTMLElement): void {
     [
       { label: 'mkt.index.all', checked: screen.get().index.length === 0, run: () => screen.set({ index: [] }) },
       'separator',
-      ...INDICES.map((i) =>
+      ...market.now.indexIds.map((i) =>
         choice(`mkt.index.${i}`, () => screen.get().index.includes(i), () => {
           const { index } = screen.get();
-          screen.set({ index: INDICES.filter((x) => (x === i ? !index.includes(x) : index.includes(x))) });
+          screen.set({ index: market.now.indexIds.filter((x) => (x === i ? !index.includes(x) : index.includes(x))) });
         }),
       ),
     ],
@@ -129,6 +130,7 @@ export const screenCommandIds = (): string[] => [
   'markets.saveScreen',
   ...(openedAs().own ? ['markets.copyScreen', 'markets.renameScreen'] : []),
   'markets.newScreen',
+  'markets.alertScreen',
   ...(openedAs().own || openedAs().preset ? ['markets.pin'] : []),
   'markets.autoSave',
   ...(screen.canUndo ? ['markets.undo'] : []),
@@ -174,6 +176,7 @@ export function createBar(): { el: HTMLElement; draw(): void; unknown(n: number)
   const pill = (name: string, open: (el: HTMLElement) => void): { el: HTMLElement; set(value: string): void } => {
     const text = h('span', { class: 'mk-pill-text' });
     const el: HTMLButtonElement = h('button', { type: 'button', class: 'mk-pill', 'aria-haspopup': 'true', data: { pill: name }, on: { click: () => open(el) } }, text, icon('chevron-down'));
+    menuTarget(el, () => ({ target: 'markets.filter', title: text.textContent ?? '', data: { name } satisfies FilterData }));
     return {
       el,
       set: (value) => {
@@ -199,6 +202,7 @@ export function createBar(): { el: HTMLElement; draw(): void; unknown(n: number)
   const shows: HTMLButtonElement = h('button', { type: 'button', class: 'mk-pill', 'aria-haspopup': 'true', data: { pill: 'display' }, on: { click: () => openDisplay(shows) } }, icon('eye'), t('mkt.display'));
   const rate = h('span', { class: 'mk-rate', tip: t('mkt.money.tip'), data: { part: 'rate' }, hidden: true });
   const map = h('button', { type: 'button', class: 'icon-btn sm', tip: t('mkt.asHeatmap'), data: { command: 'markets.asHeatmap' }, on: { click: () => commands.run('markets.asHeatmap') } }, icon('treemap'));
+  const beside = h('button', { type: 'button', class: 'icon-btn sm', tip: t('mkt.beside'), data: { command: 'markets.beside' }, on: { click: () => commands.run('markets.beside') } }, icon('panes'));
   const file = h('button', { type: 'button', class: 'icon-btn sm', tip: t('mkt.export').replace('…', ''), data: { command: 'markets.export' }, on: { click: () => commands.run('markets.export') } }, icon('download'));
 
   const draw = (): void => {
@@ -213,9 +217,13 @@ export function createBar(): { el: HTMLElement; draw(): void; unknown(n: number)
     saved.classList.toggle('changed', as.changed);
     saved.dataset.tip = as.changed ? t('mkt.screen.changed') : t('mkt.screens');
     list.set(s.list ? t(watchlists.get(s.list)?.name || 'watch.unnamed') : '');
+    const used = (name: string, title: string, el: HTMLElement): HTMLElement => {
+      menuTarget(el, () => ({ target: 'markets.filter', title, data: { name } satisfies FilterData }));
+      return el;
+    };
     const words = (name: string, text: string, open: (el: HTMLElement) => void, none: Partial<Screen>): HTMLElement => {
       const el: HTMLButtonElement = h('button', { type: 'button', class: 'mk-pill-main', on: { click: () => open(el) } }, text);
-      return h('span', { class: 'mk-pill on', data: { cond: name } }, el, h('button', { type: 'button', class: 'mk-pill-x', tip: t('mkt.condition.remove'), on: { click: () => screen.set(none) } }, icon('x')));
+      return used(name, text, h('span', { class: 'mk-pill on', data: { cond: name } }, el, h('button', { type: 'button', class: 'mk-pill-x', tip: t('mkt.condition.remove'), on: { click: () => screen.set(none) } }, icon('x'))));
     };
     const some = (list: string[]): string => (list.length > 2 ? String(list.length) : list.join(', '));
     where.replaceChildren(
@@ -224,12 +232,8 @@ export function createBar(): { el: HTMLElement; draw(): void; unknown(n: number)
       ...(s.countries.length > 0 ? [words('country', `${t('mkt.country')}: ${some(s.countries.map(countryName))}`, openCountries, { countries: [] })] : []),
       ...s.where.map((w) => {
         const el: HTMLButtonElement = h('button', { type: 'button', class: 'mk-pill-main', on: { click: () => openCondition(el, w.col, w) } }, `${condName(w.col)} ${conditionText(w)}`);
-        return h(
-          'span',
-          { class: 'mk-pill on', data: { cond: keyOf(w) } },
-          el,
-          h('button', { type: 'button', class: 'mk-pill-x', tip: t('mkt.condition.remove'), on: { click: () => screen.set(withoutCondition(screen.get(), keyOf(w))) } }, icon('x')),
-        );
+        const remove = h('button', { type: 'button', class: 'mk-pill-x', tip: t('mkt.condition.remove'), on: { click: () => screen.set(withoutCondition(screen.get(), keyOf(w))) } }, icon('x'));
+        return used(keyOf(w), el.textContent ?? '', h('span', { class: 'mk-pill on', data: { cond: keyOf(w) } }, el, remove));
       }),
     );
     reset.hidden = !isFiltered(s);
@@ -244,7 +248,7 @@ export function createBar(): { el: HTMLElement; draw(): void; unknown(n: number)
   draw();
   screens.list();
   return {
-    el: h('div', { class: 'mk-bar', role: 'toolbar' }, search, saved, buttons.el, sectors.el, market.now.indices && index.el, (market.now.indices || isAbroad(market.id) || market.id === 'funds' || market.id === 'pairs') && list.el, where, left, add, reset, h('div', { class: 'mk-tools' }, market.id !== 'pools' && small, !isTableOnly(market.id) && map, rate, shows, cols, file)),
+    el: h('div', { class: 'mk-bar', role: 'toolbar' }, search, saved, buttons.el, sectors.el, market.now.indexIds.length > 0 && index.el, (market.now.indices || isAbroad(market.id) || market.id === 'funds' || market.id === 'pairs') && list.el, where, left, add, reset, h('div', { class: 'mk-tools' }, market.id !== 'pools' && small, !isTableOnly(market.id) && map, rate, shows, cols, beside, file)),
     draw: () => {
       if (screen.get().q === '' && search.value !== '' && document.activeElement !== search) type.cancel();
       draw();

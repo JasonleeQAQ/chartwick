@@ -20,6 +20,7 @@ func BuildLiveUpdate(key string, prev, next *RunResult) *LiveUpdate {
 		TF:      next.TF,
 		Session: next.Session,
 		Lower:   next.Lower,
+		Banks:   next.Banks,
 		Rev:     next.Rev,
 		Extras:  next.Extras,
 		Hlines:  next.Hlines,
@@ -87,6 +88,9 @@ func (lu *LiveUpdate) leaveOutSame(prev, next *RunResult) {
 	lu.Tables = unlessSame(lu, "tables", prev.Tables, next.Tables)
 	lu.LineFills = unlessSame(lu, "linefills", prev.LineFills, next.LineFills)
 	lu.Polylines = unlessSame(lu, "polylines", prev.Polylines, next.Polylines)
+	if len(next.Tiles) > 0 && slices.EqualFunc(prev.Tiles, next.Tiles, sameTiles) {
+		lu.Same, lu.Tiles = append(lu.Same, "tiles"), nil
+	}
 }
 
 func unlessSame[T any](lu *LiveUpdate, name string, prev, next []T) []T {
@@ -162,8 +166,8 @@ func computeTailDeltaStart(prev, next *RunResult) (int, bool) {
 	return prefixEnd, true
 }
 
-// since is x with what goes by bars cut to those from bar i on. Tables and
-// drawings are always whole.
+// since is x with what goes by bars cut to those from bar i on. Tables, tiles
+// and drawings are always whole.
 func (x Extras) since(i int, times []int64) Extras {
 	t := times[i]
 	x.BgColors, x.BarColors = runsSince(x.BgColors, t), runsSince(x.BarColors, t)

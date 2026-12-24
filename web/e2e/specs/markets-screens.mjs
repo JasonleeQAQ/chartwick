@@ -199,6 +199,7 @@ export default async function (t) {
       'markets.copyScreen': { after: async (p) => { await p.waitForFunction(() => /^Ours \(\d\)$/.test(document.querySelector('[data-pill="screens"] .mk-pill-text').textContent)); await own(); } },
       'markets.renameScreen': { after: async () => { await typed('Theirs'); await run(page, 'markets.renameScreen'); await typed('Ours'); await own(); } },
       'markets.newScreen': { after: async (p) => { await p.waitForFunction(() => document.querySelector('[data-pill="screens"] .mk-pill-text').textContent === 'Screens'); await own(); } },
+      'markets.alertScreen': { after: async (p) => { await p.waitForSelector('.dialog input'); t.equal(await p.inputValue('.dialog input'), 'Ours', 'it is changed: saved first, under its name'); await p.keyboard.press('Enter'); await p.waitForSelector('.dialog [data-f="target"]'); await p.keyboard.press('Escape'); await p.waitForFunction(() => !document.querySelector('.dialog')); await own(); } },
       'markets.pin': plain(() => document.querySelectorAll('.mk-pins [data-pin]').length, { after: (p) => run(p, 'markets.pin') }),
       'markets.autoSave': plain(() => window.__chartwick.store.get().prefs['markets.autoSave'] ?? false, { after: (p) => run(p, 'markets.autoSave') }),
       'markets.undo': plain(() => window.__chartwick.store.get().prefs['markets.screen'], again),

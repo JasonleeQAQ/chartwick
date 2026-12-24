@@ -18,6 +18,14 @@ interface Row {
   notes: { tp: HTMLElement; sl: HTMLElement };
 }
 
+/** Exits as far from the entry as they are, whatever that will be */
+export interface Distance {
+  percent: number;
+  tp?: number;
+  sl?: number;
+  trail?: boolean;
+}
+
 export interface ExitsEditor {
   el: HTMLElement;
   levels(): Level[];
@@ -27,8 +35,11 @@ export interface ExitsEditor {
   refresh(): void;
   /** The entry moved: what is shown beside the fields follows. */
   live(): void;
-  distances(): { unit: ExitUnit; tp?: number; sl?: number };
-  apply(unit: ExitUnit, tp?: number, sl?: number): void;
+  /** `levels` only when the first take-profit and stop-loss do not say all */
+  distances(): { unit: ExitUnit; tp?: number; sl?: number; levels?: Distance[] };
+  apply(unit: ExitUnit, tp?: number, sl?: number, levels?: readonly Distance[]): void;
+  /** One price of a level, as `levels` counts them */
+  set(level: number, kind: 'tp' | 'sl', price: number): void;
 }
 
 /** Up to four pairs of take-profit and stop-loss, by price, ticks, percent or money. */
@@ -191,25 +202,36 @@ export function createExits(o: { levels: readonly Level[]; currency: string; bas
       }
     },
     live,
+    set: (level, kind, price) => {
+      const r = rows.at(level);
+      if (!r) return;
+      write(r, kind, price);
+      changed();
+    },
     distances: () => {
-      const [r] = rows;
       const u: ExitUnit = unit === 'price' ? 'ticks' : unit;
-      const get = (kind: 'tp' | 'sl'): number | undefined => {
+      const get = (r: Row, kind: 'tp' | 'sl'): number | undefined => {
         const p = r[`${kind}On`].checked ? read(r, kind) : 0;
         return p ? exitValue(kind, u, p, baseOf(r)) : undefined;
       };
-      return { unit: u, tp: get('tp'), sl: get('sl') };
+      const all = rows.map((r): Distance => ({ percent: r.share.valueAsNumber || 100, tp: get(r, 'tp'), sl: get(r, 'sl'), ...(r.slOn.checked && r.trailing.checked && { trail: true }) }));
+      const [{ tp, sl }] = all;
+      return { unit: u, tp, sl, ...((all.length > 1 || all[0].trail) && { levels: all }) };
     },
-    apply: (u, tp, sl) => {
+    apply: (u, tp, sl, levels = []) => {
+      const all = levels.length > 0 ? levels.slice(0, MAX) : [{ percent: 100, tp, sl }];
       while (rows.length > 1) rows.pop()?.el.remove();
-      const [r] = rows;
-      r.share.value = '100';
       setUnit(u);
-      r.trailing.checked = false;
-      r.tpOn.checked = tp !== undefined;
-      r.slOn.checked = sl !== undefined;
-      r.tp.value = tp === undefined ? '' : String(tp);
-      r.sl.value = sl === undefined ? '' : String(sl);
+      all.forEach((l: Distance, i) => {
+        if (i > 0) addRow({ percent: l.percent });
+        const r = rows[i];
+        r.share.value = String(l.percent);
+        r.trailing.checked = l.trail === true;
+        r.tpOn.checked = l.tp !== undefined;
+        r.slOn.checked = l.sl !== undefined;
+        r.tp.value = l.tp === undefined ? '' : String(l.tp);
+        r.sl.value = l.sl === undefined ? '' : String(l.sl);
+      });
       changed();
     },
   };

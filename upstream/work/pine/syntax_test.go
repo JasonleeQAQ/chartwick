@@ -441,7 +441,7 @@ plot(not inside[1] ? 1 : 0)
 	for i, b := range bars {
 		at := time.UnixMilli(b.T).UTC()
 		first := 0.0
-		if at.Day() == 1 || i == 0 { // there month[1] is na, which differs from any month
+		if at.Day() == 1 && i > 0 { // on the first bar month[1] is na, with which nothing compares
 			first = 1
 		}
 		if m.Plots[0][i] != first {

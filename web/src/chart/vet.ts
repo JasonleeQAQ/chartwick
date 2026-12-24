@@ -2,7 +2,7 @@ import { isObj, noteLeft, vet, type Left, type Shape } from '../core/left';
 import { isZone, parseInterval } from '../core/time';
 import { parseColor } from '../ui/color';
 import { SOURCES, type OptionSpec, type Values } from '../ui/options';
-import { chartSettingsTabs, DEFAULT_SETTINGS } from './settings';
+import { DEFAULT_SETTINGS, SETTING_CHOICES, SETTING_RANGES } from './settings';
 import type { ChartCellState, CompareState, IndicatorInstance, PaneState } from './state';
 import { typeOf } from './types/registry';
 
@@ -87,16 +87,19 @@ function valueOf(dflt: unknown, spec?: OptionSpec): Test {
 const optionShape = (specs: readonly OptionSpec[], defaults: Values): Shape =>
   Object.fromEntries(Object.entries(defaults).map(([k, d]) => [k, valueOf(d, specs.find((s) => s.key === k))]));
 
-/** Asked for each time: the parts that come later add options. */
-function settingsShape(): Shape {
-  const specs = chartSettingsTabs().flatMap((x) => x.specs);
-  const parts = Object.entries(DEFAULT_SETTINGS).map(([part, dflt]) => {
-    const own = specs.filter((s) => s.key.startsWith(`${part}.`)).map((s) => ({ ...s, key: s.key.slice(part.length + 1) }));
-    return [part, optionShape(own, dflt)] as const;
-  });
-  const out: Record<string, Shape> = Object.fromEntries(parts);
-  return { ...out, symbol: { ...(out.symbol as object), timezone: (v) => v === 'exchange' || (typeof v === 'string' && isZone(v)) } };
+/** What a setting of the chart takes. Its form is not here yet when the first chart is made. */
+function settingOf(key: string, dflt: unknown): Test {
+  if (key === 'symbol.timezone') return (v) => v === 'exchange' || (typeof v === 'string' && isZone(v));
+  const choices = (SETTING_CHOICES as Record<string, readonly unknown[]>)[key];
+  if (choices) return oneOf(...choices);
+  const range = (SETTING_RANGES as Record<string, { min: number; max: number }>)[key];
+  if (range) return num(range.min, range.max);
+  return lineStyle(dflt) ? lineStyle : valueOf(dflt);
 }
+
+const SETTINGS: Shape = Object.fromEntries(
+  Object.entries(DEFAULT_SETTINGS).map(([part, dflt]) => [part, Object.fromEntries(Object.entries(dflt).map(([k, d]) => [k, settingOf(`${part}.${k}`, d)]))]),
+);
 
 /** The options of an option list that can be used; for the others the defaults count. */
 export const usable = (specs: readonly OptionSpec[], defaults: Values, given: unknown): Values => (vet(given, optionShape(specs, defaults), [], []) as Values | undefined) ?? {};
@@ -146,12 +149,13 @@ export function vetLook(raw: Record<string, unknown>, left: Left[]): Pick<ChartC
       }),
     );
   }
-  const settings = vet(raw.settings, settingsShape(), ['settings'], left);
+  const settings = vet(raw.settings, SETTINGS, ['settings'], left);
   if (settings) out.settings = settings;
   return out;
 }
 
 const REST: Shape = {
+  secondsTf: tf,
   session: oneOf('rth', 'eth'),
   adj: oneOf('splits', 'back'),
   scale,
