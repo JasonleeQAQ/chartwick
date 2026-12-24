@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DisplayBar } from '../data';
 import { previousClose, SessionClock } from '../sessions';
-import { visibleStats } from './price-labels';
+import { countdownColors, visibleStats } from './price-labels';
 import { shadeRuns } from './session-shade';
 
 const at = (iso: string): number => Date.parse(iso) / 1000;
@@ -43,4 +43,10 @@ it('shades neighbouring bars outside regular hours as one run', () => {
     { from: 4, to: 5, kind: 'post' },
   ]);
   expect(shadeRuns(times, new SessionClock(null))).toEqual([]);
+});
+
+it('writes the time left so that it can be read on white candles and on black ones', () => {
+  const s = { up: '#ffffff', down: '#000000' };
+  expect(countdownColors({ open: 1, close: 2 }, s)).toEqual({ back: '#ffffff', text: '#131722' });
+  expect(countdownColors({ open: 2, close: 1 }, s)).toEqual({ back: '#000000', text: '#ffffff' });
 });

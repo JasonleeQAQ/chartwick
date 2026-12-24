@@ -2,6 +2,7 @@ import type { IPriceLine, ISeriesPrimitive, Time } from 'lightweight-charts';
 import { t } from '../../core/i18n';
 import type { Unsub } from '../../core/events';
 import { perFrame } from '../../core/scheduler';
+import { contrastText } from '../../ui/color';
 import { quotes } from '../../net/market';
 import { extOf } from '../../net/quotes';
 import type { ChartController } from '../controller';
@@ -33,6 +34,12 @@ export function visibleStats(bars: readonly DisplayBar[], from: number, to: numb
     n++;
   }
   return n > 0 ? { high, low, average: sum / n } : null;
+}
+
+/** The label of the time left has the colour of the bar, and letters that can be read on it. */
+export function countdownColors(bar: { open: number; close: number } | null | undefined, s: { up: string; down: string }): { back: string; text: string } {
+  const back = bar && bar.close < bar.open ? s.down : s.up;
+  return { back, text: contrastText(back) };
 }
 
 const PRE = '#fb8c00';
@@ -126,6 +133,7 @@ export class PriceLabelsPlugin implements ChartPlugin {
   private countdown(c: ChartController, clock: () => SessionClock): { sync(): void; stop(): void } {
     let update: (() => void) | null = null;
     let text: string | null = null;
+    const colors = (): { back: string; text: string } => countdownColors(c.data.last, c.settings.get().symbol);
     const label: ISeriesPrimitive<Time> = {
       attached: (p) => (update = p.requestUpdate),
       detached: () => (update = null),
@@ -133,12 +141,8 @@ export class PriceLabelsPlugin implements ChartPlugin {
         {
           coordinate: () => (c.panes.priceToY(MAIN, c.data.last?.close ?? 0) ?? -100) + c.settings.get().canvas.fontSize + 7,
           text: () => text ?? '',
-          textColor: () => '#ffffff',
-          backColor: () => {
-            const b = c.data.last;
-            const s = c.settings.get().symbol;
-            return b && b.close < b.open ? s.down : s.up;
-          },
+          textColor: () => colors().text,
+          backColor: () => colors().back,
           visible: () => text !== null,
           tickVisible: () => false,
         },
