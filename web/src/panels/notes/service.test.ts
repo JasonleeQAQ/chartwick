@@ -72,9 +72,11 @@ describe('a note that is there already', () => {
     vi.spyOn(docs, 'list').mockReturnValue(new Promise((ok) => (come = ok as typeof come)) as never);
     stop = notes.start();
     openNote('US:LATE');
+    openNote('US:LATE');
     expect(area()).toBeNull();
     come([stored('US:LATE', 'old text')]);
     await vi.waitFor(() => expect(area()?.value).toBe('old text'));
+    expect(document.querySelectorAll('.note-dialog')).toHaveLength(1);
   });
 
   it('stays when it was changed in another window meanwhile', async () => {
@@ -89,6 +91,28 @@ describe('a note that is there already', () => {
     list.mockResolvedValue([stored('US:TWO', 'theirs', 2)] as never);
     await notes.load();
     expect(notes.get('US:TWO')?.text).toBe('theirs');
+  });
+});
+
+describe('a list that was overtaken', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('is not taken for one that was read, and one\'s own note is no conflict', async () => {
+    const come: Array<(l: Doc<unknown>[]) => void> = [];
+    vi.spyOn(docs, 'list').mockImplementation((() => new Promise((ok) => come.push(ok as (typeof come)[number]))) as never);
+    const put = vi.spyOn(docs, 'put').mockImplementation(async (_, id, data, o) => ({ id, rev: 2, updatedAt: 6, data: o?.merge?.(data, data) }) as never);
+    notes.start()();
+    const write = notes.write('US:RE', 'mine', undefined, null);
+    const failed = expect(write).rejects.toThrow('another window');
+    const stop = notes.start();
+    come[0]?.([]);
+    await new Promise((r) => setTimeout(r));
+    expect(put).not.toHaveBeenCalled();
+    come[1]?.([stored('US:RE', 'not read before')]);
+    await failed;
+    await notes.write('US:OWN', 'mine', undefined, null);
+    expect(notes.get('US:OWN')?.text).toBe('mine');
+    stop();
   });
 });
 

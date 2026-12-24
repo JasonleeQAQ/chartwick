@@ -1,8 +1,8 @@
 """Indicators on other symbols, smaller bars and published figures."""
 import math
 
-from refcore import NA, Obj, each, isna, pearson, ref, sma, stdev
-from refsource import cot, derivs, dividends, economy, intrabars, open_interest, spy, statements
+from refcore import DAY, NA, Obj, each, isna, lag, pearson, ref, sma, stdev
+from refsource import coin, cot, derivs, dividends, economy, intrabars, open_interest, spy, statements
 
 SPAN_SHOWN = 120, 10  # the bars in view: from the 120th before the end to the 10th
 
@@ -169,6 +169,19 @@ def _(b, i):
     return {"Value": [([NA] + [v for d, v in known if d.date() <= at.date()])[-1] for at in b.at]}
 
 
+@ref("coin_figures", {"Figure": "Value locked", "Mean of days": 7, "@": "aapl"}, {"Figure": "Hash rate", "Mean of days": 7, "Show as": "Columns", "@": "synth"})
+def _(b, i):
+    i("Show as", "Line")
+    names = {"Fees": "COIN_FEES", "Value locked": "COIN_TVL", "Hash rate": "COIN_HASH_RATE"}
+    known, n = coin(b, names[i("Figure", "Fees")]), i("Mean of days", 1)
+    if b.span == DAY:  # what is out at any time of the bar's day
+        day = [([NA] + [v for d, v in known if d.date() <= at.date()])[-1] for at in b.at]
+        out = [math.fsum(day[j + 1 - n:j + 1]) / n if j + 1 >= n else NA for j in range(b.n)]
+    else:
+        out = [([NA] + [v for d, v in known if d.timestamp() * 1000 < t + b.span])[-1] for t in b.t]
+    return {"Value": out, "Columns": out}
+
+
 @ref("price_target", {"Bars to the right": 7, "@": "aapl"})
 def _(b, i):
     ahead, goals = i("Bars to the right", 40), [300.0, 250.5, 180.25] if b.name == "stock_1d" else []
@@ -183,3 +196,27 @@ def _(b, i):
     first, last = b.n - SPAN_SHOWN[0], b.n - SPAN_SHOWN[1]
     so_far = [math.fsum(x[first:min(j, last) + 1]) / (min(j, last) - first + 1) if j >= first else NA for j in range(b.n)]
     return {"Average so far": so_far, "lines": Obj([[first, so_far[-1], b.n - 1, so_far[-1]]]), "labels": Obj([[b.n - 1, so_far[-1]]] if label else [])}
+
+
+@ref("beta", {"Length": 20}, {"Length": 60})
+def _(b, i):
+    n, y = i("Length", 252), spy(b)[3]
+    r, m = (each(lambda v, w: v / w - 1, x, lag(x)) for x in (b.c, y))
+    out = []
+    for j in range(b.n):
+        p, q = r[max(j - n + 1, 0):j + 1], m[max(j - n + 1, 0):j + 1]
+        if len(p) < n or any(isna(v) for v in p + q):
+            out.append(NA)
+            continue
+        # The slope of the least-squares line of the one over the other.
+        a, c = math.fsum(p) / n, math.fsum(q) / n
+        out.append(math.fsum((u - a) * (v - c) for u, v in zip(p, q)) / math.fsum((v - c) ** 2 for v in q))
+    return {"Beta": out}
+
+
+@ref("market_breadth", {"Stocks": "S&P 500", "Figure": "Volume index (CVI)"}, {"Stocks": "Real estate", "Figure": "Above 200-day average, %", "@": "synth"})
+def _(b, i):
+    group = {"All stocks": "all", "S&P 500": "500", "Real estate": "realestate"}[i("Stocks", "All stocks")]
+    figure = {"Advance/decline line": "line", "Volume index (CVI)": "volume", "Above 200-day average, %": "above200"}[i("Figure", "Advance/decline line")]
+    known = economy(b, "breadth-%s-%s" % (group, figure))
+    return {"Value": [([NA] + [v for d, v in known if d.date() <= at.date()])[-1] for at in b.at]}

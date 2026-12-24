@@ -1,0 +1,251 @@
+/* The result of the screener as small charts */
+.mk-tilebar.mk-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.mk-tilebar .spacer,
+.mk-card-top .spacer {
+  flex: 1 1 auto;
+}
+
+.mk-tilebar .spacer {
+  align-self: stretch;
+}
+
+.mk-tilebar .mk-sort {
+  flex: none;
+  height: 100%;
+}
+
+.mk-picks {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+
+.mk-pick {
+  height: 24px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.mk-pick:hover {
+  background: var(--hover);
+}
+
+.mk-pick.on {
+  background: var(--active);
+  color: var(--text-strong);
+}
+
+.mk-grid.tiles {
+  overflow-x: hidden;
+}
+
+.mk-row.mk-tile {
+  display: block;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 176px;
+  padding: 5px;
+  border: 0;
+  background: none;
+  contain: strict;
+}
+
+.mk-row.mk-tile.current,
+.mk-row.mk-tile.picked,
+.mk-row.mk-tile.picked:hover {
+  background: none;
+}
+
+.mk-card {
+  display: flex;
+  box-sizing: border-box;
+  flex-direction: column;
+  height: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+}
+
+@media (hover: hover) {
+  .mk-tile:hover .mk-card {
+    background: var(--hover);
+  }
+}
+
+.mk-tile.current .mk-card {
+  border-color: var(--accent);
+}
+
+.mk-tile.picked .mk-card {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.mk-grid:focus-visible .mk-tile.current {
+  outline: none;
+}
+
+.mk-grid:focus-visible .mk-tile.current .mk-card {
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.mk-card-top,
+.mk-card-name {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mk-card-name {
+  justify-content: space-between;
+  height: 18px;
+}
+
+.mk-card-top .mk-code {
+  overflow: hidden;
+  flex: 0 1 auto;
+  text-overflow: ellipsis;
+}
+
+.mk-card-more {
+  flex: none;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.mk-card-pct.up,
+.mk-card-change.up {
+  color: var(--up);
+}
+
+.mk-card-pct.down,
+.mk-card-change.down {
+  color: var(--down);
+}
+
+.mk-card-chart {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  margin-top: 4px;
+}
+
+.mk-bars {
+  display: block;
+  width: 100%;
+  height: calc(100% - 15px);
+}
+
+.mk-bars path {
+  fill: none;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.mk-bars path.candle {
+  stroke-width: 1;
+}
+
+.mk-bars .up {
+  stroke: var(--up);
+}
+
+.mk-bars .down {
+  stroke: var(--down);
+}
+
+.mk-bars .candle.up {
+  fill: var(--up);
+}
+
+.mk-bars .candle.down {
+  fill: var(--down);
+}
+
+.mk-card-change {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  font-size: 11px;
+  line-height: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mk-card-none {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+@media (max-width: 700px) {
+  .mk-row.mk-tile {
+    height: 158px;
+    padding: 4px;
+  }
+
+  .mk-card {
+    padding: 7px 8px;
+  }
+
+  .mk-card-more {
+    display: none;
+  }
+
+  .mk-pick {
+    height: 28px;
+  }
+}
+
+/* How many have no value for a condition; the rate the amounts are worked out with */
+.mk-unknown,
+.mk-rate {
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.mk-unknown[hidden],
+.mk-rate[hidden] {
+  display: none;
+}
+
+/* There the bar scrolls: the line above it tells the number. */
+@media (max-width: 700px) {
+  .mk-unknown {
+    display: none;
+  }
+}
+
+/* What a row is and what its price is in */
+.mk-kind {
+  flex: none;
+  color: var(--text-muted);
+  font-size: 11px;
+}

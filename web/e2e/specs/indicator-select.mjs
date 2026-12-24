@@ -61,7 +61,7 @@ export default async function (t) {
 
   await t.step('another curve takes the selection, an empty place ends it, and so does Escape', async () => {
     await page.mouse.click(...(await curve(page, 1)));
-    await until(page, () => document.querySelector('.legend-row.selected')?.textContent.includes('Relative Strength'));
+    await until(page, () => document.querySelector('.legend-row.selected')?.textContent.includes('RSI'));
     const [bands, rsi] = await page.evaluate(marks);
     t.ok(bands.length === 0 && rsi.length >= 5, `${bands.length} on the bands, ${rsi.length} on the RSI`);
     await page.keyboard.press('Escape');
@@ -139,7 +139,7 @@ export default async function (t) {
     await t.shot(p, 'phone');
     await longPress(p, { x: at[0], y: at[1] });
     await p.waitForSelector('.menu, .sheet');
-    t.ok(/Bollinger/.test(await p.locator('.menu, .sheet').first().textContent()), 'the menu of something else');
+    t.ok(/^BB 20 2/.test(await p.locator('.menu, .sheet').first().textContent()), 'the menu of something else');
     await t.shot(p, 'phone-menu');
     await p.context().close();
   });

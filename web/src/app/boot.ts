@@ -7,18 +7,18 @@ import { HotkeyDispatcher } from '../core/hotkeys';
 import { browserLang, getLang, isLang, t } from '../core/i18n';
 import { asStartError } from '../core/start';
 import { prefs, store } from '../core/store';
+import { texts } from '../core/texts';
 import { onTheme } from '../core/theme';
 import { unsent } from '../core/unsent';
 import { readTab } from '../features/replay/tab';
 import { panels } from '../panels/registry';
 import { mayLeave } from '../layout/leave';
 import { workspace } from '../layout/workspace';
-import { CLIENT_ID, getState, putState } from '../net/api';
+import { CLIENT_ID, getState, putState } from '../net/api-first';
 import { socket } from '../net/market';
 import { installContextMenus } from '../ui/contextmenu';
 import { isOverlayOpen } from '../ui/overlay';
 import { clearToasts, toast } from '../ui/toast';
-import { installTooltips } from '../ui/tooltip';
 import { registerAppCommands } from './commands';
 import { complete, setComplete } from './complete';
 import { registerFeatures } from './features';
@@ -31,7 +31,6 @@ const typing = new HotkeyDispatcher(commands);
 typing.addBlocker(isOverlayOpen);
 typing.addTypeAhead({ id: 'interval', match: (k) => /[0-9,]/.test(k), start: (k) => commands.run('chart.interval', { text: k === ',' ? '' : k }) });
 typing.addTypeAhead({ id: 'symbol', match: (k) => /\p{L}/u.test(k), start: (text) => commands.run('symbol.search', { text }) });
-installTooltips();
 
 let later: typeof import('./later') | null = null;
 morePlugins.expected = leftToolbar.expected = true;
@@ -63,7 +62,8 @@ const complement = (m: NonNullable<typeof later>): void => {
 export async function mountApp(root: HTMLElement): Promise<() => void> {
   // Fetched while the state and the bars are on their way, when the network has little to do: the menus are there
   // as soon as there is something to click. Without it the charts work, and what they hold of it stays stored.
-  const loading = later ? null : import('./later').catch(() => null);
+  const code = later ? null : import('./later').catch(() => null);
+  void texts('later').catch(() => undefined);
   const state = await getState();
   const off = new Disposer();
   let told = (): void => undefined;
@@ -74,6 +74,12 @@ export async function mountApp(root: HTMLElement): Promise<() => void> {
   const lang = prefs.get<unknown>('lang', null);
   applyLang(isLang(lang) ? lang : browserLang());
   applyTheme(workspace.theme());
+  // Mostly there already: the browser remembers the language of the last time.
+  await Promise.all([texts('first'), later && texts('later')]).catch((err: unknown) => {
+    store.reset();
+    throw err;
+  });
+  const loading = code && Promise.all([code, texts('later')]).then(([m]) => m, () => null);
   // A replay goes on after a reload. Its charts must not show for a moment what comes after its time.
   const early = readTab() ? await loading : null;
   if (early) complement(early);

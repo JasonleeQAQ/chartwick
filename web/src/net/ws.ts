@@ -9,6 +9,7 @@ import type {
   WSAlertLogMsg,
   WSBarMsg,
   WSDepthMsg,
+  WSTopMsg,
   WSDocChangedMsg,
   WSIndicatorErrorMsg,
   WSIndicatorUpdateMsg,
@@ -24,6 +25,7 @@ export interface SocketEvents {
   indicatorError: WSIndicatorErrorMsg;
   quotes: QuoteItem[];
   depth: WSDepthMsg;
+  top: WSTopMsg;
   state: WSStateChangedMsg;
   doc: WSDocChangedMsg;
   alertFired: WSAlertFiredMsg;
@@ -67,6 +69,7 @@ export class MarketSocket {
   private charts = new Map<string, ChartSub>();
   private quoteSyms: string[] = [];
   private depth = { symbol: '', step: 0 };
+  private tops: string[] = [];
 
   private queue = new Map<string, unknown>();
   private tokens = BURST;
@@ -134,6 +137,12 @@ export class MarketSocket {
     this.send('depth', { type: 'sub_depth', ...this.depth });
   }
 
+  /** The best bid and ask of these symbols, and of no others. */
+  subTops(symbols: string[]): void {
+    this.tops = symbols;
+    this.send('tops', { type: 'sub_tops', symbols });
+  }
+
   private sendChart(chart: string): void {
     const sub = this.charts.get(chart);
     if (!sub) return;
@@ -167,6 +176,7 @@ export class MarketSocket {
       for (const chart of this.charts.keys()) this.sendChart(chart);
       if (this.quoteSyms.length > 0) this.subQuotes(this.quoteSyms);
       if (this.depth.symbol) this.subDepth(this.depth.symbol, this.depth.step);
+      if (this.tops.length > 0) this.subTops(this.tops);
       this.pingTimer = setInterval(() => this.send('ping', { type: 'ping' }), 25_000);
       if (this.everConnected) this.events.emit('resumed', undefined);
       this.everConnected = true;
@@ -209,6 +219,8 @@ export class MarketSocket {
         return this.events.emit('quotes', msg.quotes ?? []);
       case 'depth':
         return this.events.emit('depth', msg);
+      case 'top':
+        return this.events.emit('top', msg);
       case 'state_changed':
         return this.events.emit('state', msg);
       case 'doc_changed':

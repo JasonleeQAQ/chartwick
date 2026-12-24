@@ -1,0 +1,32 @@
+//@version=6
+indicator("Nearest neighbours", max_bars_back = 1000)
+// check
+type Sample
+    float a
+    float b
+    int dir
+    float dist = 0.0
+int k = input.int(5, "Neighbours")
+f1 = ta.rsi(close, 14), f2 = ta.cci(close, 20)
+var samples = array.new<Sample>()
+target = close > close[4] ? 1 : close < close[4] ? -1 : 0
+if not na(f1[4]) and not na(f2[4])
+    samples.push(Sample.new(f1[4], f2[4], target))
+float vote = 0
+if samples.size() > 20
+    best = array.new<Sample>()
+    worst = 0.0
+    for s in samples
+        s.dist := math.sqrt(math.pow(f1 - s.a, 2) + math.pow((f2 - s.b) / 4, 2))
+    dists = array.new<float>()
+    for s in samples
+        dists.push(s.dist)
+    order = dists.sort_indices()
+    for i = 0 to k - 1
+        s = samples.get(order.get(i))
+        best.push(s)
+        vote += s.dir
+        ok(s.dist >= worst, "nearer first")
+        worst := s.dist
+    eq(best.size(), k, "k of them")
+plot(vote, style = plot.style_columns, color = vote > 0 ? color.teal : color.maroon)

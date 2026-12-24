@@ -464,6 +464,10 @@
   cursor: pointer;
 }
 
+.pf-pick.none {
+  color: var(--text-muted);
+}
+
 .pf-pick .icon {
   flex: none;
   width: 14px;

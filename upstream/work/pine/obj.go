@@ -478,15 +478,17 @@ func (m *Machine) sweep() {
 		return
 	}
 	r := &m.marks
-	if m.i < m.n-1 && allocated < r.nextSweep {
+	if m.i < m.n-1 && allocated < r.nextSweep && m.own.bytes < r.nextBytes {
 		return
 	}
+	m.look()
 	if r.m == nil {
 		r.m = m
 		r.arrs = map[int]uint64{}
 		r.objs = map[int]uint64{}
 	}
 	r.epoch++
+	r.live = holding{}
 	for _, s := range m.s.arrSlots {
 		r.arr(m.regs[s])
 	}
@@ -524,8 +526,10 @@ func (m *Machine) sweep() {
 	collect(r, &m.obj.udts)
 	collect(r, &m.obj.mats)
 	collect(r, &m.obj.dicts)
-	live := m.allocated()
-	r.nextSweep = live + max(64, live/2)
+	m.nowHas(r.live)
+	live, all := m.allocated(), m.root().all
+	r.nextSweep = live + max(64, min(live/2, (maxHeld-all.n)/2))
+	r.nextBytes = m.own.bytes + max(1<<20, (maxHeldBytes-all.bytes)/2)
 }
 
 func (m *Machine) allocated() int {
@@ -543,70 +547,6 @@ func collect[T any](r *reach, k *kept[T]) {
 			delete(r.objs, id)
 			k.drop(id)
 		}
-	}
-}
-
-// reach marks, by id, the arrays and the objects a sweep has reached.
-type reach struct {
-	m          *Machine
-	epoch      uint64
-	arrs, objs map[int]uint64
-	nextSweep  int
-}
-
-// arr marks the array v and what it holds once per sweep.
-func (r *reach) arr(v float64) {
-	if math.IsNaN(v) || r.arrs[int(v)] == r.epoch {
-		return
-	}
-	id := int(v)
-	if w := r.m.arrs.views.byID[id]; w != nil {
-		r.arrs[id] = r.epoch
-		r.arr(float64(w.parent))
-		return
-	}
-	if a := r.m.arrs.byID[id]; a != nil {
-		r.arrs[id] = r.epoch
-		if r.m.arrs.refs[id] {
-			for _, e := range a.v {
-				r.obj(e)
-			}
-		}
-	}
-}
-
-// obj marks the object v, a point, a matrix, a map or one of the script's
-// own types, and what it holds.
-func (r *reach) obj(v float64) {
-	if math.IsNaN(v) || r.objs[int(v)] == r.epoch {
-		return
-	}
-	id, all := int(v), &r.m.obj
-	if o := all.udts.byID[id]; o != nil {
-		r.objs[id] = r.epoch
-		for _, f := range o.t.fields {
-			if f.arr {
-				r.arr(o.nums[f.at])
-			} else if f.obj != "" && !f.isEnum() || f.mat || f.dict {
-				r.obj(o.nums[f.at])
-			}
-		}
-		return
-	}
-	var holds []float64
-	if x := all.mats.byID[id]; x != nil {
-		if r.objs[id] = r.epoch; (*x).refs {
-			holds = (*x).v
-		}
-	} else if d := all.dicts.byID[id]; d != nil {
-		if r.objs[id] = r.epoch; (*d).refs {
-			_, holds = (*d).pairs()
-		}
-	} else if has(&all.points, id) {
-		r.objs[id] = r.epoch
-	}
-	for _, e := range holds {
-		r.obj(e)
 	}
 }
 
@@ -700,6 +640,7 @@ func (m *Machine) pointBar(p point, xloc float64) int {
 func (m *Machine) addPoint(p point) float64 {
 	id := m.newID()
 	m.obj.points.add(id, p, 0)
+	m.hasMore(1, pointBytes)
 	return float64(id)
 }
 
@@ -748,14 +689,11 @@ func bindArgs(fn string, t token, raw []argv, params []string) ([]cx, error) {
 				continue
 			}
 			if at < 0 {
-				if ignoredArgs[a.name] {
-					continue
-				}
-				return nil, errAt(a.v.tok, "%s 没有叫 %s 的参数", fn, a.name)
+				return nil, noParam(a.v.tok, fn, a.name, params)
 			}
 		}
 		if at >= len(params) {
-			return nil, errAt(a.v.tok, "%s 最多 %d 个参数", fn, len(params))
+			return nil, tooMany(a.v.tok, fn, params)
 		}
 		out[at] = a.v
 	}
@@ -892,7 +830,7 @@ func (c *compiler) objCall(kind, name string, recv *cx, raw []argv, t token) (cx
 			}
 		}
 		if len(kinds) == 0 {
-			return naX, nil
+			return cx{}, errAt(t, "没有叫 %s 的方法", name)
 		}
 	}
 	var built []cx
@@ -900,10 +838,10 @@ func (c *compiler) objCall(kind, name string, recv *cx, raw []argv, t token) (cx
 		fn := k + "." + name
 		meth, ok := objMethods[k][name]
 		if !ok {
-			if !objIgnored[fn] {
-				c.warn(t, "Chartwick 还不支持 %s，会被跳过", fn)
+			if objIgnored[fn] {
+				return naX, nil
 			}
-			return naX, nil
+			return cx{}, c.noFunc(t, fn)
 		}
 		c.s.objects = true
 		if kind != "" {
@@ -938,6 +876,9 @@ func (c *compiler) objCall(kind, name string, recv *cx, raw []argv, t token) (cx
 			params = params[1:]
 		}
 		a, err := bindArgs(fn, t, raw, params)
+		if err == nil {
+			err = complete(fn, t, params, a, needed(fn, params, pts))
+		}
 		if err != nil {
 			return cx{}, err
 		}
@@ -947,6 +888,9 @@ func (c *compiler) objCall(kind, name string, recv *cx, raw []argv, t token) (cx
 		for i, v := range a {
 			if kind == "" && i == 0 {
 				continue // which kind shows only as it runs
+			}
+			if err := noEnum(fn, params[i], v); err != nil {
+				return cx{}, err
 			}
 			a[i] = c.check(fn, params[i], v)
 		}
@@ -1434,10 +1378,12 @@ func (c *compiler) pointCall(name string, raw []argv, t token) (cx, error) {
 	params := map[string][]string{"new": {"time", "index", "price"}, "now": {"price"}, "from_index": {"index", "price"},
 		"from_time": {"time", "price"}, "copy": {"id"}}[name]
 	if params == nil {
-		c.warn(t, "Chartwick 还不支持 %s，会被跳过", "chart.point."+name)
-		return naX, nil
+		return cx{}, c.noFunc(t, "chart.point."+name)
 	}
 	a, err := bindArgs("chart.point."+name, t, raw, params)
+	if err == nil {
+		err = complete("chart.point."+name, t, params, a, params)
+	}
 	if err != nil {
 		return cx{}, err
 	}

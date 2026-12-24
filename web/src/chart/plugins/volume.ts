@@ -1,6 +1,8 @@
 import { HistogramSeries, type ISeriesApi, type Time, type UTCTimestamp } from 'lightweight-charts';
+import { t } from '../../core/i18n';
 import type { ChartController } from '../controller';
-import type { ChartPlugin } from '../plugins';
+import { HIT, type ChartPlugin } from '../plugins';
+import { MAIN } from '../panes';
 import { chartType } from '../types/registry';
 import { isUp } from '../types/shared';
 
@@ -50,7 +52,21 @@ export class VolumePlugin implements ChartPlugin {
       c.lwc.priceScale(SCALE).applyOptions({ scaleMargins: { top: 1 - s.height / 100, bottom: 0 } });
       setData();
     };
+    /** The column under the pointer; the bars before it, which lie over them. */
+    const at = (logical: number | null, y: number): number | null => {
+      if (!series || logical === null) return null;
+      const i = Math.round(logical);
+      const top = c.data.bars[i] && series.priceToCoordinate(c.data.bars[i].volume);
+      return top !== null && top !== undefined && y >= top ? i : null;
+    };
     const off = [
+      c.addHitTester({
+        order: HIT.volume,
+        test: (p) => {
+          const i = p.pane === MAIN ? at(p.logical, p.paneY) : null;
+          return i === null ? null : { target: 'volume', data: { volume: c.data.bars[i].volume }, title: t('set.volume') };
+        },
+      }),
       c.events.on('bars', (ch) => {
         if (!series) return;
         const n = c.data.length;

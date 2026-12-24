@@ -163,12 +163,34 @@ const listMenu: MenuProvider = () => [
   { id: 'file', order: 80, items: [cmd('calendar.export')] },
 ];
 
+/** The calendars that are there: a page, and the list in the bar at the right. The first is the one touched last. */
+let sheets: Array<() => Sheet | null> = [];
+let off: Array<() => void> = [];
+
+/** The menus are about the list they are opened on. */
+const touched = (ev: Event): void => {
+  const at = ev.target as Node;
+  const own = sheets.find((s) => s()?.el.contains(at));
+  if (own) sheets = [own, ...sheets.filter((s) => s !== own)];
+};
+const TOUCHES = ['pointerdown', 'keydown', 'contextmenu'] as const;
+
 export function registerCalendarMenus(sheet: () => Sheet | null): () => void {
-  const off = [
-    commands.register(pageCommands(sheet)),
-    contextMenus.register('calendar.event', eventMenu),
-    contextMenus.register('calendar.company', companyMenu),
-    contextMenus.register('calendar.list', listMenu),
-  ];
-  return () => off.forEach((f) => f());
+  if (sheets.length === 0) {
+    off = [
+      commands.register(pageCommands(() => sheets[0]?.() ?? null)),
+      contextMenus.register('calendar.event', eventMenu),
+      contextMenus.register('calendar.company', companyMenu),
+      contextMenus.register('calendar.list', listMenu),
+      ...TOUCHES.map((name) => {
+        document.addEventListener(name, touched, true);
+        return () => document.removeEventListener(name, touched, true);
+      }),
+    ];
+  }
+  sheets = [sheet, ...sheets];
+  return () => {
+    sheets = sheets.filter((s) => s !== sheet);
+    if (sheets.length === 0) off.splice(0).forEach((f) => f());
+  };
 }

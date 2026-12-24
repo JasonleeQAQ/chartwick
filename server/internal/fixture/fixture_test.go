@@ -45,6 +45,26 @@ func TestSameOnEveryRunAndSound(t *testing.T) {
 	}
 }
 
+func TestForgetsMarketsButNotPricesSetByHand(t *testing.T) {
+	p := New(DefaultNow, 0)
+	was := get(t, p, "US:AAPL", "5m", 0, 100)
+	if err := p.Push("US:TEST", 77); err != nil {
+		t.Fatal(err)
+	}
+	for i := range mostSeries + 20 {
+		get(t, p, "US:"+string([]byte{'Q', byte('A' + i/26), byte('A' + i%26)}), "1d", 0, 1)
+	}
+	if n := len(p.series); n != mostSeries || p.series["US:AAPL"] != nil {
+		t.Errorf("%d markets are kept, AAPL %v", n, p.series["US:AAPL"] != nil)
+	}
+	if got := get(t, p, "US:AAPL", "5m", 0, 100); !slices.Equal(got, was) {
+		t.Error("AAPL is another after it was forgotten")
+	}
+	if got := get(t, p, "US:TEST", "1m", 0, 1); got[0].C != 77 {
+		t.Errorf("the price set by hand is gone: %+v", got)
+	}
+}
+
 func TestSessions(t *testing.T) {
 	p := New(DefaultNow, 0)
 	ny, _ := time.LoadLocation("America/New_York")

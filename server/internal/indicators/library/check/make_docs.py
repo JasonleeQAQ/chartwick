@@ -13,7 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "..", "..", "..", "..", "docs", "INDICATORS.md")
 CATEGORIES = ("moving averages", "bands & channels", "trend", "oscillators", "momentum", "volatility", "volume",
               "breadth & calendar", "patterns", "financials", "strategies", "other")
-SERVED = {"security_symbol", "lower_tf", "derivs", "visible_range", "events", "financials", "economy"}  # engineHas of catalog_library.go
+SERVED = {"security_symbol", "lower_tf", "derivs", "visible_range", "events", "financials", "coins", "economy"}  # engineHas of catalog_library.go
 SMOOTHING = "Smoothing type", "Smoothing length", "Smoothing BB StdDev"
 
 # Which variant is used where the literature has several, and what is our own.
@@ -43,6 +43,13 @@ REMARKS = {
     "cci": "Constant 0.015, mean absolute deviation.", "pmo": "Custom smoothing alpha 2/N, signal an ordinary EMA (alpha 2/(N + 1)).",
     "dpo": "Not centred by default.", "trix": "Of the logarithm, times 10,000.", "connors_rsi": "Percent rank counts changes that are not greater.",
     "fisher": "Clamped at ±0.999, input smoothing 0.66/0.67.", "rci": "Tied prices share the mean rank.",
+    "bias": "Also known as the moving average deviation (rate).",
+    "keltner": "With length 1 the basis is the price itself: the bands are then ATR bands.",
+    "beta": "Of the bars on the chart; the screener's column is of daily bars and one year.",
+    "forecast_osc": "The line ends at the bar itself, as most platforms draw it; the forecast made one bar before can be chosen.",
+    "rwi": "The true ranges are those of the n bars before the current one, a simple mean.",
+    "atr_stop": "Unlike the Volatility Stop, which hangs from the best price of the trend, it follows each close: the two differ on more than half of the bars.",
+    "market_breadth": "Checked on made-up figures of a formula; the counts themselves are checked against the screener's figures in internal/markets.",
     "rvi": "Standard deviation version of 1993, with EMA averaging.",
     "technical_ratings": "The rules leave the trend test of two votes open: close against EMA 50 is our choice. The cloud vote compares with the cloud at the bar, made from the bars 25 before.",
     "historical_volatility": "Population deviation, 365 days by default; intraday bars count as one day, as platforms show it.",
@@ -56,6 +63,7 @@ REMARKS = {
     "up_down_volume": "An estimate from smaller bars, not order flow. No value before those begin, in the bar where they begin, and where the source has no volume; the result's `lower` says which they are.",
     "volume_delta": "An estimate from smaller bars, not order flow. No value before those begin, in the bar where they begin, and where the source has no volume; the result's `lower` says which they are.",
     "cvd": "An estimate from smaller bars, not order flow. No value before those begin, in the bar where they begin, and where the source has no volume; the result's `lower` says which they are.",
+    "coin_figures": "Checked on made-up figures of a formula.",
     "financials": "Checked on made-up figures of a formula; those of real companies are compared in internal/company.",
     "chart_patterns_all": "The plots give a pattern's number: 1 double top, 2 double bottom, 3 triple top, 4 triple bottom, 5 head and shoulders, 6 its inverse, 7 bullish flag, 8 bearish flag, 9 bullish pennant, "
                           "10 bearish pennant, 11 rectangle, 12 ascending, 13 descending, 14 symmetrical triangle, 15 rising wedge, 16 falling wedge, 17 cup and handle, 18 its inverse. A found pattern does not move afterwards.",

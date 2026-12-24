@@ -1,7 +1,8 @@
 import { charts, editValue } from '../chart/host';
 import { commands } from '../core/commands';
 import { t } from '../core/i18n';
-import { parseInterval, parseTicks } from '../core/time';
+import { parseInterval } from '../core/time';
+import { parseTicks } from '../core/time-input';
 import { h, setText } from '../ui/dom';
 import { openDialog } from '../ui/dialog';
 import './later-messages';

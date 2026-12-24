@@ -126,13 +126,14 @@ type Source interface {
 	Statements(ctx context.Context, code string) (Statements, error)
 	Filings(ctx context.Context, code string) ([]Filing, error)
 	Coins(ctx context.Context) ([]Coin, error)
+	Chain(ctx context.Context, code string) (Chain, error)
 	News(ctx context.Context, q Query) ([]Headline, error)
 }
 
 // Reply carries a value with what became of the question.
 type Reply[T any] struct {
 	Symbol string `json:"symbol"`
-	Status string `json:"status"` // ok, none, unavailable
+	Status string `json:"status"` // ok, none, unavailable; off: not asked for
 	AsOf   int64  `json:"asOf"`   // Unix seconds, 0 for never
 	Data   *T     `json:"data,omitempty"`
 }
@@ -151,6 +152,9 @@ type Service struct {
 	// they are answered with; may be nil.
 	Filed func(symbol string, asOf int64, s Statements)
 
+	// NoPapers has News answer "off", without asking anybody.
+	NoPapers bool
+
 	src      Source
 	now      func() time.Time
 	profiles *cache[Profile]
@@ -158,6 +162,7 @@ type Service struct {
 	filings  *cache[Statements]
 	papers   *cache[[]Filing]
 	coins    *cache[[]Coin]
+	chains   *cache[Chain]
 	news     *cache[[]Headline]
 	desk     *desk // nil for a source without the files of the reports
 }
@@ -184,6 +189,10 @@ func New(src Source, dir string, now func() time.Time) (*Service, error) {
 		return nil, err
 	}
 	if s.coins, err = newCache[[]Coin]("coins", filepath.Join(dir, "coins"), 1, now, ages{10 * time.Minute, 10 * time.Minute, 5 * time.Minute}); err != nil {
+		return nil, err
+	}
+	// Not on the disk: see Chain. A dozen of coins are some 8 MB.
+	if s.chains, err = newCache[Chain]("chain", "", 12, now, ages{6 * time.Hour, time.Hour, 30 * time.Minute}); err != nil {
 		return nil, err
 	}
 	if s.desk, err = newDesk(src, filepath.Join(dir, "segments"), now); err != nil {

@@ -68,7 +68,8 @@ export default async function calendarMarks(t) {
     await page.mouse.click(p.x, p.y);
     await page.waitForSelector('.event-card');
     const text = await page.locator('.event-card').innerText();
-    t.ok(/Dec 10 08:30/.test(text) && /2\.8% \/ 3\.1% \/ 2\.9%/.test(text), text);
+    // In the zone of the clock below the chart: 08:30 in New York is 21:30 where the test's browser is.
+    t.ok(/Dec 10 21:30/.test(text) && /2\.8% \/ 3\.1% \/ 2\.9%/.test(text), text);
     await t.shot(page, 'popup');
     await page.keyboard.press('Escape');
     const seen = { clicked: [], disabled: [], failures: [] };

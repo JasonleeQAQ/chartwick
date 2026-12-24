@@ -118,25 +118,26 @@ func extractPlots(s *pine.Script, m *pine.Machine, n int) []PlotResult {
 		}
 		hidden := p.Hidden || !m.Shows("plot:"+strconv.Itoa(j), pine.DisplayPane)
 
+		key := "plot:" + strconv.Itoa(j)
 		pr := PlotResult{
 			Index:        j,
 			Title:        p.Title,
-			Style:        plotStyleName(p.Style),
+			Style:        plotStyleName(int(m.Look(key, "style", float64(p.Style)))),
 			Color:        uint32ToCSS(p.Color, false),
 			Width:        width,
-			Histbase:     p.Histbase,
+			Histbase:     m.Look(key, "histbase", p.Histbase),
 			Offset:       offset,
 			Hidden:       hidden,
 			ForceOverlay: p.ForceOverlay,
 			Values:       vals,
-			TrackPrice:   p.TrackPrice,
-			Join:         p.Join,
+			TrackPrice:   m.Chose(key, "trackprice", p.TrackPrice),
+			Join:         m.Chose(key, "join", p.Join),
 			Format:       p.Format,
 			Order:        p.Order,
-			Shown:        shownOf(m, "plot:"+strconv.Itoa(j)),
+			Shown:        shownOf(m, key),
 		}
-		if p.LineStyle != pine.LineSolid {
-			pr.LineStyle = lineStyleName(p.LineStyle)
+		if style := int(m.Look(key, "linestyle", float64(p.LineStyle))); style != pine.LineSolid {
+			pr.LineStyle = lineStyleName(style)
 		}
 		if p.Precision >= 0 {
 			pr.Precision = &p.Precision
@@ -170,7 +171,8 @@ func extractHlines(s *pine.Script, m *pine.Machine) []HlineResult {
 				col = c
 			}
 		}
-		w := h.Width
+		key := "hline:" + strconv.Itoa(j)
+		w := m.Look(key, "linewidth", h.Width)
 		if w <= 0 {
 			w = 1
 		}
@@ -179,7 +181,7 @@ func extractHlines(s *pine.Script, m *pine.Machine) []HlineResult {
 			Title: h.Title,
 			Price: m.HlinePrice[j],
 			Color: col,
-			Style: lineStyleName(h.Style),
+			Style: lineStyleName(int(m.Look(key, "linestyle", float64(h.Style)))),
 			Width: w,
 			Order: h.Order,
 		})
@@ -259,6 +261,8 @@ func extractShapes(s *pine.Script, m *pine.Machine, times []int64) []ShapeResult
 		if j >= len(m.ShapeVals) || len(m.ShapeVals[j]) != n {
 			continue
 		}
+		key := "shape:" + strconv.Itoa(j)
+		location := int(m.Look(key, "location", float64(sh.Location)))
 		off := 0
 		if j < len(m.ShapeOff) {
 			off = m.ShapeOff[j]
@@ -280,7 +284,7 @@ func extractShapes(s *pine.Script, m *pine.Machine, times []int64) []ShapeResult
 				continue
 			}
 			pt := ShapePoint{T: times[bi]}
-			if sh.Location == pine.LocAbsolute || sh.Arrow {
+			if location == pine.LocAbsolute || sh.Arrow {
 				pt.V = v
 			}
 			if j < len(m.ShapeCols) && i < len(m.ShapeCols[j]) {
@@ -303,13 +307,13 @@ func extractShapes(s *pine.Script, m *pine.Machine, times []int64) []ShapeResult
 		shapes = append(shapes, ShapeResult{
 			Index:        j,
 			Order:        sh.Order,
-			MinHeight:    sh.MinHeight,
-			MaxHeight:    sh.MaxHeight,
-			Shown:        shownOf(m, "shape:"+strconv.Itoa(j)),
+			MinHeight:    int(m.Look(key, "minheight", float64(sh.MinHeight))),
+			MaxHeight:    int(m.Look(key, "maxheight", float64(sh.MaxHeight))),
+			Shown:        shownOf(m, key),
 			Title:        sh.Title,
-			Style:        shapeStyleName(sh.Style),
+			Style:        shapeStyleName(int(m.Look(key, "style", float64(sh.Style)))),
 			Char:         sh.Char,
-			Location:     locationName(sh.Location),
+			Location:     locationName(location),
 			Size:         sizeName(sh.Size),
 			Color:        defCol,
 			Text:         sh.Text,

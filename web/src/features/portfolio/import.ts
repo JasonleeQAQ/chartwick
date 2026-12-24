@@ -36,6 +36,8 @@ export function namesOf(name: string): string[] {
   if (place === 'US') return [`US:${code}`];
   if (place === 'HK') return [`HKEX:${code.padStart(5, '0')}`];
   if (place) return [`${place === 'SZ' ? 'SZSE' : 'SSE'}:${code}`];
+  // Five digits are Hong Kong's, as brokers in China write them.
+  if (/^\d{5}$/.test(s)) return [`HKEX:${s}`];
   if (/^\d{6}$/.test(s)) return [`${/^[569]/.test(s) ? 'SSE' : 'SZSE'}:${s}`];
   return /^[A-Z]{1,5}([. /-][A-Z]{1,2})?$/.test(s) ? [name, `US:${s.replace(/[ /-]/, '.')}`] : [name];
 }

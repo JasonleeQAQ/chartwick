@@ -181,6 +181,8 @@ export async function readMenu(page, open) {
         out.push(here);
         continue;
       }
+      // On a narrow screen an open submenu may lie over the next entry.
+      for (let n = await page.locator('.menu-pop .menu').count(); n > level + 1; n--) await page.keyboard.press('Escape');
       const before = level === 0 && (await page.locator('.menu-sheet').count()) > 0 ? await sheetText(page) : null;
       const next = await enter(page, level, it.index);
       out.push(...(await walk(next, here.path)).map((x) => ({ ...x, parent: x.parent ?? it.label })));
@@ -194,6 +196,31 @@ export async function readMenu(page, open) {
   const all = await walk(0, []);
   await closeMenus(page);
   return all;
+}
+
+/** Clicks an entry of the open menu wherever it stands, by its command (null: any) and a part of its text. */
+export async function pick(page, id, text = '') {
+  const walk = async (level) => {
+    const all = await readLevel(page, level);
+    const it = all.find((x) => (id === null || x.id === id) && x.label.includes(text) && (id !== null || !x.sub || text !== ''));
+    if (it) {
+      await press(page, level, it.index);
+      return true;
+    }
+    for (const sub of all.filter((x) => x.sub)) {
+      // A submenu of a submenu may lie over the entries of this one.
+      for (let n = await page.locator('.menu-pop .menu').count(); n > level + 1; n--) await page.keyboard.press('Escape');
+      const before = level === 0 && (await page.locator('.menu-sheet').count()) > 0 ? await sheetText(page) : null;
+      const next = await enter(page, level, sub.index);
+      if (await walk(next)) return true;
+      if (next === level) {
+        await page.locator('.menu-back').click();
+        await page.waitForFunction((x) => document.querySelector('.menu-sheet .menu').textContent === x, before);
+      }
+    }
+    return false;
+  };
+  if (!(await walk(0))) throw new Error(`"${id ?? ''} ${text}" is not in the menu`);
 }
 
 /** Opens the menu again and clicks one entry. */

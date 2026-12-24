@@ -1,7 +1,8 @@
 import type { IndicatorRunResult } from '../net/types';
 import { t } from '../core/i18n';
 import type { OptionSpec, SelectChoice, Values } from '../ui/options';
-import { distinctColors, OBJECT_KINDS, type IndicatorStyles, type ItemStyle } from './styles';
+import { OBJECT_KINDS, type IndicatorStyles, type ItemStyle } from './styles';
+import { distinctColors } from './distinct-colors';
 import './settings-messages';
 
 const PLOT_STYLES = ['line', 'linebr', 'step', 'stepbr', 'stepdiamond', 'histogram', 'cross', 'area', 'areabr', 'columns', 'circles'];

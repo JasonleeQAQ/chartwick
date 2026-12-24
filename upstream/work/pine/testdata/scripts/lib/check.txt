@@ -1,0 +1,13 @@
+ok(bool c, string what) =>
+    if not c
+        log.error("FAIL " + what)
+    c
+eq(float a, float b, string what) =>
+    bool same = na(a) and na(b) or math.abs(nz(a, 1e99) - nz(b, 1e99)) < 1e-9 * math.max(1, math.abs(nz(b)))
+    if not same
+        log.error("FAIL {0}: {1} not {2}", what, a, b)
+    same
+st(string a, string b, string what) =>
+    if a != b
+        log.error("FAIL " + what + ": <" + a + "> not <" + b + ">")
+    a == b

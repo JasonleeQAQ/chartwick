@@ -6,6 +6,7 @@ import { groupName, numberText, rowCode, sectorName } from './format';
 import { isPoolNumber, poolOf, poolPage } from './pools';
 import { market, MARKET_IDS, MARKETS, mt } from './market';
 import { presetIds, presetScreen, readScreen, setIds } from './model';
+import './abroad-messages';
 import './movers-messages';
 import './pairs-messages';
 import './page-messages';
@@ -28,7 +29,8 @@ describe('the markets', () => {
     }
     expect(MARKETS.stocks.numbers.some(isCoinNumber)).toBe(false);
     expect([MARKETS.stocks, MARKETS.funds, MARKETS.coins, MARKETS.pairs].some((m) => m.numbers.some(isPoolNumber))).toBe(false);
-    expect(MARKETS.funds.numbers.some(isTechnical) || MARKETS.coins.numbers.some(isTechnical)).toBe(false);
+    expect([MARKETS.coins, MARKETS.hk, MARKETS.cn, MARKETS.jp].some((m) => m.numbers.some(isTechnical))).toBe(false);
+    expect(MARKETS.funds.numbers).toContain('perfYtd');
   });
 
   it('read what another market stored without its columns', () => {
@@ -119,5 +121,36 @@ describe('pairs and pools', () => {
     expect(poolOf(symbol)).toEqual({ network: 'ton', address: 'EQCGScrZe1xbyWqWDvdI6mzP-GAcAWFv6ZXuaJOuSqemxku4' });
     expect(poolPage('POOL:sui-network:0x1/../a')).toBe('https://www.geckoterminal.com/sui-network/pools/0x1%2F..%2Fa');
     expect(poolPage('BTCUSDT')).toBeUndefined();
+  });
+});
+
+describe('the stocks of other countries', () => {
+  it('have what their source has, and industries of their own', () => {
+    market.set('jp');
+    expect(MARKETS.jp.columns).not.toContain('pe');
+    expect(MARKETS.jp.sets.overview).toEqual(['price', 'pct', 'volume', 'cap', 'sector', 'industry']);
+    expect(MARKETS.cn.columns).toContain('pctY');
+    expect(MARKETS.hk.columns).not.toContain('pctY');
+    expect(readScreen({ industries: ['Banks', 'Copper'], where: [{ col: 'pct20', from: 0 }, { col: 'rsi', to: 30 }], index: ['500'] }, MARKETS.hk)).toMatchObject({ industries: ['Banks'], where: [{ col: 'pct20' }], index: [] });
+    expect(floors()[0]).toBe(0);
+    market.set('stocks');
+  });
+
+  it('name the place and its money', () => {
+    market.set('hk');
+    expect(mt('mkt.all', { n: '600' })).toBe('600 large stocks of Hong Kong');
+    expect(mt('mkt.col.cap')).toBe('Market cap HK$');
+    expect(rowCode({ symbol: 'HKEX:00700' })).toBe('00700');
+    market.set('stocks');
+    expect(mt('mkt.col.cap')).toBe('Market cap $');
+  });
+
+  it('ask only for columns their table has', () => {
+    for (const id of ['hk', 'cn', 'jp'] as const) {
+      for (const p of presetIds(MARKETS[id])) {
+        const s = presetScreen(p, MARKETS[id]);
+        expect([...s.cols, s.sort, ...s.where.map((w) => w.col)].filter((c) => !['sector', 'industry'].includes(c) && !(MARKETS[id].numbers as readonly string[]).includes(c)), `${id} ${p}`).toEqual([]);
+      }
+    }
   });
 });

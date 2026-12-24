@@ -1,5 +1,4 @@
 import { registerChartPlugin } from './plugins';
-import { CursorPlugin } from './nav/cursor';
 import { SeriesHitPlugin } from './plugins/series-hit';
 import { SessionBreaksPlugin } from './plugins/session-breaks';
 import { SessionShadePlugin } from './plugins/session-shade';
@@ -12,4 +11,3 @@ registerChartPlugin(() => new SessionBreaksPlugin());
 registerChartPlugin(() => new SessionShadePlugin());
 registerChartPlugin(() => new WatermarkPlugin());
 registerChartPlugin(() => new SeriesHitPlugin());
-registerChartPlugin(() => new CursorPlugin());

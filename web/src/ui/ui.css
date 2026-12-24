@@ -143,10 +143,50 @@
 }
 
 .check {
+  flex: none;
   width: 16px;
   height: 16px;
   margin: 0;
-  accent-color: var(--accent);
+  border: 1px solid var(--text-muted);
+  border-radius: 3px;
+  background: transparent center / 12px no-repeat;
+  appearance: none;
+}
+
+.check:hover:not(:disabled) {
+  border-color: var(--text-strong);
+}
+
+.check:checked,
+.check:indeterminate {
+  border-color: var(--accent);
+  background-color: var(--accent);
+}
+
+.check:checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+}
+
+.check:indeterminate {
+  background-image: linear-gradient(white, white);
+  background-size: 8px 2px;
+}
+
+.check:disabled {
+  opacity: 0.5;
+}
+
+.check-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .range {
@@ -663,6 +703,19 @@
   scrollbar-width: none;
 }
 
+/* More of them lie behind an end that fades out. */
+.tabs[data-cut='end'] {
+  mask-image: linear-gradient(to left, transparent, #000 32px);
+}
+
+.tabs[data-cut='start'] {
+  mask-image: linear-gradient(to right, transparent, #000 32px);
+}
+
+.tabs[data-cut='both'] {
+  mask-image: linear-gradient(to right, transparent, #000 32px calc(100% - 32px), transparent);
+}
+
 .tabs.vertical {
   flex-direction: column;
   overflow: auto;
@@ -915,6 +968,16 @@ td.empty > div {
   margin: 0 4px 0 10px;
 }
 
+.toast-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.toast-actions .toast-action {
+  margin: 0;
+}
+
 .toast-note {
   margin-top: 4px;
   color: var(--text-muted);
@@ -934,6 +997,9 @@ td.empty > div {
   background: var(--tip-bg);
   color: #fff;
   font-size: 12px;
+  /* Scripts write texts of several lines. */
+  white-space: pre-line;
+  overflow-wrap: anywhere;
   pointer-events: none;
 }
 
@@ -1100,4 +1166,19 @@ td.empty > div {
   font-size: 12px;
   line-height: 1.5;
   user-select: text;
+}
+
+/* A row that goes on beyond its edge: more-edges.ts says on which side. */
+.more-edges {
+  --fade-left: #000;
+  --fade-right: #000;
+  mask-image: linear-gradient(to right, var(--fade-left), #000 32px, #000 calc(100% - 32px), var(--fade-right));
+}
+
+.more-edges[data-more~='left'] {
+  --fade-left: transparent;
+}
+
+.more-edges[data-more~='right'] {
+  --fade-right: transparent;
 }

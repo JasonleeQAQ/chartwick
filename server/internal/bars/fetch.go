@@ -51,6 +51,10 @@ func (s *Store) Fetch(ctx context.Context, q Query) (Result, error) {
 	lk.Lock()
 	defer lk.Unlock()
 
+	page := PageLimit(q.Interval)
+	if q.Limit > page {
+		q.Limit = min(q.Limit, s.kept(key, q)+page)
+	}
 	now := s.now().UnixMilli()
 	size := max(provider.IntervalMs(q.Interval), 1000)
 	if q.From == 0 && q.To >= now {
@@ -68,7 +72,7 @@ func (s *Store) Fetch(ctx context.Context, q Query) (Result, error) {
 	main := s.loadEntry(key)
 	have := main != nil && len(main.bars) > 0
 	var near bool
-	switch reach := int64(q.Limit) * size; {
+	switch reach := int64(min(q.Limit, page)) * size; {
 	case !have:
 		near = max(q.From, q.To) >= now-reach
 	case q.From > 0:
@@ -91,7 +95,11 @@ func (s *Store) Fetch(ctx context.Context, q Query) (Result, error) {
 		}
 		if q.From == 0 {
 			n := main.count(q.To)
-			for range 4 { // the first may only close the gap up to q.To
+			tries := 4 // the first may only close the gap up to q.To
+			if ofSeconds(q.Interval) {
+				tries = 1
+			}
+			for range tries {
 				if n >= q.Limit || main.atStart {
 					break
 				}
@@ -112,6 +120,30 @@ func (s *Store) Fetch(ctx context.Context, q Query) (Result, error) {
 		return s.windowFrom(ctx, key, q, now, size)
 	}
 	return s.windowTo(ctx, key, q)
+}
+
+// kept is how many bars for q are there without asking the source.
+func (s *Store) kept(key cacheKey, q Query) int {
+	for _, window := range []bool{false, true} {
+		key.window = window
+		e := s.loadEntry(key)
+		if e == nil || len(e.bars) == 0 {
+			continue
+		}
+		switch {
+		case q.From > 0:
+			if e.bars[0].T <= q.From && (!window || q.From <= e.to+1) {
+				return len(e.bars) - e.count(q.From-1)
+			}
+		case q.To == 0:
+			return len(e.bars)
+		case !window || q.To <= e.to:
+			if n := e.count(q.To); n > 0 {
+				return n
+			}
+		}
+	}
+	return 0
 }
 
 func lastT(e *cacheEntry) int64 {
@@ -160,41 +192,63 @@ func (s *Store) latest(ctx context.Context, key cacheKey, limit int) (*cacheEntr
 	}
 	if now.Sub(e.updatedAt) >= refreshTTL(key.interval) || now.Sub(e.fetchedAt) >= recheck {
 		last := lastT(e)
+		page := PageLimit(key.interval)
 		ask := estimateDeltaLimit(key.interval, now.UnixMilli()-last)
-		if now.Sub(e.fetchedAt) >= recheck && provider.PaysDividends(key.symbol) {
+		if ask > page && !key.isMinutes() { // too far behind to catch up
+			if newer, err := s.loadLatest(ctx, key, limit); err == nil {
+				return newer, nil
+			}
+			e.fetchedAt = now.Add(5*time.Minute - recheck)
+			return e, nil
+		}
+		if now.Sub(e.fetchedAt) >= recheck && (provider.PaysDividends(key.symbol) || provider.BackAdjusted(key.interval)) {
 			ask = max(ask, DefaultLimit) // to see what became of the older ones too
 		}
-		got, err := s.prov.Klines(ctx, key.symbol, key.interval, 0, ask)
+		got, err := s.prov.Klines(ctx, key.symbol, key.interval, 0, min(ask, page))
 		if err == nil {
 			got = sortAndDedupe(got)
-			if len(got) >= ask && got[0].T > last { // too far behind to catch up
+			if len(got) >= ask && got[0].T > last && !key.isMinutes() { // too far behind to catch up
 				return s.loadLatest(ctx, key, limit)
 			}
 			if rebased(e.bars, got) {
 				return s.reload(ctx, e, limit)
 			}
-			e.bars = mergeBars(e.bars, got)
-			e.updatedAt, e.fetchedAt, e.diskAt = now, now, now
-			s.putEntry(e, true)
+			if key.isMinutes() && len(got) > 0 && got[0].T > last { // it may reach back further
+				return s.reloadMinutes(ctx, e)
+			}
+			e.bars = mergeBars(withoutLeftOut(e.bars, got, key.interval), got)
+			e.updatedAt, e.fetchedAt = now, now
+			if len(got) > 0 {
+				e.gotAt = now
+			}
+			s.putEntry(e, e.mayWrite(now))
 		} else {
 			e.fetchedAt = now.Add(5*time.Minute - recheck)
+		}
+		if ofSeconds(key.interval) {
+			limit = min(limit, len(e.bars)+page-ask)
 		}
 	}
 	if len(e.bars) < limit && !e.atStart {
 		_ = s.extend(ctx, e, limit-len(e.bars)) // what there is will do
 	}
+	s.grow(e)
 	return e, nil
 }
 
 func (s *Store) loadLatest(ctx context.Context, key cacheKey, limit int) (*cacheEntry, error) {
 	now := s.now()
-	ask := max(limit, DefaultLimit)
+	ask := min(max(limit, DefaultLimit), PageLimit(key.interval))
 	got, err := s.prov.Klines(ctx, key.symbol, key.interval, 0, ask)
 	if err != nil {
 		return nil, err
 	}
 	e := &cacheEntry{key: key, bars: sortAndDedupe(got), atStart: len(got) < ask, updatedAt: now, fetchedAt: now, diskAt: now}
+	if len(got) > 0 {
+		e.gotAt = now
+	}
 	s.putEntry(e, true)
+	s.grow(e)
 	return e, nil
 }
 
@@ -202,6 +256,9 @@ func (s *Store) loadLatest(ctx context.Context, key cacheKey, limit int) (*cache
 // minutes the source has only the last weeks: those from before are kept.
 func (s *Store) reload(ctx context.Context, old *cacheEntry, limit int) (*cacheEntry, error) {
 	key, before, atStart := old.key, slices.Clone(old.bars), old.atStart
+	if key.isMinutes() {
+		return s.reloadMinutes(ctx, old)
+	}
 	window := key
 	window.window = true
 	s.dropEntry(window)
@@ -221,7 +278,7 @@ func (s *Store) extend(ctx context.Context, e *cacheEntry, need int) error {
 	if len(e.bars) == 0 || len(e.bars) >= maxEntryBars {
 		return nil
 	}
-	need = min(max(need, DefaultLimit), maxEntryBars-len(e.bars))
+	need = min(max(need, DefaultLimit), maxEntryBars-len(e.bars), PageLimit(e.key.interval))
 	got, err := s.prov.Klines(ctx, e.key.symbol, e.key.interval, e.bars[0].T-1, need)
 	if err != nil {
 		return err
@@ -232,6 +289,7 @@ func (s *Store) extend(ctx context.Context, e *cacheEntry, need int) error {
 	e.bars = mergeBars(got, e.bars)
 	e.diskAt = s.now()
 	s.putEntry(e, true)
+	s.grow(e)
 	return nil
 }
 
@@ -241,7 +299,7 @@ func (s *Store) windowTo(ctx context.Context, key cacheKey, q Query) (Result, er
 	w := s.loadEntry(key)
 	// A window that is full cannot grow: another begins where it ends.
 	if w == nil || len(w.bars) == 0 || q.To > w.to || q.To < w.bars[0].T-1 || q.To < w.bars[0].T && len(w.bars) >= maxEntryBars {
-		ask := max(q.Limit, DefaultLimit)
+		ask := min(max(q.Limit, DefaultLimit), PageLimit(key.interval))
 		got, err := s.prov.Klines(ctx, key.symbol, key.interval, q.To, ask)
 		if err != nil {
 			return Result{}, err
@@ -278,9 +336,11 @@ func (s *Store) windowFrom(ctx context.Context, key cacheKey, q Query, now, size
 		limitT = min(q.To, now)
 	}
 	density := provider.Density(key.symbol, key.interval)
+	page := PageLimit(key.interval)
+	from := len(w.bars)
 	for range 16 {
-		need := q.Limit - (len(w.bars) - w.count(q.From-1))
-		if need <= 0 || w.to >= limitT {
+		need := min(q.Limit-(len(w.bars)-w.count(q.From-1)), page)
+		if need <= 0 || w.to >= limitT || ofSeconds(key.interval) && len(w.bars)-from >= page/2 {
 			break
 		}
 		step := max(int64(float64(need)*float64(size)/density), 4*size)
@@ -296,8 +356,11 @@ func (s *Store) windowFrom(ctx context.Context, key cacheKey, q Query, now, size
 			}
 			return Result{}, err
 		}
-		// Nothing may trade for days: look further each time.
-		density = max(density/2, 0.01)
+		// Nothing may trade for days: look further each time. Not so for bars of
+		// seconds: all of those up to there would have to be read.
+		if !ofSeconds(key.interval) {
+			density = max(density/2, 0.01)
+		}
 	}
 	r := w.from(q.From, q.To, q.Limit)
 	r.Newer = len(r.Bars) > 0 && r.Bars[len(r.Bars)-1].T < lastT(w) || w.to < now
@@ -317,7 +380,7 @@ var errCrowded = errors.New("the source gave more bars than fit in that time")
 // fill adds every bar after w.to up to to, or none: a source whose bars lie too
 // close together would keep it reading for ever.
 func (s *Store) fill(ctx context.Context, w *cacheEntry, to int64, density float64, size int64) error {
-	ask := min(max(int(float64(to-w.to)/float64(size)*density*1.1)+10, 50), 5000)
+	ask := min(max(int(float64(to-w.to)/float64(size)*density*1.1)+10, 50), 5000, PageLimit(w.key.interval))
 	var add []provider.Bar
 	pages := 2*int((to-w.to)/size)/ask + 4 // the last bar of a day may be a short one
 	for end := to; end > w.to; pages-- {
@@ -404,10 +467,7 @@ func (s *Store) MergeLive(symbol, interval string, bar provider.Bar, closed bool
 	}
 	e.updatedAt = now
 	// Persist when a bar closes, a new bar opens, or 30s since last disk write.
-	flushDisk := closed || isNew || now.Sub(e.diskAt) >= 30*time.Second
-	if flushDisk {
-		e.diskAt = now
-	}
+	flushDisk := (closed || isNew || now.Sub(e.diskAt) >= 30*time.Second) && e.mayWrite(now)
 	s.putEntry(e, flushDisk)
 	return now.Sub(e.fetchedAt) < recheck
 }

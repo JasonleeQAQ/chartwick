@@ -69,7 +69,8 @@ export function createPortfolio(status: Status): View {
   const body = h('div', { class: 'pf-body' });
   const empty = h('div', { class: 'pf-empty', hidden: true });
   const el = h('div', { class: 'mk-view pf' }, h('div', { class: 'pf-top' }, chips, figures), notices, tabs, body, empty);
-  menuTarget(figures, () => (d.id ? { target: 'portfolio.item', title: d.data?.name, data: { portfolio: d.id } } : null));
+  // Without a portfolio the menu of the page is there, which names the ways to one.
+  menuTarget(el, () => (d.id ? { target: 'portfolio.item', title: d.data?.name, data: { portfolio: d.id } } : null));
 
   const act = (name: string, label: string, ic: string, run: () => void, cls = ''): HTMLElement => h('button', { type: 'button', class: `mk-pill ${cls}`, data: { act: name }, on: { click: run } }, icon(ic), h('span', { class: 'mk-pill-text' }, label));
 
@@ -141,7 +142,7 @@ export function createPortfolio(status: Status): View {
     fill(empty, 'none', () => [
       h('h2', null, t('pf.empty.title')),
       h('p', null, t('pf.empty.what')),
-      h('div', { class: 'pf-empty-do' }, button(t('pf.empty.new'), () => commands.run('portfolio.new'), 'primary'), button(t('pf.empty.import'), () => commands.run('portfolio.import')), button(t('pf.empty.paper'), () => commands.run('portfolio.fromPaper'))),
+      h('div', { class: 'pf-empty-do' }, button(t('pf.empty.new'), () => commands.run('portfolio.new'), 'primary'), button(t('pf.empty.import'), () => commands.run('portfolio.import')), button(t('pf.empty.paper'), () => commands.run('portfolio.fromPaper')), button(t('pf.deleted'), () => commands.run('portfolio.deleted'))),
     ]);
   };
 

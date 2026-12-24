@@ -425,3 +425,47 @@ func TestBackupFilesThatAreNone(t *testing.T) {
 		t.Errorf("files left: %v", files)
 	}
 }
+
+// The times at which alerts may make noise and the presets go with the alerts
+// and templates; the address in a preset is kept back like that of an alert.
+func TestBackupOfTheComfortOfAlerts(t *testing.T) {
+	a := newBackupEnv(t)
+	preset := `{"name":"Loud","trigger":"every","notify":{"popup":true,"webhook":{"url":"` + hook + `"}}}`
+	a.must(200, "PUT", "/api/docs/alert_preset/p-1", map[string]any{"rev": 0, "data": json.RawMessage(preset)}, nil)
+	times := `{"on":true,"push":"none","loud":[{"days":[1,2],"from":"22:30","to":"05:00","zone":"Asia/Singapore"}]}`
+	a.must(200, "PUT", "/api/alerts/quiet", []byte(times), nil)
+	file := a.export("")
+	if bytes.Contains(file, []byte(hook)) || !bytes.Contains(file, []byte(`"alertTimes"`)) {
+		t.Fatalf("%s", file)
+	}
+	if plan := a.look(a.upload(file, 1<<20), true); len(plan.Entries) != 0 {
+		t.Errorf("on the same server: %+v", plan.Entries)
+	}
+	get := func(e *backupEnv) string {
+		var d struct{ Data json.RawMessage }
+		e.must(200, "GET", "/api/docs/alert_preset/p-1", nil, &d)
+		return string(d.Data)
+	}
+	// Another name in the file: the address that is here stays.
+	a.put(a.upload(bytes.Replace(file, []byte(`"Loud"`), []byte(`"Louder"`), 1), 1<<20), false)
+	if got := get(a); !strings.Contains(got, "Louder") || !strings.Contains(got, hook) || strings.Contains(got, "webhookLeftOut") {
+		t.Errorf("%s", got)
+	}
+
+	b := newBackupEnv(t)
+	b.put(b.upload(file, 1<<20), false)
+	if got := get(b); strings.Contains(got, "webhook") || !strings.Contains(got, `"popup":true`) {
+		t.Errorf("%s", got)
+	}
+	if now := b.alerts.QuietNow(); !now.On || now.Push != alerts.PushNone || len(now.Loud) != 1 || now.Loud[0].Zone != "Asia/Singapore" {
+		t.Errorf("%+v", now)
+	}
+	all := b.upload(a.export("?webhooks=1"), 1<<20)
+	if plan := b.look(all, false); !slices.Equal(plan.SendsTo, []string{"93.184.216.34"}) {
+		t.Errorf("sends to %v", plan.SendsTo)
+	}
+	bad := bytes.Replace(file, []byte(`"Asia/Singapore"`), []byte(`"../zone"`), 1)
+	if plan := b.look(b.upload(bad, 1<<20), false); len(do(plan, backup.Refuse)) != 1 {
+		t.Errorf("%+v", plan.Entries)
+	}
+}

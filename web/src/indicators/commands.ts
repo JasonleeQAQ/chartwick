@@ -10,6 +10,7 @@ import { shortSymbol } from '../core/format';
 import { t } from '../core/i18n';
 import { toast } from '../ui/toast';
 import { catalog, favorites, isUserScript, recent } from './catalog';
+import { SETTINGS_PANEL } from './docked-panel';
 import { indicatorsOf, MOST_INDICATORS, type IndicatorManager } from './manager';
 import './later-messages';
 import './messages';
@@ -266,7 +267,7 @@ const all: Command[] = [
     icon: 'refresh',
     need: ({ m, key }) => {
       const i = m.get(key);
-      return Boolean(i && (i.inputs ?? i.sources ?? i.styles ?? i.calcTf ?? i.waitClose) !== undefined);
+      return Boolean(i && (i.inputs ?? i.sources ?? i.styles ?? i.tables ?? i.calcTf ?? i.waitClose) !== undefined);
     },
   }),
   about(
@@ -435,7 +436,7 @@ export function indicatorSections(x: MenuContext): ReturnType<Parameters<typeof 
       order: 90,
       items: [cmd('indicator.visible', a, inst.visible ? {} : { label: 'ind.show', icon: 'eye' }), cmd('indicator.remove', a, { danger: true })],
     },
-    { id: 'settings', order: 100, items: [commands.enabled('indicator.points', a) && cmd('indicator.points', a), commands.enabled('indicator.reset', a) && cmd('indicator.reset', a), cmd('indicator.settings', a, { label: 'menu.settings' })] },
+    { id: 'settings', order: 100, items: [commands.enabled('indicator.points', a) && cmd('indicator.points', a), commands.enabled('indicator.reset', a) && cmd('indicator.reset', a), x.data !== SETTINGS_PANEL && cmd('indicator.settings', a, { label: 'menu.settings' })] },
   ];
 }
 
@@ -470,6 +471,16 @@ export function registerIndicators(): () => void {
     contextMenus.register('compare', (x) => {
       const s = comparesOf(x.chart)?.get(x.ids?.[0] ?? '');
       return [{ id: 'objects', order: 50, items: [s && cmd('indicator.add', { chart: x.chart, on: symbolKey(s.symbol) }, { label: 'ind.addOn.named', vars: { name: shortSymbol(s.symbol) } })] }];
+    }),
+    // The empty part of the object tree; a row has the menu of its object.
+    contextMenus.register('objectTree.item', (x) => {
+      if (x.data) return [];
+      const a = { chart: x.chart };
+      const n = indicatorsOf(x.chart)?.list().length ?? 0;
+      return [
+        { id: 'objects', order: 50, items: [cmd('indicator.add', a), cmd('compare.add', a), { label: 'ind.tpl', icon: 'template', submenu: templateEntries(x.chart) }] },
+        { id: 'remove', order: 90, items: n > 0 ? [cmd('indicator.removeAll', a, { label: 'ind.removeCount', vars: { n }, danger: true })] : [] },
+      ];
     }),
     contextMenus.register('chart.pane', (x) => [
       {

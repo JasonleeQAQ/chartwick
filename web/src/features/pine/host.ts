@@ -23,6 +23,19 @@ export interface EditorLook {
 
 export type DrawerTab = 'problems' | 'console' | 'profiler';
 
+/** The log of a script, wherever it is shown. */
+export interface LogHandle {
+  /** All messages that are shown */
+  text(): string;
+  clear(): void;
+  /** Shows what one line of the source wrote; null: everything again. */
+  only(line: number | null): void;
+  /** Goes to a line of the source. */
+  goTo(line: number): void;
+  /** How many messages a line of the source wrote */
+  written(line: number): number;
+}
+
 /** What commands need of the editor, wherever it is shown. */
 export interface PineEditor {
   load(s: { id: string | null; name: string; source: string; own: boolean }): void;
@@ -48,12 +61,14 @@ export interface PineEditor {
   /** Can the name at the cursor be followed to where the script defines it? */
   canGoToDefinition(): boolean;
   goToDefinition(): void;
+  /** Where the cursor is */
+  readonly line: number;
   goTo(line: number, col?: number): void;
   reference(word?: string | null): void;
   drawer(tab: DrawerTab | null): void;
   /** Everything the console shows, as text */
   logText(): string;
-  clearLogs(): void;
+  readonly log: LogHandle;
   readonly openTab: DrawerTab | null;
   readonly look: EditorLook;
   setLook(patch: Partial<EditorLook>): void;

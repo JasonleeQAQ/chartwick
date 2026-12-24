@@ -3,7 +3,7 @@
 //@name.zh 乖离率
 //@short BIAS
 //@category oscillators
-//@aliases BIAS deviation from moving average 乖离率 偏离 均线
+//@aliases BIAS moving average deviation rate MA deviation 均线偏离 乖离率 偏离 均线
 //@desc.en The percentage by which price stands above or below three of its moving averages.
 //@desc.zh 价格偏离三条均线的百分比。
 //@formula BIAS(N) = 100*(x - SMA(x, N))/SMA(x, N), N = 6, 12, 24

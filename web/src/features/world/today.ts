@@ -11,7 +11,7 @@ import { aboutText, countryName, figureName, valueText } from '../calendar/figur
 import { registerCalendarMenus } from '../calendar/menus';
 import '../calendar/page-messages';
 import { Again, nowSec, pause, redraw, trouble, type Table } from '../calendar/parts';
-import { isFiltered, view, zoneNow, type CalendarView } from '../calendar/state';
+import { isFiltered, onChartZone, view, zoneNow, type CalendarView } from '../calendar/state';
 import { dateAt, dayText } from '../calendar/week';
 
 const HOUR = 3600;
@@ -110,6 +110,7 @@ export function createToday(): Card {
     // "Details" leads to the calendar itself, where the row has them.
     registerCalendarMenus(() => ({ tools: [], el, refresh: load, toggle: (id) => open(shown.find((e) => e.id === id)?.at), table, destroy: () => undefined })),
     view.on(draw),
+    onChartZone(draw),
   ];
   menuTarget(el, () => ({ target: 'calendar.list', title: t('world.calendar') }));
   draw();

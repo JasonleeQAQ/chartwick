@@ -31,6 +31,10 @@ What `server/internal/portfolio` works out, and why. The routes are in [API.md](
   cannot be had without the dividends taken out, `lowered` says so: their older values are a little too low.
 - On a day without a price the last close stands for up to 10 days, which are weekends and holidays. Beyond that the days are listed in `gaps`, with what
   stood in: the last close, or the last price that was paid if that is newer or the only one.
+- A removed portfolio stays on the server for 30 days: "Recently deleted…" in the menu of a portfolio, or on the empty page, brings it back.
+- The pairs begin about two years back. Before a pair's first close the reference rates of the European Central Bank hold, the last one
+  before a day that has none (`rates[].older` is the first day of the pair, and the page says both). It is one public file of all days since 1999, asked
+  for only when a portfolio needs it, kept in `cache/fxrates` and not asked for again for 300 days; after a failure not for an hour, then two, up to a day.
 - Another currency is converted with the close of its pair with the dollar on that day (`rates` names the pairs), or with the rate that was entered. Where
   there is no pair (KRW, INR, BRL, SGD) the last rate that was entered holds, and without any the transaction does not count. When a pair has had no close
   for more than 10 days, those days are in `gaps` too, under the name of the pair.

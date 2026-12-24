@@ -20,6 +20,8 @@ export interface PanelDef {
   area: PanelArea;
   /** The user may put it into another area, and let it fill the window. */
   movable?: boolean;
+  /** Its width at the right to begin with, when it is movable: 500 without this, which text needs */
+  width?: number;
   /** A phone has it in its menu instead of the bar, where eight buttons fit. */
   spare?: boolean;
   order: number;
@@ -202,7 +204,7 @@ class Panels {
 
   size(area: PanelArea, dflt: number): number {
     const id = this.roomy(area);
-    return this.state.size[id ?? area] ?? (id ? Math.max(dflt, 500) : dflt);
+    return this.state.size[id ?? area] ?? (id ? Math.max(dflt, this.defs.get(id)?.width ?? 500) : dflt);
   }
 
   /** Null goes back to the default. */

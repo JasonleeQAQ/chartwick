@@ -52,18 +52,19 @@ export function moveBy(d: Drawing, bars: number, dy: number, ctx: GeoCtx, round:
     return { ...d, points: d.points.map((p) => ({ t: clamp01(p.t + dx), p: clamp01(p.p + dy / ctx.h) })) };
   }
   const exact = tool(d.tool)?.exact ?? false;
-  return {
+  const moved: Drawing = {
     ...d,
     points: d.points.map((a) => {
       let { t, p } = a;
       if (bars !== 0) t = exact ? ctx.tf(ctx.xf(t) + bars * ctx.spacing) : ctx.timeAt(ctx.index(t) + bars);
       if (dy !== 0) {
-        const moved = ctx.p(ctx.y(p) + dy);
-        if (Number.isFinite(moved)) p = round(moved);
+        const to = ctx.p(ctx.y(p) + dy);
+        if (Number.isFinite(to)) p = round(to);
       }
       return { t, p };
     }),
   };
+  return tool(d.tool)?.settle?.(moved, ctx, dy !== 0) ?? moved;
 }
 
 const spans = new WeakMap<readonly Anchor[], { t0: number; t1: number; p0: number; p1: number }>();

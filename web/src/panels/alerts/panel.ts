@@ -9,6 +9,7 @@ import type { PanelInstance } from '../registry';
 import './alerts.css';
 import { createListTab, type PanelTab } from './list-tab';
 import { createLogTab } from './log-tab';
+import { quietBar } from './quiet-bar';
 import { alerts } from './service';
 
 type TabId = 'list' | 'log';
@@ -55,6 +56,7 @@ export function createAlertsPanel(host: HTMLElement): PanelInstance {
     contextMenus.open({ target: 'alert.list', data: context(), title: t('alert.title'), x: r.right - 8, y: r.bottom, origin: 'mouse' });
   });
 
+  const quiet = quietBar();
   host.append(
     h(
       'div',
@@ -62,9 +64,11 @@ export function createAlertsPanel(host: HTMLElement): PanelInstance {
       h('span', { class: 'panel-title' }, t('alert.title')),
       h('span', { class: 'spacer' }),
       notify,
+      quiet.bell,
       h('button', { type: 'button', class: 'icon-btn', tip: t('alert.new'), data: { command: 'alert.create' }, on: { click: () => commands.run('alert.create') } }, icon('plus')),
       more,
     ),
+    quiet.line,
     tabs.el,
     h('div', { class: 'alert-tools' }, search),
     place,
@@ -98,6 +102,7 @@ export function createAlertsPanel(host: HTMLElement): PanelInstance {
     },
     destroy: () => {
       off.forEach((f) => f());
+      quiet.destroy();
       current?.destroy();
     },
   };

@@ -1,7 +1,7 @@
 import { chartChecks } from '../checks.mjs';
 import { run, start } from '../chart.mjs';
 import { PHONE, ready } from '../lib.mjs';
-import { clickEvery, closeMenus, longPress, menuOpen, readLevel, rightClick, spot, touch } from '../menus.mjs';
+import { clickEvery, closeMenus, longPress, menuOpen, pick, readLevel, rightClick, spot, touch } from '../menus.mjs';
 import { at, click, draw, drawings, plot, still } from './drawing.mjs';
 import { spot as onDrawing } from './drawing-menu.mjs';
 
@@ -57,7 +57,7 @@ export default async function (t) {
     await run(page, 'chart.grid.vertical');
     for (const [id, want] of [['edit.undo', was], ['edit.redo', !was], ['edit.undo', was]]) {
       await open('chart.empty');
-      await page.click(`.menu-item[data-item="${id}"]`);
+      await pick(page, id);
       t.equal(await grid(), want, id);
     }
   });
@@ -69,7 +69,7 @@ export default async function (t) {
     const p = await spot(page, 'chart.pane', pane);
     const price = await page.evaluate(([x, y]) => window.__chartwick.chart().pointer.locate(x, y).price, [p.x, p.y]);
     await rightClick(page, p);
-    await page.locator('.menu-item[data-item="drawing.place"]', { hasText: 'Horizontal' }).click();
+    await pick(page, 'drawing.place', 'Horizontal');
     const [d] = await drawings(page);
     t.equal([d.tool, d.pane], ['hline', pane], 'the line');
     t.ok(Math.abs(d.points[0].p - price) < 0.5, `at ${d.points[0].p}, not ${price}`);
@@ -77,7 +77,7 @@ export default async function (t) {
     const top = await spot(page, 'chart.empty');
     const time = await page.evaluate(([x, y]) => window.__chartwick.chart().pointer.locate(x, y).time, [top.x, top.y]);
     await rightClick(page, top);
-    await page.locator('.menu-item[data-item="drawing.place"]', { hasText: 'Vertical' }).click();
+    await pick(page, 'drawing.place', 'Vertical');
     await t.shot(page, 'lines-here');
     const v = (await drawings(page)).find((x) => x.tool === 'vline');
     t.ok(Math.abs(v.points[0].t - time) <= 1800, `at ${v.points[0].t}, not ${time}`);
@@ -166,7 +166,7 @@ export default async function (t) {
     await run(page, 'edit.undo');
     t.equal((await list(page)).at(-1).inputs, first, 'undone in one step');
     // An indicator without such inputs has no such entry.
-    await page.locator('.legend-row', { hasText: 'Relative Strength' }).locator('.legend-title').click({ button: 'right' });
+    await page.locator('.legend-row', { hasText: 'RSI' }).locator('.legend-title').click({ button: 'right' });
     t.equal(await page.locator('[data-item="indicator.points"]').count(), 0, 'entries at the RSI');
     await closeMenus(page);
     await run(page, 'indicator.removeAll');
@@ -208,7 +208,7 @@ export default async function (t) {
     }, d.points[0].t);
     await still(page);
     await page.mouse.click(...(await onDrawing(page, d.id)), { button: 'right' });
-    await page.click('.menu-item[data-item="drawing.asScript"]');
+    await pick(page, 'drawing.asScript');
     await page.waitForFunction(() => window.__chartwick.pine()?.script.source.includes('anchor = input.time('));
     await t.shot(page, 'vwap-script');
     await run(page, 'pine.run');
@@ -239,7 +239,7 @@ export default async function (t) {
     for (const [on, n] of [[true, 2], [false, 3]]) {
       await keep(on);
       await open('chart.empty');
-      await page.click(`.menu-item[data-item="drawing.removeAll"]:has-text("Remove ${n} drawings")`);
+      await pick(page, 'drawing.removeAll', `Remove ${n} drawings`);
       t.equal(await left(), [3 - n, 1], `left, locked ones ${on ? 'stay' : 'go'}`);
       await run(page, 'edit.undo');
       t.equal(await left(), [3, 1], 'undone');
@@ -263,17 +263,17 @@ export default async function (t) {
     await ready(page);
     await page.evaluate(() => window.__chartwick.workspace.setActive(0));
     await open('indicator');
-    await page.click('.menu-item[data-item="indicator.copy"]');
+    await pick(page, 'indicator.copy');
     await page.evaluate(() => window.__chartwick.workspace.setActive(1));
     await open('chart.empty');
-    await page.click('.menu-item[data-item="indicator.paste"]');
+    await pick(page, 'indicator.paste');
     t.equal((await n()).map((x) => x[0]), [1, 1], 'indicators');
     await page.evaluate(() => window.__chartwick.workspace.setActive(0));
     await open('chart.series');
-    await page.click('.menu-item[data-item="chart.series.copy"]');
+    await pick(page, 'chart.series.copy');
     await page.evaluate(() => window.__chartwick.workspace.setActive(1));
     await open('chart.empty');
-    await page.click('.menu-item[data-item="compare.paste"]');
+    await pick(page, 'compare.paste');
     await page.waitForFunction(() => window.__chartwick.chart().plugin('compare').list().length === 1);
     t.equal((await n()).map((x) => x[1]), ['', 'US:TEST'], 'comparisons');
     await t.shot(page, 'pasted');
@@ -343,7 +343,7 @@ export default async function (t) {
     // Folded on a small screen.
     if (!(await row.isVisible())) await phone.locator('.legend-summary').tap();
     const name = await row.locator('.legend-title').boundingBox();
-    await phone.touchscreen.tap(name.x + 20, name.y + name.height / 2);
+    await phone.touchscreen.tap(name.x + name.width / 2, name.y + name.height / 2);
     const more = row.locator('[data-action="more"]');
     await more.waitFor();
     await t.shot(phone, 'phone-legend');

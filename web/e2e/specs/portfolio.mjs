@@ -242,6 +242,7 @@ export default async function portfolio(t) {
       'portfolio.new': dialog('.pf-settings'),
       'portfolio.duplicate': { read: names, after: async (p) => drawn(p) },
       'portfolio.remove': { read: names },
+      'portfolio.deleted': dialog('.pf-dialog', async (p) => p.waitForSelector('.pf-dialog .pf-offers li')),
       'portfolio.import': dialog('.pf-dialog', async (p) => p.waitForSelector('.pf-import')),
       'portfolio.export': downloads(/^Savings transactions\.csv$/, (b) => ((csv = b.toString()), csv.split('\r\n').length > 6)),
       'portfolio.exportAll': downloads(/\.csv$/),
@@ -311,6 +312,8 @@ export default async function portfolio(t) {
     await run(page, 'portfolio.tx.remove', { portfolio: id, tx: (await page.evaluate(async (x) => (await (await fetch(`/api/docs/portfolio/${x}`)).json()).data.txs, id)).filter((x) => x.type === 'dividend' && x.date === gone.date && x.symbol === gone.symbol)[0].id });
     await page.waitForSelector('[data-notice="offers"]');
     const open = async () => {
+      // After a step and its undo the open list is empty until the new report is there; or it closes.
+      await page.waitForFunction(() => !document.querySelector('.pf-offers') || document.querySelector('.pf-offers li button:not([disabled])'));
       if ((await page.locator('.pf-offers li').count()) === 0) {
         await page.click('[data-notice="offers"] .btn');
         await page.waitForSelector('.pf-offers li button:not([disabled])');

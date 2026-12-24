@@ -145,6 +145,9 @@ type Rate struct {
 	Pairs    []string `json:"pairs"` // none: by the rate that was entered
 	Rate     float64  `json:"rate"`
 	On       string   `json:"on"`
+	// Older is the first day of the pairs, when days before it were converted
+	// with the reference rates of the European Central Bank.
+	Older string `json:"older,omitempty"`
 }
 
 func real(f float64) *float64 {
@@ -279,6 +282,9 @@ func (h *run) rates(r *Report, last int) {
 		for _, one := range []string{c, h.doc.Currency} {
 			if p := h.known.closes[pairOf(one)]; p != nil && p.upTo(last) >= 0 && h.known.usd(c, last) > 0 && h.known.usd(h.doc.Currency, last) > 0 {
 				x.Pairs, x.On = append(x.Pairs, pairOf(one)), dateText(p.Days[p.upTo(last)])
+				if from := p.Days[0]; from > h.days[0] && len(h.known.older[one].Days) > 0 {
+					x.Older = max(x.Older, dateText(from))
+				}
 			}
 		}
 		r.Rates = append(r.Rates, x)

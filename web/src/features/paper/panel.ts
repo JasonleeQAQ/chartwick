@@ -174,7 +174,8 @@ export function createPaperPanel(host: HTMLElement): PanelInstance {
     menuTarget(body, (p) => {
       const tr = p.el.closest?.('tbody tr') as HTMLTableRowElement | null;
       const a = paper.shown();
-      if (!tr || !a || !sheet) return null;
+      if (!a) return null;
+      if (!tr || !sheet) return { target: 'paper.table', data: { id: a.id, account: a.id }, title: accountName(a), chart: charts.active() ?? undefined };
       const row = shownRows.find((r) => rowKey(r) === tr.dataset.key);
       if (sheet.id === 'positions' && row) {
         const { symbol } = row as Position;

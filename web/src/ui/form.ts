@@ -70,13 +70,16 @@ export function buildForm(
       parts.push({ spec, control, row, own: name ? [control.el, name] : [control.el] });
       continue;
     }
-    const wide = spec.kind === 'textarea';
+    const several = control.el.classList.contains('form-wide');
+    const wide = spec.kind === 'textarea' || several;
     // A label around several controls would forward every click to the first; so rows are divs
     // and only the text is tied to its control.
     const text = h('label', { class: 'form-label' }, label);
     const field = control.el.matches('input, select, textarea')
       ? control.el
-      : control.el.querySelector('input, select');
+      : several
+        ? null
+        : control.el.querySelector('input, select');
     if (field) {
       field.id ||= `f${++idSeq}`;
       text.htmlFor = field.id;

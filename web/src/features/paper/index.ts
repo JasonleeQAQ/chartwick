@@ -2,7 +2,7 @@ import { registerChartPlugin } from '../../chart/plugins';
 import { commands } from '../../core/commands';
 import { panels } from '../../panels/registry';
 import { TradeButtonsPlugin } from './buttons';
-import { list } from './commands';
+import { hintHotkeys, list } from './commands';
 import { PaperLinesPlugin } from './lines';
 import { FillMarksPlugin } from './marks';
 import { registerPaperMenus } from './menus';
@@ -22,6 +22,7 @@ export function registerPaper(): () => void {
   const count = (): void => panels.setBadge('paper', String(Object.keys(paper.shown()?.positions ?? {}).length || ''));
   const off = [
     commands.register(list),
+    hintHotkeys(),
     registerPaperMenus(),
     registerPaperMessages(),
     registerReplayTrading(),

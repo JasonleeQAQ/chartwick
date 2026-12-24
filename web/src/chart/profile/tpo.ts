@@ -6,7 +6,8 @@
  * first blocks (one hour by default). Single prints are rows with one block that have rows with
  * more on both sides; those at the very top and bottom are tails and not marked. The rotation
  * factor adds +1 / −1 for each block whose high is above / below that of the block before, and
- * the same for the lows.
+ * the same for the lows. A high or low is called poor when the row at the very end has two
+ * blocks or more: a tail of one block would say that other traders turned the price away there.
  */
 import { fullestRow, gridOf, priceRange, valueArea, type ProfileBar, type ProfileOptions } from './engine';
 
@@ -44,6 +45,14 @@ export interface Tpo {
   rotation: number;
   from: number;
   to: number;
+  /** Prices of the highest and lowest trade; `high` and `low` are the edges of their rows */
+  top: number;
+  bottom: number;
+  /** Single prints that lie together, from the lowest up */
+  singles: Array<{ low: number; high: number }>;
+  /** Two or more blocks at the very end, so no tail: trade ended there without being turned away */
+  poorHigh: boolean;
+  poorLow: boolean;
 }
 
 /** `bars`: one per block, ascending. */
@@ -72,8 +81,15 @@ export function computeTpo(bars: readonly ProfileBar[], o: TpoOptions = {}): Tpo
   const bottom = several[0] ?? Infinity;
   const top = several.at(-1) ?? -Infinity;
   const ib = priceRange(bars.slice(0, Math.max(1, Math.round(o.balance ?? 2))));
+  const rows: TpoRow[] = marks.map((blocks, i) => ({ low: edge(i), high: edge(i + 1), blocks, single: blocks.length === 1 && i > bottom && i < top }));
+  const singles: Tpo['singles'] = [];
+  rows.forEach((r, i) => {
+    if (!r.single) return;
+    if (rows[i - 1]?.single) singles[singles.length - 1].high = r.high;
+    else singles.push({ low: r.low, high: r.high });
+  });
   return {
-    rows: marks.map((blocks, i) => ({ low: edge(i), high: edge(i + 1), blocks, single: blocks.length === 1 && i > bottom && i < top })),
+    rows,
     low: edge(0),
     high: edge(count),
     step,
@@ -92,6 +108,11 @@ export function computeTpo(bars: readonly ProfileBar[], o: TpoOptions = {}): Tpo
     rotation,
     from: bars[0].time,
     to: bars[bars.length - 1].time,
+    top: range.high,
+    bottom: range.low,
+    singles,
+    poorHigh: counts[count - 1] > 1,
+    poorLow: counts[0] > 1,
   };
 }
 

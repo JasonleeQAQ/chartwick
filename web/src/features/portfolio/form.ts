@@ -140,7 +140,7 @@ export function openForm(o: FormOptions): void {
     label(rows.rate, t('pf.f.rate', { from: cur(), to: p.currency }));
     fields.rate.placeholder = t('pf.f.rate.day');
     setText(name, symbol ? shortSymbol(symbol) : t('pf.f.symbol.pick'));
-    pick.classList.toggle('empty', !symbol);
+    pick.classList.toggle('none', !symbol);
     if (symbol) pick.dataset.symbol = symbol;
     kinds.replaceChildren(segments({ label: t('pf.f.type'), items: TYPES.map((id) => ({ id, title: t(`pf.type.${id}`) })), value: type, onPick: (id) => ((type = id), draw()) }));
     say();

@@ -24,6 +24,8 @@ export function createTabs(opts: {
   onSelect(id: string): void;
   className?: string;
   vertical?: boolean;
+  /** Told whether there are more of them than there is room for, when that changes. */
+  onCut?(cut: boolean): void;
 }): Tabs {
   const el = h('div', {
     class: `tabs ${opts.vertical ? 'vertical' : ''} ${opts.className ?? ''}`,
@@ -41,13 +43,29 @@ export function createTabs(opts: {
     if (one.left < all.left) el.scrollLeft -= all.left - one.left + 16;
     else if (one.right > all.right) el.scrollLeft += one.right - all.right + 16;
   };
+  /** An end behind which there are more fades out (ui.css). */
+  const ends = (): void => {
+    const before = el.scrollLeft > 1;
+    const after = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    const cut = before && after ? 'both' : before ? 'start' : after ? 'end' : '';
+    const was = el.dataset.cut ?? '';
+    if (cut === was) return;
+    if (cut) el.dataset.cut = cut;
+    else delete el.dataset.cut;
+    if (!cut !== !was) opts.onCut?.(cut !== '');
+  };
   const sync = (): void => {
     for (const [id, b] of btns) {
       b.classList.toggle('active', id === active);
       b.setAttribute('aria-selected', String(id === active));
       b.tabIndex = id === active ? 0 : -1;
     }
-    if (!opts.vertical) requestAnimationFrame(inView);
+    if (!opts.vertical) {
+      requestAnimationFrame(() => {
+        inView();
+        ends();
+      });
+    }
   };
   const pick = (id: string): void => {
     active = id;
@@ -80,6 +98,10 @@ export function createTabs(opts: {
     btns.get(next)?.focus();
   });
   setItems(opts.items);
+  if (!opts.vertical) {
+    el.addEventListener('scroll', ends, { passive: true });
+    if (typeof ResizeObserver === 'function') new ResizeObserver(ends).observe(el);
+  }
   return {
     el,
     active: () => active,
@@ -91,6 +113,7 @@ export function createTabs(opts: {
     setTitle: (id, title) => {
       const span = btns.get(id)?.querySelector('.tab-title');
       if (span) span.textContent = t(title);
+      if (!opts.vertical) requestAnimationFrame(ends);
     },
   };
 }

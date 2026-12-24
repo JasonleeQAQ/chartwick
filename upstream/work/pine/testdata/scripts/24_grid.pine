@@ -1,0 +1,22 @@
+//@version=6
+strategy("Grid and averaging down", overlay = true, initial_capital = 100000, pyramiding = 5, default_qty_type = strategy.fixed, default_qty_value = 10, calc_on_order_fills = true, close_entries_rule = "ANY")
+// check
+base = ta.sma(close, 50)
+atr = ta.atr(20)
+if strategy.position_size == 0 and not na(base)
+    for i = 1 to 4
+        strategy.entry("G" + str.tostring(i), strategy.long, limit = base - i * atr, qty = 10 * i)
+for i = 1 to 4
+    strategy.exit("X" + str.tostring(i), "G" + str.tostring(i), limit = strategy.position_avg_price + atr, stop = base - 8 * atr)
+if strategy.position_size > 0
+    avg = 0.0, q = 0.0
+    for i = 0 to strategy.opentrades - 1
+        avg += strategy.opentrades.entry_price(i) * strategy.opentrades.size(i)
+        q += strategy.opentrades.size(i)
+    eq(avg / q, strategy.position_avg_price, "average price")
+if bar_index == 100
+    strategy.order("b1", strategy.long, 5, limit = close * 0.99, oca_name = "pair", oca_type = strategy.oca.cancel)
+    strategy.order("b2", strategy.short, 5, stop = close * 0.98, oca_name = "pair", oca_type = strategy.oca.cancel)
+if bar_index == 120
+    strategy.cancel("b1"), strategy.cancel("b2")
+plot(strategy.position_size), plot(strategy.position_avg_price)

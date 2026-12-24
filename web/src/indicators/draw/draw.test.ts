@@ -59,7 +59,7 @@ describe('boxes', () => {
   it('chooses the largest text that fits', () => {
     const measure = (px: number, s: string): number => s.length * px;
     expect(fitText(box({ text: 'abcd', textSize: 'auto' }), 40, 40, measure)).toEqual({ px: 10, lines: ['abcd'] });
-    expect(fitText(box({ text: 'abcd', textSize: 'normal' }), 40, 40, measure).px).toBe(13);
+    expect(fitText(box({ text: 'abcd', textSize: 'normal' }), 40, 40, measure).px).toBe(14);
   });
 });
 
@@ -69,9 +69,9 @@ describe('text', () => {
     expect(wrapText('abcdefgh', 30, w)).toEqual(['abc', 'def', 'gh']);
     expect(wrapText('a\nb', 100, w)).toEqual(['a', 'b']);
   });
-  it('reads sizes by name and in points', () => {
-    expect([sizeToPx('tiny'), sizeToPx('huge'), sizeToPx('auto', 7)]).toEqual([9, 28, 7]);
-    expect(sizeToPx('30')).toBeCloseTo(39.9);
+  it('reads sizes by name and as numbers, alike', () => {
+    expect([sizeToPx('tiny'), sizeToPx('huge'), sizeToPx('auto', 7)]).toEqual([8, 36, 7]);
+    expect([sizeToPx('14'), sizeToPx('normal'), sizeToPx('30'), sizeToPx(undefined)]).toEqual([14, 14, 30, 11]);
   });
 });
 

@@ -1,9 +1,11 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"chartwick/internal/markets"
@@ -19,6 +21,7 @@ func (s *Server) routesMarketsMore() {
 	s.handle("GET /api/markets/pools", func(w http.ResponseWriter, r *http.Request) { s.answerRows(w, r, "pools") })
 	s.handle("GET /api/markets/lists", s.handleLists)
 	s.handle("GET /api/markets/line", s.handleLine)
+	s.handle("GET /api/markets/breadth", s.handleBreadth)
 }
 
 // market is one of the tables, by the name the API gives it.
@@ -107,6 +110,22 @@ func (s *Server) handleLists(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, r, http.StatusOK, table.lists(r.Context(), q, n))
+}
+
+// handleBreadth answers with how many stocks go which way, by index and sector,
+// and the course of one of these groups over a year.
+func (s *Server) handleBreadth(w http.ResponseWriter, r *http.Request) {
+	group := cmp.Or(r.URL.Query().Get("group"), "all")
+	if !slices.Contains(markets.BreadthGroups, group) {
+		writeError(w, http.StatusBadRequest, "unknown group")
+		return
+	}
+	if s.deps.Markets == nil {
+		writeError(w, http.StatusNotFound, "not found")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, r, http.StatusOK, s.deps.Markets.Breadth(r.Context(), group))
 }
 
 const lineDays = 63 // three months

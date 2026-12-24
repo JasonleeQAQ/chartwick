@@ -3,7 +3,8 @@ import { idleMs, speedTest } from '../../testing/speed';
 import { avwapBand, computeAvwap } from './avwap';
 import { computeProfile, developing, fullestRow, gridOf, niceStep, valueArea, type ProfileBar } from './engine';
 import { computeFootprint, finishFootprint } from './footprint';
-import { calendarOf, minuteOfDay, sessionKey, splitBy, tradingDay } from './sessions';
+import { calendarOf, sessionKey, tradingDay } from './sessions';
+import { minuteOfDay, splitBy } from './split';
 import { density, finestInterval } from './source';
 import { blockLetter, computeTpo, toBlocks } from './tpo';
 

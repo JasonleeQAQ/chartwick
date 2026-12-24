@@ -4,8 +4,7 @@ import "candle/market"
 
 // varip variables keep, when the newest bar runs again with something new
 // on it, what the last run left in them, where a var goes back to what it
-// was as the bar began. What a varip array or object holds goes back all
-// the same.
+// was as the bar began. See hold for what they hold.
 type varipState struct {
 	live  bool // the bar at runs again: it starts with nums and strs
 	at    int  // the bar that was the newest
@@ -21,7 +20,7 @@ type varipState struct {
 func (m *Machine) keepVarips(bars []market.Bar, from int) {
 	v, s := &m.savedVarip, m.s
 	m.again, v.live = -1, false
-	some := len(s.varips) > 0 || len(s.varipStrs) > 0
+	some := s.someVarip()
 	if from == 0 || from >= len(bars) || from != m.n-1 { // m.n is still the last run's
 		return
 	}

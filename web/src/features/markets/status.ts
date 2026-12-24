@@ -1,7 +1,10 @@
 import { t } from '../../core/i18n';
-import { h, setText, setTip } from '../../ui/dom';
+import { h, isPhone, setText, setTip } from '../../ui/dom';
+import { openPopover } from '../../ui/popover';
+import './find-messages';
 import { ageText } from './format';
 import { market, mt, type MarketId } from './market';
+import { extendedNotice, extendedText } from './extended';
 import { fundamentalNotice, fundamentalText } from './fundamental-view';
 import { technicalNotice, technicalText, unknownText } from './technical-view';
 import type { StockReply } from './types';
@@ -12,10 +15,13 @@ const NAMED: Partial<Record<MarketId, readonly [string, string]>> = { coins: ['C
 /** How many stocks there are, how old their prices are and what is wrong with them. */
 export class Status {
   private readonly count = h('span', { class: 'mk-count' });
+  private readonly unknown = h('span', { class: 'mk-left' });
   private readonly age = h('span', { class: 'mk-age' });
   private readonly tech = h('span', { class: 'mk-age' });
   private readonly from = h('a', { class: 'mk-from', target: '_blank', rel: 'noopener noreferrer', hidden: true });
-  readonly el = h('div', { class: 'mk-status', role: 'status' }, this.count, this.age, this.tech, this.from);
+  /** All a phone has room for beside the choice of the market; a tap tells the rest. */
+  private readonly short: HTMLButtonElement = h('button', { type: 'button', class: 'mk-short', hidden: true, 'aria-haspopup': 'true', on: { click: () => this.tell() } });
+  readonly el = h('div', { class: 'mk-status', role: 'status' }, this.count, this.unknown, this.age, this.tech, this.short, this.from);
   readonly notice = h('div', { class: 'mk-notice', role: 'alert', hidden: true });
   private last: StockReply | null = null;
   private readonly timer = setInterval(() => this.draw(), 20_000);
@@ -34,6 +40,7 @@ export class Status {
     setText(this.count, text);
     setTip(this.count, '');
     setText(this.age, '');
+    this.brief(text);
     this.say('');
   }
 
@@ -44,13 +51,26 @@ export class Status {
   /** Another market or view: what was said is about the one before. */
   clear(): void {
     this.last = null;
-    [this.count, this.age, this.tech].forEach((el) => setText(el, ''));
+    [this.count, this.unknown, this.age, this.tech].forEach((el) => setText(el, ''));
+    this.brief('');
     this.from.hidden = true;
     this.say('');
   }
 
   destroy(): void {
     clearInterval(this.timer);
+  }
+
+  private brief(text: string): void {
+    this.short.hidden = text === '';
+    setText(this.short, text);
+  }
+
+  /** What the line of a wide screen says, and what its parts say when they are pointed at */
+  private tell(): void {
+    const lines = [this.count, this.unknown, this.age, this.tech].flatMap((el) => [el.textContent ?? '', ...(el.dataset.tip ?? '').split('\n')]);
+    const texts = [...new Set(lines.map((x) => x.replace(/^· /, '').trim()))].filter(Boolean);
+    openPopover(this.short, h('div', { class: 'mk-told' }, texts.map((x) => h('p', null, x))), { label: t('mkt.short.more'), align: 'end' });
   }
 
   private say(text: string): void {
@@ -64,7 +84,9 @@ export class Status {
     const n = (v: number): string => v.toLocaleString('en-US');
     setText(this.count, this.own ?? (r.total === r.count ? mt('mkt.all', { n: n(r.count) }) : mt('mkt.found', { n: n(r.total), all: n(r.count) })));
     setTip(this.count, mt('mkt.covers', { n: '1,500' }));
-    setText(this.tech, [technicalText(r), fundamentalText(r), unknownText(r)].filter(Boolean).join(' '));
+    // The screener has it beside its conditions; on a phone these are out of sight.
+    setText(this.unknown, this.own !== null ? unknownText(r) : isPhone() && r.unknown ? t('mkt.unknown.short', { n: n(r.unknown) }) : '');
+    setText(this.tech, [technicalText(r), fundamentalText(r), extendedText(r)].filter(Boolean).join(' '));
     setTip(this.tech, [r.technical && t('mkt.tech.source'), r.fundamentals && t('mkt.fund.source')].filter(Boolean).join('\n'));
     const named = NAMED[market.id];
     this.from.hidden = !named;
@@ -75,6 +97,8 @@ export class Status {
     }
     setText(this.age, r.asOf ? `· ${t('mkt.prices', { age: ageText(r.asOf) })}` : '');
     setTip(this.age, r.earningsAt ? t('mkt.source', { date: new Date(r.earningsAt * 1000).toLocaleDateString() }) : mt('mkt.source.noFilings', { sources: r.sources.join(', ') }));
+    const found = this.own ?? (r.total === r.count ? t('mkt.short.all', { n: n(r.count) }) : t('mkt.short.found', { n: n(r.total), all: n(r.count) }));
+    this.brief([found, r.asOf ? ageText(r.asOf) : ''].filter(Boolean).join(' · '));
     const clock = (at?: number): { time: string } => ({ time: at ? new Date(at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '' });
     const said = [
       r.state === 'reading' ? mt('mkt.reading', { n: n(r.count) }) : r.state === 'unavailable' ? t(r.count > 0 ? 'mkt.unavailable' : 'mkt.unavailable.empty', clock(r.next)) : '',
@@ -83,6 +107,7 @@ export class Status {
       r.without ? t('mkt.without', { names: r.without.join(', '), ...clock(r.next) }) : '',
       technicalNotice(r),
       fundamentalNotice(r),
+      extendedNotice(r),
     ];
     this.say(said.filter(Boolean).join(' '));
   }

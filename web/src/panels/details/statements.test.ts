@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupIndicators } from '../../indicators/catalog';
+import { groupIndicators } from '../../indicators/catalog-groups';
 import { FIGURES } from '../../indicators/figures';
 import { offers } from '../../indicators/offers';
 import { FINANCIALS, readVariant, variantId } from '../../indicators/option-names';

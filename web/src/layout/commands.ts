@@ -253,6 +253,15 @@ const list: Command[] = [
     when: () => workspace.uneven,
     run: () => workspace.evenSizes(),
   },
+  {
+    id: 'layout.divider',
+    title: 'layout.divider',
+    category: 'layout',
+    icon: 'refresh',
+    hidden: true,
+    when: (raw) => workspace.dividerMoved((raw as { i?: number } | undefined)?.i ?? -1),
+    run: (raw) => workspace.resetDivider((raw as { i: number }).i),
+  },
   { id: 'layout.copyLink', title: 'layout.copyLink', category: 'layout', icon: 'link', when: stored, run: (raw) => copyText(layoutLink(idOf(raw))) },
   {
     id: 'layout.openTab',
@@ -386,6 +395,11 @@ export function registerLayout(): () => void {
         ],
       },
       { id: 'arrange', order: 20, items: workspace.count > 1 ? cellItems(x) : [] },
+    ]),
+    contextMenus.register('layout.divider', (x) => [
+      { id: 'size', order: 10, items: [{ command: 'layout.divider', arg: x.data }, { command: 'layout.even' }] },
+      { id: 'sync', order: 20, items: [{ label: 'layout.sync', icon: 'link', submenu: SYNC_KEYS.map((k) => ({ command: `layout.sync.${k}`, toggle: true })) }] },
+      { id: 'cell', order: 30, items: [{ command: 'layout.maximise' }, { command: 'layout.single' }] },
     ]),
     contextMenus.register('layout.group', (x) => [{ id: 'group', order: 10, items: groupItems(x.chart) }]),
     contextMenus.register(['layout.item', 'layout.tab'], (x) => {

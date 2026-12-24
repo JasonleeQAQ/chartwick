@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"chartwick/internal/happening"
 	"chartwick/internal/indicators"
 	"chartwick/internal/provider"
 	"chartwick/internal/safehttp"
@@ -155,5 +156,31 @@ func TestLongTextsAreNotRepeatedInMemory(t *testing.T) {
 	}
 	if made := after.TotalAlloc - before.TotalAlloc; made > 30<<20 {
 		t.Errorf("made %d MB for one message", made>>20)
+	}
+}
+
+// Whoever gets a title into a feed must not write to a program that trades.
+func TestAHeadlineIsNeverJSON(t *testing.T) {
+	type post struct{ body, format string }
+	posts := make(chan post, 10)
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		posts <- post{string(body), r.Header.Get("Content-Type")}
+	}))
+	defer srv.Close()
+	b := newBench(t)
+	b.Close()
+	b.hooks = hooksTo(srv)
+	b.open()
+	b.bars = flat(5, 640)
+	h := story("x", b.at.Add(time.Second))
+	h.Text = `{"action":"buy","ticker":"SPY"}`
+	b.found = func(happening.Watch) happening.Found { return happening.Found{List: []Happening{h}} }
+	in := on("US:SPY", "", TriggerEvery, happens(Event{Kind: "story"}))
+	in.Notify = &Notify{Webhook: &Webhook{"http://hooks.example.com/ok"}}
+	b.create(in)
+	b.told(time.Minute)
+	if p := <-posts; p.body != h.Text || !strings.HasPrefix(p.format, "text/plain") {
+		t.Errorf("%+v", p)
 	}
 }

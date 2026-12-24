@@ -1,6 +1,6 @@
 import { commands } from '../../core/commands';
 import { contextMenus, type ContextEntry, type MenuContext, type MenuSection } from '../../core/contextmenu';
-import { formatChord } from '../../core/hotkeys';
+import { formatChord } from '../../core/chord-text';
 import { t } from '../../core/i18n';
 import { charts } from '../../chart/host';
 import { catalog } from '../../indicators/catalog';
@@ -8,7 +8,7 @@ import { readVariant } from '../../indicators/option-names';
 import type { Diagnostic, LogLine } from '../../net/types';
 import { commandItem, compactItems, openMenu, type MenuItem } from '../../ui/menu';
 import { recentScripts } from './drafts';
-import { pineHost } from './host';
+import { pineHost, type LogHandle } from './host';
 
 const cmd = (command: string, look: Partial<ContextEntry> = {}): ContextEntry => ({ command, ...look }) as ContextEntry;
 const keyed = (command: string, chord: string, look: Partial<ContextEntry> = {}): ContextEntry => cmd(command, { hint: chord.split(' ').map((k) => formatChord(k)).join(' '), ...look });
@@ -49,6 +49,7 @@ const editorMenu = (x: MenuContext): MenuSection[] => {
       order: 10,
       items: inText
         ? [
+            e !== null && e.log.written(e.line) > 0 && cmd('pine.log.here', { vars: { n: e.log.written(e.line) } }),
             keyed('pine.cut', 'Mod+X'),
             keyed('pine.copy', 'Mod+C'),
             keyed('pine.paste', 'Mod+V'),
@@ -113,12 +114,14 @@ const scriptMenu = (x: MenuContext): MenuSection[] => {
 };
 
 const consoleMenu = (x: MenuContext): MenuSection[] => {
-  const row = x.data as LogLine;
-  const arg = { row };
+  const arg = x.data as { row?: LogLine; log: LogHandle };
+  const { row } = arg;
+  const marked = document.getSelection()?.toString();
   return [
-    { id: 'go', order: 10, items: [cmd('pine.log.bar', { arg }), Boolean(row.line) && cmd('pine.log.line', { arg })] },
-    { id: 'copy', order: 20, items: [cmd('pine.log.copy', { arg }), cmd('pine.log.copyAll')] },
-    { id: 'clear', order: 30, items: [cmd('pine.log.clear')] },
+    { id: 'go', order: 10, items: row ? [cmd('pine.log.bar', { arg }), Boolean(row.line) && cmd('pine.log.line', { arg })] : [] },
+    { id: 'filter', order: 15, items: [Boolean(row?.line) && cmd('pine.log.ofLine', { arg, vars: { line: row?.line ?? 0 } })] },
+    { id: 'copy', order: 20, items: [Boolean(marked) && cmd('output.copyMarked', { arg: { text: marked } }), row && cmd('pine.log.copy', { arg }), cmd('pine.log.copyAll', { arg })] },
+    { id: 'clear', order: 30, items: [cmd('pine.log.clear', { arg })] },
   ];
 };
 

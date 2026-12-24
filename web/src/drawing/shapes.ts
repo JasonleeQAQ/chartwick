@@ -195,6 +195,15 @@ export function layoutText(s: TextShape, measure: Measure): TextBox {
   return box;
 }
 
+/** What a drawing says of the place under the pointer: beside it, or above or below it where neither side has room, as on a phone. */
+export function beside(at: Pt, value: string, bg: string, view: { w: number; measure: Measure }): TextShape {
+  const below = at.y < 80;
+  const s = text(at.x + 14, at.y + (below ? 14 : -14), value, 12, '#ffffff', { h: 'left', v: below ? 'top' : 'bottom', align: 'left', bg, pad: 6, radius: 4, hit: false });
+  const { w } = layoutText(s, view.measure);
+  if (s.x + w <= view.w) return s;
+  return { ...s, x: at.x - 14 - w >= 0 ? at.x - 14 - w : Math.max(4, Math.min(at.x - w / 2, view.w - w - 4)) };
+}
+
 /** The label moved sideways so that it is readable as long as its drawing, from x0 to x1, is in the pane. */
 export function inPane(s: TextShape, x0: number, x1: number, view: { w: number; measure: Measure }): TextShape {
   const box = layoutText(s, view.measure);

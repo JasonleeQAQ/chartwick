@@ -19,6 +19,7 @@ import type { View } from './page';
 import { colorOf, css, legendSteps, textOn } from './scale';
 import { heat, HEAT_PART_IDS, heatParts, heatQuery, isDepth, isRise, spanOf, SPANS, type Heat } from './state';
 import type { Status } from './status';
+import { fillsSoon } from './technical-view';
 import { layoutGroups, within, type Box, type Group, type Tile } from './treemap';
 import type { NumberId } from './model';
 import type { StockRow } from './types';
@@ -262,7 +263,7 @@ export function createHeatmap(status: Status): View {
         if (own.signal.aborted) return;
         area.classList.remove('busy');
         rows = r.rows;
-        poll.answered(r.state);
+        poll.answered(fillsSoon(r) ? 'reading' : r.state);
         const out = set.layout === 'equal' ? 0 : rows.filter((x) => !(sizeOf(set)(x) > 0)).length;
         status.answered(r, mt(out > 0 ? 'heat.count.missing' : 'heat.count', { n: (rows.length - out).toLocaleString('en-US'), out }));
         draw();
@@ -299,8 +300,10 @@ export function createHeatmap(status: Status): View {
   ];
   drawBar();
   load();
+  const el = h('div', { class: 'mk-view' }, h('div', { class: 'mk-bar', role: 'toolbar' }, back, pills.map((p) => p.el), tiles, h('span', { class: 'spacer' }), h('span', { class: 'heat-tools' }, legend, saveButton())), area);
+  menuTarget(el, () => ({ target: 'markets.heat', data: {}, title: t('mkt.heatmap') }));
   return {
-    el: h('div', { class: 'mk-view' }, h('div', { class: 'mk-bar', role: 'toolbar' }, back, pills.map((p) => p.el), tiles, h('span', { class: 'spacer' }), h('span', { class: 'heat-tools' }, legend, saveButton())), area),
+    el,
     refresh: load,
     destroy: () => {
       off.forEach((f) => f());

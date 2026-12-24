@@ -3,17 +3,16 @@ package company
 import (
 	"cmp"
 	"context"
-	"encoding/xml"
 	"errors"
-	"html"
+	"fmt"
 	"io"
 	"log"
 	"net/url"
-	"regexp"
 	"slices"
 	"strings"
-	"time"
 	"unicode"
+
+	"chartwick/internal/provider"
 )
 
 // Query is what headlines are wanted for.
@@ -45,11 +44,25 @@ var zhNames = map[string]string{
 const (
 	maxNews   = 30
 	maxTitle  = 300
-	newsReply = 2 << 20
+	newsReply = 1 << 20
 )
 
-// News are the newest headlines about a symbol.
+// News are the newest headlines about a symbol; old ones while they are asked
+// for again.
 func (s *Service) News(ctx context.Context, sub Subject, zh bool) Reply[[]Headline] {
+	return s.headlines(ctx, sub, zh, false)
+}
+
+// NewsNow waits until they were asked for again. AsOf says whether that went
+// well.
+func (s *Service) NewsNow(ctx context.Context, sub Subject, zh bool) Reply[[]Headline] {
+	return s.headlines(ctx, sub, zh, true)
+}
+
+func (s *Service) headlines(ctx context.Context, sub Subject, zh, fresh bool) Reply[[]Headline] {
+	if s.NoPapers {
+		return Reply[[]Headline]{Symbol: sub.Symbol, Status: "off"}
+	}
 	q := Query{Zh: zh, Code: codeOf(sub.Symbol)}
 	switch {
 	case sub.Kind == "crypto":
@@ -84,40 +97,40 @@ func (s *Service) News(ctx context.Context, sub Subject, zh bool) Reply[[]Headli
 	if zh {
 		lang = "zh"
 	}
-	out := s.news.get(ctx, sub.Symbol+" "+lang, func(ctx context.Context) ([]Headline, error) { return s.src.News(ctx, q) })
+	out := s.news.want(ctx, sub.Symbol+" "+lang, fresh, func(ctx context.Context) ([]Headline, error) { return s.src.News(ctx, q) })
 	out.Symbol = sub.Symbol
 	return out
 }
 
-type feed struct {
-	Items []struct {
-		Title string `xml:"title"`
-		Link  string `xml:"link"`
-		Date  string `xml:"pubDate"`
-		Paper string `xml:"source"`
-	} `xml:"channel>item"`
+// SubjectOf is what is looked for under a symbol.
+func SubjectOf(i provider.Info) Subject {
+	return Subject{Symbol: i.Symbol, Kind: i.Kind, Code: i.Code, Name: i.Name, Base: CoinOf(i)}
 }
 
-// pages are not news but a site's page of prices or its forum.
-var pages = regexp.MustCompile(`(?i)stock price, |stock price & |price today,|stock chart\b|live price|price, quote|quotes & news|讨论区|股票社区|股价行情|实时价格|走势图|行情与报价|数据报告`)
+// CoinOf is BTC of BITSTAMP:BTCUSD, "" of what is no pair of a coin.
+func CoinOf(i provider.Info) string {
+	if i.Kind != "crypto" {
+		return ""
+	}
+	static, err := provider.StaticInfo(i.Symbol) // a search may have given it another name
+	base, _, ok := strings.Cut(static.Name, " / ")
+	if err != nil || !ok {
+		return ""
+	}
+	return base
+}
 
 func (w *Web) News(ctx context.Context, q Query) ([]Headline, error) {
-	place := "&hl=en-US&gl=US&ceid=US:en"
-	if q.Zh {
-		place = "&hl=zh-CN&gl=CN&ceid=CN:zh-Hans"
+	if w.Google == "" {
+		return nil, ErrNone
 	}
-	list, err := w.feed(ctx, w.Google, "/rss/search?q="+url.QueryEscape(q.Words+" when:7d")+place, "Google News")
-	if q.Zh { // some are in English there
-		list = slices.DeleteFunc(list, func(h Headline) bool {
-			return !strings.ContainsFunc(h.Title, func(r rune) bool { return unicode.Is(unicode.Han, r) })
-		})
-	}
+	list, err := w.Search(ctx, q.Words, 7, q.Zh)
 	list = list[:min(len(list), maxNews)]
 	if len(list) > 0 || q.Code == "" {
 		return list, err
 	}
 	if err != nil {
-		log.Printf("company news of=%s from the second source, the first: %v", q.Code, err)
+		log.Printf("company news of=%s from the second source, the first: %.200v", q.Code, err)
 	}
 	more, err2 := w.feed(ctx, w.Yahoo, "/rss/2.0/headline?s="+url.QueryEscape(q.Code)+"&region=US&lang=en-US", "Yahoo Finance")
 	if err2 != nil {
@@ -126,46 +139,32 @@ func (w *Web) News(ctx context.Context, q Query) ([]Headline, error) {
 	return more[:min(len(more), maxNews)], nil
 }
 
-func (w *Web) feed(ctx context.Context, base, path, source string) ([]Headline, error) {
-	var f feed
-	err := w.get(ctx, base, path, newsReply, func(r io.Reader) error { return xml.NewDecoder(r).Decode(&f) })
+// Search are the headlines Google News has for words, of so many days, the
+// newest first.
+func (w *Web) Search(ctx context.Context, words string, days int, zh bool) ([]Headline, error) {
+	if w.Google == "" { // see NoPapers
+		return nil, ErrNone
+	}
+	place := "&hl=en-US&gl=US&ceid=US:en"
+	if zh {
+		place = "&hl=zh-CN&gl=CN&ceid=CN:zh-Hans"
+	}
+	list, err := w.feed(ctx, w.Google, "/rss/search?q="+url.QueryEscape(fmt.Sprintf("%s when:%dd", words, days))+place, "Google News")
+	if zh { // some are in English there
+		list = slices.DeleteFunc(list, func(h Headline) bool {
+			return !strings.ContainsFunc(h.Title, func(r rune) bool { return unicode.Is(unicode.Han, r) })
+		})
+	}
+	return list, err
+}
+
+func (w *Web) feed(ctx context.Context, base, path, source string) (out []Headline, err error) {
+	err = w.get(ctx, base, path, newsReply, func(r io.Reader) (err error) {
+		out, err = ReadFeed(r, source, "")
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
-	out := []Headline{}
-	seen := map[string]bool{}
-	for _, x := range f.Items {
-		at, ok := feedTime(x.Date)
-		link := articleURL(x.Link)
-		paper := clean(html.UnescapeString(x.Paper), 80)
-		title := clean(html.UnescapeString(x.Title), maxTitle)
-		if paper != "" { // which Google puts after the title too
-			title = strings.TrimSpace(strings.TrimSuffix(title, "- "+paper))
-		}
-		if !ok || link == "" || title == "" || seen[strings.ToLower(title)] || pages.MatchString(title) {
-			continue
-		}
-		seen[strings.ToLower(title)] = true
-		out = append(out, Headline{Title: title, URL: link, Paper: paper, Time: at.Unix(), Source: source})
-	}
-	slices.SortStableFunc(out, func(a, b Headline) int { return cmp.Compare(b.Time, a.Time) })
 	return out, nil
-}
-
-func feedTime(s string) (time.Time, bool) {
-	for _, layout := range []string{time.RFC1123, time.RFC1123Z} {
-		if t, err := time.Parse(layout, strings.TrimSpace(s)); err == nil && t.Year() > 1990 && t.Year() < 2200 {
-			return t, true
-		}
-	}
-	return time.Time{}, false
-}
-
-// articleURL lets only pages of the web through: a feed may hold anything.
-func articleURL(s string) string {
-	u, err := url.Parse(strings.TrimSpace(s))
-	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" || !hostName.MatchString(u.Host) || len(s) > 2000 {
-		return ""
-	}
-	return u.String()
 }

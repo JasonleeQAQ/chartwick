@@ -469,6 +469,9 @@
 
   .cal-date.field {
     width: 118px;
+  }
+
+  .cal-nav > :is(.date-field, .cal-date) {
     margin-left: auto;
   }
 

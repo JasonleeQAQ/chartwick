@@ -1,0 +1,22 @@
+//@version=6
+// @description Bands and helpers of our own.
+library("Bands", overlay = true)
+export const int LENGTH = 20
+export enum Kind
+    ema = "EMA"
+    sma = "SMA"
+export type Band
+    float mid
+    float up
+    float down
+// @function A moving average of a kind.
+export average(series float src, simple int len, simple Kind kind = Kind.sma) =>
+    switch kind
+        Kind.ema => ta.ema(src, len)
+        => ta.sma(src, len)
+export band(series float src, simple int len = 20, simple float mult = 2.0, simple Kind kind = Kind.sma) =>
+    m = average(src, len, kind)
+    d = ta.stdev(src, len) * mult
+    Band.new(m, m + d, m - d)
+export method width(Band this) => (this.up - this.down) / this.mid
+export method isWide(Band this, float than = 0.01) => this.width() > than

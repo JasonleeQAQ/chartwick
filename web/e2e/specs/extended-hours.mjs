@@ -73,7 +73,7 @@ export default async function (t) {
 
   await t.step('in the details of the symbol, with its menu', async () => {
     await page.evaluate(() => { window.__chartwick.workspace.setSymbol('US:AAPL'); window.__chartwick.panels.open('details'); });
-    const line = page.locator('[data-panel="details"] .dt-ext');
+    const line = page.locator('[data-panel="details"] .dt-ext:not(.dt-future)');
     await line.waitFor();
     const now = (await cell('US:AAPL', 'wl-ext').textContent()).split(' ')[0];
     t.ok(/^After hours/.test(await line.textContent()) && (await line.textContent()).includes(now), `${await line.textContent()}, the list has ${now}`);

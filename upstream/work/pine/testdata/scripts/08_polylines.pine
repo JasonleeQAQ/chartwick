@@ -1,0 +1,29 @@
+//@version=6
+indicator("polylines", overlay = true, max_polylines_count = 10)
+// check
+var array<chart.point> pts = array.new<chart.point>()
+if bar_index % 20 == 0
+    pts.push(chart.point.from_index(bar_index, high))
+var polyline p = na
+if barstate.islast
+    polyline.delete(p)
+    p := polyline.new(pts, curved = true, closed = false, line_color = color.orange, line_width = 2)
+    circle = array.new<chart.point>()
+    for i = 0 to 35
+        a = math.toradians(i * 10)
+        circle.push(chart.point.from_index(bar_index - 20 + math.round(10 * math.cos(a)), close + 2 * math.sin(a)))
+    polyline.new(circle, closed = true, fill_color = color.new(color.teal, 80), xloc = xloc.bar_index)
+    q = chart.point.from_time(time, close)
+    l = label.new(q, "here", xloc = xloc.bar_time, style = label.style_label_left)
+    ln = line.new(pts.get(0), pts.get(1), extend = extend.right)
+    eq(ln.get_price(40), pts.get(0).price + 2 * (pts.get(1).price - pts.get(0).price), "price on a line")
+    ln.set_second_point(chart.point.from_index(bar_index, close))
+    eq(ln.get_y2(), close, "second point"), eq(ln.get_x2(), bar_index, "x2")
+    bx = box.new(chart.point.from_index(bar_index - 5, high), chart.point.now(low), text = "Range", text_size = 12, text_formatting = text.format_bold)
+    bx.set_top_left_point(chart.point.from_index(bar_index - 6, high + 1))
+    eq(bx.get_left(), bar_index - 6, "box left"), eq(bx.get_top(), high + 1, "box top")
+    lf = linefill.new(ln, line.new(0, close, bar_index, close), color.new(color.red, 90))
+    ok(lf.get_line1() == ln, "line of a fill")
+    eq(polyline.all.size(), 2, "polyline.all")
+    ok(l.get_text() == "here", "text")
+plot(pts.size())

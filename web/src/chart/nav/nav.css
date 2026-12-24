@@ -73,3 +73,45 @@
   height: 100%;
   pointer-events: none;
 }
+
+.first-bar {
+  position: absolute;
+  z-index: var(--z-legend);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  box-sizing: border-box;
+  width: 230px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  background: var(--raised);
+  font-size: 12px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.first-bar[hidden] {
+  display: none;
+}
+
+.first-bar-go {
+  padding: 0;
+  border: 0;
+  color: var(--accent);
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.first-bar-go[hidden] {
+  display: none;
+}
+
+.first-bar-go:hover {
+  text-decoration: underline;
+}

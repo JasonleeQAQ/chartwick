@@ -5,6 +5,7 @@ import unlock from 'lucide-static/icons/lock-open.svg?raw';
 import magnet from 'lucide-static/icons/magnet.svg?raw';
 import zoomIn from 'lucide-static/icons/zoom-in.svg?raw';
 import zoomOut from 'lucide-static/icons/zoom-out.svg?raw';
+import cut from 'lucide-static/icons/scissors.svg?raw';
 import group from 'lucide-static/icons/group.svg?raw';
 import ungroup from 'lucide-static/icons/ungroup.svg?raw';
 import grip from 'lucide-static/icons/grip-vertical.svg?raw';
@@ -79,6 +80,8 @@ const drawn: Record<string, string> = {
   barspattern: p('M6 8v11M4 16h2M6 10h2M12 5v11M10 13h2M12 7h2M18 9v12M16 12h2M18 18h2M24 6v11M22 14h2'),
   ghostfeed: p('M4 21 10 10l6 7 8-12', dash) + p('M8 11h4v6H8zM10 8v3M10 17v3M18 9h4v6h-4zM20 6v3M20 15v3'),
   projection: o(6, 20) + p('M7.500 18.500 20 5M8.200 20H25M20 5a19 19 0 0 1 5 15'),
+  option: o(6, 14) + p('M8.200 14H24M24 5v18') + p('M8 12.500C14 11 19 9 24 5', faint) + p('M13 18.500l3 3M16 18.500l-3 3', ' stroke-width="1.800"'),
+  expectedmove: o(5, 14) + p('M6.500 12.500C11 8 17 5.500 24 4.500M6.500 15.500C11 20 17 22.500 24 23.500') + p('M7.200 13.500c5-2.500 10-4 16.800-4.500M7.200 14.500c5 2.500 10 4 16.800 4.500', faint) + p('M8 14h16', dash),
   avwap: o(6, 17) + p('M8 16c4-3 6 2 9-2s4-5 8-6') + p('M8 11c4-3 6 2 9-2s4-5 8-6M8 22c4-3 6 2 9-2s4-5 8-6', faint),
   vpfixed: p('M5 5v18M23 5v18M5 8h6M5 12h12M5 16h9M5 20h4'),
   vpanchored: o(5, 5) + p('M5 7.200V24M5 11h7M5 15h14M5 19h9'),
@@ -134,6 +137,7 @@ registerIcons({
   unlock,
   magnet,
   'magnet-strong': svg(p('M6 5h5v9a3 3 0 0 0 6 0V5h5v9a8 8 0 0 1-16 0zM6 9.500h5M17 9.500h5') + p('M4 23l2-1.500M24 23l-2-1.500M14 27v-2'), 1.9),
+  cut,
   group,
   ungroup,
   grip,

@@ -81,6 +81,11 @@ export function createTesterPanel(host: HTMLElement): PanelInstance {
     const s = tester.subject();
     return s ? { target: 'strategy', chart: s.c, ids: [s.key], title: tester.title(s) } : null;
   });
+  // Beside the tables and pictures, and while there is no strategy.
+  menuTarget(host, () => {
+    const s = tester.subject();
+    return s ? { target: 'strategy', chart: s.c, ids: [s.key], title: tester.title(s) } : { target: 'strategy.none', chart: charts.active() ?? undefined, title: t('panel.tester') };
+  });
 
   const run = async (id: string, arg?: unknown): Promise<void> => (await import('../../core/commands')).commands.run(id, arg);
 

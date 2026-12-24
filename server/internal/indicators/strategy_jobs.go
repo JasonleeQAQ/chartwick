@@ -529,7 +529,7 @@ func (r *jobRun) load(ctx context.Context, req RunRequest) error {
 	if err != nil {
 		return err
 	}
-	list = req.withBar(list)
+	list = calculated(r.script, req.withBar(list))
 	if len(list) == 0 || list[len(list)-1].T < req.From*1000 {
 		return &jobError{code: "no_bars"}
 	}

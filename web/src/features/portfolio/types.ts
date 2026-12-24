@@ -166,7 +166,7 @@ export interface Report {
   series: { t: string[]; value: number[]; invested: number[]; growth: Known[]; benchmark: Known[] };
   spans: Span[];
   years: Year[];
-  rates: Array<{ currency: string; pairs: string[]; rate: number; on: string }>;
+  rates: Array<{ currency: string; pairs: string[]; rate: number; on: string; older?: string }>;
   /** The first of them; how many more there are */
   problems: Problem[];
   moreProblems?: number;

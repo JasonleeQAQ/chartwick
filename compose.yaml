@@ -21,6 +21,11 @@ services:
       CHARTWICK_LOGOS: ${CHARTWICK_LOGOS:-true}
       # An address of yours, told to www.sec.gov only: turns on revenue by segment
       CHARTWICK_SEC_CONTACT: ${CHARTWICK_SEC_CONTACT:-}
+      # Each asks more sources; read docs/DATA-SOURCES.md first
+      CHARTWICK_NEWS: ${CHARTWICK_NEWS:-false}
+      CHARTWICK_KEEP_MINUTES: ${CHARTWICK_KEEP_MINUTES:-false}
+      CHARTWICK_COIN_METRICS: ${CHARTWICK_COIN_METRICS:-false}
+      CHARTWICK_DEFILLAMA: ${CHARTWICK_DEFILLAMA:-false}
     volumes:
       - data:/data
     read_only: true

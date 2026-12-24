@@ -1,8 +1,8 @@
-import { shortSymbol } from '../../core/format';
 import { formatLocal } from '../../core/time';
 import { push } from '../../features/push/service';
 import type { AlertLogEntry } from '../../net/types';
 import { toast } from '../../ui/toast';
+import { subjectOf } from './event';
 import { firedNote, firedTitle } from './format';
 import { alertPrefs } from './prefs';
 import { playOnce, stopSound } from './sound';
@@ -13,7 +13,7 @@ export function announce(e: AlertLogEntry, jump: () => void): void {
   const { sound } = e.notify;
   if (sound) playOnce(e.id, sound.id, sound.seconds ?? 0);
   if (!e.notify.popup) return;
-  const where = [`${shortSymbol(e.symbol)}${e.tf ? ` ${e.tf}` : ''}`, ...firedNote(e), formatLocal(e.firedAt)].join(' · ');
+  const where = [`${subjectOf(e)}${e.tf ? ` ${e.tf}` : ''}`, ...firedNote(e), formatLocal(e.firedAt)].join(' · ');
   toast({
     title: firedTitle(e),
     body: e.message,

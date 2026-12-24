@@ -1,172 +1,61 @@
 import type { ChartController } from '../chart/controller';
-import type { IndicatorInstance, IndicatorScale } from '../chart/state';
-import { deepEqual } from '../core/equal';
+import type { IndicatorInstance } from '../chart/state';
 import { t } from '../core/i18n';
 import { debounce } from '../core/scheduler';
-import { INTERVAL_GROUPS, intervalSeconds } from '../core/time';
-import { settingsDialog, type SettingsTab } from '../ui/dialog';
-import { isTouch } from '../ui/dom';
-import type { OptionSpec, Values } from '../ui/options';
-import { toast } from '../ui/toast';
-import { defaultsOf, dropDefaults, hasDefaults, saveDefaults } from './defaults';
-import { changedInputs, changedSources, inputOption, plotChoices, plotValue } from './inputs-tab';
-import './indicators.css';
-import { lowerNote } from './lower';
+import { settingsDialog } from '../ui/dialog';
+import { h, isPhone, isTouch } from '../ui/dom';
+import { icon } from '../ui/icons';
+import type { Values } from '../ui/options';
+import type { SettingsApi } from '../ui/settings-dialog';
+import { setDocked, showDocked } from './docked';
+import { isDocked } from './docked-panel';
 import { indicatorsOf } from './manager';
-import { declaredScale } from './manager-parts';
-import { isNative } from './native/registry';
-import { pinChoices, pinValue, readPin } from '../chart/axes/menu';
-import { optionName } from './option-names';
-import { openNativeSettings } from './native/settings';
 import { pickOnChart } from './pick';
-import { readSpans, spanSpecs, spanValues } from './spans';
-import { readStyles, styleSpecs, styleValues } from './style-tab';
-import { isPoint } from './sources';
+import './pin-icons';
+import { indicatorForm } from './settings-form';
 import './settings-messages';
+import { isPoint } from './sources';
 
-const lookSpecs = (c: ChartController, pane: string, now: string | undefined): OptionSpec[] => [
-  { key: 'visible', label: 'ind.visible', kind: 'bool', group: 'ind.group.display' },
-  {
-    key: 'layer',
-    label: 'ind.order',
-    kind: 'select',
-    choices: [
-      { value: 1, label: 'ind.layer.above' },
-      { value: -1, label: 'ind.layer.below' },
-    ],
-  },
-  {
-    key: 'scale',
-    label: 'ind.pinScale',
-    kind: 'select',
-    choices: [
-      { value: 'pane', label: 'ind.pin.pane' },
-      { value: 'second', label: `scale.second.${c.scales.secondSide()}` },
-      ...pinChoices(c, pane, now),
-      { value: 'none', label: 'ind.pin.none' },
-    ],
-  },
-];
-
-const calcSpecs = (c: ChartController, scriptTf: string | undefined): OptionSpec[] => [
-  {
-    key: 'calcTf',
-    label: 'ind.calcTf',
-    kind: 'select',
-    group: 'ind.group.calc',
-    tooltip: 'ind.calcTf.tip',
-    choices: [
-      ...(scriptTf ? [{ value: '', label: `${t('ind.byScript')} (${scriptTf})` }] : []),
-      { value: scriptTf ? 'chart' : '', label: 'ind.chartInterval' },
-      ...INTERVAL_GROUPS.flatMap((g) => g.items)
-        .filter((tf) => intervalSeconds(tf) > intervalSeconds(c.tf))
-        .map((tf) => ({ value: tf, label: tf })),
-    ],
-  },
-  { key: 'waitClose', label: 'ind.waitClose', kind: 'bool', tooltip: 'ind.waitClose.tip', disabled: (v) => !v.calcTf && !scriptTf },
-];
-
-export function openIndicatorSettings(c: ChartController, key: string, tab?: string): void {
+/** Opens the settings where the user wants them: in the panel at the right, or in a dialog with OK and Cancel. */
+export function openIndicatorSettings(c: ChartController, key: string, tab?: string, reveal?: string): void {
+  if (isDocked()) return showDocked({ c, key, tab, reveal });
   const m = indicatorsOf(c);
   const inst = m?.get(key);
-  if (!m || !inst) return;
-  if (isNative(inst.id)) return openNativeSettings(c, m, inst);
-  const { specs } = m.inputValues(key);
-  const raw = m.raw(key);
-  const strategy = raw?.isStrategy ?? false;
-  const declared = declaredScale(m.paneOf(key), raw, c.scales.side());
-
-  /** Everything the form shows, for an indicator with these settings */
-  const valuesOf = (i: IndicatorInstance): Values => ({
-    ...Object.fromEntries(
-      specs.map((s, n) => {
-        const from = i.sources?.[s.id];
-        return [`i${n}`, from ? plotValue(from) : (i.inputs?.[s.id] ?? i.inputs?.[s.title] ?? s.default)];
-      }),
-    ),
-    calcTf: i.calcTf ?? '',
-    waitClose: i.waitClose ?? raw?.waitClose ?? false,
-    ...(raw ? styleValues(raw, i.styles) : {}),
-    spans: spanValues(i),
-    visible: i.visible,
-    layer: i.layer ?? 1,
-    scale: pinValue(i.scale ?? declared, i.axis),
-  });
-  const start = valuesOf(inst);
-  const build = (v: Values): IndicatorInstance => {
-    const { scale, axis } = readPin<IndicatorScale>(v.scale);
-    const spansSame = deepEqual(v.spans, start.spans);
-    const next: IndicatorInstance = {
-      ...inst,
-      visible: v.visible !== false,
-      inputs: specs.length > 0 ? changedInputs(specs, v) : inst.inputs,
-      sources: specs.length > 0 ? changedSources(specs, v) : inst.sources,
-      calcTf: (v.calcTf as string) || undefined,
-      waitClose: v.waitClose === start.waitClose ? inst.waitClose : Boolean(v.waitClose),
-      styles: raw ? readStyles(raw, v, inst.styles) : inst.styles,
-      intervals: spansSame ? inst.intervals : undefined,
-      spans: spansSame ? inst.spans : readSpans(v.spans as Values),
-      layer: v.layer === -1 ? -1 : undefined,
-      scale: scale === declared && !axis ? undefined : scale,
-      axis: axis || undefined,
-    };
-    return Object.fromEntries(Object.entries(next).filter(([, x]) => x !== undefined)) as unknown as IndicatorInstance;
+  let dlg: SettingsApi | null = null;
+  const aside = (away: boolean): void => {
+    const backdrop = dlg?.el.parentElement;
+    if (backdrop) backdrop.hidden = away;
+    if (!away) dlg?.el.focus({ preventScroll: true });
   };
+  const form = m && indicatorForm(c, m, key, aside);
+  if (!m || !inst || !form) return;
+  const start = form.values;
   const put = (i: IndicatorInstance): void => m.apply(m.list().map((x) => (x.key === key ? i : x)));
-  const preview = debounce((v: Values) => put(build(v)), 300);
-  const bare: IndicatorInstance = { key, id: inst.id, visible: true };
-
-  let el: HTMLElement | null = null;
-  const pick = async (what: 'time' | 'price', label: string): Promise<number | null> => {
-    const backdrop = el?.parentElement;
-    if (backdrop) backdrop.hidden = true;
-    const at = await pickOnChart(c, t(what === 'time' ? 'ind.pick.time' : 'ind.pick.price', { name: label }));
-    if (backdrop) backdrop.hidden = false;
-    el?.focus({ preventScroll: true });
-    return at && at[what];
+  const preview = debounce((v: Values) => put(form.build(v)), form.wait);
+  /** What was tried so far goes along, so that it is one step with what follows. */
+  const dock = (): void => {
+    if (!dlg) return;
+    const [values, open] = [dlg.values(), dlg.tab()];
+    dlg.close();
+    setDocked(true);
+    showDocked({ c, key, tab: open, values });
   };
-  const help = {
-    plots: plotChoices(c, m, key),
-    empty: raw?.lower && 'ind.lower.auto',
-    name: (v: string): string => optionName(m.get(key)?.id, v),
-    inactive: (id: string): boolean => m.raw(key)?.inputs.find((x) => x.id === id)?.inactive ?? false,
-    pick,
-  };
-  const inputs = specs.flatMap((s, i) => (s.quiet && s.kind === 'string' && !s.title ? [] : [inputOption(s, i, help, specs[i - 1])]));
-  const tabs: SettingsTab[] = [
-    { id: 'inputs', title: 'ind.inputs', specs: [...inputs, ...(strategy ? [] : calcSpecs(c, raw?.scriptTf))] },
-    { id: 'style', title: 'ind.style', specs: [...(raw ? styleSpecs(raw) : []), ...lookSpecs(c, m.paneOf(key), inst.axis)] },
-    { id: 'visibility', title: 'ind.visibility', specs: spanSpecs() },
-  ];
   settingsDialog({
     title: m.title(key),
-    className: 'ind-settings',
-    tabs: tabs.filter((x) => x.specs.length > 0),
+    className: form.className,
+    headActions: isPhone() ? undefined : h('button', { type: 'button', class: 'icon-btn', tip: t('ind.dock'), data: { settings: 'dock' }, on: { click: dock } }, icon('pin')),
+    tabs: form.tabs,
     tab,
-    note: () => lowerNote(c, m.raw(key)),
+    reveal,
+    note: form.note,
     values: start,
-    defaults: valuesOf(bare),
-    defaultsMenu: (d) => [
-      { label: 'ind.def.reset', id: 'reset', icon: 'refresh', run: () => d.set(valuesOf({ ...bare, ...defaultsOf(inst.id) })) },
-      ...(hasDefaults(inst.id) ? [{ label: 'ind.def.script', id: 'script', run: () => d.set(valuesOf(bare)) }] : []),
-      'separator',
-      {
-        label: 'ind.def.save',
-        id: 'save',
-        icon: 'save',
-        disabled: !inst.id,
-        run: () => {
-          saveDefaults(inst.id, build(d.values()));
-          toast({ title: t('ind.def.saved', { name: m.title(key) }), timeout: 2500 });
-        },
-      },
-      ...(hasDefaults(inst.id) ? [{ label: 'ind.def.drop', id: 'drop', icon: 'trash', run: () => dropDefaults(inst.id) }] : []),
-    ],
+    defaults: form.defaults,
+    defaultsMenu: form.defaultsMenu,
     ready: (d) => {
-      el = d.el;
+      dlg = d;
       // The length is what is changed most: it can be typed at once.
-      if (!isTouch() && document.activeElement === el) {
-        const first = el.querySelector<HTMLInputElement>('.settings-pane input[type=number]');
+      if (form.className && !isTouch() && document.activeElement === d.el) {
+        const first = d.el.querySelector<HTMLInputElement>('.settings-pane input[type=number]');
         first?.focus({ preventScroll: true });
         first?.select();
       }
@@ -181,7 +70,7 @@ export function openIndicatorSettings(c: ChartController, key: string, tab?: str
       preview.cancel();
       // The preview is no step of its own: back to the start, then all at once.
       put(inst);
-      m.edit(`${t('ind.settings')}: ${m.title(key)}`, (l) => l.map((x) => (x.key === key ? build(v) : x)));
+      m.edit(`${t('ind.settings')}: ${m.title(key)}`, (l) => l.map((x) => (x.key === key ? form.build(v) : x)));
     },
   });
 }

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import * as api from '../net/api';
+import * as api from '../net/api-auth';
+import { ApiError } from '../net/api-first';
 import { changePassword, showAuth } from './auth';
 
 const root = document.createElement('div');
@@ -8,7 +9,7 @@ document.body.append(root);
 const inputs = (): HTMLInputElement[] => [...root.querySelectorAll<HTMLInputElement>('.auth-label:not([hidden]) input')];
 const press = (): void => root.querySelector<HTMLButtonElement>('button[type="submit"]')?.click();
 const error = (): string => root.querySelector<HTMLElement>('.form-error:not([hidden])')?.textContent ?? '';
-const said = (status: number, need?: string): api.ApiError => new api.ApiError(status, 'english', undefined, { error: 'english', need });
+const said = (status: number, need?: string): ApiError => new ApiError(status, 'english', undefined, { error: 'english', need });
 
 describe('signing in', () => {
   afterEach(() => vi.restoreAllMocks());

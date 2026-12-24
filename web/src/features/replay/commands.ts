@@ -4,7 +4,8 @@ import { contextMenus, type ContextEntry, type MenuContext } from '../../core/co
 import { shortSymbol } from '../../core/format';
 import { t } from '../../core/i18n';
 import { prefs } from '../../core/store';
-import { formatDateTime, formatLocal, isIntraday, parseDateTime } from '../../core/time';
+import { formatDateTime, formatLocal, isIntraday } from '../../core/time';
+import { parseDateTime } from '../../core/time-input';
 import { toast } from '../../ui/toast';
 import { grainsOf } from './feed';
 import './icons';

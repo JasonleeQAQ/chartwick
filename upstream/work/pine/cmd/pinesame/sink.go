@@ -49,6 +49,10 @@ func (t *text) num(v uint64)    { fmt.Fprintf(t.w, "  %d\n", v) }
 func (t *text) str(s string)    { fmt.Fprintf(t.w, "  %q\n", s) }
 func (t *text) float(v float64) { fmt.Fprintf(t.w, "  %s\n", strconv.FormatFloat(v, 'g', -1, 64)) }
 
+// skipped are the names of fields that are left out: those only the newer of
+// two versions has.
+var skipped = map[string]bool{}
+
 // take puts v and all it exports into to.
 func take(to sink, v reflect.Value) {
 	switch v.Kind() {
@@ -93,7 +97,7 @@ func take(to sink, v reflect.Value) {
 		take(to, v.Elem())
 	case reflect.Struct:
 		for i := range v.NumField() {
-			if f := v.Type().Field(i); f.IsExported() {
+			if f := v.Type().Field(i); f.IsExported() && !skipped[f.Name] {
 				to.name(f.Name)
 				take(to, v.Field(i))
 			}

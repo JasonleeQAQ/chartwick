@@ -35,6 +35,9 @@ export function t(key: string, vars?: Record<string, string | number>): string {
   return text.replace(/\{(\w+)\}/g, (m, name: string) => (name in vars ? String(vars[name]) : m));
 }
 
+/** The text of a key in one language, whichever is shown; '' when there is none. Names are searched for in both. */
+export const inLang = (lang: Lang, key: string): string => dicts[lang][key] ?? '';
+
 export const getLang = (): Lang => current;
 
 export function setLang(lang: Lang): void {

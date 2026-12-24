@@ -1,0 +1,20 @@
+//@version=6
+strategy("trailing and reversal", initial_capital = 50000, default_qty_type = strategy.percent_of_equity, default_qty_value = 10, calc_on_order_fills = false, process_orders_on_close = false, close_entries_rule = "ANY", pyramiding = 3)
+// check
+longs = ta.highest(high, 20)[1]
+shorts = ta.lowest(low, 20)[1]
+if close > longs
+    strategy.entry("L" + str.tostring(strategy.opentrades), strategy.long)
+if close < shorts
+    strategy.entry("S", strategy.short, oca_name = "x", oca_type = strategy.oca.cancel)
+strategy.exit("trail", trail_points = 100, trail_offset = 50)
+strategy.exit("hard", loss = 300)
+strategy.risk.max_intraday_filled_orders(20)
+strategy.risk.max_position_size(1000)
+if strategy.opentrades > 0
+    eq(strategy.opentrades.entry_price(0) * 0 + strategy.position_size, strategy.position_size, "pos")
+    s = 0.0
+    for i = 0 to strategy.opentrades - 1
+        s += strategy.opentrades.size(i)
+    eq(s, strategy.position_size, "open trades add up")
+plot(strategy.position_size), plot(strategy.max_drawdown), plot(strategy.closedtrades.first_index)

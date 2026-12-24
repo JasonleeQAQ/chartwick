@@ -3,9 +3,14 @@
 package indicators
 
 import (
+	"cmp"
 	"fmt"
 	"io/fs"
+	"runtime"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"candle/lang"
 	"candle/pine"
@@ -35,12 +40,18 @@ type IndicatorInfo struct {
 
 type catalogEntry struct {
 	info   IndicatorInfo
-	source string
-	script *pine.Script
+	source string // compiled anew when it is first run: few of them ever are
+	works  bool
 	// lower: it estimates from smaller bars, and the page says from which
 	lower bool
 	// bars: it is run on that many at least
 	bars int
+}
+
+// A catalog is the list as it is shown, and every script that can be run.
+type catalog struct {
+	list []*catalogEntry
+	byID map[string]*catalogEntry
 }
 
 type upstreamShippedDef struct {
@@ -57,46 +68,13 @@ var upstreamShipped = []upstreamShippedDef{
 	{"chan", "Chan Theory (缠论)", "Chan", "Patterns", "Chan Theory chanlun 缠论 分型 笔 线段 中枢"},
 }
 
-func loadCatalog(upstreamFS fs.FS, has []string) ([]*catalogEntry, map[string]*catalogEntry) {
+func loadCatalog(upstreamFS fs.FS, has []string) catalog {
 	var list []*catalogEntry
-	byID := map[string]*catalogEntry{}
-
 	add := func(id, name, short, category, kind, alias, src string) {
-		s, err := compile(src, nil)
-		if err != nil {
-			// Skip broken optional entry gracefully; log would be noisy in tests.
-			return
-		}
-		if name == "" {
-			name = s.Title
-		}
-		if short == "" {
-			short = s.Short
-			if short == "" {
-				short = name
-			}
-		}
-		pane := "separate"
-		if s.Overlay {
-			pane = "overlay"
-		}
-		entry := &catalogEntry{
-			info: IndicatorInfo{
-				ID:       id,
-				Name:     name,
-				Short:    short,
-				Category: category,
-				Kind:     kind,
-				Alias:    alias,
-				Pane:     pane,
-				Inputs:   extractInputSpecs(s, nil, nil),
-				Scan:     scannable(s),
-			},
+		list = append(list, &catalogEntry{
+			info:   IndicatorInfo{ID: id, Name: name, Short: short, Category: category, Kind: kind, Alias: alias, Scan: true},
 			source: src,
-			script: s,
-		}
-		list = append(list, entry)
-		byID[id] = entry
+		})
 	}
 
 	// Two scripts of OpenBar's that the library has no like of.
@@ -110,7 +88,45 @@ func loadCatalog(upstreamFS fs.FS, has []string) ([]*catalogEntry, map[string]*c
 		}
 	}
 
-	return withLibrary(list, byID, has), byID
+	list = append(list, ofLibrary(has)...)
+	compileAll(list)
+	byID := make(map[string]*catalogEntry, len(list))
+	for i, e := range list {
+		if !e.works {
+			list[i] = nil // the tests of the scripts report it
+		} else {
+			byID[e.info.ID] = e
+		}
+	}
+	return catalog{slices.DeleteFunc(list, func(e *catalogEntry) bool { return e == nil }), byID}
+}
+
+// compileAll compiles the entries once, on every processor, for what the
+// catalog says of them.
+func compileAll(list []*catalogEntry) {
+	var next atomic.Int64
+	var all sync.WaitGroup
+	for range min(runtime.GOMAXPROCS(0), len(list)) {
+		all.Go(func() {
+			for i := int(next.Add(1)) - 1; i < len(list); i = int(next.Add(1)) - 1 {
+				e := list[i]
+				s, err := guarded(e.source, pine.Options{})
+				if err != nil {
+					continue
+				}
+				e.works = true
+				e.info.Name = cmp.Or(e.info.Name, s.Title)
+				e.info.Short = cmp.Or(e.info.Short, s.Short, e.info.Name)
+				e.info.Pane = "separate"
+				if s.Overlay {
+					e.info.Pane = "overlay"
+				}
+				e.info.Inputs = extractInputSpecs(s, nil, nil)
+				e.info.Scan = e.info.Scan && scannable(s)
+			}
+		})
+	}
+	all.Wait()
 }
 
 // MatchQuery reports whether info matches a case-insensitive search query.

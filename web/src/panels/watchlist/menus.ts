@@ -131,6 +131,18 @@ const rowMenu: MenuProvider = (x) => {
   ];
 };
 
+/** A symbol in the search: where to open it, and what can be done without opening it. */
+const hitMenu: MenuProvider = (x) => {
+  const { symbol, display } = x.data as { symbol: string; display?: string };
+  const a = { symbol };
+  return [
+    { id: 'open', order: 10, items: [cmd('watchlist.open', a), chartsMenu(symbol), cmd('layout.openInNewCell', a), cmd('symbol.openTab', a), cmd('symbol.info', a)] },
+    { id: 'alert', order: 30, items: [cmd('alert.create', { symbol, price: quotes.get(symbol)?.last }), cmd('watchlist.compare', a)] },
+    { id: 'place', order: 40, items: [addToMenu([symbol], display), flagMenu([symbol])] },
+    { id: 'edit', order: 50, items: [cmd('symbol.copy', a)] },
+  ];
+};
+
 const rowsMenu: MenuProvider = (x) => {
   const symbols = x.ids ?? picked.list();
   const vars = { n: symbols.length };
@@ -248,6 +260,7 @@ export function registerWatchMenus(): () => void {
   const off = [
     contextMenus.register('watchlist.row', rowMenu),
     contextMenus.register('watchlist.rows', rowsMenu),
+    contextMenus.register('search.hit', hitMenu),
     contextMenus.register('watchlist.section', sectionMenu),
     contextMenus.register('watchlist.group', groupMenu),
     contextMenus.register('watchlist.header', headerMenu),

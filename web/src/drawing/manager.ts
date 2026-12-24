@@ -10,7 +10,7 @@ import type { GeoCtx } from './context';
 import { Ink } from './ink';
 import { Interaction } from './interact';
 import { PaneLayer, type LayerSource } from './layer';
-import { docId, GLOBAL, newId, visibleOn, type Drawing, type DrawingGroup, type IntervalVisibility, type SyncMode } from './model';
+import { docId, GLOBAL, newId, visibleOn, withoutLoops, type Drawing, type DrawingGroup, type IntervalVisibility, type SyncMode } from './model';
 import { styleOf, tool, type Handle, type ToolDef } from './registry';
 import { pictures } from './pictures';
 import { session } from './session';
@@ -73,6 +73,8 @@ export class DrawingManager implements ChartPlugin, LayerSource {
       }),
       c.events.on('bars', () => this.version++),
       c.events.on('type', () => this.version++),
+      // Trading days are counted by it.
+      c.events.on('info', () => this.version++),
       c.events.on('panes', () => this.syncLayers()),
       session.events.on('selection', () => this.redraw()),
       pictures.events.on('loaded', () => this.redraw()),
@@ -159,7 +161,7 @@ export class DrawingManager implements ChartPlugin, LayerSource {
   get = (id: string): Drawing | undefined => this.docs.map((d) => books.get(d)?.items.get(id)).find((d) => d);
   many = (ids: readonly string[]): Drawing[] => ids.map((id) => this.get(id)).filter((d) => d !== undefined);
   groups(): DrawingGroup[] {
-    return this.docs.flatMap((d) => Array.from(books.get(d)?.groups.values() ?? []));
+    return withoutLoops(this.docs.flatMap((d) => Array.from(books.get(d)?.groups.values() ?? [])));
   }
   isShown = (d: Drawing): boolean => !d.hidden && !session.hideAll && visibleOn(d.visibility, this.c.tf);
   docOf = (d: Pick<Drawing, 'sync'>): string => this.docs[d.sync === 'global' ? 1 : 0];
@@ -274,9 +276,12 @@ export class DrawingManager implements ChartPlugin, LayerSource {
     };
   }
 
-  add(list: readonly Drawing[], label = 'dr.do.add'): void {
+  add(list: readonly Drawing[], label = 'dr.do.add', groups: readonly DrawingGroup[] = []): void {
     this.commit(
-      list.map((d) => ({ doc: this.docOf(d), id: d.id, before: null, after: d })),
+      [
+        ...groups.map((g) => ({ doc: this.docs[0], group: g.id, before: null, after: g })),
+        ...list.map((d) => ({ doc: this.docOf(d), id: d.id, before: null, after: d })),
+      ],
       label,
     );
   }
@@ -414,15 +419,18 @@ export class DrawingManager implements ChartPlugin, LayerSource {
   // --- Groups ----------------------------------------------------------------------------
 
   /** Drawings in a group and in the groups inside it. */
-  members(group: string): Drawing[] {
-    const inside = new Set([group]);
-    const groups = this.groups();
-    for (let grew = true; grew; ) {
-      grew = false;
-      for (const g of groups) if (g.parent && inside.has(g.parent) && !inside.has(g.id)) grew = Boolean(inside.add(g.id));
+  members = (group: string): Drawing[] => {
+    const inner = new Map<string, string[]>();
+    for (const { id, parent } of this.groups()) {
+      const list = parent && inner.get(parent);
+      if (list) list.push(id);
+      else if (parent) inner.set(parent, [id]);
     }
+    // A set gives what is added while it is walked through, and each only once.
+    const inside = new Set([group]);
+    for (const id of inside) inner.get(id)?.forEach((x) => inside.add(x));
     return this.all.filter((d) => d.group && inside.has(d.group));
-  }
+  };
 
   /** Puts drawings (and whole groups) into a new group. Answers its id. */
   group(ids: readonly string[], groupIds: readonly string[] = []): string {

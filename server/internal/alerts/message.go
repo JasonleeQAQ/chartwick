@@ -37,6 +37,8 @@ type facts struct {
 	at       int // the bar's place in the plots
 	order    *indicators.OrderFill
 	parts    []string // the prices of a position that were crossed
+	event    *Happening
+	figure   *toldFigure
 }
 
 // value is what key stands for, and whether it is text that somebody wrote.
@@ -71,6 +73,23 @@ func (f *facts) value(key string) (v string, text, ok bool) {
 		return f.base, false, true
 	case "alert.name":
 		return f.name, true, true
+	}
+	if h := f.event; h != nil {
+		switch key {
+		case "event.title":
+			return h.Title, true, true
+		case "event.paper":
+			return h.Paper, true, true
+		case "event.url":
+			return h.URL, true, true
+		case "event.date":
+			return h.Date, true, true
+		case "event.text":
+			return h.Text, true, true
+		}
+	}
+	if h := f.figure; h != nil && strings.HasPrefix(key, "figure.") {
+		return h.placeholder(key)
 	}
 	if n, found := strings.CutPrefix(key, "plot_"); found {
 		i, err := strconv.Atoi(n)

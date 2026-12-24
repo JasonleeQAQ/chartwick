@@ -358,6 +358,27 @@ func TestTheCache(t *testing.T) {
 	}
 }
 
+func TestWaitingForWhatIsNew(t *testing.T) {
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	c, err := newCache[int]("test", "", 10, func() time.Time { return now }, ages{whole: time.Minute, none: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	ask := func(context.Context) (int, error) { n++; return n, nil }
+	c.get(context.Background(), "a", ask)
+	now = now.Add(2 * time.Minute)
+	if r := c.want(context.Background(), "a", true, ask); r.Data == nil || *r.Data != 2 || r.AsOf != now.Unix() {
+		t.Errorf("%+v", r)
+	}
+	// Refused: the old one, with its date.
+	then := now
+	now = now.Add(2 * time.Minute)
+	if r := c.want(context.Background(), "a", true, func(context.Context) (int, error) { return 0, errors.New("refused") }); r.Data == nil || *r.Data != 2 || r.AsOf != then.Unix() {
+		t.Errorf("%+v", r)
+	}
+}
+
 func TestWhatHeadlinesAreLookedForWith(t *testing.T) {
 	m := &mock{profile: func() (Profile, error) { return Profile{Name: "Avis Budget Group, Inc.", ShortZh: "安飞士"}, nil }}
 	s, err := New(m, t.TempDir(), nil)
@@ -376,6 +397,42 @@ func TestWhatHeadlinesAreLookedForWith(t *testing.T) {
 	} {
 		if en, zh := words(x.sub, false), words(x.sub, true); en != x.en || zh != x.zh {
 			t.Errorf("%s: %q %q", x.sub.Symbol, en, zh)
+		}
+	}
+}
+
+func TestARefusalRests(t *testing.T) {
+	w, asked := web(t, map[string]string{"/rss/search": "status 502"})
+	for range 3 {
+		if _, err := w.Search(context.Background(), "a", 1, false); !errors.Is(err, ErrRefused) {
+			t.Errorf("%v", err)
+		}
+	}
+	if asked.Load() != 1 {
+		t.Errorf("asked %d times", asked.Load())
+	}
+	h := &host{rest: time.Hour}
+	for _, want := range []time.Duration{1, 2, 4, 8, 12, 12} {
+		h.refuse()
+		if got := time.Until(h.until).Round(time.Minute); got != want*time.Hour {
+			t.Errorf("%v, want %d hours", got, want)
+		}
+	}
+}
+
+func TestReadFeed(t *testing.T) {
+	const feed = `<?xml version="1.0"?><rss><channel><title>x</title>
+	<item><title><![CDATA[ Rates &amp; <b>more</b> ]]></title><link>https://bank.example/a</link><pubDate>Wed, 16 Dec 2026 15:00:00 +0100</pubDate></item>
+	<item><title>Newer</title><link>https://bank.example/b</link><pubDate>Wed, 16 Dec 2026 15:00:00 GMT</pubDate></item>
+	<item><title>Not safe</title><link>javascript:alert(1)</link><pubDate>Wed, 16 Dec 2026 15:00:00 GMT</pubDate></item>
+	<item><title>No time</title><link>https://bank.example/c</link></item></channel></rss>`
+	list, err := ReadFeed(strings.NewReader(feed), "Bank", "Bank")
+	if err != nil || len(list) != 2 || list[0].Title != "Newer" || list[0].Paper != "Bank" || list[1].Time != list[0].Time-3600 {
+		t.Errorf("%v %+v", err, list)
+	}
+	for _, bad := range []string{"", "<html><item></item></html>", feed[:300]} {
+		if _, err := ReadFeed(strings.NewReader(bad), "Bank", "Bank"); err == nil {
+			t.Errorf("%.20q was read", bad)
 		}
 	}
 }

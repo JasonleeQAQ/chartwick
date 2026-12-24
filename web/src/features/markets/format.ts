@@ -1,8 +1,10 @@
 import { formatPrice, formatVolume } from '../../core/format';
 import { t } from '../../core/i18n';
 import { peHint } from '../../panels/details/ratio';
-import { NUMBERS, type ColumnId, isNumber, type NumberId } from './model';
-import { INDUSTRIES_ZH, industryName } from './industries';
+import { amount } from './display';
+import { kindOf, type ColumnId, isNumber, type NumberId } from './model';
+import { countryName } from './countries';
+import { ABROAD_ZH, INDUSTRIES_ZH, industryName } from './industries';
 import { exText } from './fundamental-view';
 import { market, mt } from './market';
 import { candleNames, gradeName } from './technical-view';
@@ -13,7 +15,7 @@ const DASH = '—';
 
 /** 'AAPL', 'BTC', 'BTC/USDT' */
 export const rowCode = (r: Pick<StockRow, 'symbol' | 'code' | 'quote'>): string => {
-  const code = r.code ?? r.symbol.replace('US:', '');
+  const code = r.code ?? r.symbol.replace(/^(US|HKEX|SSE|SZSE|TSE):/, '');
   return r.quote && code.endsWith(r.quote) ? `${code.slice(0, -r.quote.length)}/${r.quote}` : code;
 };
 
@@ -22,9 +24,9 @@ const priceText = (v: number): string => (v > 0 && v < 0.001 ? v.toFixed(Math.mi
 
 export function numberText(id: NumberId, v: number | undefined): string {
   if (v === undefined) return DASH;
-  switch (NUMBERS[id]) {
+  switch (kindOf(id)) {
     case 'price':
-      return id === 'chg' && v > 0 ? `+${formatPrice(v, 2)}` : (id === 'chg' ? formatPrice(v, 2) : priceText(v));
+      return id === 'chg' || id === 'extChg' ? `${v > 0 ? '+' : ''}${formatPrice(v, 2)}` : priceText(v);
     case 'percent':
       return `${v > 0 && id !== 'range' ? '+' : ''}${v.toFixed(2)}%`;
     case 'count':
@@ -56,11 +58,12 @@ export function numberText(id: NumberId, v: number | undefined): string {
 export const sectorName = (id: string | undefined): string => mt(`mkt.sector.${id ?? 'other'}`);
 
 /** Of a sector, a kind, an industry or what pairs are priced in */
-export const groupName = (g: { id: string }): string => (g.id in INDUSTRIES_ZH ? industryName(g.id) : market.now.quotes.includes(g.id) ? g.id : sectorName(g.id));
+export const groupName = (g: { id: string }): string => (g.id in INDUSTRIES_ZH || g.id in ABROAD_ZH ? industryName(g.id) : market.now.quotes.includes(g.id) ? g.id : sectorName(g.id));
 
 export function cellText(id: ColumnId, r: StockRow): string {
   if (id === 'exDays') return exText(r);
-  if (isNumber(id)) return numberText(id, r[id]);
+  if (isNumber(id)) return numberText(id, amount(id, r[id]));
+  if (id === 'country') return countryName(r.country) || DASH;
   return id === 'sector' ? sectorName(r.sector) : industryName(r.industry) || DASH;
 }
 
@@ -72,8 +75,8 @@ export function doubtOf(id: ColumnId, r: StockRow): string | undefined {
 
 /** Numbers that say up or down */
 export function isSigned(id: ColumnId, v?: number): boolean {
-  if (id === 'pct' || id === 'chg' || id === 'gap' || id === 'pct1h' || id === 'pct6h' || id === 'pct7d' || id === 'pct30d' || id === 'pct1y') return true;
-  const kind = isNumber(id) ? NUMBERS[id] : undefined;
+  if (id === 'pct' || id === 'chg' || id === 'gap' || id === 'extChg' || id === 'extPct' || /^pct\d/.test(id) || id === 'pctYtd' || id === 'pctY') return true;
+  const kind = isNumber(id) ? kindOf(id) : undefined;
   if (kind === 'growth') return true;
   if (!isTechnical(id)) return false;
   return kind === 'percent' || kind === 'signed' || (kind === 'rating' && v !== undefined && gradeOf(v) !== 'neutral');

@@ -16,7 +16,8 @@ export function cellText({ v, currency, guess, turned }: Cell, unit: Unit, o: { 
   const of = currency && currency !== 'USD' ? ` ${currency}` : '';
   switch (unit) {
     case 'price':
-      return `${plus}${o.id === 'last' && !turned ? showPrice(v, o.decimals) : small(v)}${of}`;
+      // A change is written as finely as the price it belongs to.
+      return `${plus}${(o.id === 'last' || o.id === 'chg') && !turned ? showPrice(v, o.decimals) : small(v)}${of}`;
     case 'money':
       return `${formatVolume(v)}${of}`;
     case 'count':

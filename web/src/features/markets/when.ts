@@ -1,4 +1,4 @@
-export const dayText = (day: string): string => new Date(`${day}T12:00:00`).toLocaleDateString([], { month: 'short', day: 'numeric' });
+export const dayText = (day: string, year = false): string => new Date(`${day}T12:00:00`).toLocaleDateString([], { month: 'short', day: 'numeric', year: year ? 'numeric' : undefined });
 
 /** A time of today, or of another day with the day */
 export function whenText(seconds: number): string {

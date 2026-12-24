@@ -17,6 +17,7 @@ const MOST_NAMES = 200;
 
 const nameOf = (e: Entry): string => {
   if (e.kind === 'flags') return t('backup.flags');
+  if (e.kind === 'alertTimes') return t('backup.alertTimes');
   const kind = e.kind && e.kind !== 'note' ? `${t(`backup.kind.${e.kind}`)} ` : '';
   return `${kind}${e.name || (e.kind === 'misc' ? '' : e.id)}`.trim();
 };

@@ -51,7 +51,6 @@ export function createGraphs(status: Status): View {
   const sheet = h('div');
   const hint = h('p', { class: 'gr-muted' });
   const box = h('section', { class: 'gr-box', 'aria-label': t('gr.picture') }, plot.el, empty);
-  menuTarget(box, () => ({ target: 'graphs.chart', title: t('mkt.graphs') }));
 
   const choice = <T extends string | number>(name: string, command: string, all: readonly T[]) => {
     const list = all.map((x) => {
@@ -232,8 +231,10 @@ export function createGraphs(status: Status): View {
   const timer = window.setInterval(() => !document.hidden && soon(), 61_000);
   draw();
 
+  const el = h('div', { class: 'mk-view gr' }, h('div', { class: 'gr-top' }, companies, figures, h('div', { class: 'gr-tools' }, periods.el, spans.el, scales.el, h('div', { class: 'gr-choice' }, apart, price))), h('div', { class: 'gr-scroll', tabIndex: -1 }, notes, box, hint, sheet));
+  menuTarget(el, () => ({ target: 'graphs.chart', title: t('mkt.graphs') }));
   return {
-    el: h('div', { class: 'mk-view gr' }, h('div', { class: 'gr-top' }, companies, figures, h('div', { class: 'gr-tools' }, periods.el, spans.el, scales.el, h('div', { class: 'gr-choice' }, apart, price))), h('div', { class: 'gr-scroll', tabIndex: -1 }, notes, box, hint, sheet)),
+    el,
     refresh: () => {
       refresh(graphs.get().symbols.map((e) => e.id));
       soon();

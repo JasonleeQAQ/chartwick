@@ -133,8 +133,11 @@ type strategyState struct {
 	point   float64
 	least   float64 // the least quantity, 0 for no rounding
 	path    []float64
-	again   func() // runs the script again after a fill, for calc_on_order_fills
-	reruns  int
+	// again runs the script at a point of the bar's path, for
+	// calc_on_order_fills and calc_on_every_history_tick; moved is whether an
+	// order was filled since it last did.
+	again func()
+	moved bool
 
 	risk riskRules
 	tally
@@ -416,11 +419,11 @@ func (st *strategyState) prune() {
 func (st *strategyState) beforeBar(m *Machine, i int) {
 	b := m.bars[i]
 	st.m = m
-	st.i, st.time, st.reruns = i, b.T, 0
+	st.i, st.time, st.moved = i, b.T, false
 	st.minTick, st.point, st.least = m.tick(), m.pointValue()*st.opts.rateAt(b.T), m.info().MinContract
 	st.risk.day(st, m)
 	st.clock++
-	if len(st.pending) == 0 && len(st.lots) == 0 {
+	if len(st.pending) == 0 && len(st.lots) == 0 && !(st.cfg.CalcOnEveryHistoryTick && st.again != nil) {
 		st.price = b.C
 		return
 	}
@@ -429,29 +432,48 @@ func (st *strategyState) beforeBar(m *Machine, i int) {
 	if len(inner) > 0 {
 		st.magnified++
 	} else {
-		st.through(b)
+		st.through(b, st.cfg.CalcOnEveryHistoryTick)
 		return
 	}
-	for _, b := range inner {
-		st.through(b)
+	for k, b := range inner {
+		if st.through(b, false); k < len(inner)-1 {
+			st.visit(b.C, st.cfg.CalcOnEveryHistoryTick)
+		}
 	}
 	st.walk(b.C)
 	st.arrive(b.C)
 }
 
-// through takes the price from b's open to its close.
-func (st *strategyState) through(b market.Bar) {
+// through takes the price from b's open to its close, the script run at every
+// point before that one, or at those where orders were filled.
+func (st *strategyState) through(b market.Bar, every bool) {
 	st.clock++
 	st.arrive(b.O)
+	st.visit(b.O, every)
 	first, then := b.L, b.H
 	if b.H-b.O < b.O-b.L {
 		first, then = b.H, b.L
 	}
-	for _, x := range [3]float64{first, then, b.C} {
+	for k, x := range [3]float64{first, then, b.C} {
 		st.walk(x)
 		st.clock++
-		st.arrive(x)
+		if st.arrive(x); k < 2 {
+			st.visit(x, every)
+		}
 	}
+}
+
+// visit runs the script at x, a point of the path the price has come to, when
+// an order was filled on the way there, or every time. What it orders at the
+// market is filled at x too: the script runs again for that at the next point.
+func (st *strategyState) visit(x float64, every bool) {
+	if st.again == nil || !st.moved && !every {
+		return
+	}
+	st.moved = false
+	st.again()
+	st.clock++
+	st.arrive(x)
 }
 
 // atClose fills, at the close of the bar the script has just run on, what it

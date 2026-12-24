@@ -103,10 +103,14 @@ func (m *Manager) moments(judged *sync.WaitGroup) {
 	}
 }
 
+func (m *Manager) noPrice() provider.Bar {
+	none := math.NaN()
+	return provider.Bar{T: m.now().UnixMilli(), O: none, H: none, L: none, C: none, V: none}
+}
+
 // priceNow is the newest bar of a's symbol, not a number where none comes.
 func (m *Manager) priceNow(a *Alert) provider.Bar {
-	none := math.NaN()
-	out := provider.Bar{T: m.now().UnixMilli(), O: none, H: none, L: none, C: none, V: none}
+	out := m.noPrice()
 	tf := a.TF
 	if tf == "" {
 		tf = "1m"
@@ -138,7 +142,7 @@ func (m *Manager) priceNow(a *Alert) provider.Bar {
 func (m *Manager) localTime(symbol string, at int64) string {
 	loc := time.UTC
 	if info, err := provider.StaticInfo(symbol); err == nil {
-		if l, err := time.LoadLocation(info.Timezone); err == nil {
+		if l, err := zoneOf(info.Timezone); err == nil {
 			loc = l
 		}
 	}

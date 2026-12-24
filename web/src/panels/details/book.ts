@@ -35,6 +35,11 @@ class Book {
     return e?.value as Kinds[K] | null | undefined;
   }
 
+  /** The same without asking. */
+  known<K extends keyof Kinds>(kind: K, symbol: string): Kinds[K] | null | undefined {
+    return this.map.get([kind, symbol, ''].join('\n'))?.value as Kinds[K] | null | undefined;
+  }
+
   /** The price has shown that the figures are behind: asks again, twice a minute at most. */
   outdated(symbol: string): void {
     const key = ['stats', symbol, ''].join('\n');

@@ -3,6 +3,7 @@ import type { Overview } from '../../features/options/data';
 import { getEvents, type CorporateEvent } from '../../chart/events/source';
 import { ApiError, getBars, getSymbolInfo, request } from '../../net/api';
 import type { SymbolInfo } from '../../net/types';
+import { loadFuture, type FutureMove } from './futures';
 import { segmentsOffer } from './offer';
 
 /** Replies of /api/stats; docs/API.md, "Figures of a symbol". Dates are YYYY-MM-DD. */
@@ -192,6 +193,10 @@ export interface MarketFacts {
   name?: string;
   sector?: string;
   industry?: string;
+  /** The S&P index it is in, '500' for the S&P 500 */
+  index?: string;
+  /** It is in the Nasdaq-100 */
+  ndx?: boolean;
   cap?: number;
   /** The price to `eps`, the diluted earnings a share of the four quarters to `epsEnd` */
   pe?: number;
@@ -222,6 +227,28 @@ export interface Coin {
   source: string;
 }
 
+/** One figure of a coin's network by the day, UTC; docs/API.md, "/api/company/chain" */
+export interface ChainFigure {
+  id: string;
+  /** Of the newest value */
+  date: string;
+  value: number;
+  /** Of the last 30 days, for what is of a day */
+  sum?: number;
+  /** Percent, those 30 days to the 30 before; for a state the value to that of 30 days ago */
+  change?: number;
+  /** One for each day up to `date`, a year at most */
+  days: Array<number | null>;
+}
+
+export interface Chain {
+  code: string;
+  /** Of a protocol, not of a network */
+  protocol?: boolean;
+  figures: ChainFigure[];
+  sources: string[];
+}
+
 export interface Headline {
   title: string;
   url: string;
@@ -235,6 +262,8 @@ export interface Headline {
 export interface Known<T> {
   asOf: number;
   data: T | null;
+  /** The server does not ask for it. */
+  off?: boolean;
 }
 
 export interface Corporate {
@@ -251,6 +280,8 @@ export interface Kinds {
   seasons: Seasons;
   rating: Rating;
   events: Corporate;
+  /** Of the future that stands in for the closed market */
+  future: FutureMove | null;
   /** The last price of each year, splits taken into account, dividends not */
   closes: Record<string, number>;
   profile: Known<Profile>;
@@ -260,6 +291,7 @@ export interface Kinds {
   segments: Known<Segments>;
   market: MarketFacts;
   coin: Known<Coin>;
+  chain: Known<Chain>;
   options: Known<Overview>;
   news: Known<Headline[]>;
 }
@@ -271,8 +303,8 @@ const MINUTE = 60_000;
 async function known<T>(path: string): Promise<Known<T>> {
   const r = await request<{ status: string; asOf: number; data?: T }>(path);
   if (r.status === 'unavailable') throw new Error('unavailable');
-  if (r.status === 'off') segmentsOffer.set(false);
-  return { asOf: r.asOf, data: r.data ?? null };
+  if (r.status === 'off' && path.startsWith('/api/company/segments')) segmentsOffer.set(false);
+  return { asOf: r.asOf, data: r.data ?? null, ...(r.status === 'off' && { off: true }) };
 }
 
 /** 404 is an answer: nothing is known. */
@@ -311,8 +343,10 @@ export const PARTS: { [K in keyof Kinds]: { age: number | ((v: Kinds[K]) => numb
   // The filings come in a minute after the server has started, and the ratio with them.
   market: { age: (v) => (v.pe === undefined && (v.peWhy ?? 'reading') === 'reading' ? MINUTE / 3 : 5 * MINUTE), load: marketFacts },
   coin: { age: 10 * MINUTE, load: (s) => known(`/api/company/coin?symbol=${enc(s)}`) },
+  chain: { age: 60 * MINUTE, load: (s) => known(`/api/company/chain?symbol=${enc(s)}`) },
   options: { age: 10 * MINUTE, load: optionsOf },
   news: { age: 10 * MINUTE, load: (s, lang) => known(`/api/news?symbol=${enc(s)}&lang=${enc(lang)}`) },
   closes: { age: 60 * MINUTE, load: yearCloses },
+  future: { age: MINUTE, load: (_s, arg) => loadFuture(arg) },
   events: { age: 60 * MINUTE, load: (s) => getEvents(s, new AbortController().signal) },
 };

@@ -1,6 +1,7 @@
 package pine
 
 import (
+	"fmt"
 	"math"
 	"regexp"
 	"regexp/syntax"
@@ -145,6 +146,11 @@ func joined(texts []func(m *Machine) string) func(m *Machine) string {
 // writer is how v is written by str.tostring, str.format and log: format is
 // for its numbers.
 func (c *compiler) writer(v cx) func(m *Machine, format func(float64) string) string {
+	return c.writerOf(v, nil)
+}
+
+// writerOf is writer with element, when given, for the numbers in an array.
+func (c *compiler) writerOf(v cx, element func(float64) string) func(m *Machine, format func(float64) string) string {
 	switch {
 	case v.k == kStr:
 		return func(m *Machine, _ func(float64) string) string {
@@ -171,6 +177,9 @@ func (c *compiler) writer(v cx) func(m *Machine, format func(float64) string) st
 				vals, cols = x.v, x.cols
 			}
 			m.steps += int64(len(vals))
+			if element != nil {
+				format = element
+			}
 			var b strings.Builder
 			if len(vals) == 0 {
 				return "[]"
@@ -443,13 +452,13 @@ func init() {
 		src, target, with := s[0], shown(s[1]), shown(s[2])
 		k := int(nzOr(v[0], 0))
 		if target == "" {
-			if k < 0 || k > utf8.RuneCountInString(src) {
+			if k < 0 {
 				return src, 0
 			}
-			i := runeAt(src, k)
+			i := runeAt(src, k) // the end where there are fewer
 			return src[:i] + with + src[i:], 0
 		}
-		for at := 0; ; k-- {
+		for at := 0; ; k-- { // they may overlap: "aa" is twice in "aaa"
 			i := strings.Index(src[at:], target)
 			if i < 0 || k < 0 {
 				return src, 0
@@ -457,7 +466,7 @@ func init() {
 			if at += i; k == 0 {
 				return src[:at] + with + src[at+len(target):], 0
 			}
-			at += len(target)
+			at += runeAt(src[at:], 1)
 		}
 	})
 	builtinFuncs["str.replace_all"] = textFn([]string{"source", "target", "replacement"}, "string", func(m *Machine, s []string, _ []float64) (string, float64) {
@@ -512,6 +521,9 @@ func init() {
 			return "", m.newArray(nil, false)
 		}
 		parts := strings.Split(s[0], shown(s[1]))
+		if len(parts) == 0 {
+			parts = []string{""}
+		}
 		v := make([]float64, len(parts))
 		for i, p := range parts {
 			if len(s[0]) > 2*len(p) {
@@ -567,7 +579,7 @@ func init() {
 		}
 		p := pattern.text()
 		return cx{k: kStr, s: func(m *Machine) string {
-			return m.checked(formatTime(nzOr(a[0].f(m), 0), p(m), zone(m)))
+			return m.checked(m.timeText(nzOr(a[0].f(m), 0), p(m), zone(m)))
 		}}, nil
 	}}
 }
@@ -591,13 +603,17 @@ func (c *compiler) formatter(format cx, args []cx) func(m *Machine) string {
 	write := make([]func(m *Machine, format func(float64) string) string, 0, len(args))
 	for _, a := range args {
 		if given(a) {
-			write = append(write, c.writer(a))
+			element := javaText
+			if a.elem == "int" {
+				element = numText
+			}
+			write = append(write, c.writerOf(a, element))
 		}
 	}
 	text := format.text()
 	return func(m *Machine) string {
 		s, err := formatText(text(m), len(write), func(i int, kind, style string) string {
-			return write[i](m, func(v float64) string { m.readText(style); return placeholderText(v, kind, style) })
+			return write[i](m, func(v float64) string { m.readText(style); return m.placeholderText(v, kind, style) })
 		})
 		if err != "" {
 			panic(m.fault(lang.W(err)))
@@ -641,15 +657,17 @@ func formatText(format string, n int, arg func(i int, kind, style string) string
 			}
 			parts := strings.SplitN(format[i+1:end], ",", 3)
 			k, err := strconv.Atoi(strings.TrimSpace(parts[0]))
-			if err != nil || k < 0 || k >= n {
+			if err != nil || k < 0 {
 				b.WriteString(format[i : end+1])
+			} else if k >= n {
+				fmt.Fprintf(&b, "{%d}", k)
 			} else {
 				kind, style := "", ""
 				if len(parts) > 1 {
 					kind = strings.TrimSpace(parts[1])
 				}
 				if len(parts) > 2 {
-					style = strings.TrimSpace(parts[2])
+					style = parts[2]
 				}
 				b.WriteString(arg(k, kind, style))
 			}
@@ -662,7 +680,7 @@ func formatText(format string, n int, arg func(i int, kind, style string) string
 }
 
 // placeholderText is the number v as {0,kind,style} has it.
-func placeholderText(v float64, kind, style string) string {
+func (m *Machine) placeholderText(v float64, kind, style string) string {
 	switch kind {
 	case "date", "time":
 		if math.IsNaN(v) {
@@ -671,10 +689,10 @@ func placeholderText(v float64, kind, style string) string {
 		if style == "" {
 			style = map[string]string{"date": "yyyy-MM-dd", "time": "HH:mm:ss"}[kind]
 		}
-		return formatTime(v, style, utcZone)
+		return m.timeText(v, style, utcZone)
 	}
-	if named, ok := messageStyles[style]; ok {
+	if named, ok := numberStyles[strings.ToLower(strings.TrimSpace(style))]; ok {
 		style = named
 	}
-	return patternText(v, style)
+	return patternText(v, style, true)
 }

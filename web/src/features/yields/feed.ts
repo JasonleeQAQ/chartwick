@@ -6,6 +6,9 @@ import { monthsBefore, type CurvesReply, type SpreadReply } from './model';
 const today = (): string => new Date().toISOString().slice(0, 10);
 const rest = (r: { state: string; next?: number }): number => (r.state === 'unavailable' ? Math.max(15_000, (r.next ?? 0) * 1000 - Date.now() + 1_000) : 1_800_000);
 
+/** The first time the server reads one year after the other, one for each time it is asked: asked more slowly it takes longer. */
+const SOON_MS = 700;
+
 /** What the page has of one country, and the asking for it */
 export class Feed {
   curves: CurvesReply | null = null;
@@ -56,7 +59,7 @@ export class Feed {
     this.ask<SpreadReply>('spread', `/api/yields/spread?${this.code === 'US' ? '' : `country=${this.code}&`}a=${a}&b=${b}`, (r) => {
       this.spread = r;
       this.drawn.spread();
-      this.again.spread.in(r.missing && r.state === 'ok' ? 700 : rest(r));
+      this.again.spread.in(r.missing && r.state === 'ok' ? SOON_MS : rest(r));
     });
   }
 

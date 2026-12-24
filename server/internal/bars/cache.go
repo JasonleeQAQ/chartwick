@@ -5,11 +5,9 @@ package bars
 
 import (
 	"container/list"
-	"fmt"
-	"os"
 	"slices"
-	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -22,11 +20,33 @@ const (
 	maxEntryBars        = 60_000           // bars of one series in memory and on disk
 	DefaultMaxBytes     = 64 * 1024 * 1024 // 64 MiB in-memory LRU cap
 	DefaultMaxDiskFiles = 500              // cap total cached symbol+tf files on disk
+	maxMinuteFiles      = 300              // symbols whose minutes are kept for good; what is more is among the others
 	fileMagic           = "OBAR"
-	fileVersion         = 2
+	fileVersion         = 3
 	headerSize          = 20
 	barRecordSize       = 48
 )
+
+// secondsAtOnce is how many bars of one second a page is made of at most: the
+// exchange gives a thousand at a time, so 30 requests.
+const secondsAtOnce = 30_000
+
+// PageLimit is how many bars of a size the source is asked for at most to
+// answer one question. Those of seconds are put together from bars of one
+// second, and 20,000 of 30s would be 600 requests, with the series locked
+// meanwhile. What is kept already comes on top of it, so whoever asks again,
+// or for the page before, gets further.
+func PageLimit(interval string) int {
+	if !ofSeconds(interval) {
+		return MaxLimit
+	}
+	return min(MaxLimit, int(secondsAtOnce*1000/provider.IntervalMs(interval)))
+}
+
+func ofSeconds(interval string) bool {
+	ms := provider.IntervalMs(interval)
+	return ms > 0 && ms < 60_000
+}
 
 type cacheKey struct {
 	symbol   string
@@ -45,7 +65,10 @@ type cacheEntry struct {
 	to        int64          // a window's end: every bar up to here is known
 	updatedAt time.Time
 	fetchedAt time.Time // when the source last had a look at them, zero to ask it again
+	gotAt     time.Time // when the source last answered; fetchedAt says so too when it did not
 	diskAt    time.Time
+	solidFrom int64     // the first bar after the last hole among minutes kept, 0 if there is none
+	grownAt   time.Time // when older bars were last looked for among the minutes kept
 	bytes     int64
 	elem      *list.Element
 }
@@ -53,6 +76,7 @@ type cacheEntry struct {
 // Config configures the bar store.
 type Config struct {
 	Dir          string
+	Minutes      string // where minutes are kept for good; empty: with the others
 	MaxBytes     int64
 	MaxDiskFiles int
 	Now          func() time.Time
@@ -60,35 +84,25 @@ type Config struct {
 
 // Store provides cached access to OHLCV bars backed by a Provider and disk.
 type Store struct {
-	prov         provider.Provider
-	dir          string
-	maxBytes     int64
-	maxDiskFiles int
-	now          func() time.Time
+	prov     provider.Provider
+	dir      string
+	cached   *folder
+	minutes  *folder
+	maxBytes int64
+	now      func() time.Time
 
 	mu        sync.Mutex
 	entries   map[cacheKey]*cacheEntry
 	lru       *list.List
 	usedBytes int64
 	keyLocks  map[cacheKey]*sync.Mutex
-	diskFiles map[string]struct{}
+	brief     map[cacheKey]briefRun
+	turns     *turns
+	listed    atomic.Pointer[func() []string]
 }
 
 // NewStore creates a Store backed by prov and persisting under cfg.Dir.
 func NewStore(prov provider.Provider, cfg Config) (*Store, error) {
-	diskFiles := map[string]struct{}{}
-	if cfg.Dir != "" {
-		if err := os.MkdirAll(cfg.Dir, 0o700); err != nil {
-			return nil, fmt.Errorf("bars cache mkdir: %w", err)
-		}
-		if ents, err := os.ReadDir(cfg.Dir); err == nil {
-			for _, ent := range ents {
-				if !ent.IsDir() && strings.HasSuffix(ent.Name(), ".bin") {
-					diskFiles[ent.Name()] = struct{}{}
-				}
-			}
-		}
-	}
 	maxB := cfg.MaxBytes
 	if maxB <= 0 {
 		maxB = DefaultMaxBytes
@@ -97,20 +111,32 @@ func NewStore(prov provider.Provider, cfg Config) (*Store, error) {
 	if maxDF <= 0 {
 		maxDF = DefaultMaxDiskFiles
 	}
+	cached, err := openFolder(cfg.Dir, maxDF)
+	if err != nil {
+		return nil, err
+	}
+	minutes := cached
+	if cfg.Dir != "" && cfg.Minutes != "" {
+		if minutes, err = openFolder(cfg.Minutes, 0); err != nil {
+			return nil, err
+		}
+	}
 	nowFn := cfg.Now
 	if nowFn == nil {
 		nowFn = time.Now
 	}
 	return &Store{
-		prov:         prov,
-		dir:          cfg.Dir,
-		maxBytes:     maxB,
-		maxDiskFiles: maxDF,
-		now:          nowFn,
-		entries:      map[cacheKey]*cacheEntry{},
-		lru:          list.New(),
-		keyLocks:     map[cacheKey]*sync.Mutex{},
-		diskFiles:    diskFiles,
+		prov:     prov,
+		dir:      cfg.Dir,
+		cached:   cached,
+		minutes:  minutes,
+		maxBytes: maxB,
+		now:      nowFn,
+		entries:  map[cacheKey]*cacheEntry{},
+		lru:      list.New(),
+		keyLocks: map[cacheKey]*sync.Mutex{},
+		brief:    map[cacheKey]briefRun{},
+		turns:    newTurns(),
 	}, nil
 }
 
@@ -200,7 +226,7 @@ func (s *Store) loadEntry(key cacheKey) *cacheEntry {
 	if s.dir == "" || key.window {
 		return nil
 	}
-	e, err := readDiskFile(s.diskPath(key), key)
+	e, err := s.readDisk(key)
 	if err != nil {
 		return nil
 	}
@@ -208,13 +234,19 @@ func (s *Store) loadEntry(key cacheKey) *cacheEntry {
 	return e
 }
 
+// mayWrite is false for a long run written a moment ago: its file is of
+// megabytes. Flush writes what is left at the end.
+func (e *cacheEntry) mayWrite(now time.Time) bool {
+	return len(e.bars) < 10_000 || now.Sub(e.diskAt) >= 5*time.Minute
+}
+
 func (s *Store) putEntry(e *cacheEntry, writeDisk bool) {
 	if drop := len(e.bars) - maxEntryBars; drop > 0 {
 		e.bars = slices.Clone(e.bars[drop:])
 		e.atStart = false
 	}
-	if writeDisk && s.dir != "" && !e.key.window {
-		_ = s.writeDisk(e.key, e)
+	if writeDisk && s.dir != "" && !e.key.window && s.writeDisk(e.key, e) == nil {
+		e.diskAt = s.now()
 	}
 	newBytes := entrySize(e.bars)
 
@@ -225,8 +257,10 @@ func (s *Store) putEntry(e *cacheEntry, writeDisk bool) {
 		existing.bars = e.bars
 		existing.atStart = e.atStart
 		existing.to = e.to
+		existing.solidFrom = e.solidFrom
 		existing.updatedAt = e.updatedAt
 		existing.fetchedAt = e.fetchedAt
+		existing.gotAt = e.gotAt
 		existing.diskAt = e.diskAt
 		existing.bytes = newBytes
 		s.usedBytes += newBytes

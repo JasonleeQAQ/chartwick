@@ -66,6 +66,7 @@ type Upstream struct {
 	bq     market.Biquote
 	search *searcher
 	infos  infoCache
+	rolls  rollCache
 }
 
 // NewUpstream builds the real provider. cacheDir holds downloaded symbol
@@ -139,6 +140,9 @@ func (p *Upstream) barFeed(symbol, interval string) (market.Feed, string, error)
 }
 
 func (p *Upstream) Klines(ctx context.Context, symbol, interval string, end int64, limit int) ([]Bar, error) {
+	if BackAdjusted(interval) {
+		return BackKlines(ctx, symbol, interval, end, limit, p.Klines, p.rollsOf)
+	}
 	f, size, err := p.barFeed(symbol, interval)
 	if err != nil {
 		return nil, err
@@ -147,11 +151,18 @@ func (p *Upstream) Klines(ctx context.Context, symbol, interval string, end int6
 }
 
 func (p *Upstream) Stream(ctx context.Context, symbol, interval string, fn func(Bar, bool, int64)) error {
+	if BackAdjusted(interval) {
+		return BackStream(ctx, symbol, interval, fn, p.Klines, p.Stream, p.rollsOf)
+	}
 	f, size, err := p.barFeed(symbol, interval)
 	if err != nil {
 		return err
 	}
 	return f.Stream(ctx, symbol, size, fn)
+}
+
+func (p *Upstream) rollsOf(ctx context.Context, symbol string) ([]market.Roll, error) {
+	return p.rolls.of(ctx, symbol, p.Rolls)
 }
 
 func (p *Upstream) Watch(ctx context.Context, symbols []string, fn func(Ticker)) error {

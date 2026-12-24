@@ -1,6 +1,7 @@
 import { commands } from '../core/commands';
-import { formatChord } from '../core/hotkeys';
+import { formatChord } from '../core/chord-text';
 import { t } from '../core/i18n';
+import { menuTarget, type MenuTargetFn } from './contextmenu';
 import { h, isPhone } from './dom';
 import { icon } from './icons';
 import { pushOverlay } from './overlay';
@@ -38,6 +39,8 @@ export interface MenuEntry {
   submenu?: MenuItem[] | (() => MenuItem[]);
   /** Small buttons at the end of the row (rename, delete …) */
   actions?: MenuAction[];
+  /** What a right click or a long press on the row is about */
+  about?: MenuTargetFn;
   /** A promise when it takes its time */
   run?(): unknown;
 }
@@ -95,6 +98,9 @@ export const compactItems = (items: Array<MenuItem | null | false>): MenuItem[] 
   return out;
 };
 
+/** Those on the screen: more than one when a row of a menu has a menu of its own. */
+const openMenus = new Set<MenuHandle>();
+
 /**
  * Opens a menu at an element or a point. It closes on Escape, a press outside,
  * scrolling, resizing and when the window loses focus.
@@ -108,11 +114,12 @@ export function openMenu(
   const previous = document.activeElement as HTMLElement | null;
   let root: MenuList | null = null;
   const onClose = (): void => {
+    if (host) openMenus.delete(host);
     root?.dispose();
     if (previous?.isConnected) previous.focus({ preventScroll: true });
     opts.onClose?.();
   };
-  const host =
+  const host: PopoverHandle | null =
     opts.sheet && isPhone()
       ? openSheet(list, opts.title, onClose)
       : openPopover(anchor, list, {
@@ -122,7 +129,9 @@ export function openMenu(
           onClose,
         });
   if (!host) return null;
-  root = new MenuList(list, host, () => host.close());
+  openMenus.add(host);
+  // What was chosen may have changed the menu below.
+  root = new MenuList(list, host, () => [...openMenus].reverse().forEach((m) => m.close()));
   root.show(items);
   host.reposition();
   list.focus({ preventScroll: true });
@@ -257,6 +266,7 @@ class MenuList {
       if (item.submenu) this.openSub(el, item, items, back, false);
       else this.choose(item);
     });
+    if (item.about) menuTarget(el, item.about);
     let waiting = false;
     const over = (ev: PointerEvent): void => {
       // In a sheet a submenu takes the place of the list: only a click may do that.

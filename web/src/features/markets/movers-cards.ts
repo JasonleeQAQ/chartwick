@@ -6,6 +6,7 @@ import { workspace } from '../../layout/workspace';
 import { menuTarget } from '../../ui/contextmenu';
 import { h, isPhone } from '../../ui/dom';
 import { icon } from '../../ui/icons';
+import { moversCountry } from './countries';
 import { hasChart } from './coins';
 import { isSigned, numberText, rowCode } from './format';
 import { rowLogo } from './logo';
@@ -15,13 +16,13 @@ import { floor, venue } from './state';
 import type { ListsReply, StockRow } from './types';
 
 /** The number a list is ordered by, where it is not the change of the day */
-const SHOWS: Record<string, NumberId> = { active: 'turnover', unusual: 'relVolume', gapUp: 'gap', gapDown: 'gap', volatile: 'range', nearHigh: 'fromHigh', nearLow: 'fromLow', oversold: 'rsi', overbought: 'rsi', newest: 'age', weekUp: 'pct7d', weekDown: 'pct7d' };
+const SHOWS: Record<string, NumberId> = { active: 'turnover', unusual: 'relVolume', gapUp: 'gap', gapDown: 'gap', extGainers: 'extPct', extLosers: 'extPct', extActive: 'extVolume', volatile: 'range', nearHigh: 'fromHigh', nearLow: 'fromLow', oversold: 'rsi', overbought: 'rsi', newest: 'age', weekUp: 'pct7d', weekDown: 'pct7d' };
 
 export const tone = (id: NumberId, v: number | undefined): string => (isSigned(id) && v ? (v > 0 ? ' up' : ' down') : '');
 const number = (id: NumberId, v: number | undefined): string => (id === 'relVolume' && v !== undefined ? `${v.toFixed(1)}×` : numberText(id, v));
 
 /** What is asked for: so many of each list, of the size and the exchange that are chosen */
-export const listsOf = (n: number): string => `n=${n}${floor.get() > 0 ? `&f=cap:${floor.get()}:` : ''}${venue.get() ? `&venue=${venue.get()}` : ''}`;
+export const listsOf = (n: number): string => `n=${n}${floor.get() > 0 ? `&f=cap:${floor.get()}:` : ''}${venue.get() ? `&venue=${venue.get()}` : ''}${moversCountry.get() ? `&country=${moversCountry.get()}` : ''}${market.now.sets.extended ? '&cols=extPct' : ''}`;
 
 export interface Cards {
   el: HTMLElement;

@@ -2,6 +2,7 @@ package push
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -14,6 +15,7 @@ type Alert struct {
 	Symbol, TF string
 	Message    string
 	At         int64 // Unix seconds
+	Silent     bool  // it is to be seen, not heard
 }
 
 // note is what the service worker of a page shows. Its words are chosen here,
@@ -44,13 +46,13 @@ const (
 // words are the texts that do not come from an alert.
 var words = map[string]map[string]string{
 	"en": {
-		"alert": "Alert: ", "many": " alerts", "more": "… and more",
+		"alert": "Alert: ", "news": "News", "many": " alerts", "more": "… and more",
 		"test": "Chartwick: a test", "test.body": "Alerts reach this device.",
 		"ending": "Alerts here stop within a day", "ending.body": "This device has not been used for a while. Open Chartwick once to go on getting alerts.",
 		"ended": "No more alerts on this device", "ended.body": "It has been signed out after a time without use. Open Chartwick and sign in to get them again.",
 	},
 	"zh": {
-		"alert": "提醒：", "many": " 条提醒", "more": "…还有更多",
+		"alert": "提醒：", "news": "新闻", "many": " 条提醒", "more": "…还有更多",
 		"test": "Chartwick 测试", "test.body": "这台设备收得到提醒。",
 		"ending": "一天内这台设备会停止接收提醒", "ending.body": "这台设备有一阵没用了。打开一次 Chartwick 就能继续收到提醒。",
 		"ended": "这台设备不再接收提醒", "ended.body": "长时间没用，已自动退出登录。打开 Chartwick 重新登录后会继续接收。",
@@ -68,6 +70,9 @@ func (a Alert) title(lang string) string {
 	if a.Name != "" {
 		return a.Name
 	}
+	if a.Symbol == "" { // a story about a market
+		return words[lang]["news"]
+	}
 	return words[lang]["alert"] + shortSymbol(a.Symbol)
 }
 
@@ -82,7 +87,7 @@ func alertNote(a Alert, lang string) note {
 	where := strings.TrimSpace(shortSymbol(a.Symbol) + " " + a.TF)
 	return note{
 		Title: cut(a.title(lang), maxTitle), Body: strings.TrimSpace(cut(a.Message, maxBody) + "\n" + where),
-		Tag: a.ID, At: a.At, Lang: lang, Open: "alert", urgent: true,
+		Tag: a.ID, At: a.At, Lang: lang, Open: "alert", Silent: a.Silent, urgent: !a.Silent,
 	}
 }
 
@@ -97,9 +102,10 @@ func manyNote(list []Alert, lang string) note {
 		lines = append(lines, words[lang]["more"])
 	}
 	last := list[len(list)-1]
+	silent := !slices.ContainsFunc(list, func(a Alert) bool { return !a.Silent })
 	return note{
 		Title: strconv.Itoa(len(list)) + words[lang]["many"], Body: strings.Join(lines, "\n"),
-		Tag: "many-" + last.ID, At: last.At, Lang: lang, Open: "log", urgent: true,
+		Tag: "many-" + last.ID, At: last.At, Lang: lang, Open: "log", Silent: silent, urgent: !silent,
 	}
 }
 

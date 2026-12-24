@@ -141,9 +141,19 @@ func (m *Machine) zone(name string) *time.Location {
 	return loc
 }
 
+// timeText is formatTime for a script, which a letter that means nothing stops.
+func (m *Machine) timeText(t float64, pattern string, loc *time.Location) string {
+	s, unknown := formatTime(t, pattern, loc)
+	if unknown != "" {
+		m.runErr("时间格式里的 %s 没有意义：要原样写出的文字放在单引号里，如 yyyy-MM-dd'T'HH:mm", unknown)
+	}
+	return s
+}
+
 // formatTime writes the time t, in milliseconds, by pattern, as Java's
-// SimpleDateFormat: yyyy-MM-dd HH:mm:ss, text between ' as it is.
-func formatTime(t float64, pattern string, loc *time.Location) string {
+// SimpleDateFormat for the United States: yyyy-MM-dd HH:mm:ss, text between '
+// as it is. unknown is a letter of pattern that stands for nothing.
+func formatTime(t float64, pattern string, loc *time.Location) (text, unknown string) {
 	at := time.UnixMilli(int64(t)).In(loc)
 	var b strings.Builder
 	pad := func(v, n int) { fmt.Fprintf(&b, "%0*d", n, v) }
@@ -175,10 +185,10 @@ func formatTime(t float64, pattern string, loc *time.Location) string {
 		}
 		i += n
 		switch c {
-		case 'y', 'Y', 'u':
+		case 'y', 'Y':
 			y := at.Year()
 			if c == 'Y' {
-				y, _ = at.ISOWeek()
+				y, _ = usWeek(at)
 			}
 			if n == 2 {
 				pad(y%100, 2)
@@ -199,8 +209,17 @@ func formatTime(t float64, pattern string, loc *time.Location) string {
 		case 'D':
 			pad(at.YearDay(), n)
 		case 'w':
-			_, w := at.ISOWeek()
+			_, w := usWeek(at)
 			pad(w, n)
+		case 'W': // the week of the month
+			first := int(at.AddDate(0, 0, 1-at.Day()).Weekday())
+			pad((at.Day()-1+first)/7+1, n)
+		case 'F': // the how manieth of its weekday in the month
+			pad((at.Day()-1)/7+1, n)
+		case 'u': // 1 for Monday to 7
+			pad((int(at.Weekday())+6)%7+1, n)
+		case 'G':
+			b.WriteString("AD")
 		case 'E':
 			if n >= 4 {
 				b.WriteString(at.Weekday().String())
@@ -228,33 +247,56 @@ func formatTime(t float64, pattern string, loc *time.Location) string {
 		case 'S':
 			pad(at.Nanosecond()/1e6, n)
 		case 'z':
-			b.WriteString(zoneName(at))
+			b.WriteString(zoneName(at, n >= 4))
 		case 'Z':
 			b.WriteString(at.Format("-0700"))
-		case 'X', 'x':
-			b.WriteString(at.Format([]string{"-07", "-0700", "-07:00"}[min(n, 3)-1]))
+		case 'X':
+			b.WriteString(at.Format([]string{"Z07", "Z0700", "Z07:00"}[min(n, 3)-1]))
 		default:
+			if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' {
+				unknown = string(c)
+			}
 			b.WriteString(strings.Repeat(string(c), n))
 		}
 	}
-	return b.String()
+	return b.String(), unknown
 }
 
-// zoneName is at's zone, as EST or GMT+3.
-func zoneName(at time.Time) string {
+// usWeek is the week at is in and the year that one counts to, as the United
+// States count: from Sunday, the week with the first of January the first.
+func usWeek(at time.Time) (year, week int) {
+	year = at.Year()
+	if at.Month() == time.December && at.Day()+6-int(at.Weekday()) > 31 {
+		return year + 1, 1
+	}
+	first := int(at.AddDate(0, 0, 1-at.YearDay()).Weekday())
+	return year, (at.YearDay()-1+first)/7 + 1
+}
+
+// longZones are the long names of time zones by the short one and the
+// minutes from UTC.
+var longZones = map[string]string{
+	"EST -300": "Eastern Standard Time", "EDT -240": "Eastern Daylight Time", "CST -360": "Central Standard Time", "CDT -300": "Central Daylight Time",
+	"MST -420": "Mountain Standard Time", "MDT -360": "Mountain Daylight Time", "PST -480": "Pacific Standard Time", "PDT -420": "Pacific Daylight Time",
+	"GMT 0": "Greenwich Mean Time", "UTC 0": "Coordinated Universal Time", "BST 60": "British Summer Time", "CET 60": "Central European Standard Time",
+	"CEST 120": "Central European Summer Time", "EET 120": "Eastern European Standard Time", "EEST 180": "Eastern European Summer Time",
+	"MSK 180": "Moscow Standard Time", "IST 330": "India Standard Time", "CST 480": "China Standard Time", "HKT 480": "Hong Kong Standard Time",
+	"JST 540": "Japan Standard Time", "AEST 600": "Australian Eastern Standard Time", "AEDT 660": "Australian Eastern Daylight Time",
+}
+
+// zoneName is at's zone, as EST or GMT+03:00, or its long name.
+func zoneName(at time.Time, long bool) string {
 	name, off := at.Zone()
+	if off == 0 && at.Location().String() == "UTC" {
+		name = "GMT"
+	}
 	if name == "" || strings.ContainsAny(name, "+-0123456789") {
-		if off == 0 {
-			return "UTC"
+		return "GMT" + at.Format("-07:00")
+	}
+	if long {
+		if l := longZones[fmt.Sprintf("%s %d", name, off/60)]; l != "" {
+			return l
 		}
-		sign := '+'
-		if off < 0 {
-			sign, off = '-', -off
-		}
-		if off%3600 != 0 {
-			return fmt.Sprintf("GMT%c%d:%02d", sign, off/3600, off%3600/60)
-		}
-		return fmt.Sprintf("GMT%c%d", sign, off/3600)
 	}
 	return name
 }

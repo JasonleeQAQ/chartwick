@@ -1,6 +1,6 @@
 import { chartChecks } from '../checks.mjs';
-import { PHONE, ready } from '../lib.mjs';
-import { clickEvery, closeMenus, spot } from '../menus.mjs';
+import { PHONE, ready, until } from '../lib.mjs';
+import { clickEvery, clickItem, closeMenus, longPress, readMenu, rightClick, spot } from '../menus.mjs';
 
 // Wednesday, 17:10 in New York: regular trading is over, late trading goes on.
 const NOW = Date.UTC(2026, 11, 16, 22, 10);
@@ -21,7 +21,39 @@ async function start(page, symbol, tf) {
   await page.waitForFunction(() => window.__chartwick.chart().info);
 }
 
+/** Every text the chart writes on its canvases within one drawing of it. */
+const written = (page) =>
+  page.evaluate(async () => {
+    const own = CanvasRenderingContext2D.prototype.fillText;
+    const out = [];
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...at) {
+      out.push(String(text));
+      return own.call(this, text, ...at);
+    };
+    try {
+      window.__chartwick.chart().lwc.takeScreenshot(true, false);
+    } finally {
+      CanvasRenderingContext2D.prototype.fillText = own;
+    }
+    return out;
+  });
+const COUNTDOWN = /^(\d+:)?\d\d:\d\d$/;
+/** Waits until the axis shows this countdown; null: none. */
+async function countdown(page, want, what) {
+  const end = Date.now() + 8000;
+  for (;;) {
+    const got = (await written(page)).filter((x) => COUNTDOWN.test(x));
+    // The time axis writes clock times too; those of a chart of hours end in :00.
+    const left = got.filter((x) => x === want || !x.endsWith(':00'));
+    if (want === null ? left.length === 0 : left.includes(want)) return;
+    if (Date.now() > end) throw new Error(`${what}: ${JSON.stringify(got)} instead of ${want}`);
+    await page.waitForTimeout(100);
+  }
+}
+
 export default async function (t) {
+  // Three pages save the same layout.
+  t.expected.push(/409/);
   const page = await t.open();
   await start(page, 'US:TEST', '1h');
 
@@ -49,6 +81,19 @@ export default async function (t) {
   await t.step('price after hours beside a regular chart', async () => {
     await page.waitForFunction(() => window.__chartwick.chart().mainSeries().priceLines().some((l) => l.options().title === 'Post'));
     await t.shot(page, 'labels');
+    // The label and the line are switched one by one, from the menu's own commands.
+    const post = await line(page, 'Post');
+    const other = await page.evaluate(() => window.__chartwick.chart().data.last.close);
+    t.ok(post.label && !post.line && Math.abs(post.price / other - 1) < 0.2, `the label after hours: ${JSON.stringify(post)}`);
+    await run(page, 'chart.line.ext');
+    await until(page, () => window.__chartwick.chart().mainSeries().priceLines().some((l) => l.options().title === 'Post' && l.options().lineVisible));
+    await run(page, 'chart.label.ext');
+    // A line alone has no title.
+    await until(page, (p) => window.__chartwick.chart().mainSeries().priceLines().some((l) => l.options().price === p && l.options().lineVisible && !l.options().axisLabelVisible), post.price);
+    await run(page, 'chart.line.ext');
+    await until(page, (p) => !window.__chartwick.chart().mainSeries().priceLines().some((l) => l.options().price === p), post.price);
+    await run(page, 'chart.label.ext');
+    await until(page, () => window.__chartwick.chart().mainSeries().priceLines().some((l) => l.options().title === 'Post' && !l.options().lineVisible));
     await run(page, 'chart.session', { session: 'eth' });
     await page.waitForFunction(() => !window.__chartwick.chart().mainSeries().priceLines().some((l) => l.options().title === 'Post'));
     await ready(page);
@@ -60,8 +105,16 @@ export default async function (t) {
       return [c.data.last.srcTo, c.session];
     });
     t.equal(await left(), [NOW / 1000 - 600, 'eth'], 'the newest bar opened at 17:00');
-    await page.waitForTimeout(1200);
+    // It is 17:10: fifty minutes are left; the clock goes on, and the label with it.
+    await countdown(page, '50:00', 'time left');
+    await page.clock.setFixedTime(new Date(NOW + 83_000));
+    await countdown(page, '48:37', 'time left 83 seconds later');
     await t.shot(page, 'extended-dark');
+    await run(page, 'chart.label.countdown');
+    await countdown(page, null, 'a countdown that is switched off');
+    await run(page, 'chart.label.countdown');
+    await countdown(page, '48:37', 'switched on again');
+    await page.clock.setFixedTime(new Date(NOW));
     await run(page, 'chart.session', { session: 'rth' });
     await page.waitForTimeout(300);
     await ready(page);
@@ -98,6 +151,39 @@ export default async function (t) {
     await page.waitForFunction(() => Array.from(document.querySelectorAll('.legend-row[data-row]')).every((r) => !r.hidden));
   });
 
+  await t.step('best bid and ask of a coin, from the menu of the price axis', async () => {
+    const coin = 'BITSTAMP:BTCUSD';
+    const post = (path, body) => fetch(`${t.server.url}/__fixture/${path}`, { method: 'POST', body: JSON.stringify(body) });
+    const open = async () => rightClick(page, await spot(page, 'chart.priceAxis'));
+    const both = (all) => all.filter((i) => /\.bidAsk$/.test(i.id));
+    await run(page, 'chart.session', { session: 'rth' });
+    t.equal(both(await readMenu(page, open)), [], 'a stock has no public order book, so no entry');
+    await start(page, coin, '1h');
+    const items = both(await readMenu(page, open));
+    t.equal(items.map((i) => i.id), ['chart.label.bidAsk', 'chart.line.bidAsk'], 'entries of a coin');
+    t.ok(!(await line(page, 'Bid')), 'on before anybody asked for it');
+    await clickItem(page, open, items[0]);
+    await until(page, () => ['Bid', 'Ask'].every((n) => window.__chartwick.chart().mainSeries().priceLines().some((l) => l.options().title === n)));
+    const last = await page.evaluate(() => window.__chartwick.chart().data.last.close);
+    const [bid, ask] = [await line(page, 'Bid'), await line(page, 'Ask')];
+    t.ok(bid.price < last && last < ask.price && ask.price - bid.price < last / 100, `bid ${bid.price}, ask ${ask.price}, last ${last}`);
+    t.ok(bid.label && !bid.line && ask.label && !ask.line, 'labels without lines');
+    await clickItem(page, open, items[1]);
+    await until(page, () => window.__chartwick.chart().mainSeries().priceLines().filter((l) => ['Bid', 'Ask'].includes(l.options().title) && l.options().lineVisible).length === 2);
+    await t.shot(page, 'bid-ask');
+    // They go with the book, and away while there is none.
+    await post('price', { symbol: coin, price: last * 1.01 });
+    await until(page, (p) => window.__chartwick.chart().mainSeries().priceLines().some((l) => l.options().title === 'Bid' && l.options().price > p), ask.price);
+    await post('feed', { symbol: coin, source: 'fixture', delay: 0, depth: 'broken' });
+    await until(page, () => !window.__chartwick.chart().mainSeries().priceLines().some((l) => ['Bid', 'Ask'].includes(l.options().title)));
+    await post('feed', { symbol: coin, source: 'fixture', delay: 0, depth: '' });
+    await until(page, () => window.__chartwick.chart().mainSeries().priceLines().some((l) => l.options().title === 'Bid'), undefined, { timeout: 30_000 });
+    // Another symbol does not keep them.
+    await start(page, 'US:TEST', '1h');
+    t.ok(!(await line(page, 'Bid')) && !(await line(page, 'Ask')), 'a stock with the bid of a coin');
+    await set(page, { scales: { bidAskLabel: false, bidAskLine: false } });
+  });
+
   await t.step('light', async () => {
     const light = await t.open({ theme: 'light' });
     await start(light, 'US:TEST', '15m');
@@ -114,5 +200,17 @@ export default async function (t) {
     await set(phone, { scales: { prevCloseLabel: true, highLowLabel: true } });
     await phone.waitForTimeout(500);
     await t.shot(phone, 'phone');
+    await start(phone, 'BITSTAMP:BTCUSD', '1h');
+    // The change of the day is that of this symbol, not of the one before, whose bars are as many.
+    await set(phone, { status: { dayChange: true } });
+    await phone.waitForTimeout(300);
+    const day = await phone.evaluate(() => /Day.*?\(([+−-]?[\d.,]+)%\)/.exec(document.querySelector('.legend-main .legend-values').textContent)?.[1]);
+    const real = await phone.evaluate(() => { const c = window.__chartwick.chart(); const before = c.mainSeries().priceLines().map((l) => l.options()).find((o) => o.title === 'Prev').price; return ((c.data.last.close - before) / before) * 100; });
+    t.ok(day && Math.abs(Number(day.replace('−', '-').replace(',', '')) - real) < 0.2, `the day in the legend: ${day} %, by the label ${real.toFixed(2)} %`);
+    const open = async () => longPress(phone, await spot(phone, 'chart.priceAxis', undefined, true));
+    await clickItem(phone, open, (await readMenu(phone, open)).find((i) => i.id === 'chart.label.bidAsk'));
+    await until(phone, () => window.__chartwick.chart().mainSeries().priceLines().some((l) => l.options().title === 'Ask'));
+    await closeMenus(phone);
+    await t.shot(phone, 'phone-bid-ask');
   });
 }

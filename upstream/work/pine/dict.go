@@ -90,6 +90,7 @@ func (m *Machine) newDict(d *dict) float64 {
 	m.chargeArray(2*d.n + 4)
 	id := m.newID()
 	m.obj.dicts.add(id, d, 0)
+	m.hasMore(1, dictBytes+int64(d.n)*pairBytes)
 	return float64(id)
 }
 
@@ -114,6 +115,7 @@ func (m *Machine) put(d *dict, k, v float64) float64 {
 		if m.chargeArray(2); d.n > maxPairs {
 			m.runErr("map 最多 %d 对", maxPairs)
 		}
+		m.hasMore(0, pairBytes)
 	}
 	return before
 }
@@ -177,7 +179,7 @@ func (c *compiler) dictCall(name string, recv *cx, x *callX, sc *scope) (cx, err
 			return cx{}, errAt(x.t, "map 的键要是 int、float、bool、string、color 或 enum")
 		}
 		if len(x.args) > 0 {
-			return cx{}, errAt(x.args[0].t, "%s 最多 %d 个参数", x.fn, 0)
+			return cx{}, tooMany(x.args[0].x.at(), x.fn, nil)
 		}
 		refs := c.live(r.elem)
 		out := numX(func(m *Machine) float64 { return m.newDict(&dict{at: map[uint64]int{}, refs: refs}) })
@@ -186,7 +188,7 @@ func (c *compiler) dictCall(name string, recv *cx, x *callX, sc *scope) (cx, err
 	}
 	op, ok := dictOps[name]
 	if !ok {
-		return cx{}, errAt(x.t, "Chartwick 不认识函数 %s", fn)
+		return cx{}, c.noFunc(x.t, fn)
 	}
 	a, err := c.heldArgs(fn, recv, op.params, x, sc)
 	if err != nil {
@@ -199,7 +201,7 @@ func (c *compiler) dictCall(name string, recv *cx, x *callX, sc *scope) (cx, err
 		switch v := a[i+1]; p {
 		case "key":
 			if fitOf(a[0].keyRef(), a[0].key == "string", v) == fitNone {
-				return cx{}, errAt(v.tok, "%s 是 %s，放不进 %s", fn, refText(a[0].ref), valueText(v))
+				return cx{}, errAt(v.tok, "%s：这里放的是 %s，给的是 %s", fn, refText(a[0].keyRef()), valueText(v))
 			}
 			a[i+1] = boxed(v)
 		case "value":

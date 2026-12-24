@@ -202,6 +202,81 @@ plot(str.length(seen))
 	checkPlot(t, m, 1, 1, 2, 3, 4)
 }
 
+// What a varip array, matrix, map or object holds, and a varip field, goes on
+// through the updates of a bar; what a var holds starts each from the bar
+// before.
+func TestVaripHolds(t *testing.T) {
+	s, err := Compile(`//@version=6
+indicator("t")
+type Seen
+    float price
+    string at
+    Seen before
+type Count
+    int bars = 0
+    varip int ticks = 0
+    varip array<int> all
+varip array<float> prices = array.new<float>()
+varip array<string> names = array.new<string>()
+varip map<string, float> last = map.new<string, float>()
+varip matrix<float> grid = matrix.new<float>(1, 1, 0)
+varip array<Seen> seen = array.new<Seen>()
+varip Seen newest = na
+varip line drawn = na
+var array<float> closed = array.new<float>()
+var Count c = Count.new(all = array.new<int>())
+prices.push(close)
+names.push("c" + str.tostring(close))
+last.put("n" + str.tostring(names.size()), close)
+grid.set(0, 0, grid.get(0, 0) + 1)
+newest := Seen.new(close, "t" + str.tostring(names.size()), newest)
+seen.push(newest)
+if barstate.isnew
+    prices := array.from(close)
+closed.push(close)
+c.bars += 1
+c.ticks += 1
+c.all.push(c.ticks)
+gone = na(drawn)
+drawn := line.new(bar_index, 0, bar_index, close)
+log.info("{0} {1} {2} {3} {4} {5} {6}", str.tostring(prices), names.join(","), last.size(), grid.get(0, 0), closed.size(), c.bars, c.ticks)
+log.info("{0} {1} {2} {3} {4} {5}", seen.size(), seen.first().price, seen.last().before.at, newest.before.price, c.all.size(), gone)
+plot(close)
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bars := closes(1, 2, 3)
+	var m *Machine
+	run := func(from int, want ...string) {
+		t.Helper()
+		if m = s.Run(m, bars, nil, from, testEnv); m.Err != nil {
+			t.Fatal(m.Err)
+		}
+		for i, w := range want {
+			if got := m.Logs[len(m.Logs)-len(want)+i].Msg; got != w {
+				t.Errorf("got %s, want %s", got, w)
+			}
+		}
+	}
+	tick := func(to float64) {
+		bars = append([]market.Bar(nil), bars...)
+		bars[len(bars)-1].C = to
+	}
+	run(0, "[3] c1,c2,c3 3 3 3 3 3", "3 1 t2 2 3 false")
+	tick(4)
+	for range 2 { // the second time with nothing new
+		run(2, "[3, 4] c1,c2,c3,c4 4 4 3 3 4", "4 1 t3 3 4 true")
+	}
+	tick(5)
+	run(2, "[3, 4, 5] c1,c2,c3,c4,c5 5 5 3 3 5", "5 1 t4 4 5 true")
+	bars = append(bars, closes(6)[0])
+	bars[3].T = 2*bars[2].T - bars[1].T
+	run(2, "[6] c1,c2,c3,c4,c5,c6 6 6 4 4 6", "6 1 t5 5 6 false")
+	tick(7)
+	run(3, "[6, 7] c1,c2,c3,c4,c5,c6,c7 7 7 4 4 7", "7 1 t6 6 7 true")
+}
+
 // A library is found by the host, and what it exports used under its name.
 func TestLibraries(t *testing.T) {
 	libs := map[string]string{

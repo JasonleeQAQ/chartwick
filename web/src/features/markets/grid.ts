@@ -17,6 +17,15 @@ export interface GridOptions {
   failed(err: Error): void;
   chosen(r: StockRow): void;
   opened(r: StockRow): void;
+  /** Tiles beside each other instead of a row for each: the least width and the height of one. null for rows */
+  tiles?(): { least: number; high: number } | null;
+  /** What is in the page now, after each time it was drawn */
+  drawn?(live: ReadonlyMap<string, Shown>): void;
+}
+
+export interface Shown {
+  el: HTMLElement;
+  row: StockRow;
 }
 
 /** A long table: only the rows near the visible ones are in the page, and only their parts are asked for. */
@@ -28,13 +37,24 @@ export class Grid {
   private asking = new Map<number, AbortController>();
   /** Pages of the answers before, shown until the new ones are there */
   private stale = new Set<number>();
-  private live = new Map<string, { el: HTMLElement; row: StockRow }>();
+  private live = new Map<string, Shown>();
+  /** Height of a line, and how many are beside each other in it */
+  private high = ROW;
+  private per = 1;
   private total = 0;
   private current = '';
   /** Several rows, chosen with Shift or Ctrl; menus are about all of them. */
   private picked = new Set<string>();
   private from = '';
   private readonly draw = perFrame(() => this.render());
+  private readonly size = new ResizeObserver(() => {
+    const { per } = this;
+    this.fit();
+    const fits = per === this.per;
+    this.per = per;
+    if (fits) this.draw();
+    else this.redraw();
+  });
 
   constructor(private readonly o: GridOptions) {
     this.headEl = o.head();
@@ -49,14 +69,16 @@ export class Grid {
       else if (ev.ctrlKey || ev.metaKey) this.pick(r.symbol);
       else {
         this.unpick();
-        this.choose(r.symbol, true);
+        // A tile is a chart already: a click opens the large one.
+        this.choose(r.symbol, this.high === ROW);
+        if (this.high !== ROW) o.opened(r);
       }
     });
     this.body.addEventListener('dblclick', (ev) => {
       const r = this.rowOf(ev.target as Node);
       if (r) o.opened(r);
     });
-    new ResizeObserver(this.draw).observe(this.el);
+    this.size.observe(this.el);
   }
 
   rowOf(node: Node): StockRow | undefined {
@@ -81,9 +103,12 @@ export class Grid {
     for (const p of pages.length > 0 ? pages : [0]) this.ask(p);
   }
 
-  /** Other columns: everything is drawn anew. */
+  /** Other columns, or tiles instead of rows: everything is drawn anew, from the same place on. */
   redraw(): void {
+    const first = Math.floor(this.el.scrollTop / this.high) * this.per;
     this.fit();
+    this.body.style.height = `${this.lines() * this.high}px`;
+    this.el.scrollTop = Math.floor(first / this.per) * this.high;
     const head = this.o.head();
     this.headEl.replaceWith(head);
     this.headEl = head;
@@ -94,6 +119,14 @@ export class Grid {
 
   private fit(): void {
     this.el.style.setProperty('--mk-width', `${this.o.width()}px`);
+    const tiles = this.o.tiles?.();
+    this.el.classList.toggle('tiles', Boolean(tiles));
+    this.high = tiles?.high ?? ROW;
+    this.per = tiles ? Math.max(1, Math.floor((this.el.clientWidth || window.innerWidth) / tiles.least)) : 1;
+  }
+
+  private lines(): number {
+    return Math.ceil(this.total / this.per);
   }
 
   mark(symbol: string): void {
@@ -103,6 +136,7 @@ export class Grid {
 
   destroy(): void {
     this.asking.forEach((a) => a.abort());
+    this.size.disconnect();
     this.draw.cancel();
   }
 
@@ -113,9 +147,10 @@ export class Grid {
   }
 
   private range(): [number, number] {
-    const top = Math.floor(this.el.scrollTop / ROW);
-    const n = Math.ceil((this.el.clientHeight || window.innerHeight) / ROW);
-    return [Math.max(0, Math.min(top, this.total - 1) - SPARE), Math.min(this.total, top + n + SPARE)];
+    const top = Math.floor(this.el.scrollTop / this.high);
+    const n = Math.ceil((this.el.clientHeight || window.innerHeight) / this.high);
+    const spare = this.high === ROW ? SPARE : 2;
+    return [Math.max(0, Math.min(top, this.lines() - 1) - spare) * this.per, Math.min(this.total, (top + n + spare) * this.per)];
   }
 
   private wanted(): number[] {
@@ -151,17 +186,19 @@ export class Grid {
   }
 
   private render(): void {
-    this.body.style.height = `${this.total * ROW}px`;
+    this.body.style.height = `${this.lines() * this.high}px`;
     this.el.setAttribute('aria-rowcount', String(this.total + 1));
     const [a, b] = this.range();
-    const next = new Map<string, { el: HTMLElement; row: StockRow }>();
+    const next = new Map<string, Shown>();
     for (let i = a; i < b; i++) {
       const row = this.pages.get(Math.floor(i / PAGE))?.[i % PAGE];
       if (!row || next.has(row.symbol)) continue;
       const old = this.live.get(row.symbol);
       const el = old?.row === row ? old.el : this.o.row(row);
       if (old && old.el !== el) old.el.replaceWith(el);
-      el.style.transform = `translateY(${i * ROW}px)`;
+      const line = Math.floor(i / this.per);
+      el.style.transform = `translate(${(i % this.per) * 100}%, ${line * this.high}px)`;
+      if (this.high !== ROW) el.style.width = `${100 / this.per}%`;
       el.setAttribute('aria-rowindex', String(i + 2));
       this.look(el, row.symbol);
       if (!el.isConnected) this.body.append(el);
@@ -169,6 +206,7 @@ export class Grid {
     }
     this.live.forEach((x, key) => next.has(key) || x.el.remove());
     this.live = next;
+    this.o.drawn?.(next);
     for (const p of this.wanted()) if ((!this.pages.has(p) || this.stale.has(p)) && !this.asking.has(p) && p * PAGE < this.total) this.ask(p);
   }
 
@@ -193,8 +231,10 @@ export class Grid {
   private key(ev: KeyboardEvent): void {
     if (ev.target !== this.el || ev.ctrlKey || ev.metaKey || ev.altKey) return;
     const i = this.indexOf(this.current);
-    const screen = Math.max(1, Math.floor(this.el.clientHeight / ROW) - 2);
-    const to = { ArrowDown: i + 1, ArrowUp: i < 0 ? 0 : i - 1, PageDown: i + screen, PageUp: i - screen, Home: 0, End: this.total - 1 }[ev.key];
+    const { per, high } = this;
+    const screen = Math.max(1, Math.floor(this.el.clientHeight / high) - (high === ROW ? 2 : 1)) * per;
+    const beside = high === ROW ? {} : { ArrowRight: i + 1, ArrowLeft: i - 1 };
+    const to = ({ ArrowDown: i < 0 ? 0 : i + per, ArrowUp: i < per ? Math.max(i, 0) : i - per, PageDown: i + screen, PageUp: i - screen, Home: 0, End: this.total - 1, ...beside } as Record<string, number>)[ev.key];
     if (ev.key === 'Escape' && this.picked.size > 0) this.unpick();
     else if (ev.key === 'Enter' && i >= 0) {
       const r = this.at(i);
@@ -202,10 +242,10 @@ export class Grid {
     } else if (to === undefined || this.total === 0) return;
     else {
       const n = Math.max(0, Math.min(this.total - 1, to));
-      const top = n * ROW;
+      const top = Math.floor(n / per) * high;
       const room = this.el.clientHeight - this.headEl.offsetHeight;
       if (top < this.el.scrollTop) this.el.scrollTop = top;
-      else if (top + ROW > this.el.scrollTop + room) this.el.scrollTop = top + ROW - room;
+      else if (top + high > this.el.scrollTop + room) this.el.scrollTop = top + high - room;
       this.render();
       const r = this.at(n);
       if (r) this.choose(r.symbol, true);

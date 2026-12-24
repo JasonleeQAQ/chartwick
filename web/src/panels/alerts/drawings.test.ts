@@ -16,6 +16,12 @@ describe('endOf', () => {
     expect(endOf(line({ shape: 'levels', tool: 'fib' }), 300)).toBeNull();
     expect(endOf({ shape: 'level', points: [{ t: 100, p: 1 }] }, 300)).toBeNull();
   });
+  it('goes by the point beyond which it is extended', () => {
+    const back = { points: [{ t: 200, p: 1 }, { t: 100, p: 2 }] };
+    expect(endOf(line({ ...back, extendRight: true }), 300)).toBe(200);
+    expect(endOf(line({ ...back, extendLeft: true }), 300)).toBeNull();
+    expect(endOf(line({ ...back, shape: 'box', tool: 'rectangle', extendRight: true }), 300)).toBeNull();
+  });
   it('knows a ray drawn from right to left', () => {
     const back = { tool: 'ray', points: [{ t: 200, p: 1 }, { t: 100, p: 2 }], extendRight: true };
     expect(endOf(line(back), 300)).toBe(200);

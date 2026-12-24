@@ -15,8 +15,11 @@ export interface AuthStatus {
 }
 
 /** Columnar bars. `more`: older bars exist before the first one. */
-/** Older prices adjusted for splits alone; missing: for dividends too */
-export type Adj = 'splits';
+/**
+ * How older prices differ from the usual ones: adjusted for splits alone, with the dividends left in; or, of a
+ * continuous contract, moved by the gaps between its months
+ */
+export type Adj = 'splits' | 'back';
 
 export interface BarsResponse {
   symbol: string;
@@ -99,6 +102,8 @@ export interface SymbolInfo {
   sessions?: Session[];
   /** Its bars come adjusted for dividends or not */
   dividends?: boolean;
+  /** They come without the jumps between contract months or with them */
+  rolls?: boolean;
   defaultSession?: Session;
 }
 
@@ -147,6 +152,8 @@ export type DocKind =
   | 'chart_template'
   | 'note'
   | 'screener'
+  | 'newsflow'
+  | 'alert_preset'
   | 'misc'
   | 'portfolio';
 
@@ -174,10 +181,11 @@ export type AlertOp =
   | 'moving_up_pct'
   | 'moving_down_pct'
   | 'fires'
-  | 'reaches';
+  | 'reaches'
+  | 'happens';
 export type AlertTrigger = 'once' | 'once_per_bar' | 'once_per_bar_close' | 'once_per_minute' | 'every';
 export type AlertStatus = 'active' | 'paused' | 'triggered' | 'expired' | 'error';
-export type AlertType = 'price' | 'indicator' | 'drawing' | 'script' | 'strategy' | 'watchlist' | 'time';
+export type AlertType = 'price' | 'indicator' | 'drawing' | 'script' | 'strategy' | 'watchlist' | 'time' | 'event' | 'company';
 
 /** The geometry of a drawing; with docId and id the server follows its edits. */
 export interface AlertDrawing {
@@ -196,8 +204,24 @@ export interface AlertDrawing {
   gone?: boolean;
 }
 
+/** Something that is told, not a price: docs/API.md, "Alerts on events" */
+export interface AlertEvent {
+  kind: 'story' | 'earnings' | 'results' | 'filing';
+  /** Of a story: lists with commas, one of these must be in its title, none of those may be */
+  words?: string;
+  not?: string;
+  lang?: 'en' | 'zh';
+  /** Id of a saved news flow, instead of a symbol */
+  flow?: string;
+  /** Before a report */
+  days?: number;
+  /** Of a filing; none for all */
+  forms?: string[];
+}
+
 export interface AlertOperand {
-  type: 'value' | 'price' | 'plot' | 'drawing' | 'condition' | 'alert' | 'order' | 'time';
+  /** 'level': of a profile; which one is in `inputs`, see panels/alerts/level-text */
+  type: 'value' | 'price' | 'plot' | 'drawing' | 'condition' | 'alert' | 'order' | 'time' | 'event' | 'figure' | 'report' | 'forecast' | 'level';
   value?: number;
   /** Of a time on the right: Unix seconds */
   at?: number;
@@ -210,6 +234,21 @@ export interface AlertOperand {
   plot?: number;
   plotTitle?: string;
   drawing?: AlertDrawing;
+  event?: AlertEvent;
+  /** Of a company: a column of the screener ('pe', 'roe.t'), or of a report 'eps' or 'revenue' */
+  figure?: string;
+}
+
+/** Where the levels of a profile are now; null for one it does not have. */
+export interface AlertLevels {
+  poc: number | null;
+  vah: number | null;
+  val: number | null;
+  poorHigh: number | null;
+  poorLow: number | null;
+  singles: Array<[number, number]>;
+  from?: number;
+  to?: number;
 }
 
 export interface AlertCondition {
@@ -229,6 +268,35 @@ export interface AlertNotify {
   push?: boolean;
   sound?: { id: string; seconds?: number };
   webhook?: { url: string };
+  /** Makes noise at quiet times too */
+  loud?: boolean;
+}
+
+/** A time of the day at which alerts may make noise, by the clocks of `zone` */
+export interface AlertSpan {
+  /** On which it begins, 0 for Sunday */
+  days: number[];
+  from: string;
+  /** On the next day when it is not after `from` */
+  to: string;
+  zone: string;
+}
+
+export interface AlertQuiet {
+  on: boolean;
+  loud: AlertSpan[];
+  /** What devices get at other times */
+  push: 'silent' | 'none';
+  holdWebhooks?: boolean;
+}
+
+/** The times, and what the server makes of them now. Unix seconds. */
+export interface AlertQuietNow extends AlertQuiet {
+  loudUntil?: number;
+  now: number;
+  quiet: boolean;
+  /** When that changes; missing for never */
+  until?: number;
 }
 
 export interface AlertUpsertInput {
@@ -272,6 +340,8 @@ export interface AlertItem {
   status: AlertStatus;
   type: AlertType;
   error?: { code: string; message: string; zh?: string };
+  /** Nothing is wrong, but it cannot tell yet: of an alert on a company */
+  hint?: { code: string; message: string; zh?: string };
   /** Of a watchlist: the error code of each symbol in trouble */
   symbolErrors?: Record<string, string>;
 }
@@ -301,13 +371,17 @@ export interface AlertLogEntry {
   dueAt?: number;
   /** Which prices of a position were crossed */
   parts?: Array<'entry' | 'target' | 'stop'>;
+  /** Where to read of an event */
+  url?: string;
   notify: { popup: boolean; push?: boolean; sound?: { id: string; seconds?: number } };
+  /** It fired at a quiet time: `notify` is what was left of what the alert asks for */
+  quiet?: boolean;
   webhook?: AlertDelivery;
   /** Set where it did not fire: its script fails, as `message` says */
   problem?: { code: string; message: string; zh?: string };
 }
 
-export type AlertBulkAction = 'pause' | 'resume' | 'restart' | 'delete' | 'push' | 'no_push';
+export type AlertBulkAction = 'pause' | 'resume' | 'restart' | 'delete' | 'push' | 'no_push' | 'loud' | 'no_loud';
 
 export interface AlertLogQuery {
   limit?: number;
@@ -418,6 +492,15 @@ export interface WSDepthMsg {
   high?: number;
 }
 
+/** The best bid and ask of a symbol; with a `state` there are none. */
+export interface WSTopMsg {
+  type: 'top';
+  symbol: string;
+  state?: DepthState;
+  bid?: number;
+  ask?: number;
+}
+
 export interface WSErrorMsg {
   type: 'error';
   message: string;
@@ -436,6 +519,7 @@ export type ServerWSMessage =
   | WSPaperMsg
   | WSBarMsg
   | WSDepthMsg
+  | WSTopMsg
   | WSQuotesMsg
   | WSIndicatorUpdateMsg
   | WSIndicatorErrorMsg

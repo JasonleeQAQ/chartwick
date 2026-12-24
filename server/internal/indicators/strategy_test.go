@@ -560,13 +560,14 @@ func TestVaryLargeNumbers(t *testing.T) {
 	}
 }
 
-// Numbers without end in strategy() would leave a result that cannot be sent.
+// Numbers without end in strategy() would leave a result that cannot be sent:
+// the script is told so, or runs without them.
 func TestDeclaredNumbersCanBeSent(t *testing.T) {
 	eng := newTestEngine(t, hourBars(100), DefaultRunTimeout)
 	for _, name := range []string{"initial_capital", "default_qty_value", "commission_value", "margin_long", "margin_short", "risk_free_rate"} {
 		req := RunRequest{Symbol: "BITSTAMP:BTCUSD", TF: "1h", Source: "//@version=6\nstrategy(\"x\", " + name + " = 1e308 * 10)\nstrategy.entry(\"L\", strategy.long)\nplot(1)"}
 		res, serr, err := eng.Run(t.Context(), req)
-		if serr != nil || err != nil {
+		if err != nil || serr != nil && !strings.Contains(serr.Message, "must be a finite number") {
 			t.Fatal(name, serr, err)
 		}
 		if _, err := json.Marshal(res); err != nil {

@@ -95,3 +95,32 @@ func TestAlertRoutes(t *testing.T) {
 		t.Errorf("bulk = %d %+v", code, res)
 	}
 }
+
+func TestQuietRoutes(t *testing.T) {
+	env := newBackupEnv(t)
+	var now alerts.QuietNow
+	env.must(200, "GET", "/api/alerts/quiet", nil, &now)
+	if now.On || now.Hushed || now.Now == 0 || len(now.Loud) != 1 {
+		t.Errorf("%+v", now)
+	}
+	env.must(200, "PUT", "/api/alerts/quiet", []byte(`{"on":true,"push":"silent","loud":[]}`), &now)
+	if !now.Hushed || now.Until != 0 {
+		t.Errorf("%+v", now)
+	}
+	env.must(200, "POST", "/api/alerts/quiet/loud", map[string]any{"until": now.Now + 3600}, &now)
+	if now.Hushed || now.LoudUntil == 0 || now.Until != now.LoudUntil {
+		t.Errorf("%+v", now)
+	}
+	env.must(200, "POST", "/api/alerts/quiet/loud", map[string]any{"until": 0}, &now)
+	if !now.Hushed {
+		t.Errorf("%+v", now)
+	}
+	for path, body := range map[string]string{
+		"POST /api/alerts/quiet/loud": `{}`,
+		"PUT /api/alerts/quiet":       `{"on":true,"loud":[{"days":[1],"from":"1","to":"2","zone":"UTC"}]}`,
+	} {
+		method, path, _ := strings.Cut(path, " ")
+		env.must(400, method, path, []byte(body), nil)
+	}
+	env.must(400, "POST", "/api/alerts/quiet/loud", map[string]any{"until": 5}, nil)
+}

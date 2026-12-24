@@ -91,7 +91,10 @@ func TestWhatAnErrorSays(t *testing.T) {
 	if _, err := h.Get(t.Context(), "/", 100); !errors.Is(err, Status(502)) || ofPage(err) {
 		t.Error(err)
 	}
-	code = http.StatusOK
+	if _, err := h.Get(t.Context(), "/", 100); !errors.Is(err, ErrResting) { // a 502 is a refusal
+		t.Error(err)
+	}
+	code, h = http.StatusOK, New(srv.URL, 0, time.Hour)
 	if _, err := h.Get(t.Context(), "/", 5); !errors.Is(err, ErrForm) {
 		t.Error(err)
 	}

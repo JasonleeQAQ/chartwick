@@ -1,0 +1,30 @@
+//@id coin_figures
+//@name.en Coin Figures
+//@name.zh 币的链上数据
+//@short Coin figures
+//@category financials
+//@aliases on-chain fees revenue TVL value locked supply holders addresses transactions hash rate MVRV coin crypto network protocol 链上 手续费 收入 锁仓量 供应量 持有人 地址 转账 算力 币 加密
+//@desc.en A daily figure of the network of a coin, or of the protocol the coin belongs to: fees, value locked, supply, addresses. Money is in US dollars, the hash rate in TH/s.
+//@desc.zh 币所在网络（或所属协议）每天的一项数据：手续费、锁仓量、供应量、地址数等。金额是美元，算力单位 TH/s。
+//@formula the value of the last day (UTC) that ended six hours or more before the bar did; a mean over the last days where one is chosen
+//@source DefiLlama (fees, revenue, value locked), Coin Metrics Community Data, CC BY-NC 4.0 (all others)
+//@needs coins
+//@version=6
+indicator("Coin Figures", "Coin figures", format = format.volume)
+item = input.string("Fees", "Figure", options = ["Fees", "Revenue", "Value locked", "Supply", "Addresses with a balance", "Active addresses", "Transactions", "Hash rate", "Market value to realised value"])
+length = input.int(1, "Mean of days", minval = 1, maxval = 365, step = 1, tooltip = "On a chart of days. 1 is the value of the day itself.")
+look = input.string("Line", "Show as", options = ["Line", "Columns"], display = display.none)
+code = switch item
+    "Revenue" => "COIN_REVENUE"
+    "Value locked" => "COIN_TVL"
+    "Supply" => "COIN_SUPPLY"
+    "Addresses with a balance" => "COIN_ADDRESSES"
+    "Active addresses" => "COIN_ACTIVE_ADDRESSES"
+    "Transactions" => "COIN_TRANSACTIONS"
+    "Hash rate" => "COIN_HASH_RATE"
+    "Market value to realised value" => "COIN_MVRV"
+    => "COIN_FEES"
+day = request.financial(syminfo.tickerid, code, "D", ignore_invalid_symbol = true)
+value = length > 1 and timeframe.isdaily ? ta.sma(day, length) : day
+plot(value, "Value", color = #2962ff, linewidth = 2, display = look == "Columns" ? display.none : display.all)
+plot(value, "Columns", color = #2962ff, style = plot.style_columns, display = look == "Columns" ? display.all : display.none)

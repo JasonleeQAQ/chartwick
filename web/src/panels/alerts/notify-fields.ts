@@ -7,6 +7,8 @@ import { h } from '../../ui/dom';
 import { icon } from '../../ui/icons';
 import { check, field, plain, select, textField } from './controls';
 import { deliveryText } from './format';
+import './quiet-messages';
+import { alerts } from './service';
 import { playSound, SOUNDS } from './sound';
 
 const SECONDS = [0, 5, 10, 30, 60];
@@ -81,7 +83,14 @@ export function notifyFields(o: { value(): AlertNotify; change(v: AlertNotify, q
     return h('div', { class: 'alert-hook' }, box, h('div', { class: 'alert-line' }, url, test), note);
   };
 
+  /** Only where it says something: there are quiet times, or it was set while there were. */
+  const loud = (): HTMLElement | null => {
+    const n = o.value();
+    if (!alerts.quiet?.on && !n.loud) return null;
+    return h('div', { class: 'alert-line' }, check('loud', t('alert.n.loud'), n.loud === true, (on) => o.change({ ...o.value(), loud: on || undefined })));
+  };
+
   return {
-    el: () => field(t('alert.f.notify'), h('div', { class: 'alert-line' }, check('popup', t('alert.n.popup'), o.value().popup, (popup) => o.change({ ...o.value(), popup }))), devices(), sound(), webhook()),
+    el: () => field(t('alert.f.notify'), h('div', { class: 'alert-line' }, check('popup', t('alert.n.popup'), o.value().popup, (popup) => o.change({ ...o.value(), popup }))), devices(), sound(), webhook(), loud()),
   };
 }

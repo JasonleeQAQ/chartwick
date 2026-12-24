@@ -93,6 +93,8 @@ type planner struct {
 	// What the second reading takes.
 	take map[string]bool
 	kept []alerts.Saved
+	// quiet are the times of alerts to be set, if any.
+	quiet *alerts.Quiet
 }
 
 func key(part, kind, id string) string { return part + "\x00" + kind + "\x00" + id }
@@ -192,7 +194,7 @@ func (k *Keeper) planOf(open func() (io.ReadCloser, error), o Options) (*planner
 	}
 	nothing := func(header) error { return nil }
 	if err := k.reading(open, visitor{
-		header: nothing, settings: p.settings, lists: p.watchlists, doc: p.doc, alert: p.alert,
+		header: nothing, settings: p.settings, lists: p.watchlists, doc: p.doc, alert: p.alert, times: p.alertTimes,
 		layout: func(id string) error { p.active = id; return nil },
 	}); err != nil {
 		return nil, err
@@ -349,8 +351,12 @@ func (p *planner) scriptsAfter() int {
 	return n
 }
 
-// moved is d with the id and the name the layout is to have.
+// moved is d as it is to be stored: with the id and the name the layout is to
+// have, and with the address a preset of alerts has here.
 func (p *planner) moved(d document) document {
+	if d.Kind == alertPreset {
+		return p.k.withWebhook(d)
+	}
 	if p.o.As == "" || p.plan.Layout == "" {
 		return d
 	}
@@ -394,7 +400,9 @@ func (p *planner) doc(d document) error {
 			err = docs.ErrFull
 		}
 	}
-	p.note(e, err)
+	if p.note(e, err) && e.Do != Same && d.Kind == alertPreset {
+		p.sendsTo(webhookOf(data))
+	}
 	return p.full()
 }
 
@@ -448,12 +456,31 @@ func (p *planner) alert(s alerts.Saved) error {
 	if p.note(e, err) && e.Do != Same {
 		p.kept = append(p.kept, s)
 		if s.Notify != nil && s.Notify.Webhook != nil {
-			if u, err := url.Parse(s.Notify.Webhook.URL); err == nil && !slices.Contains(p.plan.SendsTo, u.Host) {
-				p.plan.SendsTo = append(p.plan.SendsTo, u.Host)
-			}
+			p.sendsTo(s.Notify.Webhook.URL)
 		}
 	}
 	return p.full()
+}
+
+func (p *planner) alertTimes(q alerts.Quiet) error {
+	if !p.wants(Alerts) {
+		return nil
+	}
+	e := Entry{Part: Alerts, Kind: alertTimes, ID: alertTimes, Do: Replace}
+	is, err := p.k.Alerts.CheckQuiet(q)
+	if is == alerts.SavedSame {
+		e.Do = Same
+	}
+	if p.note(e, err) && e.Do != Same {
+		p.quiet = &q
+	}
+	return nil
+}
+
+func (p *planner) sendsTo(address string) {
+	if u, err := url.Parse(address); err == nil && u.Host != "" && !slices.Contains(p.plan.SendsTo, u.Host) {
+		p.plan.SendsTo = append(p.plan.SendsTo, u.Host)
+	}
 }
 
 func (p *planner) exact(part string) bool {

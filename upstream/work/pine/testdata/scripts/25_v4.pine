@@ -1,0 +1,23 @@
+//@version=4
+study("Old words", shorttitle="OLD", overlay=false)
+// Version 4: functions without their namespace, input() with a type, transp,
+// iff, offset, and a text put together with tostring.
+n = input(14, title="Bars", type=input.integer, minval=1)
+band = input(1.5, title="Width", type=input.float)
+filled = input(true, title="Fill", type=input.bool)
+from = input(close, title="Source")
+mid = wma(from, n)
+away = band * stdev(from, n)
+place = away == 0 ? 0 : (from - mid) / away
+turned = cross(place, 0)
+state = iff(place > 1, 1, iff(place < -1, -1, 0))
+same = offset(from, 1) - from[1]
+a = plot(place, color=place >= 0 ? color.teal : color.maroon, linewidth=2)
+b = plot(sma(place, 3), color=color.gray)
+fill(a, b, color=filled ? color.silver : na, transp=80)
+hline(0, linestyle=hline.style_dotted)
+plot(same, title="Same")
+plot(max(abs(state), 0) + min(sign(same), 0), title="State")
+plotshape(turned, style=shape.circle, location=location.bottom, text="turn")
+if turned
+    label.new(bar_index, place, tostring(place, "#.##"), style=label.style_label_down)

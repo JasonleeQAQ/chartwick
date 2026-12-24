@@ -33,7 +33,11 @@ such an address the program runs on the others. Dividends are taken where two of
 | World Bank, OECD, Eurostat, BIS | figures of economies, see [THIRD-PARTY.md](THIRD-PARTY.md) | yes |
 | Wikipedia (`en`, `zh`) | the first words on a company, with a link | yes, CC BY-SA 4.0 |
 | Eastmoney | company profiles, dividend calendar | no |
-| Google News and Yahoo RSS | headlines with links, no texts | feeds for readers |
+| Google News, and Yahoo's feed of headlines where Google has none | headlines on a symbol: its details, marks on the chart, overview, table of a watchlist; **only with `CHARTWICK_NEWS=true`**, see [News](#news) | feeds for readers |
+| Federal Reserve, European Central Bank | their press releases on the news page | yes |
+| Google News, CoinDesk, Cointelegraph, FXStreet | the news page and alerts on news; **only with `CHARTWICK_NEWS=true`**, see [News](#news) | feeds for readers |
+| Coin Metrics (`community-api.coinmetrics.io`) | supply, addresses, transactions of coins; **only with `CHARTWICK_COIN_METRICS=true`** | yes, CC BY-NC 4.0 |
+| DefiLlama (`api.llama.fi`) | fees, revenue and value locked; **only with `CHARTWICK_DEFILLAMA=true`** | yes, personal and non-commercial use, no copies for others |
 | Nasdaq (`api.nasdaq.com`) | dates of earnings and dividends where it answers | no |
 | Wallstreetcn, ForexFactory's file of the week | economic calendar | no |
 | US Bureau of Labor Statistics (`api.bls.gov`) | economic series for scripts | yes, public domain |
@@ -44,11 +48,39 @@ such an address the program runs on the others. Dividends are taken where two of
 
 ## How it asks
 
-- Only what somebody looks at, an alert needs or a table has to keep up; answers are kept in `data/cache`. Each host has a pause between two
+- Only what somebody looks at, an alert or a portfolio needs, a table has to keep up or you have turned on; answers are kept in `data/cache`. Each host has a pause between two
   requests, and after a refusal the server rests, longer each time.
 - Requests of the server's own parts name themselves `chartwick/1.0`. The market package of OpenBar sends a browser's name
   (`Mozilla/5.0 …`) to some sources, as it did before.
 - A price kept as "yesterday's close", a market value or a ratio that two sources contradict is left empty or marked; the page says why.
+
+## News
+
+Titles, papers, times and links only, no texts. Titles stay in memory, but for those that an alert has told, which are in its log. Read on 2026-12-24:
+
+| Source | What it says | Here |
+|---|---|---|
+| Federal Reserve | works of the US government, public domain | on |
+| [European Central Bank](https://www.ecb.europa.eu/services/using-our-site/disclaimer/html/index.en.html) | free use, unchanged and with the ECB named | on |
+| SEC, `data.sec.gov` | public domain, at most ten requests a second | on |
+| Google News | the feed: only for "a personal feed reader for personal, non-commercial use"; its robots.txt does not allow `/rss` to programs | off everywhere, in the details of a symbol too (they asked it in 0.1.0 and 0.2.0) |
+| Yahoo, `feeds.finance.yahoo.com` | we have not read its terms; it only stands in for Google News for US shares | off |
+| [Cointelegraph](https://cointelegraph.com/terms-and-privacy) | personal, non-commercial use; no "automated scraping" without permission. It offers the feed itself | off |
+| CoinDesk | the page of its terms refused to be read; robots.txt allows the feed | off |
+| FXStreet | the page of its terms was not found; robots.txt allows the feed | off |
+
+`CHARTWICK_NEWS=true` (or `-news`) turns the last five on: at most every ten minutes for a market or symbol, with a pause between two requests, and **also at night while an alert waits
+for news**. Without it such an alert hears of filings and central banks only, the details of a symbol have no headlines, and no request goes to `news.google.com`, in English or in Chinese:
+`server/internal/app/papers_test.go` watches over that.
+
+## Bars of a minute, kept
+
+The sources give few of them: Sina about 1,000 bars, Yahoo seven days. With `CHARTWICK_KEEP_MINUTES=true` (or `-keep-minutes`) the server asks once a day, after the close in New York,
+for those of all symbols in your watchlists but coins, one after another with three seconds between, and puts them in `data/minutes`: at most 300 symbols of 60,000 bars. Symbols that trade
+around the clock are asked twice a day.
+
+It is off at first, for two reasons: it asks while nobody looks, and it makes a collection of data whose sources, as far as we found, have not said that one may be kept. Whether you may
+is between you and them; it is for your own charts and not to be passed on. Turned off again, it asks no more and shows what is kept no more; delete `data/minutes` to be rid of it.
 
 ## Revenue by segment
 

@@ -35,6 +35,7 @@ import (
 	"chartwick/internal/hub"
 	"chartwick/internal/indicators"
 	"chartwick/internal/markets"
+	"chartwick/internal/news"
 	"chartwick/internal/options"
 	"chartwick/internal/provider"
 	"chartwick/internal/push"
@@ -279,7 +280,10 @@ func newTestEnvOpts(t *testing.T, trustedProxies []string, alertSeedDir string) 
 	chains := options.Open(oneChain{}, func() bool { return true }, nil)
 	t.Cleanup(chains.Close)
 	t.Cleanup(curves.Close)
+	stories := news.Open(news.Config{Source: onePaper{}, Watchlist: stStore.WatchlistSymbols, Mine: stStore.AllSymbols})
+	t.Cleanup(stories.Close)
 	srv := server.New(server.Dependencies{
+		News:       stories,
 		Push:       pushMgr,
 		Calendar:   dates,
 		Yields:     curves,

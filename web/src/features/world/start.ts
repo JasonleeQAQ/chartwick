@@ -113,11 +113,13 @@ export function createStart(status: Status): View {
 
   const today = createToday();
   const news = h('div', { class: 'wd-news' });
+  const newsPart = h('section', { data: { part: 'news' }, 'aria-label': t('world.news') }, h('div', { class: 'wd-head' }, h('h2', null, t('world.news'))), news);
   let sig = '';
   const drawNews = (): void => {
     const lang = getLang() === 'zh' ? 'zh' : 'en';
     feed.want(NEWS.map((symbol) => ({ kind: 'news', symbol, arg: lang })));
     const got = NEWS.map((symbol) => ({ symbol, reply: feed.get('news', symbol, lang) }));
+    newsPart.hidden = got.some((x) => x.reply?.off);
     const list = mergeNews(got.map((x) => ({ symbol: x.symbol, list: x.reply?.data ?? [] }))).slice(0, HEADLINES);
     const waiting = got.some((x) => x.reply === undefined);
     const now = JSON.stringify([list.map((n) => n.url), waiting]);
@@ -177,7 +179,7 @@ export function createStart(status: Status): View {
         'div',
         { class: 'wd-pair' },
         h('section', { data: { part: 'calendar' }, 'aria-label': t('world.calendar') }, title(t('world.calendar'), () => commands.run('markets.calendar')), today.el),
-        h('section', { data: { part: 'news' }, 'aria-label': t('world.news') }, h('div', { class: 'wd-head' }, h('h2', null, t('world.news'))), news),
+        newsPart,
       ),
     ),
   );

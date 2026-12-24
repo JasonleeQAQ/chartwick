@@ -54,6 +54,16 @@ func parseTF(tf string) (n int, unit byte, ok bool) {
 	return 0, 0, false
 }
 
+// unit is what a bar of e is: how many of which unit, 0 for minutes. Its
+// length tells where Period does not.
+func (e *Env) unit() (n int, unit byte) {
+	if n, unit, ok := parseTF(e.Period); ok {
+		return n, unit
+	}
+	n, unit, _ = parseTF(tfFromSeconds(e.IntervalMs / 1000))
+	return max(n, 1), unit
+}
+
 func tfFromSeconds(sec int64) string {
 	switch {
 	case sec <= 0:

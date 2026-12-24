@@ -54,7 +54,7 @@ export default async function yields(t) {
     await page.click('[data-pair="0"]');
     await page.click('[data-years="0"]');
     await page.waitForFunction(() => /^10Y less 2Y: /.test(document.querySelector('.yld-now').textContent));
-    await page.fill('[data-chart="curve"] input[type="date"]', '2023-07-03');
+    await page.fill('[data-chart="curve"] [data-act="date"]', '2023-07-03'); await page.press('[data-chart="curve"] [data-act="date"]', 'Enter');
     await page.locator('.yld-table tbody tr th', { hasText: 'Jul 3, 2023' }).waitFor();
     await t.shot(page, 'own-date');
     await page.click('[data-act="clear"]');
@@ -78,7 +78,7 @@ export default async function yields(t) {
     await drawn(p);
   };
   const menuChecks = {
-    'yields.clear': plain(() => document.querySelectorAll('.yld-table tbody tr').length, { before: async (p) => { await p.fill('[data-chart="curve"] input[type="date"]', '2023-07-03'); await p.waitForFunction(() => document.querySelectorAll('.yld-table tbody tr').length === 6); } }),
+    'yields.clear': plain(() => document.querySelectorAll('.yld-table tbody tr').length, { before: async (p) => { await p.fill('[data-chart="curve"] [data-act="date"]', '2023-07-03'); await p.press('[data-chart="curve"] [data-act="date"]', 'Enter'); await p.waitForFunction(() => document.querySelectorAll('.yld-table tbody tr').length === 6); } }),
     'yields.pair': plain(pressedPills, { radio: true, after: (p) => run(p, 'yields.pair', { pair: 0 }) }),
     'yields.range': plain(pressedPills, { radio: true, after: (p) => run(p, 'yields.range', { years: 0 }) }),
     'yields.of': plain(chosen, { radio: true, after: home }),
@@ -102,7 +102,7 @@ export default async function yields(t) {
       const p = await middle(page, `[data-chart="${chart}"] .st-plot`);
       await page.mouse.click(p.x, p.y, { button: 'right' });
     };
-    await page.fill('[data-chart="curve"] input[type="date"]', '2023-07-03');
+    await page.fill('[data-chart="curve"] [data-act="date"]', '2023-07-03'); await page.press('[data-chart="curve"] [data-act="date"]', 'Enter');
     await page.waitForFunction(() => document.querySelectorAll('.yld-table tbody tr').length === 6);
     await clickEvery(t, page, 'curve', at('curve'), menuChecks, seen);
     await run(page, 'yields.clear');

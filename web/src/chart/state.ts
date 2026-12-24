@@ -73,6 +73,8 @@ export interface IndicatorInstance {
   spans?: IntervalSpans;
   /** The user's look in place of the script's */
   styles?: IndicatorStyles;
+  /** Its tables stand in the panel for what scripts write; missing: over the bars, as the script says */
+  tables?: 'below';
   /** Worked out on this longer interval; missing: the chart's */
   calcTf?: string;
   /** With calcTf: only bars of it that are over */
@@ -93,7 +95,7 @@ export interface ChartCellState {
   /** Options by type id, so that switching back finds them again */
   typeOptions?: Record<string, Record<string, unknown>>;
   session?: Session;
-  /** 'splits': the dividends are left in a stock's older prices */
+  /** 'splits': the dividends are left in a stock's older prices; 'back': no jumps where a future changes its month */
   adj?: Adj;
   settings?: SettingsPatch;
   scale?: ScaleState;

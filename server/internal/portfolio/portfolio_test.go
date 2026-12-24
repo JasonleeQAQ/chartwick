@@ -292,6 +292,45 @@ func TestOldRateIsTold(t *testing.T) {
 	}
 }
 
+// The pairs of the charts go back two years, purchases further.
+func TestRatesBeforeThePair(t *testing.T) {
+	f := market1()
+	f.closes["HK:T"] = flat("2023-01-02", "2026-03-27", 300)
+	f.closes["FX:USDHKD"] = flat("2025-01-01", "2026-03-27", 8)
+	f.facts["HK:T"] = Facts{Currency: "HKD", Kind: "stock"}
+	s := f.service(portfolio("", `"type":"buy","date":"2023-03-15","symbol":"HK:T","qty":"100","price":"250"`))
+	asked := 0
+	s.load.src.Older = func(_ context.Context, list []string) (map[string]Closes, error) {
+		asked++
+		if !slices.Contains(list, "HKD") {
+			t.Errorf("asked for %v", list)
+		}
+		return map[string]Closes{"HKD": flat("1999-01-04", "2026-03-26", 0.1275)}, nil
+	}
+	s.cfg.Source.Older = s.load.src.Older
+	for range 3 {
+		clear(s.last)
+		r, err := s.Report(context.Background(), "p")
+		if err != nil || codes(r) != "" || len(r.Gaps) != 0 {
+			t.Fatalf("%v, problems %s, gaps %+v", err, codes(r), r.Gaps)
+		}
+		h := holding(t, r, "HK:T", false)
+		equal(t, "cost", h.Cost, 100*250*0.1275)
+		equal(t, "value", *h.Value, 100*300/8.0)
+		equal(t, "the first value", r.Series.Value[0], 100*300*0.1275)
+		if x := r.Rates[0]; x.Older != "2025-01-01" || x.On != "2026-03-27" || !slices.Contains(r.Sources, olderSource) {
+			t.Errorf("%+v, sources %v", x, r.Sources)
+		}
+	}
+	// One that begins with the pair needs none.
+	s = f.service(portfolio("", `"type":"buy","date":"2025-03-15","symbol":"HK:T","qty":"100","price":"250"`))
+	s.cfg.Source.Older = func(context.Context, []string) (map[string]Closes, error) { asked++; return nil, nil }
+	s.load.src.Older = s.cfg.Source.Older
+	if r, err := s.Report(context.Background(), "p"); err != nil || r.Rates[0].Older != "" || asked != 1 {
+		t.Errorf("%v, asked %d times, %+v", err, asked, r)
+	}
+}
+
 func TestFutureCountsWithItsSize(t *testing.T) {
 	f := market1()
 	f.closes["CME:NQ"] = flat("2026-01-01", "2026-03-27", 20100)

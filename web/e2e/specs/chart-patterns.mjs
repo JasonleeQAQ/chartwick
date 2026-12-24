@@ -48,7 +48,7 @@ export default async function (t) {
     t.equal(names(d).filter((n) => !NAMES.includes(n)), [], 'names');
     t.equal(d.labels.map((l) => l.text.split('\n')[1] ?? '').filter((x) => !/^(Target (reached )?[\d.]+|Failed|)$/.test(x)), [], 'what became of them');
     await t.shot(page, 'patterns');
-    await row('All Chart').click({ button: 'right' });
+    await row('Chart Patterns').click({ button: 'right' });
     await item('indicator.settings').click();
     await page.waitForSelector('.dialog');
     await t.shot(page, 'settings');
@@ -64,7 +64,7 @@ export default async function (t) {
 
   await t.step('an alert on a breakout', async () => {
     await page.evaluate(() => fetch('/api/alerts/bulk', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"action":"delete","filter":{}}' }));
-    await row('All Chart').click({ button: 'right' });
+    await row('Chart Patterns').click({ button: 'right' });
     await item('alert.create').first().click();
     await page.waitForSelector('.alert-dialog');
     const plot = page.locator('.alert-dialog [data-f="c0.left.plot"]');
@@ -89,7 +89,7 @@ export default async function (t) {
     t.equal(d.labels.map((l) => l.text).filter((x) => !/^([1-5]|[ABC]|1 A|2 B|(5|3 C) {2}[\d.]+ {2}[\d.]+)$/.test(x)), [], 'texts');
     await t.shot(page, 'elliott');
     // Without the demand for sub-waves there is a count on nearly every chart, and its next wave ahead of the last bar.
-    await row('Auto Elliott').dblclick();
+    await row('Elliott Wave').dblclick();
     await page.waitForSelector('.dialog');
     await setField(page, 'i2', false);
     await closeDialog(page);
@@ -118,7 +118,7 @@ export default async function (t) {
     // Folded on a small screen.
     if (!(await row.isVisible())) await phone.locator('.legend-summary').tap();
     const at = await row.locator('.legend-title').boundingBox();
-    await longPress(phone, { x: at.x + 20, y: at.y + at.height / 2 });
+    await longPress(phone, { x: at.x + at.width / 2, y: at.y + at.height / 2 });
     await phone.waitForSelector('.menu-sheet [data-item="indicator.settings"]');
     await t.shot(phone, 'phone-menu');
     await phone.locator('.menu-sheet [data-item="indicator.settings"]').click();

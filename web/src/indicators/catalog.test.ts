@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { IndicatorInfo } from '../net/types';
-import { groupIndicators, rankIndicator } from './catalog';
+import { groupIndicators, rankIndicator } from './catalog-groups';
 
 const info = (id: string, name: string, short: string, category: string, more: Partial<IndicatorInfo> = {}): IndicatorInfo =>
   ({ id: `lib:${id}`, name, short, category, kind: 'builtin', pane: 'separate', inputs: [], ...more }) as unknown as IndicatorInfo;

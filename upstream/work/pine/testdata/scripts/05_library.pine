@@ -1,0 +1,13 @@
+//@version=6
+indicator("uses a library", overlay = true)
+import me/Bands/1 as bb
+// check
+bb.Kind kind = input.enum(bb.Kind.sma, "Kind")
+bb.Band b = bb.band(close, bb.LENGTH, 2.0, kind)
+[m, u, l] = ta.bb(close, 20, 2)
+eq(b.mid, m, "mid"), eq(b.up, u, "up"), eq(b.width(), (u - l) / m, "method of a library")
+ok(b.isWide() == (nz(b.width()) > 0.01), "default argument")
+var bb.Band best = na
+if not na(b.mid) and (na(best) or b.width() > best.width())
+    best := b.copy()
+plot(best.width(), "widest"), plot(b.up), plot(b.down)

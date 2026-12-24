@@ -13,6 +13,9 @@ func (m *Manager) view(a *Alert) Alert {
 	out := a.clone()
 	out.Type = a.typeOf()
 	out.Status, out.Error, out.Symbols = m.status(a)
+	if out.Status == StatusActive && a.company() != nil {
+		_, _, out.Hint, _ = m.companyStatus(a)
+	}
 	return out
 }
 
@@ -27,6 +30,16 @@ func (m *Manager) status(a *Alert) (status string, problem *Problem, symbols map
 	}
 	if p := m.problems[a.ID]; p != nil {
 		return StatusError, p, nil
+	}
+	if a.event() != nil {
+		if p := m.eventProblems[a.ID]; p != nil {
+			return StatusError, p, nil
+		}
+		return StatusActive, nil, nil
+	}
+	if a.company() != nil {
+		status, problem, _, symbols = m.companyStatus(a)
+		return status, problem, symbols
 	}
 	members := m.members[a.ID]
 	for _, symbol := range members {
@@ -63,8 +76,13 @@ func (m *Manager) troubles() string {
 		if !a.Enabled {
 			continue
 		}
-		if _, p, symbols := m.status(a); p != nil || symbols != nil {
-			line, _ := json.Marshal([]any{a.ID, p, symbols})
+		_, p, symbols := m.status(a)
+		var hint *Problem
+		if a.company() != nil {
+			_, _, hint, _ = m.companyStatus(a)
+		}
+		if p != nil || symbols != nil || hint != nil {
+			line, _ := json.Marshal([]any{a.ID, p, symbols, hint})
 			b.Write(line)
 		}
 	}
@@ -118,25 +136,30 @@ func (m *Manager) index(id string) int {
 }
 
 // edit lets change replace the list, writes it and plans the alerts anew; on
-// an error everything stays as it was. The caller holds m.ioMu.
+// an error everything stays as it was, and files that have the new list
+// already get the old one back. The caller holds m.ioMu.
 func (m *Manager) edit(change func() ([]*Alert, error)) error {
 	m.mu.Lock()
-	before := m.alerts
+	before, got := m.alerts, m.judged()
 	after, err := change()
 	if err == nil {
 		m.alerts = after
 		if err = m.writeAlerts(); err != nil {
-			m.alerts = before
-		} else {
-			m.dirtyAlerts, m.dirtyStates = false, true
-			m.rebuild()
+			m.allDirty()
+			m.saveSoon()
 		}
 	}
-	m.mu.Unlock()
 	if err != nil {
+		m.alerts, m.states, m.figures = before, got.states, got.figures
+		m.mu.Unlock()
 		return err
 	}
+	m.dirtyAlerts, m.dirtyFigures, m.dirtyStates = false, true, true
+	m.rebuild()
+	m.mu.Unlock()
 	m.saveSoon()
+	m.lookSoon()
+	m.figuresSoon()
 	m.changed()
 	return nil
 }
@@ -145,6 +168,7 @@ func (m *Manager) edit(change func() ([]*Alert, error)) error {
 func (m *Manager) forget(id string) {
 	for _, symbol := range m.members[id] {
 		delete(m.states, stateKey(id, symbol))
+		delete(m.figures, stateKey(id, symbol))
 	}
 }
 
@@ -171,6 +195,9 @@ func (m *Manager) Create(in UpsertInput) (Alert, error) {
 	}
 	m.ioMu.Lock()
 	defer m.ioMu.Unlock()
+	if err := m.hasRoom(&a); err != nil {
+		return Alert{}, err
+	}
 	return m.add(a)
 }
 
@@ -192,6 +219,9 @@ func (m *Manager) Clone(id string) (Alert, error) {
 	a.LastTriggeredAt, a.TriggerCount = 0, 0
 	if a.Stopped == StatusTriggered {
 		a.Stopped = "" // that one was, not this
+	}
+	if err := m.hasRoom(&a); err != nil {
+		return Alert{}, err
 	}
 	return m.add(a)
 }
@@ -248,6 +278,9 @@ func (m *Manager) modify(id string, input func(*Alert) (UpsertInput, error)) (Al
 		a.Trigger == existing.Trigger && reflect.DeepEqual(a.Conditions, existing.Conditions)
 	switch {
 	case a.Enabled && (!existing.Enabled || !same):
+		if err := m.hasRoom(&a); err != nil {
+			return Alert{}, err
+		}
 		a.ArmedAt, a.Stopped = now, ""
 	case !a.Enabled && (existing.Enabled || !same):
 		a.Stopped = ""
@@ -293,6 +326,8 @@ const (
 	ActionDelete  = "delete"
 	ActionPush    = "push" // also to devices without an open page
 	ActionNoPush  = "no_push"
+	ActionLoud    = "loud" // also at quiet times
+	ActionNoLoud  = "no_loud"
 )
 
 // BulkResult is how many alerts an action changed; those that are as it
@@ -306,7 +341,7 @@ type BulkResult struct {
 func (m *Manager) Bulk(action string, ids []string) (BulkResult, error) {
 	res := BulkResult{}
 	switch action {
-	case ActionPause, ActionResume, ActionRestart, ActionDelete, ActionPush, ActionNoPush:
+	case ActionPause, ActionResume, ActionRestart, ActionDelete, ActionPush, ActionNoPush, ActionLoud, ActionNoLoud:
 	default:
 		return res, bad("unknown action %q", action)
 	}
@@ -340,9 +375,14 @@ func (m *Manager) Bulk(action string, ids []string) (BulkResult, error) {
 				continue
 			}
 			next := a.clone()
-			if action == ActionPush || action == ActionNoPush {
-				if on := action == ActionPush; next.Notify.Push != on {
-					next.Notify.Push, next.UpdatedAt = on, now
+			mark := &next.Notify.Push
+			if action == ActionLoud || action == ActionNoLoud {
+				mark = &next.Notify.Loud
+			}
+			switch action {
+			case ActionPush, ActionNoPush, ActionLoud, ActionNoLoud:
+				if on := action == ActionPush || action == ActionLoud; *mark != on {
+					*mark, next.UpdatedAt = on, now
 					res.Done++
 				}
 				list = append(list, &next)

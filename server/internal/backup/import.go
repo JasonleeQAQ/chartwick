@@ -148,6 +148,11 @@ func (p *planner) carryOut(open func() (io.ReadCloser, error), res *Result) {
 	if err := p.putState(res); err != nil {
 		fail(Settings, "", "", err)
 	}
+	if p.quiet != nil {
+		if err := k.Alerts.PutBackQuiet(*p.quiet); err != nil {
+			fail(Alerts, alertTimes, alertTimes, err)
+		}
+	}
 	refused, err := k.Alerts.PutBack(p.kept, removeAlerts)
 	if err != nil {
 		fail(Alerts, "", "", err)

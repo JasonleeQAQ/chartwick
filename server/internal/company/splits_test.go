@@ -88,6 +88,7 @@ type splitSource struct{ f Financials }
 func (s splitSource) Profile(context.Context, string) (Profile, error)       { return Profile{}, ErrNone }
 func (s splitSource) Financials(context.Context, string) (Financials, error) { return s.f, nil }
 func (s splitSource) Coins(context.Context) ([]Coin, error)                  { return nil, ErrNone }
+func (s splitSource) Chain(context.Context, string) (Chain, error)           { return Chain{}, ErrNone }
 func (s splitSource) News(context.Context, Query) ([]Headline, error)        { return nil, ErrNone }
 func (s splitSource) Filings(context.Context, string) ([]Filing, error)      { return nil, ErrNone }
 func (s splitSource) Statements(context.Context, string) (Statements, error) {

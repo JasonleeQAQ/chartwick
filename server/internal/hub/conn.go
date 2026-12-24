@@ -290,6 +290,7 @@ func (h *Hub) removeClient(c *client) {
 		h.detachLocked(c, id, ch)
 	}
 	h.leaveDepthLocked(c)
+	h.leaveTopsLocked(c)
 	if hadQuotes {
 		h.reconcileQuoteFeedsLocked()
 	}

@@ -1,6 +1,6 @@
 import { chartChecks, compareChecks } from '../checks.mjs';
-import { PHONE, ready } from '../lib.mjs';
-import { clickEvery, closeMenus, longPress, rightClick, spot } from '../menus.mjs';
+import { PHONE, ready, until } from '../lib.mjs';
+import { clickEvery, clickItem, closeMenus, longPress, readMenu, rightClick, spot } from '../menus.mjs';
 
 export const serverArgs = ['-tick', '0'];
 
@@ -94,6 +94,40 @@ export default async function (t) {
     await t.shot(page, 'menu');
     await closeMenus(page);
     await clickEvery(t, page, 'compare', open, { ...chartChecks, ...compareChecks }, seen);
+  });
+  await t.step('an alert from that menu is on the compared symbol, at its price', async () => {
+    const open = async () => rightClick(page, await spot(page, 'compare', 'c1'));
+    const item = (await readMenu(page, open)).find((x) => x.id === 'alert.create');
+    await clickItem(page, open, item);
+    await page.waitForSelector('.dialog [data-f="symbol"]');
+    t.equal(await page.inputValue('.dialog [data-f="symbol"]'), 'US:AAPL', 'symbol of the alert');
+    const [price, seen] = await page.evaluate(() => {
+      const v = window.__chartwick.chart().plugin('compare').view('c1');
+      const all = Array.from({ length: window.__chartwick.chart().data.length }, (_, i) => v.valueAt(i)).filter((x) => x !== null);
+      return [Array.from(document.querySelectorAll('.dialog input'), (e) => Number(e.value.replace(/,/g, ''))).filter((x) => x > 0), [Math.min(...all), Math.max(...all)]];
+    });
+    t.ok(price.some((p) => p >= seen[0] * 0.8 && p <= seen[1] * 1.2), `no price of AAPL (${seen}) among ${price}`);
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.dialog', { state: 'detached' });
+  });
+  await t.step('shown on some intervals, it is really away on the others', async () => {
+    const tf = await page.evaluate(() => window.__chartwick.chart().tf);
+    const shown = () => window.__chartwick.chart().plugin('compare').view('c1').series.options().visible;
+    const at = async (x, want, mode) => {
+      await page.evaluate((i) => window.__chartwick.workspace.setInterval(i), x);
+      await until(page, (i) => window.__chartwick.chart().tf === i, x);
+      await ready(page);
+      t.equal(await page.evaluate(shown), want, `${mode}: shown at ${x}`);
+    };
+    for (const [mode, below, own, above] of [['above', false, true, true], ['below', true, true, false], ['only', false, true, false], ['all', true, true, true]]) {
+      await at('1h', await page.evaluate(shown), mode);
+      await run(page, 'compare.intervals', { ids: ['c1'], mode });
+      await at('15m', below, mode);
+      await at('1D', above, mode);
+      await at('1h', own, mode);
+    }
+    await at(tf, true, 'all');
+    await loaded(page);
   });
   await t.step('an indicator on the compared symbol: its values, and the source in its settings', async () => {
     await run(page, 'indicator.removeAll');

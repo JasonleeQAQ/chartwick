@@ -3,6 +3,7 @@ package portfolio
 import (
 	"context"
 	"log"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -163,6 +164,16 @@ func (s *Service) tell(missing, of int) {
 	s.lack = missing
 }
 
+// begins is whether one of the pairs in got begins only after a day.
+func begins(got map[want]answer, day int) bool {
+	for w, e := range got {
+		if strings.HasPrefix(w.symbol, "FX:") && e.entry != nil && len(e.closes.Days) > 0 && e.closes.Days[0] > day {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Service) work(ctx context.Context, d *Doc) (*Report, error) {
 	k := &known{base: d.Currency, facts: map[string]Facts{}, closes: map[string]*Closes{}, events: map[string]*Events{}, given: map[string][]given{}}
 	list := []want{}
@@ -215,6 +226,10 @@ func (s *Service) work(ctx context.Context, d *Doc) (*Report, error) {
 		first = d.txs[0].day
 	}
 	got := s.load.need(waiting, list, first)
+	if old := (want{"older", olderRates}); s.cfg.Source.Older != nil && begins(got, first) {
+		list = append(list, old)
+		maps.Copy(got, s.load.need(waiting, []want{old}, 0))
+	}
 	cancel()
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -239,6 +254,9 @@ func (s *Service) work(ctx context.Context, d *Doc) (*Report, error) {
 			sources = append(sources, x)
 		}
 		switch w.what {
+		case "older":
+			k.older = e.older
+			sources = append(sources, olderSource)
 		case "total":
 			benchmark = &e.closes
 		case "events":

@@ -1,12 +1,13 @@
 import { t } from '../../core/i18n';
 import { commands } from '../../core/commands';
 import { h, setText } from '../../ui/dom';
+import { dateField } from '../../ui/date-field';
 import { icon } from '../../ui/icons';
 import type { Status } from '../markets/status';
 import type { CalendarState } from './api';
 import { view, zoneNow } from './state';
 import { formatClock, formatDate } from '../../core/time';
-import { addDays, dateAt, dateText, isDate, mondayOf, weekText } from './week';
+import { addDays, dateAt, dateText, mondayOf, weekText } from './week';
 
 /** The rows as they are shown, for the clipboard and for a file */
 export interface Table {
@@ -104,16 +105,17 @@ export interface WeekNav {
 export function weekNav(changed: (date: string) => void): WeekNav {
   let monday = mondayOf(dateAt(nowSec(), zoneNow()));
   const name = h('span', { class: 'cal-week' });
-  const field = h('input', {
-    type: 'date',
-    class: 'field cal-date',
-    'aria-label': t('cal.week.pick'),
-    data: { act: 'date' },
-    on: { change: () => isDate(field.value) && Number(field.value.slice(0, 4)) > 2000 && go(field.value) },
+  const field = dateField('', { time: false, today: dateAt(nowSec(), zoneNow()) });
+  field.input.classList.add('cal-date');
+  field.input.setAttribute('aria-label', t('cal.week.pick'));
+  field.input.dataset.act = 'date';
+  field.input.addEventListener('change', () => {
+    const date = field.value();
+    if (date && Number(date.slice(0, 4)) > 2000) go(date);
   });
   const go = (date: string): void => {
     monday = mondayOf(date);
-    field.value = date;
+    field.input.value = date;
     draw();
     changed(date);
   };
@@ -124,8 +126,8 @@ export function weekNav(changed: (date: string) => void): WeekNav {
     today.classList.toggle('on', monday === mondayOf(dateAt(nowSec(), zoneNow())));
   };
   draw();
-  field.value = dateAt(nowSec(), zoneNow());
-  return { el: h('div', { class: 'cal-nav' }, step(-7, 'cal.week.prev', 'chevron-left', 'prev'), today, step(7, 'cal.week.next', 'chevron-right', 'next'), name, field), monday: () => monday, go, draw };
+  field.input.value = dateAt(nowSec(), zoneNow());
+  return { el: h('div', { class: 'cal-nav' }, step(-7, 'cal.week.prev', 'chevron-left', 'prev'), today, step(7, 'cal.week.next', 'chevron-right', 'next'), name, field.el), monday: () => monday, go, draw };
 }
 
 export interface Pill {

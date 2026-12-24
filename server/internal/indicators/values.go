@@ -29,6 +29,11 @@ type StatementSource interface {
 	Statements(ctx context.Context, symbol string) company.Reply[company.Statements]
 }
 
+// ChainSource knows by the day what a coin's network was used for.
+type ChainSource interface {
+	Chain(ctx context.Context, symbol, base string) company.Reply[company.Chain]
+}
+
 // EconomySource knows monthly figures of countries by the names scripts use.
 type EconomySource interface {
 	Figure(ctx context.Context, country, name string) ([]macro.Point, error)
@@ -43,6 +48,8 @@ func (d storeData) Values(ctx context.Context, q pine.ValueQuery) (list []pine.V
 		list, err = d.rates(ctx, q)
 	case d.e.events != nil && (q.Kind == "dividends" || q.Kind == "splits" || q.Kind == "earnings"):
 		list, err = d.events(ctx, q)
+	case d.e.chains != nil && q.Kind == "financial" && strings.HasPrefix(q.Field, "COIN_"):
+		list, err = d.chain(ctx, q)
 	case d.e.company != nil && q.Kind == "financial":
 		list, err = d.statements(ctx, q)
 	case d.e.economy != nil && q.Kind == "economic":
@@ -131,6 +138,35 @@ func (d storeData) statements(ctx context.Context, q pine.ValueQuery) ([]pine.Va
 		if day, err := time.ParseInLocation(time.DateOnly, v.Filed, loc); err == nil {
 			out = append(out, pine.Value{T: day.AddDate(0, 0, 1).UnixMilli(), V: v.V})
 		}
+	}
+	return out, nil
+}
+
+// chain are figures of a coin by the day, in dollars where they are money, each
+// from when its day is taken to be out. The period is the day: "D".
+func (d storeData) chain(ctx context.Context, q pine.ValueQuery) ([]pine.Value, error) {
+	series, err := d.series(q.Symbol, "1D", "")
+	if err != nil {
+		return nil, err
+	}
+	base := provider.CoinOf(series.Symbol)
+	if base == "" {
+		return nil, nil
+	}
+	r := d.e.chains.Chain(ctx, series.Symbol, base)
+	switch {
+	case r.Status == "unavailable":
+		return nil, fmt.Errorf("no %s of %s: the source does not answer", q.Field, series.Symbol)
+	case r.Data == nil:
+		return nil, nil
+	}
+	list, ok := r.Data.Points(q.Field, r.AsOf)
+	if !ok || q.Period != "D" && q.Period != "1D" || q.Currency != "" && !strings.EqualFold(q.Currency, "USD") {
+		return nil, pine.ErrNoSource
+	}
+	out := make([]pine.Value, len(list))
+	for i, p := range list {
+		out[i] = pine.Value{T: p.T, V: p.V}
 	}
 	return out, nil
 }

@@ -2,6 +2,7 @@ import { charts } from '../../chart/host';
 import { Emitter, type Unsub } from '../../core/events';
 import { prefs } from '../../core/store';
 import { isZone, type Zone } from '../../core/time';
+import { workspace } from '../../layout/workspace';
 import { TOPICS, type Topic } from './api';
 
 const VIEW = 'calendar.view';
@@ -62,7 +63,30 @@ export const view = {
 export const isFiltered = (v: CalendarView): boolean => v.level !== EMPTY.level || v.countries.length > 0 || v.topics.length > 0;
 
 /** The zone the times are written in */
-export const zoneNow = (v = view.get()): Zone => (v.zone === 'chart' ? (charts.active()?.zone() ?? 'local') : v.zone);
+export function zoneNow(v = view.get()): Zone {
+  if (v.zone !== 'chart') return v.zone;
+  const c = charts.active();
+  // As with the clock below the chart: daily bars are dated by their exchange, times of the day are not.
+  const want = c?.settings.get().symbol.timezone ?? 'local';
+  return want === 'exchange' ? (c?.zone() ?? 'local') : want;
+}
+/** Another chart is active, or its zone is another now. */
+export function onChartZone(fn: () => void): Unsub {
+  let off: Unsub | undefined;
+  const follow = (c = charts.active()): void => {
+    off?.();
+    off = c?.events.on('settings', fn);
+  };
+  const offActive = workspace.events.on('active', (c) => {
+    follow(c);
+    fn();
+  });
+  follow();
+  return () => {
+    offActive();
+    off?.();
+  };
+}
 
 /** The calendar this device showed last */
 export const lastPart = {

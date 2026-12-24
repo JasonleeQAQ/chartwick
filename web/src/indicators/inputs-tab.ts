@@ -5,7 +5,8 @@ import { commands } from '../core/commands';
 import { deepEqual } from '../core/equal';
 import { shortSymbol } from '../core/format';
 import { t } from '../core/i18n';
-import { INTERVAL_GROUPS, toInputDateTime } from '../core/time';
+import { toInputDateTime } from '../core/time';
+import { INTERVAL_GROUPS } from '../core/time-input';
 import type { InputSpec } from '../net/types';
 import { h } from '../ui/dom';
 import { icon } from '../ui/icons';
@@ -197,8 +198,8 @@ export function plotChoices(c: ChartController, m: IndicatorManager, key: string
     .filter((i) => i.id && !isNative(i.id) && !makesLoop(list, key, i.key))
     .flatMap((i) => {
       const plots = m.raw(i.key)?.plots ?? [];
-      const name = m.title(i.key);
-      const twin = list.filter((x) => x.id === i.id).length > 1 ? ` (${i.key.replace('ind-', '#')})` : '';
+      const name = m.label(i.key);
+      const twin = list.filter((x) => m.label(x.key) === name).length > 1 ? ` (${i.key.replace('ind-', '#')})` : '';
       return plots.map((p) => ({ value: plotValue({ key: i.key, plot: p.index }), label: plots.length === 1 ? name + twin : `${name}${twin}: ${p.title || `${t('ind.plot')} ${p.index + 1}`}` }));
     });
   return [...plots, ...prices];

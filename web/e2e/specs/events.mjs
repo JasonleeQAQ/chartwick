@@ -1,6 +1,6 @@
 import { chartChecks } from '../checks.mjs';
 import { PHONE, ready } from '../lib.mjs';
-import { clickEvery, closeMenus, longPress, rightClick, spot } from '../menus.mjs';
+import { clickEvery, closeMenus, longPress, pick, rightClick, spot } from '../menus.mjs';
 
 export const serverArgs = ['-tick', '0'];
 
@@ -91,7 +91,7 @@ export default async function (t) {
     await start(page, 'US:NVDA');
     await status(page, 'unavailable');
     await rightClick(page, await spot(page, 'chart.empty'));
-    await page.click('.menu-item[aria-haspopup="menu"]:has-text("Show on the chart")');
+    await pick(page, null, 'Show on the chart');
     await page.locator('.menu-item:has-text("Events on the chart")', { hasText: 'no event data' }).waitFor();
     await t.shot(page, 'no-data');
     await closeMenus(page);
@@ -124,7 +124,7 @@ export default async function (t) {
     await t.shot(page, 'from-factors');
     await page.keyboard.press('Escape');
     await rightClick(page, await spot(page, 'chart.empty'));
-    await page.click('.menu-item[aria-haspopup="menu"]:has-text("Show on the chart")');
+    await pick(page, null, 'Show on the chart');
     await page.click('.menu-item[aria-haspopup="menu"]:has-text("Events on the chart")');
     await page.locator('.menu-item:has-text("Earnings")', { hasText: 'past only, no estimates' }).waitFor();
     await t.shot(page, 'menu-lacks');

@@ -3,6 +3,7 @@ package portfolio
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -29,7 +30,7 @@ const (
 )
 
 type want struct {
-	what   string // "closes", "total", "events"
+	what   string // "closes", "total", "events", "older"
 	symbol string
 }
 
@@ -38,6 +39,7 @@ type entry struct {
 	done   chan struct{}
 	closes Closes
 	events Events
+	older  map[string]Closes
 	err    error
 	from   int       // the first day it was asked for
 	at     time.Time // when it came, zero while it is on its way
@@ -89,6 +91,8 @@ func (l *loader) due(e *entry, now time.Time, n int) bool {
 		return age > failedFor
 	case e.what == "events":
 		return age > eventsFor
+	case e.what == "older":
+		return age > 24*time.Hour
 	case age <= max(freshFor, time.Duration(n)*freshEach):
 		return false
 	}
@@ -245,10 +249,14 @@ func (l *loader) run() {
 func (l *loader) load(ctx context.Context, e *entry) {
 	var closes Closes
 	var events Events
+	var older map[string]Closes
 	var err error
-	if e.what == "events" {
+	switch e.what {
+	case "events":
 		events = l.src.Events(ctx, e.symbol)
-	} else {
+	case "older":
+		older, err = l.src.Older(ctx, slices.Sorted(maps.Keys(pairs)))
+	default:
 		closes, err = l.src.Closes(ctx, e.symbol, e.what == "total")
 		closes = closes.since(e.from - 2*staleAfter)
 	}
@@ -259,7 +267,7 @@ func (l *loader) load(ctx context.Context, e *entry) {
 		l.end(e, errDropped) // given up, which says nothing about the source
 		return
 	}
-	e.closes, e.events, e.err, e.at = closes, events, err, l.now()
+	e.closes, e.events, e.older, e.err, e.at = closes, events, older, err, l.now()
 	if err == nil {
 		e.prev = nil
 	}

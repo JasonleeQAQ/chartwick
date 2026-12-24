@@ -76,3 +76,70 @@
   font-style: normal;
   font-weight: 400;
 }
+
+/* Marks that share a place */
+.mark-list {
+  overflow: auto;
+  width: 320px;
+  max-width: calc(100vw - 24px);
+  max-height: 50vh;
+  padding: 4px 0;
+  font-size: 12px;
+}
+
+.mark-head {
+  padding: 6px 12px;
+  color: var(--text-muted);
+}
+
+.mark-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 12px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mark-row:hover,
+.mark-row:focus-visible {
+  background: var(--hover);
+}
+
+.mark-row i {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 600;
+}
+
+.mark-row span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mark-row time {
+  flex: none;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (pointer: coarse) {
+  .mark-row {
+    min-height: 40px;
+  }
+}

@@ -81,10 +81,11 @@ Bodies up to 16 KB. The setup code is in `<data>/setup-code`. A password has at 
 | `symbol` | required; OpenBar's id, or a common alias (`CME_MINI:NQ1!`, `NASDAQ:AAPL`) |
 | `tf` | any size `market.ParseInterval` takes: seconds, minutes, hours, days, weeks, months. Default `1D` |
 | `session` | `rth` or `eth`; default the symbol's own (below) |
-| `adj` | `splits` leaves the dividends in the older prices; default is without them. Only for symbols whose `/api/symbol` says `dividends`, for others it is ignored. Anything else is a 400 |
+| `adj` | `splits` leaves the dividends in the older prices; default is without them. Only for symbols whose `/api/symbol` says `dividends`, for others it is ignored. `back` moves the older prices of a continuous contract by the gaps between its months, for the rolls `/api/events` knows (about ten months). Bars shorter than a day go over where they themselves jump, and only once the evening of that day is over; only for symbols whose `/api/symbol` says `rolls`. Anything else is a 400 |
 | `limit` | bars wanted, default 500, more than 20,000 is taken as 20,000 |
 | `before` | only bars that open before this time: older pages while scrolling back |
 | `from`, `to` | only bars that open in this range, both ends included |
+| `brief=1` | for a small chart in a list, with a `limit` (520 at most) and without the three above: the bars are kept in memory for half an hour and not among the files of the charts. What is not kept is asked of the source one after another, with a pause of 0.3 s and 40 in a minute for all pages together; **429** with `Retry-After` and `{"error":…,"retryMs":4200}` when it would take more than a second |
 
 ```json
 {"symbol":"US:TEST","tf":"2h","session":"rth",
@@ -104,7 +105,9 @@ Bodies up to 16 KB. The setup code is in `<data>/setup-code`. A password has at 
   empty `t` with `"more":false` is a valid answer.
 - Sizes the source lacks are grouped on the server from a smaller one, from the open of the session: 2h and 4h bars of US stocks
   open at 09:30, 11:30, … New York.
-- Sizes in seconds exist for Binance spot pairs and Chinese futures only; elsewhere 400 `this market has no bars of that timeframe`.
+- Sizes in seconds exist for Binance spot pairs and Chinese futures only (`hasSeconds` of the symbol); elsewhere 400 `this market has no bars of that timeframe`.
+  Any number from 1 to 59 will do; they are grouped from bars of one second, so the server reads 30,000 of those at most to answer one question, whoever asks (chart, indicator, script, alert, strategy):
+  6,000 bars of 5s, 1,000 of 30s, and what it has kept besides. `more` goes on from there.
 - The source in use at the moment may have none as short as asked for: 400 `{"error":"no 1m bars, the finest are 5m","finest":"5m"}`. So it is with
   currencies while Yahoo does not answer (futures have 1m, about the last 1,000 of them); `finest` is a `tf` that works.
 - **Sessions.** US stocks have `rth` (their default) and `eth` (04:00–20:00). CME futures have `eth` (their default, the whole
@@ -140,6 +143,7 @@ are not found then. The pairs of a crypto exchange other than Binance, Bitstamp 
 - `delay`: minutes, `"realtime"` or `"unknown"`. It says only what the source or its documentation supports; US stocks are
   `"unknown"`.
 - `dividends`: its bars can be had with `adj=splits` (left out otherwise).
+- `rolls`: its bars can be had with `adj=back` (left out otherwise).
 - `months`: the continuous contracts of the same future, front month first (`["CME:NQ","CME:NQ2!"]`): NQ, ES, YM, GC, SI and CL. Left out for the others, whose
   second month no source has.
 - `ticker`: the symbol with the exchange it is listed on, as lists for other programs write it; it is read back as the same symbol.
@@ -182,7 +186,7 @@ Wherever a symbol goes (bars, `sub_chart`, `sub_quotes`, alerts, watchlists, doc
 - `status`: `ok`; `none` for a market that has no such events (only US stocks, funds and futures with `months` do); `unavailable` when the source refuses and
   nothing is known from before. All three are 200.
 - `{"kind":"roll","date":"2026-12-14","from":"NQZ2026","to":"NQH2027","gap":272.5}`: from that day the continuous contract is of the next month; `gap` is the new
-  one's close minus the old one's on the day before. The bars are not adjusted for it. A roll whose day is not certain is left out.
+  one's close minus the old one's on the day before. The bars are adjusted for it only with `adj=back`. A roll whose day is not certain is left out.
 - `date` of a dividend is its ex-date. `expected` marks a date the source only estimates. `surprise` is in percent.
 - `filedAt` of earnings (Unix seconds) is when the release was filed with the SEC. Before 9:30 in New York the results were out before the open; after 16:00 they mostly came after the close,
   but the company may have told them earlier that day. It is there only where the SEC was asked, which is when Nasdaq does not answer, and never for a date to come.
@@ -267,9 +271,9 @@ from outside: never put them into a page as HTML.
   between is missing, so no four in a row make a year). `quarterly` is `false` for a company that files years only; `FQ` and `TTM` are empty then.
 - A company that files under a new number since it was made anew has the figures of the old number before that day (`server/internal/events/predecessors.txt`). `period` left out means `FQ`. Kept for a day.
 
-`GET /api/company/filings?symbol=US:AAPL` → `data` is at most 300 of `{"form","filed","of","title","items":["2.02"],"url"}`, the newest first
+`GET /api/company/filings?symbol=US:AAPL` → `data` is at most 300 of `{"form","filed","of","title","items":["2.02"],"url","at"?}`, the newest first
 
-- From the SEC's list, without the reports of insiders and funds. `items` are the numbers of an 8-K, `of` the day the report is about. `url` is always
+- From the SEC's list, without the reports of insiders and funds. `items` are the numbers of an 8-K, `of` the day the report is about, `at` when the SEC took it (Unix seconds). `url` is always
   under `https://www.sec.gov/Archives/`; open it without a referrer. Kept for 3 hours.
 
 `GET /api/company/segments?symbol=US:AAPL[&all=1]` → `{"currency","left","refused","unread","single","filings":[{"form","of","filed","url"}],"views":[…],"source":"SEC"}`: revenue and profit by part
@@ -291,10 +295,36 @@ from outside: never put them into a page as HTML.
 
 - Of the 250 largest coins, over all exchanges, in US dollars. Of coins that share a code it is the largest. Kept for 10 minutes.
 
+`GET /api/company/chain?symbol=BITSTAMP:BTCUSD` → `{"code","protocol","figures":[{"id","date","value","sum","change","days":[…]}],"sources":["Coin Metrics","DefiLlama"]}`: what a coin's network was used for, by the day
+
+- `id`: `fees revenue tvl` in US dollars (DefiLlama), `supply addresses active transactions hashrate mvrv` (Coin Metrics); `hashrate` in TH/s, `mvrv` a ratio. What
+  no source has is missing. `protocol`: the figures of DefiLlama are of the protocol the coin belongs to (UNI: Uniswap), on all its networks.
+- `days` are the last 365 at most, one after another up to `date` (UTC), `null` for a day that is not known. The day that is not over is left out. `sum` is of the last 30
+  days, for fees, revenue and transactions; `change` is in percent, those 30 days to the 30 before, for all else the value to that of 30 days ago.
+- `addresses` have a balance. They are not holders: one person has many, an exchange has one for many.
+- A fixed list of some 45 coins; `none` for all others, without asking anybody. Kept for 6 hours, only in memory (DefiLlama allows no copies of its data).
+- In scripts: `request.financial(syminfo.tickerid, "COIN_FEES", "D")`, docs/PINE-SUPPORT.md.
+
 `GET /api/news?symbol=US:AAPL&lang=en|zh` → `data` is at most 30 of `{"title","url","paper","time","source"}`, the newest first
 
 - Titles and links only, of the last seven days, from the RSS of Google News; if that has nothing, Yahoo Finance for US stocks. `url` is always `https:`; open it
   without a referrer. Kept for 10 minutes in memory. `none` where there are no words to look for.
+
+`GET /api/news/stories?symbol=|watchlist=&market=crypto,economy&what=news|filings|both&lang=en,zh&paper=…&paper=…&without=…&words=&not=&limit=60`
+→ `{"stories":[…],"total","papers":[{"name","n"}],"asOf","waiting","silent"?,"left"?,"symbols"?,"asked"?}`, the newest first
+
+- A story: `{"id","kind":"news|filing","title","url","paper"?,"time","source","lang"?,"symbols"?,"markets"?,"more"?:[{"title","paper","url","time"}]}`, a filing
+  also `form`, `items`, `of`, and `dayOnly` when only its day is known. `more` are the other papers that have the same story: the same title, or three quarters
+  of its words and the one it begins with, within two days and in the same language; the paper that had it first is the story. Titles and links only, nothing of the text.
+- All parameters may be left out. `symbol` and `watchlist` (an id, also `flag:red`) exclude each other (400); an unknown list is 404. `market`: `stocks`,
+  `crypto`, `currencies`, `commodities`, `economy`; with a list it chooses among its symbols by their kind. `lang` is `en` when left out. `paper` and
+  `without` come once for each name (60 at most), only these or none of these. `words` and `not` are lists with commas, 300 bytes at most: one of the
+  first must be in the title, none of the second may be; Latin words count as whole words. `limit` 1–400.
+- News is of the last 7 days, filings of 60. Filings without a symbol or a list are those of the US stocks in all watchlists: there is no list of all
+  companies' that may be asked for. Of a list the first 30 symbols are asked about (`asked` of `symbols`).
+- The server asks only while somebody looks or an alert waits: a market or a symbol every 10 minutes at most, the symbols of a list and filings every 30.
+  `waiting` counts what is being asked, for the first time or again: ask again after some seconds, until then what was known is shown. Without anything to show the reply takes up to 6 seconds. `silent` names the
+  sources that did not answer last time; what was known stays. `left` is how many questions there was no room for (300 are kept, 150 of them for alerts).
 
 `GET /api/logo/{symbol}` (`/api/logo/US%3AAAPL`) → a PNG of 96 × 96, opaque, made to be cut to a circle: the logo of a listed company, or of the house that runs a fund
 
@@ -414,6 +444,9 @@ the stocks have all been read, about 1 hour 40 minutes in all the first time.
 `GET /api/markets/line?symbol=US:AAPL` → `{"closes":[271.4,272.1],"from":"2026-09-23","to":"2026-12-23"}`, the closes of up to 63 days out of what the
 server has kept for the technical columns; no source is asked. **404** for what has no such days.
 
+`GET /api/markets/charts?symbols=US:AAPL,US:MSFT&days=63` → `{"charts":{"US:AAPL":{"c":[271.4,272.1],"from":"2026-09-23","to":"2026-12-23"}}}`, the same for up
+to 60 stocks and funds and 5 to 504 days at once. `candles=1` adds `o`, `h` and `l`; `tf=1W` puts the days of a week into one bar. What has no such days is left out.
+
 `GET /api/markets/funds?sort=cap` → the 1,500 largest exchange-traded funds, asked for and answered as the stocks are; the columns of what companies report are refused (400), here and for the coins. `sector` is the kind of fund, told by
 its name alone: `equity bonds commodities coins options leveraged` (`options` are income from options and buffers). `cap` is the price times the fund's
 shares. There is no `pe`, `industry` or `index`; `capFrom` is `unsure` where the size was left out because it cannot be right. Both tables are read from the same hosts, one after the other, and a refusal stops both.
@@ -476,6 +509,23 @@ on all, read again after ten minutes. A round takes about four minutes; the firs
   companies that have one, together, `divYield` the dividends of a year in percent of the market values; it is there once the payments of half of the group (by value) are read,
   which asking for a column of company reports starts. Of two classes of shares of one company one is counted.
 - With `by=industry` the `groups` of stocks are their industries, each with its `sector`.
+
+`GET /api/markets/breadth?group=500` → how many of the US stocks go which way, by index and sector, and one of these groups over the last year. `group` is `all` (or
+nothing), `500`, `ndx`, `400`, `600` or a sector
+
+```json
+{"state":"ok","day":"2026-12-23","live":true,"left":12,"until":1798040000,
+ "groups":[{"id":"500","count":503,"up":301,"down":197,"same":5,"year":498,"high":21,"low":4,"above20":58.3,"above50":61.2,"above200":66.9}],
+ "course":{"group":"500","days":["2025-12-22"],"up":[280],"down":[215],"high":[12],"low":[3],"above20":[55.1],"above50":[52.4],"above200":[63.0]}}
+```
+
+- `day` is that of `groups`; `live` says that its session is not over: only the stocks that have been traded on it are counted. `course` ends with the same day.
+- `above20` and the others are the percentage of the stocks above their average of so many days, of those that have one; null when less than half do.
+  `high` and `low` are highest highs and lowest lows of 252 sessions, `year` how many stocks have so many. They are not the `breadth` of the lists above, which is of prices near the ends.
+- The course is worked out of the kept days once, two hours after each session (`days/breadth.json`), and from 100 stocks on while histories are still being read (`left`). It is of the stocks
+  and members of today, also for the past. Before it is there `course` is left out.
+- Scripts have it as `request.economic("US", "breadth-500-line")`: a group, and `line` (running sum of risers less fallers), `ratio`, `net`, `volume` (running sum of the shares
+  of the risers less those of the fallers), `above20`, `above50`, `above200`, `highs` or `lows`. A value counts from the end of its session, so that the bar of a day has that of the day; the series go back 620 sessions.
 
 ### Pine screener
 
@@ -670,6 +720,8 @@ Small JSON documents the front end owns, `data/docs/<kind>/<id>.json`. The serve
 | `portfolio` | 1,983,616 bytes | 100 |
 | `note` | 64 KB | 2,000 |
 | `screener` | 64 KB | 200 |
+| `newsflow` | 16 KB | 100 |
+| `alert_preset` | 16 KB | 100 |
 | `misc` | 256 KB | 200 |
 
 All together 200 MB. An id is 1–160 of `A-Z a-z 0-9 _ . : ~ | -` (percent-encode `|` in the path). JSON nests 32 deep at most.
@@ -681,6 +733,8 @@ All together 200 MB. An id is 1–160 of `A-Z a-z 0-9 _ . : ~ | -` (percent-enco
 | `GET /api/docs/{kind}/{id}` | `{"id","rev","updatedAt","data"}`, or 404 |
 | `PUT /api/docs/{kind}/{id}` with `{"rev":3,"data":{…}}` | `{"id","rev":4,"updatedAt","size"}`, without the data |
 | `DELETE /api/docs/{kind}/{id}` | `{"ok":true,"rev":5}` |
+| `GET /api/deleted/{kind}` | `{"deleted":[{"key","id","name","at","size"}]}`, the newest first: deleted portfolios are kept for 30 days in `docs-deleted/`, 50 or 40 MB at most, and are in no backup. 404 for other kinds |
+| `POST /api/deleted/{kind}/{key}` | brings one back under its id: `{"id","rev","updatedAt","size"}`; 409 when there is one of that id |
 
 - `rev` in a `PUT` is the revision the page has, `0` for a new document. When it is not the current one: **409**
   `{"error":"document changed since it was read","doc":{"id","rev","updatedAt","data"}}`, `doc` being the current document, or
@@ -689,6 +743,15 @@ All together 200 MB. An id is 1–160 of `A-Z a-z 0-9 _ . : ~ | -` (percent-enco
 - 404 `unknown document kind` / `document not found`; 400 `invalid document id` / `invalid document…`; 413 `document too large`;
   **507** `too many documents of this kind` / `document store is full`.
 - Every change is pushed to all tabs as `doc_changed`, without the data.
+
+Two tools of a `drawings` document keep more than anchors and style in the field `data` of the drawing, which versions before them keep and do not show:
+
+- `option`: `points[0]` is the entry (time, price of the underlying), each further point the expiry (moment, Unix seconds) and the strike of one leg.
+  `data` = `{"legs":[{"kind":"call"|"put"|"asset","side":1|-1,"count":1,"premium":3.2}],"vol":24}`, one leg for each of those points, 6 at most.
+  `premium` and `vol` (percent a year) are there only when they were typed; otherwise the model's price and the realised volatility count. The point of `asset` is that of the entry.
+- `expectedmove`: `points` are the first and the last bar; `data` = `{"vol":24}` when it was typed, else none.
+
+Damaged entries count as one long call at the model's price.
 
 A `layout` document as the migration writes it (ARCHITECTURE section 4):
 
@@ -787,7 +850,7 @@ source's shortest are taken where it has none as short as asked for. An `indicat
 
 ```json
 {"config":{"initialCapital":10000,"currency":"USD","qtyType":"percent_of_equity","qtyValue":100,"pyramiding":0,"commissionType":"percent",
-  "commissionValue":0,"slippage":0,"fillLimits":0,"marginLong":100,"marginShort":100,"calcOnOrderFills":false,"calcOnEveryTick":false,
+  "commissionValue":0,"slippage":0,"fillLimits":0,"marginLong":100,"marginShort":100,"calcOnOrderFills":false,"calcOnEveryTick":false,"calcOnEveryHistoryTick":false,
   "processOnClose":false,"barMagnifier":false,"closeRule":"FIFO","riskFreeRate":2},
  "script":{…},
  "summary":{"equity":10420,"netProfit":420,"netProfitPct":4.2,"openPnl":0,"trades":12,"wins":7,"winRate":58.3,"profitFactor":1.875,
@@ -880,13 +943,18 @@ that name). One that does not compile is saved all the same. Its `id` works in `
 |---|---|
 | `GET /api/alerts?symbol=&watchlist=&status=&type=&q=` | `{"alerts":[alert],"max":400}`; without parameters all of them |
 | `POST /api/alerts` | 201 and the alert; 400 with the reason, 409 beyond 400 alerts |
+| `GET /api/alerts/figures?symbol=US:AAPL` | what is known of a US stock before an alert on its company is made: `{"symbol","covered","price"?,"figures":{"pe":{"value"?,"why"?,"end"?,"source"?},…},"read":{"eps"?,"revenue"?},"eps"?,"revenue"?,"next"?:{"date","guessed"?,"forecast"?},"forecasts":{"eps","revenue"}}`. `covered` is false for what is no US stock. It waits for no source: `why` is `reading` while the server reads, else the reason there is no figure. `eps` and `revenue` are the last report: `{"date","at"?,"period"?,"value"?,"forecast"?,"source"?}`. The stock is followed for 10 minutes, five of them at most |
 | `GET /api/alerts/{id}` | the alert, or 404 |
 | `PUT /api/alerts/{id}` | replaces it |
 | `PATCH /api/alerts/{id}` | changes only the fields sent: `{"name":"x"}`, `{"enabled":false}`. `conditions` and `notify` are replaced whole |
 | `DELETE /api/alerts/{id}` | `{"ok":true}` |
 | `POST /api/alerts/{id}/clone` | 201 and the new alert; one that has fired gives a paused one |
 | `POST /api/alerts/{id}/restart` | the alert, switched on as if just made: counts from 0 |
-| `POST /api/alerts/bulk` | `{"action","ids":[…]}` or `{"action","filter":{"symbol","watchlist","status","type","q"}}` (`{}` for all) → `{"done":3,"missing":["al-…"]}`. `action`: `pause`, `resume`, `restart`, `delete`, `push` and `no_push` (the mark in `notify`) |
+| `POST /api/alerts/bulk` | `{"action","ids":[…]}` or `{"action","filter":{"symbol","watchlist","status","type","q"}}` (`{}` for all) → `{"done":3,"missing":["al-…"]}`. `action`: `pause`, `resume`, `restart`, `delete`, `push` and `no_push`, `loud` and `no_loud` (the marks in `notify`) |
+| `GET /api/alerts/quiet` | the [quiet times](#quiet-times) and what they mean now |
+| `PUT /api/alerts/quiet` | replaces the times; the reply is that of `GET`. 400 with the reason |
+| `POST /api/alerts/quiet/loud` `{"until"}` | loud until then (Unix seconds, within 31 days) whatever the times say; 0 ends that. The reply is that of `GET` |
+| `POST /api/alerts/levels` | `{"symbol","session"?,"adj"?,"inputs"}`, `inputs` as of a side of the type `level` below (its `level` does not matter) → where these levels are now, as the alerts see them: `{"poc","vah","val","poorHigh","poorLow","singles":[[low,high],…],"from","to"}`; null for one there is none of |
 | `POST /api/alerts/webhook-test` | `{"url","message"?}` → the `webhook` of a log entry; sent like a firing, with example values and within the same rate limit |
 | `GET /api/alerts/log?limit=100&offset=0` | `{"entries":[event],"total":n}`, newest first, 2,000 are kept. Also `alertId`, `symbol`, `tf`, `type`, `q`, `from`, `to` (Unix seconds), `webhook` (`ok`, `failed`, `pending`). `q` has at most 10 words of 200 characters together, here and wherever alerts are looked for; 400 otherwise. An entry with `problem` (`{"code","message"}`) is no firing: the alert's script fails; written once, then at most once an hour |
 | `GET /api/alerts/log.csv` | the same, all of it, as a file |
@@ -901,7 +969,7 @@ that name). One that does not compile is saved all the same. Its `id` works in `
  "notify":{"popup":true,"push":true,"sound":{"id":"bell","seconds":5},"webhook":{"url":"https://example.com/hook"}},"enabled":true}
 ```
 
-A reply adds `id`, `status`, `type`, `error?`, `symbolErrors?`, `createdAt`, `updatedAt`, `armedAt`, `lastTriggeredAt?`, `triggerCount?`.
+A reply adds `id`, `status`, `type`, `error?`, `hint?`, `symbolErrors?`, `createdAt`, `updatedAt`, `armedAt`, `lastTriggeredAt?`, `triggerCount?`.
 
 - **What it watches**: `symbol`, or `watchlist` (the id of a list; judged for each of its first 200 symbols by itself, and `once` is
   once for each). `tf` is needed when anything is judged on bars (plots, sloping drawings, `moving_…`, what scripts say), else it only
@@ -918,6 +986,7 @@ A reply adds `id`, `status`, `type`, `error?`, `symbolErrors?`, `createdAt`, `up
 | `moving_up`, `moving_down`, `moving_up_pct`, `moving_down_pct` | `right`: a value above 0; `bars` 1–500: against the lowest or highest of so many bars before |
 | `fires` | none; `left` is `condition`, `alert` or `order` |
 | `reaches` | `left` is `time`, `right` a `time` with `at`, or a `drawing` of the shape `time` (vertical line) |
+| `happens` | none; `left` is `event` |
 
 | `type` of a side | |
 |---|---|
@@ -925,21 +994,54 @@ A reply adds `id`, `status`, `type`, `error?`, `symbolErrors?`, `createdAt`, `up
 | `price` | `field`: `close` (or left out), `open`, `high`, `low` |
 | `plot` | `indicatorId`, `inputs`, `strategy` (properties changed, of a strategy only, as in a run), `plot` (index), `plotTitle`. On the right without `indicatorId`: another plot of the left one |
 | `drawing` | right only: `drawing`, below |
+| `level` | right only, against the plain or another `price`: a level of a volume or market profile, all in `inputs`, below |
 | `condition` | an `alertcondition()` of a script: `indicatorId`, `inputs`, `strategy`, `plot` (its index), `plotTitle`; see `alertConditions` of a run result |
 | `alert` | the script's `alert()` calls (`hasAlertCalls` of a run result), alone. Each call in the script is told of once a bar, at the close with `alert.freq_once_per_bar_close`, and with `alert.freq_all` again as the price changes, at most every 12 s |
 | `order` | the fills of a strategy, alone |
 | `time` | alone. On the left the clock, on the right `at`: Unix seconds |
+| `event` | left only, alone: `event`, below |
+| `figure`, `report` | left only, alone: `figure`, below |
+| `forecast` | right only, of a `report` of `eps`: what was expected |
 
 - **A time** is judged by the server's clock every second, not by quotes or bars: also while the market is closed. It is `once`, for one symbol, without
   `tf` and `session`; one in the past is refused. If the server was off at that moment, it is told of at the next start, with `dueAt` in the event and
   how late it is in the message. A vertical line that is moved takes the alert along; moved into the past, it does not fire and the alert is in the
   error `time_passed` until the line is moved on. One whose time is over cannot be resumed or restarted before it has another time.
+- **Something that is told** (`event`, always alone, `trigger` `once` or `every`, without `tf` and `session`): `{"kind":"story","words"?,"not"?,"lang"?:"en|zh","flow"?}`,
+  a new story, with words as in `/api/news/stories`; `flow` is the id of a `newsflow` document and stands in place of `symbol` and `watchlist`.
+  `{"kind":"earnings","days":0–30}`, the next report is so many days away or fewer, once for a guessed date and once for the one the company names.
+  `{"kind":"results"}`, a company has reported: from its 8-K or the earnings calendar, whichever is first. `{"kind":"filing","forms"?:["8-K"]}`; an amendment
+  (`8-K/A`) counts as its form. Told of is only what is newer than the alert; what only has a day must not have been there at its first look. Each thing
+  once, a story in several papers once; a title that is used again is another story after 18 hours. At most 5 entries of the log at a time (the last says how many more). Looked at every 15 seconds; how old the
+  answers may be: news of one symbol 15 minutes, of a list and filings 30. Placeholders: `{{event.title}} {{event.paper}} {{event.url}} {{event.date}}
+  {{event.text}}`. Events of the log have `url` and the time of what happened in `barTime`; `symbol` is empty for a story of a market. Codes of errors:
+  `flow_missing`, `flow_of_chart` (it follows the symbol of the chart, which the server does not know), `no_room` (alerts on news and filings together are about
+  too many symbols: 150 questions, a symbol in one language is one; nothing is asked for this one), `no_answer` (none of its sources for two hours), `no_company`
+  (reports and filings are of US companies only). One without room is refused with 409 when it is made, copied or changed.
+  They are in a file of their own, `data/alerts_events.json` with what each was told of: `alerts.json` keeps its format, and the version before can read
+  and write it without costing them.
+- **A company** (always alone, `trigger` `once` or `every`, without `tf`, `session` and `adj`; US stocks, and those among the symbols of a list):
+  `{"type":"figure","figure":"pe"}` is what it is worth or reports, by the names of the screener's columns: `pe`, `cap`, `fromHigh`, `fromLow` and all of its company
+  reports (`ps`, `divYield`, `roe.t` …, `cols` of `/api/markets/stocks`), with `crossing`, `crossing_up`, `crossing_down`, `greater`, `less` and a `value`: percent as 1.8, money in dollars.
+  `{"type":"report","figure":"eps|revenue"}` is the next report, `greater` or `less` than a `value` or, of `eps`, the `forecast`; once for each report that comes in after the alert was made.
+  No free source has a forecast of the revenue: that is refused. The revenue is from the filing with the SEC, which may be days after the announcement; without a figure or a
+  forecast the alert says so. Each stock is looked at every five minutes at most, on prices that were heard anyway and the newest statement.
+  Codes of errors: `figure_missing`, `company_missing`, `forecast_missing`. `hint` (`{"code","message","zh"}`: `figure_reading`, `no_forecast_yet`) says of an active alert what it still waits for.
+  Placeholders: `{{figure.name}} {{figure.value}} {{figure.level}} {{figure.forecast}} {{figure.surprise}} {{figure.period}} {{figure.source}} {{figure.text}}`.
+  They are in a file of their own, `data/alerts_figures.json`, for the same reason as the events.
 - **A position** (`drawing` of the shape `plan`: a long or short position, points entry, target, stop) goes with `crossing` of the plain `price`, alone.
   Each of its prices counts by itself: `once` is once for each, counted anew from the entry on, and the target or the stop after the entry ends the
   alert; `once_per_bar`, `once_per_minute` and `cooldownSec` hold for each price. The event names those crossed in `parts` (`entry`, `target`,
   `stop`), the message in `{{position.level}}`. When one price of the drawing is moved, what is known of the others stays.
   After a gap at most the last ten crossings are told of at once.
 
+- **A level of a profile** is worked out on the server from the same bars and with the same rules as on the chart, and moves while its period runs. Only
+  the price reaches it: a level that jumps over the price is no crossing. `inputs`: `of` (`tpo`, `volume`), `level` (`poc`, `vah`, `val`; of `tpo`
+  also `single`, `poorHigh`, `poorLow`), `period` (`day`, `week`, `month`, `quarter`, `year`), `every`, `back` (0 the running period, 1 the last one with bars before
+  it), `tf` and `session` of its bars, `valueArea` (70), rows by `rowSize` or `rows`, else about 30 of a round size, `block` (minutes, 30), and either `hours` (`all`, `regular`, `pre`,
+  `post`, `custom` with `start` and `end` in minutes) or `parts`: up to five `{"name","start","end","zone"}`, a bar belonging to the one that opened last. `zone`, `early` and `tick`
+  are the symbol's when left out. `single` goes with crossings only: the price comes to the nearest zone from outside. While a block runs, `single` and the poor ends
+  are those of the blocks that are over, for the price fills them as it comes. A level there is none of (no single prints today) never fires and is no error. Not for watchlists.
 - **A drawing**: `{"docId":"main~US:AAPL","id":"d1","tool":"trendLine","points":[{"t","p"}],"extendLeft":false,"extendRight":true,
   "edge":"upper","level":0.618}`. The alert keeps this copy and follows changes of the document; when the drawing is deleted it goes on
   with the last geometry and has `"gone":true`. `shape` comes from `tool` if left out: `level` (horizontal line, ray), `line` (trend line,
@@ -952,7 +1054,7 @@ A reply adds `id`, `status`, `type`, `error?`, `symbolErrors?`, `createdAt`, `up
 - **`status`**: `active`, `paused`, `triggered` (a `once` that has), `expired`, `error` with `"error":{"code","message"}`: `script_error`,
   `indicator_missing`, `plot_missing`, `no_data`, `too_many_series` (100 different charts for all alerts), `watchlist_missing`,
   `watchlist_empty`, `drawing_ended`, `time_passed`. An alert in error stays on and goes on when it can. `symbolErrors` names the symbols of a list
-  in trouble. `type`: `price`, `time`, `indicator`, `drawing`, `script`, `strategy`, `watchlist`.
+  in trouble. `type`: `price`, `time`, `event`, `company`, `indicator`, `drawing`, `script`, `strategy`, `watchlist`.
 - **`expiresAt`** 0 is never. `resume` and `restart` give an expired alert as long again as it had.
 - **Message**, up to 4,000 characters, plain text: `{{ticker}} {{exchange}} {{interval}} {{open}} {{high}} {{low}} {{close}} {{volume}} {{time}}`
   (the bar's open, UTC) `{{timenow}} {{plot_0}}`…`{{plot_19}} {{plot("RSI")}} {{syminfo.currency}} {{syminfo.basecurrency}} {{alert.name}}`, and for
@@ -962,13 +1064,28 @@ A reply adds `id`, `status`, `type`, `error?`, `symbolErrors?`, `createdAt`, `up
 - **Webhook**: a `POST` of the message, as `application/json` if it is JSON, else `text/plain`. Only to public addresses, `http` or `https`
   on ports 80 and 443; no redirects; 3 s; a 5xx is tried once more; 30 a minute to one host, 60 in all.
 - Bodies up to 64 KB, names 200 characters.
-- **An event** of the log: `{"id","alertId","name"?,"type","symbol","tf"?,"message","price","value"?,"level","barTime"?,"firedAt","dueAt"?,"parts"?,"notify":{"popup","push"?,"sound"?},
-  "webhook"?:{"status":"ok|failed|pending","code"?,"error"?,"tries"?,"ms"?}}`. `value` and `level` are the two sides of the first condition.
+- **An event** of the log: `{"id","alertId","name"?,"type","symbol","tf"?,"message","price","value"?,"level","barTime"?,"firedAt","dueAt"?,"parts"?,"url"?,"notify":{"popup","push"?,"sound"?},
+  "quiet"?,"webhook"?:{"status":"ok|failed|pending","code"?,"error"?,"tries"?,"ms"?}}`. `value` and `level` are the two sides of the first condition.
   `error` is a class: `blocked_address`, `rate_limited`, `dns`, `connect`, `tls`, `timeout`, `redirect`, `http_status`, `network`, `queue_full`,
-  `interrupted` (the server stopped before it was sent; it is not sent again).
+  `interrupted` (the server stopped before it was sent; it is not sent again). `quiet` is an alert that fired at a quiet time: `notify` then has what was left.
 - **Version 1**: a body without `conditions` is read as before (`kind`, `condition`, `level`, `indicatorId`, `inputs`, `plotIndex`, `plotTitle`, `frequency`,
   `note`) and leaves alone what it cannot know of. Replies and events carry these fields for one more version; `kind` is `other` where they
   cannot tell. `data/alerts.json` is migrated at the first start, after a copy to `alerts.v1.bak.json` (and `alerts_log.v1.bak.json`).
+
+### Quiet times
+
+`{"on":true,"loud":[{"days":[1,2,3,4,5],"from":"09:30","to":"16:00","zone":"America/New_York"}],"push":"silent","holdWebhooks"?,
+"loudUntil"?,"now","quiet","until"?}`: `loud` are the times at which alerts may make noise, 20 at most.
+
+- `days` are those on which a time begins, 0 for Sunday; one whose `to` is not after `from` ends on the next day. Each counts by the clocks of its
+  own `zone` (an IANA name, not `Local`), so the hours of New York move by one in Singapore when its summer time begins. Holidays are not known.
+- At all other times an alert fires as ever and is in the log, with `quiet`, without popup and sound. A push goes out without a sound, or not at all
+  with `"push":"none"`. Webhooks go out unless `holdWebhooks`. An alert with `"notify":{"loud":true}` does not care.
+- `quiet` is whether it is quiet at `now`, the server's clock; `until` is when that changes, missing for never. Pages get `alerts_changed` when it does.
+- They are in `data/alerts_quiet.json`, written when they are first set; without it nothing is quiet. `alerts.json` keeps its version: the version
+  before reads it, does not know `loud` and leaves it out of what it writes. A file of times that cannot be read makes no alert quiet.
+- **Presets** are documents `alert_preset`: `{"name","order","conditions"?,"trigger","cooldown","expires"?,"message","notify"}`, conditions as above
+  without fixed prices, `expires` in seconds from the making, 0 for never. The server does not read them; the page does, as something that may hold anything.
 
 ## Push
 
@@ -1116,10 +1233,11 @@ What the user has made, as one JSON file, and such a file put back (`server/inte
 - Before an import everything there is goes into `data/backups/<time>-<random>.json.gz` (mode 0600; the newest 10, together 512 MB at most).
   It is put back like a sent file, with `kept` in place of `upload`; with `exact` all is as it was.
 - Never in a file: the password, sessions, known devices, paper trading, the alert log, a running replay, shared screenshots. The address of a
-  webhook may hold a secret of its receiver: it is left out unless asked for (`webhookLeftOut` in the alert), and an alert that is there keeps its
+  webhook may hold a secret of its receiver: it is left out unless asked for (`webhookLeftOut` in the alert or the preset), and an alert that is there keeps its
   own. The files kept on the server have them.
 - The file is `{"format":"chartwick-backup","version":1,"madeAt","parts":[…],"webhooks":false,"settings":{…},"watchlists":{"active","lists","flags"},
-  "scripts":[…],"activeLayout","docs":[{"kind","id","data"}],"alerts":[…]}`, written and read one entry at a time (6 MB each at most, settings 1 MB;
+  "scripts":[…],"activeLayout","docs":[{"kind","id","data"}],"alerts":[…],
+  "alertTimes"?}`, written and read one entry at a time (6 MB each at most, settings 1 MB;
   20,000 entries, and in a script or an alert 20,000 objects, lists and commas; a section comes once). Fields it does
   not know are passed over; a file of a newer version is refused.
 
@@ -1136,6 +1254,7 @@ What the user has made, as one JSON file, and such a file put back (`server/inte
 | `{"type":"sub_indicators","chart":"c1","indicators":[…]}` | **all** indicators of the chart, instead of the ones before; `[]` for none. At most 10,000 objects, lists and commas, and 60,000 and 4 MB for all charts of a connection: an `error` says so, and the ones before stay. May come before `sub_chart` |
 | `{"type":"sub_quotes","symbols":["US:AAPL"]}` | all symbols the tab wants quotes of, 200 at most; `[]` for none |
 | `{"type":"sub_depth","symbol":"BTCUSDT","step":2}` | the order book of one symbol, in rows of `step`, instead of the one before; `"symbol":""` for none |
+| `{"type":"sub_tops","symbols":["BTCUSDT"]}` | the symbols the tab wants the best bid and ask of, 12 at most, instead of the ones before; `[]` for none. They share the connection of `sub_depth` |
 | `{"type":"ping"}` | answered by `{"type":"pong"}` |
 
 `chart` is an id of the page's choice: up to 64 of the characters of a document id; left out means `""`.
@@ -1152,6 +1271,7 @@ the page has: then only changes follow. Without `rev`, or with one that is no lo
 | `{"type":"indicator_error","chart","key","kind","error","line"?,…}` | the script failed, as in a run. Sent once until it runs again |
 | `{"type":"quotes","quotes":[{"symbol","last","open","chg":0.0123,"vol"?,"ext"?}]}` | changed quotes, twice a second at most; `vol` is the volume of a stock's session, of a coin's last 24 hours, where the source tells it; `ext` (US stocks, only before and after the regular hours) is `{"session":"pre"\|"post","price","chg","at","until"}`: `chg` from the regular close as a fraction, `at` when it was traded, `until` when it stops being true (Unix seconds); `open` is the previous close or the day's open, by the source; `chg` a fraction |
 | `{"type":"depth","symbol","exchange"?,"step","bid","ask","bids":[[price,size]],"asks":[…],"low","high"?}` | the book, at most four times a second and only when it changed; 150 rows a side at most, the best first. A bid is in the row at or below its price, an ask in the one at or above. All orders from `low` to `high` are in it (no `high`: no end); of the prices beyond nothing is known. With `"state"` there is no book: `none` (no public one), `wait` (not here yet, or the connection broke), `refused` (the exchange refused and is left alone for 15 minutes), `full` (12 are followed already, or 6 of this exchange) |
+| `{"type":"top","symbol","bid","ask"}` | the best bid and ask of a symbol of `sub_tops`, sent when one of them changed; with `"state"` (as in `depth`) there are none |
 | `{"type":"state_changed","state":{…},"clientId"}` | someone saved the state |
 | `{"type":"doc_changed","kind","id","rev","deleted":false,"clientId"}` | a document changed: fetch it when it is shown |
 | `{"type":"alert_fired","event":{…},"alert":{…}}` | an alert fired: the entry of the log, and the alert as it is after it |
@@ -1217,11 +1337,14 @@ LISTENING http://127.0.0.1:46331
 - Steering it, without signing in; in effect when the reply (`{"now"}`) comes, also with `-tick 0`:
   `POST /__fixture/price` `{"symbol":"US:TEST","price":120}` sets a price, which then holds until the next one;
   `POST /__fixture/clock` `{"advance":60}` moves the market clock on by seconds;
+  `POST /__fixture/news` `{"about":"AAPL","title","paper"?,"url"?,"zh"?}` publishes a story about a market or a symbol now, `{"code":"AAPL","form":"8-K","items":["5.02"],"title"?}` a filing;
   `POST /__fixture/feed` `{"symbol":"US:TEST","source":"Sina","delay":15,"missing":"today"}` is what `/api/symbol` then says of its data.
 - Webhooks go nowhere but to the fixture itself, whatever public `http` address they name: `GET /__fixture/hooks` →
   `{"hooks":[{"url","contentType","body"}]}`. A path ending in `/status/500` is answered with 500.
 - Push messages too: the names of all push services lead to the fixture. `GET /__fixture/push` → `{"messages":[{"url","headers","body"}]}`, the body in
   base64 and still encrypted. The same paths give another status than 201.
+- What it holds: `GET /__fixture/profile/memory` → `{"heap","objects","sys","released","goroutines"}` after a collection; `profile/heap`,
+  `profile/goroutine`, `profile/allocs` for `go tool pprof`. The released program has nothing of the kind.
 
 ## Adding a route
 

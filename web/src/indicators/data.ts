@@ -1,3 +1,4 @@
+import { shareStructure } from '../core/equal';
 import type {
   AreaData,
   HistogramData,
@@ -6,12 +7,7 @@ import type {
   WhitespaceData,
 } from 'lightweight-charts';
 import type { StrategyReport } from '../features/strategy/types';
-import type {
-  ColorRuns,
-  IndicatorRunResult,
-  PlotResult,
-  WSIndicatorUpdateMsg,
-} from '../net/types';
+import type { ColorRuns, IndicatorRunResult, WSIndicatorUpdateMsg } from '../net/types';
 
 export type SeriesPoint =
   | LineData<UTCTimestamp>
@@ -26,50 +22,6 @@ export interface Placement {
   axis(i: number): number;
   /** Source time whose value display bar i shows */
   source(i: number): number;
-}
-
-/**
- * Series data of one plot for the display bars from `from` on. Gaps (null, or a colour
- * of null) become whitespace, per-bar colours are attached, and a plot offset moves
- * values by whole bars, also into the space after the last bar.
- */
-export function plotPoints(
-  times: readonly number[],
-  plot: PlotResult,
-  histogram: boolean,
-  place: Placement,
-  from = 0,
-): SeriesPoint[] {
-  const out: SeriesPoint[] = [];
-  const n = Math.min(times.length, plot.values.length);
-  const offset = plot.offset ?? 0;
-  const end = place.length + Math.max(0, offset);
-  if (n === 0 || place.length === 0) return out;
-  // Values are counted from the last display bar, whose source index is found once and then walked back or forth.
-  let k = sourceIndex(times, place.source(Math.min(from, place.length - 1)));
-  for (let i = from; i < end; i++) {
-    let v: number;
-    if (i < place.length) {
-      const t = place.source(i);
-      while (k + 1 < times.length && times[k + 1] <= t) k++;
-      // Older than the first value, or a live bar whose value has not arrived yet.
-      if (k < 0 || times[k] !== t) continue;
-      v = k - offset;
-    } else {
-      v = k + (i - place.length + 1) - offset;
-    }
-    const time = place.axis(i) as UTCTimestamp;
-    const value = v >= 0 && v < n ? plot.values[v] : null;
-    const color = plot.colors?.[v];
-    if (value === null || value === undefined || !Number.isFinite(value) || (plot.colors && color === null)) {
-      out.push({ time });
-    } else if (color || (histogram && plot.color)) {
-      out.push({ time, value, color: color || plot.color });
-    } else {
-      out.push({ time, value });
-    }
-  }
-  return out;
 }
 
 /** Index of the last time at or before t, -1 when all are later. */
@@ -96,6 +48,8 @@ export function mergeIndicatorUpdate(prev: IndicatorRunResult, msg: WSIndicatorU
     if (!same.has(k)) next[k] = msg[k] as IndicatorRunResult[K];
   };
   WHOLE.forEach(whole);
+  // What has not changed in a table stays the same object, so that it is not worked out and drawn again.
+  next.tables = shareStructure(prev.tables, next.tables);
   if (!msg.delta) {
     const { plots, fills, candles, bgcolors, barcolors, logs, alertEvents } = msg;
     return { ...next, t: msg.t.slice(), plots, fills, candles, bgcolors, barcolors, logs, alertEvents, strategy: msg.strategy };
@@ -192,7 +146,7 @@ export function plotValues(res: IndicatorRunResult, time: number | null, where: 
     .flatMap((c) => {
       const i = at - (c.offset ?? 0);
       const color = c.colors?.[i] || c.color || '#787b86';
-      return [c.o, c.h, c.l, c.c].map((x, k) => ({ title: `${c.title} ${'OHLC'[k]}`.trim(), value: x[i] ?? null, color }));
+      return [c.o, c.h, c.l, c.c].map((x, k) => ({ title: `${c.title} ${'OHLC'[k]}`.trim(), value: x[i] ?? null, color, precision: c.precision, format: c.format }));
     });
   return [...plots, ...candles];
 }

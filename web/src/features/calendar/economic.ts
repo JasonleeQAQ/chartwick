@@ -1,4 +1,3 @@
-import { workspace } from '../../layout/workspace';
 import { getLang, t } from '../../core/i18n';
 import { formatClock } from '../../core/time';
 import { isAbort } from '../../net/api';
@@ -10,7 +9,7 @@ import { getEconomic, TOPICS, type EconomicEvent, type EconomicReply } from './a
 import { createDetail } from './detail';
 import { aboutText, againstForecast, countryName, figureName, valueText } from './figures';
 import { ageOf, Again, counted, dayHead, groupBy, isSilent, none, nowSec, pause, pill, redraw, resetPill, trouble, weekNav, type Frame, type Sheet, type Table } from './parts';
-import { isFiltered, LARGEST, MAJOR, OTHERS, view, ZONES, zoneNow, type CalendarView } from './state';
+import { isFiltered, LARGEST, MAJOR, OTHERS, onChartZone, view, ZONES, zoneNow, type CalendarView } from './state';
 import { addDays, dateAt, dayText, startOf } from './week';
 
 const sameSet = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((x) => b.includes(x));
@@ -133,7 +132,7 @@ export function createEconomic(f: Frame): Sheet {
     levels.set(v.level === 1 ? '' : t(`cal.level.${v.level}`));
     countries.set(v.countries.length === 0 ? '' : sameSet(v.countries, MAJOR) ? t('cal.countries.major') : sameSet(v.countries, LARGEST) ? t('cal.countries.largest') : v.countries.length <= 3 ? v.countries.map(countryName).join(', ') : t('cal.countries.n', { n: v.countries.length }));
     topics.set(v.topics.length === 0 ? '' : v.topics.length <= 2 ? v.topics.map((x) => t(`cal.topic.${x}`)).join(', ') : String(v.topics.length));
-    zones.set(zoneLabel(v.zone));
+    zones.set(zoneName(zone));
     zones.el.classList.toggle('on', v.zone !== 'chart');
     reset.hidden = !isFiltered(v);
     if (!last) return redraw(el, [failed === '' && none(t('cal.loading'))]);
@@ -216,7 +215,7 @@ export function createEconomic(f: Frame): Sheet {
       // Another zone begins and ends the week at other hours.
       if (moved) load();
     }),
-    workspace.events.on('active', () => {
+    onChartZone(() => {
       if (zoneNow() === zone) return;
       draw();
       load();

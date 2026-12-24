@@ -178,3 +178,43 @@
   padding: 2.5px 0;
   text-align: right;
 }
+
+/* Figures of a coin's network: the one chosen is the one in the picture. */
+.dt-chain-line {
+  fill: none;
+  stroke: var(--accent);
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+}
+
+.dt-pick {
+  margin: 0 -6px;
+  padding: 0 6px;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.dt-pick.on {
+  background: var(--active);
+}
+
+.dt-pick span {
+  flex: 1;
+}
+
+.dt-pick small {
+  flex: none;
+  min-width: 48px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.dt-pick small.up {
+  color: var(--up);
+}
+
+.dt-pick small.down {
+  color: var(--down);
+}

@@ -60,19 +60,20 @@ export const lineWidth = (w: number): LineWidth =>
 export const dashOf = (s: LineStyleName | string): number[] =>
   s === 'dashed' ? [6, 4] : s === 'dotted' ? [1.5, 3] : [];
 
-export function chartOptions(s: ChartSettings, theme: Theme): DeepPartial<ChartOptions> {
+/** `locked`: the vertical line is kept at a bar, so it is drawn whatever else is chosen. */
+export function chartOptions(s: ChartSettings, theme: Theme, locked = false): DeepPartial<ChartOptions> {
   const p = PALETTES[theme];
   const c = s.canvas;
   const bg = c.color || p.bg;
   const line = c.lineColor || p.border;
-  const crosshair = {
-    visible: c.cursor !== 'arrow',
-    labelVisible: c.cursor !== 'arrow',
+  const crosshair = (on: boolean) => ({
+    visible: on && c.cursor !== 'arrow',
+    labelVisible: on && c.cursor !== 'arrow',
     color: c.crosshairColor || p.crosshair,
     width: lineWidth(c.crosshairWidth),
     style: lineStyle(c.crosshairStyle),
     labelBackgroundColor: p.labelBg,
-  };
+  });
   const mode = {
     normal: CrosshairMode.Normal,
     magnet: CrosshairMode.Magnet,
@@ -107,7 +108,7 @@ export function chartOptions(s: ChartSettings, theme: Theme): DeepPartial<ChartO
         style: lineStyle(c.horzStyle),
       },
     },
-    crosshair: { mode: mode ?? CrosshairMode.Normal, vertLine: crosshair, horzLine: crosshair },
+    crosshair: { mode: mode ?? CrosshairMode.Normal, vertLine: crosshair(locked || c.crosshairLines !== 'horz'), horzLine: crosshair(c.crosshairLines !== 'vert') },
     rightPriceScale: scale,
     leftPriceScale: scale,
     // Not the space on the right: whenever it is handed over, the chart scrolls to the newest bar.

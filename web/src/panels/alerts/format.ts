@@ -5,6 +5,9 @@ import { t } from '../../core/i18n';
 import { formatDateTime, formatLocal, type Zone } from '../../core/time';
 import { catalog } from '../../indicators/catalog';
 import type { AlertCondition, AlertDelivery, AlertItem, AlertLogEntry, AlertOp, AlertOperand, AlertUpsertInput } from '../../net/types';
+import { companyText, isCompany } from './company';
+import { eventText, flowNameOf, subjectOf } from './event';
+import { levelText } from './level-text';
 import './messages';
 import { watchlists } from '../watchlist/service';
 
@@ -41,8 +44,8 @@ export const planOf = (o: AlertOperand | undefined): number[] | null => (o?.draw
 export const listName = (id: string): string => watchlists.get(id)?.name ?? t('alert.list.gone');
 
 /** Whose alert it is: a symbol without its exchange, or the name of a list. */
-export const targetName = (a: Pick<AlertItem, 'symbol' | 'watchlist'>): string =>
-  a.watchlist ? listName(a.watchlist) : shortSymbol(a.symbol);
+export const targetName = (a: Pick<AlertItem, 'symbol' | 'watchlist' | 'conditions'>): string =>
+  flowNameOf(a) ?? (a.watchlist ? listName(a.watchlist) : shortSymbol(a.symbol));
 
 export const indicatorName = (id = ''): string => {
   const i = catalog.get(id);
@@ -68,6 +71,8 @@ export function operandText(o: AlertOperand | undefined, withPrice = false): str
       return o.field && o.field !== 'close' ? t(`alert.field.${o.field}`) : withPrice ? t('alert.src.price') : '';
     case 'time':
       return o.at ? timeText(o.at) : '';
+    case 'level':
+      return levelText(o);
     case 'drawing':
       return drawingName(o);
     case 'alert':
@@ -84,6 +89,8 @@ export function operandText(o: AlertOperand | undefined, withPrice = false): str
 
 /** 'Crossing 7,123.45', 'RSI Greater Than 70', 'Moving Up 5% in 10 bars' */
 export function conditionText(c: AlertCondition): string {
+  if (c.left.type === 'event') return eventText(c.left.event);
+  if (isCompany(c.left)) return companyText(c);
   const left = operandText(c.left, c.right?.type === 'price');
   if (c.op === 'fires') return left;
   const op = t(`alert.op.${c.op}`);
@@ -141,7 +148,7 @@ export const firedNote = (e: AlertLogEntry): string[] => [
   ...(e.dueAt && e.firedAt - e.dueAt > 60 ? [t('alert.time.late', { time: formatLocal(e.dueAt), span: span(e.firedAt - e.dueAt) })] : []),
 ];
 
-export const firedTitle = (e: AlertLogEntry): string => e.name || t('alert.fired', { symbol: shortSymbol(e.symbol) });
+export const firedTitle = (e: AlertLogEntry): string => e.name || t('alert.fired', { symbol: subjectOf(e) });
 
 export function deliveryText(w: AlertDelivery): string {
   if (w.status === 'ok') return t('alert.hook.ok', { code: w.code ?? 200 });

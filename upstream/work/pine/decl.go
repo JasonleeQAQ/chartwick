@@ -14,26 +14,6 @@ import (
 
 // The declarations: indicator, the inputs, and what a script draws.
 
-func konstStr(a cx, def string) (string, bool) {
-	if !given(a) {
-		return def, true
-	}
-	if a.k == kStr && a.konst {
-		return shown(a.ks), true
-	}
-	return "", false
-}
-
-func konstNum(a cx, def float64) (float64, bool) {
-	if !given(a) {
-		return def, true
-	}
-	if a.k == kFloat && a.konst {
-		return a.kv, true
-	}
-	return 0, false
-}
-
 // drawArgs reads the display and show_last arguments of the item key
 // ("plot:0"): hidden when display is fixed and leaves out the pane, and
 // atStart, which the item calls on the first bar to put key in m.Display
@@ -41,9 +21,13 @@ func konstNum(a cx, def float64) (float64, bool) {
 // display.none), and in m.ShowLast with the newest bars it is drawn on.
 func drawArgs(key string, disp, last cx) (hidden bool, atStart func(m *Machine)) {
 	mask := func(*Machine) int { return displayAll }
-	if v, ok := konstNum(disp, displayAll); ok {
-		hidden = int(v)&DisplayPane == 0
-		mask = func(*Machine) int { return int(v) }
+	if absent(disp) || disp.konst && disp.k == kFloat {
+		v := displayAll
+		if !absent(disp) {
+			v = int(disp.kv)
+		}
+		hidden = v&DisplayPane == 0
+		mask = func(*Machine) int { return v }
 	} else if disp.k == kFloat && disp.f != nil {
 		mask = func(m *Machine) int { return int(disp.f(m)) }
 	}
@@ -79,35 +63,23 @@ func compileIndicator(c *compiler, a []cx, x *callX) (cx, error) {
 	if s.declared {
 		return cx{}, errAt(x.t, "indicator 只能写一次")
 	}
-	o := objArgs{indicatorParams, a}
-	title, ok := konstStr(a[0], "")
-	if !ok || title == "" {
+	o, f := objArgs{indicatorParams, a}, &fixedArgs{x: x}
+	title := f.text("title", a[0], "")
+	if title == "" && f.err == nil {
 		return cx{}, errAt(x.t, "indicator 的第一个参数要是指标名字，如 indicator(\"我的指标\")")
 	}
-	short, _ := konstStr(a[1], "")
-	overlay, ok := konstNum(a[2], 0)
-	if !ok {
-		return cx{}, errAt(a[2].tok, "overlay 要写 true 或 false")
-	}
-	s.look(o)
-	s.Timeframe, s.HasTimeframe = konstStr(o.get("timeframe"), "")
-	s.HasTimeframe = s.HasTimeframe && given(o.get("timeframe"))
-	if v, ok := konstNum(o.get("timeframe_gaps"), 1); ok {
-		s.TimeframeGaps = truth(v)
-	}
-	s.Title, s.Short, s.Overlay, s.declared = title, short, truth(overlay), true
-	return cx{k: kVoid}, nil
+	s.Title, s.declared = title, true
+	s.look(o, f)
+	s.Timeframe, s.HasTimeframe = f.text("timeframe", o.get("timeframe"), ""), !absent(o.get("timeframe"))
+	s.TimeframeGaps = f.flag("timeframe_gaps", o.get("timeframe_gaps"), true)
+	return cx{k: kVoid}, f.err
 }
 
 // look reads the arguments indicator and strategy have alike.
-func (s *Script) look(o objArgs) {
-	if f, ok := konstStr(o.get("format"), "inherit"); ok {
-		s.Format = f
-		if f == "mintick" {
-			s.Format = "price"
-		}
-	}
-	if p, ok := konstNum(o.get("precision"), -1); ok && p >= 0 {
+func (s *Script) look(o objArgs, f *fixedArgs) {
+	s.Short, s.Overlay = f.text("shorttitle", o.get("shorttitle"), ""), f.flag("overlay", o.get("overlay"), false)
+	s.Format, _ = f.lookOf(o.get("format"), cx{k: kMissing}, "inherit")
+	if p := f.atLeast(0, "precision", o.get("precision"), -1); p >= 0 {
 		s.Precision = min(int(p), 10)
 	}
 	for p, most := range map[string]*int{"max_labels_count": &s.MaxLabels, "max_lines_count": &s.MaxLines, "max_boxes_count": &s.MaxBoxes, "max_polylines_count": &s.MaxPolylines} {
@@ -115,17 +87,14 @@ func (s *Script) look(o objArgs) {
 		if p == "max_polylines_count" {
 			limit = maxPolylines
 		}
-		if n, ok := konstNum(o.get(p), defaultObjects); ok && !math.IsNaN(n) {
-			*most = min(max(int(n), 1), limit)
-		}
+		*most = min(max(int(f.atLeast(0, p, o.get(p), defaultObjects)), 1), limit)
 	}
-	s.Scale, _ = konstStr(o.get("scale"), "")
-	if v, ok := konstNum(o.get("behind_chart"), 1); ok {
-		s.AboveChart = !truth(v)
-	}
-	if v, ok := konstNum(o.get("explicit_plot_zorder"), 0); ok {
-		s.ExplicitOrder = truth(v)
-	}
+	s.Scale = f.word("scale", o.get("scale"), "", "left", "right", "none")
+	s.AboveChart = !f.flag("behind_chart", o.get("behind_chart"), true)
+	s.ExplicitOrder = f.flag("explicit_plot_zorder", o.get("explicit_plot_zorder"), false)
+	f.atLeast(0, "max_bars_back", o.get("max_bars_back"), 0) // a script keeps as many bars as it looks back at
+	f.flag("dynamic_requests", o.get("dynamic_requests"), true)
+	s.CalcBars = int(f.atLeast(0, "calc_bars_count", o.get("calc_bars_count"), 0))
 }
 
 func compileLibrary(c *compiler, a []cx, x *callX) (cx, error) {
@@ -133,13 +102,14 @@ func compileLibrary(c *compiler, a []cx, x *callX) (cx, error) {
 	if s.declared {
 		return cx{}, errAt(x.t, "indicator 只能写一次")
 	}
-	title, ok := konstStr(a[0], "")
-	if !ok || title == "" {
+	f := &fixedArgs{x: x}
+	title := f.text("title", a[0], "")
+	if title == "" && f.err == nil {
 		return cx{}, errAt(x.t, "library 的第一个参数要是库的名字，如 library(\"我的库\")")
 	}
-	overlay, _ := konstNum(a[1], 0)
-	s.Title, s.Overlay, s.IsLibrary, s.declared = title, truth(overlay), true, true
-	return cx{k: kVoid}, nil
+	s.Title, s.Overlay, s.IsLibrary, s.declared = title, f.flag("overlay", a[1], false), true, true
+	f.flag("dynamic_requests", a[2], true)
+	return cx{k: kVoid}, f.err
 }
 
 // inputFn is input.int, input.float and the others; kind "" is input(),
@@ -191,33 +161,26 @@ func (c *compiler) input(kind string, o objArgs, x *callX) (cx, error) {
 		}
 	}
 	in := Input{Kind: k, Type: k, Min: nan, Max: nan, Step: nan}
-	title, ok := konstStr(get("title"), c.hint)
-	if !ok {
-		return cx{}, errAt(get("title").tok, "输入的标题要是固定的文字")
-	}
-	in.Group, _ = konstStr(get("group"), "")
-	in.Inline, _ = konstStr(get("inline"), "")
+	f := &fixedArgs{x: x}
+	title := f.text("title", get("title"), c.hint)
+	in.Group, in.Inline = f.text("group", get("group"), ""), f.text("inline", get("inline"), "")
 	if title == "" && in.Inline == "" { // one on a line of others goes by theirs
 		title = lang.F("参数 %d", len(c.s.Inputs)+1)
 	}
 	in.Title = title
-	in.Tooltip, _ = konstStr(get("tooltip"), "")
-	if d, ok := konstNum(get("display"), displayAll); ok {
-		in.Quiet = int(d)&DisplayStatusLine == 0
+	in.Tooltip = f.text("tooltip", get("tooltip"), "")
+	in.Quiet = int(f.num("display", get("display"), displayAll))&DisplayStatusLine == 0
+	in.Confirm = f.flag("confirm", get("confirm"), false)
+	in.Min, in.Max, in.Step = f.num("minval", get("minval"), nan), f.num("maxval", get("maxval"), nan), f.num("step", get("step"), nan)
+	if f.err != nil {
+		return cx{}, f.err
 	}
-	if v, ok := konstNum(get("confirm"), 0); ok {
-		in.Confirm = truth(v)
-	}
-	for _, f := range []struct {
-		n string
-		v *float64
-	}{{"minval", &in.Min}, {"maxval", &in.Max}, {"step", &in.Step}} {
-		if v := get(f.n); given(v) {
-			if !v.konst || v.k != kFloat {
-				return cx{}, errAt(v.tok, "%s 要是固定的数", f.n)
-			}
-			*f.v = v.kv
+	// The default has to be one of what there is to choose from.
+	among := func(i int) error {
+		if i < 0 {
+			return errAt(def.tok, "%s 的默认值要是 options 里的一个", x.fn)
 		}
+		return nil
 	}
 	add := func() int {
 		j := c.addInput(in, x.t)
@@ -278,6 +241,9 @@ func (c *compiler) input(kind string, o objArgs, x *callX) (cx, error) {
 				members = append(members, int(v.kv))
 			}
 		}
+		if err := among(slices.Index(members, int(def.kv))); err != nil {
+			return cx{}, err
+		}
 		in.Kind = "string"
 		for i, f := range members {
 			in.Options = append(in.Options, e.title(float64(f)))
@@ -295,6 +261,9 @@ func (c *compiler) input(kind string, o objArgs, x *callX) (cx, error) {
 		}
 		if given(get("options")) {
 			opts, err := c.options(x)
+			if err == nil {
+				err = among(indexOf(opts, def.ks))
+			}
 			if err != nil {
 				return cx{}, err
 			}
@@ -338,6 +307,12 @@ func (c *compiler) input(kind string, o objArgs, x *callX) (cx, error) {
 			}
 			in.NumOptions = append(in.NumOptions, v.kv)
 		}
+		if err := among(slices.Index(in.NumOptions, def.kv)); err != nil {
+			return cx{}, err
+		}
+	}
+	if def.kv < in.Min || def.kv > in.Max {
+		return cx{}, errAt(def.tok, "%s 的默认值 %s 在 minval 到 maxval 之外", x.fn, numText(def.kv))
 	}
 	j := add()
 	v := inReg(c.inputReg(j))
@@ -473,10 +448,8 @@ func compilePlot(c *compiler, a []cx, x *callX) (cx, error) {
 	if err := need(x, a, []string{"series"}, "series"); err != nil {
 		return cx{}, err
 	}
-	title, ok := konstStr(a[1], "")
-	if !ok {
-		return cx{}, errAt(a[1].tok, "plot 的 title 要是固定的文字")
-	}
+	key, f := fmt.Sprintf("plot:%d", len(c.s.Plots)), &fixedArgs{x: x}
+	title := f.text("title", a[1], "")
 	if title == "" {
 		title = "Plot"
 		if c.hint != "" {
@@ -484,41 +457,31 @@ func compilePlot(c *compiler, a []cx, x *callX) (cx, error) {
 		}
 	}
 	col, first, dynamic := colorArg(a[2], defaultPlotColor)
-	style, ok := konstNum(a[4], StyleLine)
-	if !ok {
-		return cx{}, errAt(a[4].tok, "plot 的 style 要是固定的，如 plot.style_line")
+	lw, off := a[3], or(a[7], 0)
+	width := 1.0
+	if absent(lw) || !lw.simple {
+		width = f.num("linewidth", lw, 1)
+	} else if lw.konst {
+		width = lw.kv
 	}
-	width, ok := konstNum(a[3], 1)
-	if !ok && !a[3].simple {
-		return cx{}, errAt(a[3].tok, "linewidth 要是固定的数")
+	hidden, shown := drawArgs(key, a[11], a[10])
+	p := Plot{Title: title, Color: first, Dynamic: dynamic, Style: int(f.chosen(key, "style", a[4], StyleLine)), Width: width,
+		Histbase: f.chosen(key, "histbase", a[6], 0), Hidden: hidden, ForceOverlay: c.forced(a[14], f), LineStyle: int(f.chosen(key, "linestyle", a[15], LineSolid)),
+		TrackPrice: truth(f.chosen(key, "trackprice", a[5], 0)), Join: truth(f.chosen(key, "join", a[8], 0)), Order: c.s.placed()}
+	p.Format, p.Precision = f.lookOf(a[12], a[13], "")
+	if !off.simple {
+		f.wrong(errAt(a[7].tok, "%s 的参数 %s 要是固定的，或由设置决定，不能随 K 线变", x.fn, "offset"))
 	}
-	hb, ok := konstNum(a[6], 0)
-	if !ok {
-		return cx{}, errAt(a[6].tok, "histbase 要是固定的数")
+	if f.err != nil {
+		return cx{}, f.err
 	}
-	hidden, shown := drawArgs(fmt.Sprintf("plot:%d", len(c.s.Plots)), a[11], a[10])
-	p := Plot{Title: title, Color: first, Dynamic: dynamic, Style: int(style), Width: width, Histbase: hb, Hidden: hidden, ForceOverlay: c.forced(a[14])}
-	if ls, ok := konstNum(a[15], LineSolid); ok {
-		p.LineStyle = int(ls)
-	}
-	p.Order = c.s.placed()
-	p.Format, p.Precision = lookOf(a[12], a[13])
-	if v, ok := konstNum(a[5], 0); ok {
-		p.TrackPrice = truth(v)
-	}
-	if v, ok := konstNum(a[8], 0); ok {
-		p.Join = truth(v)
-	}
+	begin := f.begin()
 	s := c.s
 	s.uniformPlots = append(s.uniformPlots, false)
 	s.plotColors = append(s.plotColors, col.kv)
 	c.s.Plots = append(c.s.Plots, p)
 	j := len(c.s.Plots) - 1
-	series, lw, off := a[0], a[3], or(a[7], 0)
-	if !off.simple {
-		return cx{}, errAt(a[7].tok, "offset 要是固定的数")
-	}
-	val, paint := c.operand(series), c.operand(col)
+	val, paint := c.operand(a[0]), c.operand(col)
 	return cx{k: kPlot, id: j, f: func(m *Machine) float64 {
 		m.Plots[j][m.i] = val.get(m)
 		if !s.uniformPlots[j] {
@@ -526,8 +489,9 @@ func compilePlot(c *compiler, a []cx, x *callX) (cx, error) {
 		}
 		if m.i == 0 {
 			shown(m)
+			begin(m)
 			m.PlotOffset[j] = int(math.Round(off.f(m)))
-			if given(lw) {
+			if !absent(lw) {
 				m.PlotWidth[j] = lw.f(m)
 			}
 		}
@@ -539,12 +503,10 @@ const defaultHlineColor = 0x787b86ff
 
 // forced reads a force_overlay argument, true marking the script as drawing
 // over the candles.
-func (c *compiler) forced(a cx) bool {
-	if v, ok := konstNum(a, 0); ok && truth(v) {
-		c.s.ForceOverlay = true
-		return true
-	}
-	return false
+func (c *compiler) forced(a cx, f *fixedArgs) bool {
+	on := f.flag("force_overlay", a, false)
+	c.s.ForceOverlay = c.s.ForceOverlay || on
+	return on
 }
 
 func compileHline(c *compiler, a []cx, x *callX) (cx, error) {
@@ -555,25 +517,27 @@ func compileHline(c *compiler, a []cx, x *callX) (cx, error) {
 	if !price.simple {
 		return cx{}, errAt(price.tok, "hline 的价格要是固定的数（可以是输入）")
 	}
-	title, _ := konstStr(a[1], "Hline")
+	key, f := fmt.Sprintf("hline:%d", len(c.s.Hlines)), &fixedArgs{x: x}
+	title := f.text("title", a[1], "Hline")
 	color, col, dynamic := colorArg(a[2], defaultHlineColor)
 	if dynamic {
 		col = defaultHlineColor
 		if !color.simple || color.f == nil {
-			color = konstX(float64(col))
+			f.wrong(errAt(a[2].tok, "%s 的参数 %s 要是固定的，或由设置决定，不能随 K 线变", x.fn, "color"))
 		}
 	}
-	st, ok := konstNum(a[3], LineDashed)
-	if !ok {
-		return cx{}, errAt(a[3].tok, "linestyle 要是固定的，如 hline.style_dashed")
+	st, w := f.chosen(key, "linestyle", a[3], LineDashed), f.chosen(key, "linewidth", a[4], 1)
+	_, shown := drawArgs(key, a[6], cx{k: kMissing})
+	if f.err != nil {
+		return cx{}, f.err
 	}
-	w, _ := konstNum(a[4], 1)
-	_, shown := drawArgs(fmt.Sprintf("hline:%d", len(c.s.Hlines)), a[6], cx{k: kMissing})
+	begin := f.begin()
 	c.s.Hlines = append(c.s.Hlines, Hline{Title: title, Color: col, Style: int(st), Width: w, Order: c.s.placed()})
 	j := len(c.s.Hlines) - 1
 	return cx{k: kHline, id: j, f: func(m *Machine) float64 {
 		if m.i == 0 {
 			shown(m)
+			begin(m)
 			m.HlinePrice[j] = price.f(m)
 			m.HlineColor[j] = color.f(m)
 		}
@@ -621,7 +585,11 @@ func (c *compiler) compileFill(x *callX, sc *scope) (cx, error) {
 		}
 	}
 	o := objArgs{params, a}
-	title, _ := konstStr(o.get("title"), "Fill")
+	f := &fixedArgs{x: x}
+	title := f.text("title", o.get("title"), "Fill")
+	if f.err != nil {
+		return cx{}, f.err
+	}
 	j := len(c.s.Fills)
 	hidden, shown := drawArgs(fmt.Sprintf("fill:%d", j), o.get("display"), o.get("show_last"))
 	c.s.Fills = append(c.s.Fills, Fill{Title: title, A: p1.id, B: p2.id, Levels: p1.k == kHline,
@@ -652,9 +620,13 @@ func compileBg(c *compiler, a []cx, x *callX) (cx, error) {
 	if !given(a[0]) {
 		return cx{}, errAt(x.t, "bgcolor 少了颜色")
 	}
-	title, _ := konstStr(a[4], "Background")
+	f := &fixedArgs{x: x}
+	title, over := f.text("title", a[4], "Background"), c.forced(a[7], f)
+	if f.err != nil {
+		return cx{}, f.err
+	}
 	_, shown := drawArgs(fmt.Sprintf("bg:%d", len(c.s.Bgs)), a[5], a[3])
-	c.s.Bgs = append(c.s.Bgs, Bg{Title: title, ForceOverlay: c.forced(a[7]), Order: c.s.placed()})
+	c.s.Bgs = append(c.s.Bgs, Bg{Title: title, ForceOverlay: over, Order: c.s.placed()})
 	j := len(c.s.Bgs) - 1
 	paint, off := c.operand(a[0]), or(a[1], 0)
 	return cx{k: kVoid, f: func(m *Machine) float64 {
@@ -671,7 +643,11 @@ func compileBarcolor(c *compiler, a []cx, x *callX) (cx, error) {
 	if !given(a[0]) {
 		return cx{}, errAt(x.t, "barcolor 少了颜色")
 	}
-	title, _ := konstStr(a[4], "")
+	f := &fixedArgs{x: x}
+	title := f.text("title", a[4], "")
+	if f.err != nil {
+		return cx{}, f.err
+	}
 	_, shown := drawArgs(fmt.Sprintf("barcolor:%d", len(c.s.Barcolors)), a[5], a[3])
 	c.s.Barcolors = append(c.s.Barcolors, Barcolor{Title: title})
 	j := len(c.s.Barcolors) - 1
@@ -691,40 +667,32 @@ func shapeFn(char bool) func(c *compiler, a []cx, x *callX) (cx, error) {
 		if err := need(x, a, []string{"series"}, "series"); err != nil {
 			return cx{}, err
 		}
-		title, _ := konstStr(a[1], "Shape")
-		sh := Shape{Title: title, Style: ShapeXCross, Location: LocAboveBar, TextColor: defaultPlotColor}
+		key, f := fmt.Sprintf("shape:%d", len(c.s.Shapes)), &fixedArgs{x: x}
+		sh := Shape{Title: f.text("title", a[1], "Shape"), Style: ShapeXCross, TextColor: defaultPlotColor}
 		if char {
 			sh.Style, sh.Char = ShapeChar, "★"
-			if ch, ok := konstStr(a[2], "★"); ok && ch != "" {
-				sh.Char = ch
+			if ch := f.text("char", a[2], "★"); ch != "" {
+				sh.Char = firstChar(ch)
 			}
-		} else if st, ok := konstNum(a[2], ShapeXCross); ok {
-			sh.Style = int(st)
 		} else {
-			return cx{}, errAt(a[2].tok, "style 要是固定的，如 shape.triangleup")
+			sh.Style = int(f.chosen(key, "style", a[2], ShapeXCross))
 		}
-		if loc, ok := konstNum(a[3], LocAboveBar); ok {
-			sh.Location = int(loc)
-		} else {
-			return cx{}, errAt(a[3].tok, "location 要是固定的，如 location.abovebar")
-		}
-		sh.Text, _ = konstStr(a[6], "")
+		sh.Location = int(f.chosen(key, "location", a[3], LocAboveBar))
+		sh.Text = f.text("text", a[6], "")
 		textCol := cx{k: kMissing}
-		if tc, ok := konstNum(a[7], defaultPlotColor); ok && !math.IsNaN(tc) {
-			sh.TextColor = uint32(tc)
-		} else if !ok && a[7].k == kFloat { // input.color(color.white), or a color by the bar
-			textCol = a[7]
+		if tc := a[7]; tc.konst && tc.k == kFloat && !isNaX(tc) {
+			sh.TextColor = uint32(tc.kv)
+		} else if given(tc) && !tc.konst && tc.k == kFloat { // input.color(color.white), or a color by the bar
+			textCol = tc
 		}
-		if sz, ok := konstNum(a[9], 0); ok {
-			sh.Size = int(sz)
-		}
+		sh.Size = int(f.num("size", enumNum(a[9]), 0))
 		col, fixed, dynamic := colorArg(a[4], defaultPlotColor)
 		if !dynamic {
 			sh.Color = fixed
 		}
-		sh.ForceOverlay = c.forced(a[14])
-		sh.Format, sh.Precision = lookOf(a[12], a[13])
-		return c.addShape(sh, a[0], col, or(a[5], 0), a[11], a[10], textCol), nil
+		sh.ForceOverlay = c.forced(a[14], f)
+		sh.Format, sh.Precision = f.lookOf(a[12], a[13], "")
+		return c.addShape(sh, a[0], col, or(a[5], 0), a[11], a[10], textCol, f)
 	}
 }
 
@@ -732,7 +700,7 @@ func compileArrow(c *compiler, a []cx, x *callX) (cx, error) {
 	if err := need(x, a, []string{"series"}, "series"); err != nil {
 		return cx{}, err
 	}
-	title, _ := konstStr(a[1], "Arrow")
+	key, f := fmt.Sprintf("shape:%d", len(c.s.Shapes)), &fixedArgs{x: x}
 	up, _, _ := colorArg(a[2], 0x4caf50ff)
 	down, _, _ := colorArg(a[3], 0xff5252ff)
 	series := a[0]
@@ -742,22 +710,24 @@ func compileArrow(c *compiler, a []cx, x *callX) (cx, error) {
 		}
 		return down.f(m)
 	})
-	low, _ := konstNum(a[5], 5)
-	high, _ := konstNum(a[6], 100)
-	arrow := Shape{Title: title, Arrow: true, Style: ShapeArrowUp, ForceOverlay: c.forced(a[12]), MinHeight: int(low), MaxHeight: int(high)}
-	arrow.Format, arrow.Precision = lookOf(a[10], a[11])
-	return c.addShape(arrow, series, col, or(a[4], 0), a[9], a[8], cx{k: kMissing}), nil
+	arrow := Shape{Title: f.text("title", a[1], "Arrow"), Arrow: true, Style: ShapeArrowUp, ForceOverlay: c.forced(a[12], f),
+		MinHeight: int(f.chosen(key, "minheight", a[5], 5)), MaxHeight: int(f.chosen(key, "maxheight", a[6], 100))}
+	arrow.Format, arrow.Precision = f.lookOf(a[10], a[11], "")
+	return c.addShape(arrow, series, col, or(a[4], 0), a[9], a[8], cx{k: kMissing}, f)
 }
 
 func compileAlertCond(c *compiler, a []cx, x *callX) (cx, error) {
 	if err := need(x, a, []string{"condition"}, "condition"); err != nil {
 		return cx{}, err
 	}
-	title, _ := konstStr(a[1], "")
+	f := &fixedArgs{x: x}
+	title, msg := f.text("title", a[1], ""), f.text("message", a[2], "")
+	if f.err != nil {
+		return cx{}, f.err
+	}
 	if title == "" {
 		title = lang.F("警报条件 %d", len(c.s.Alerts)+1)
 	}
-	msg, _ := konstStr(a[2], "")
 	c.s.Alerts = append(c.s.Alerts, AlertCond{Title: title, Message: msg})
 	j := len(c.s.Alerts) - 1
 	holds := c.when(a[0])
@@ -793,7 +763,11 @@ func compileAlertCall(c *compiler, a []cx, _ *callX) (cx, error) {
 
 // addShape adds sh, drawn where series holds in col; textCol, when given,
 // is its text's color on each bar in place of sh.TextColor.
-func (c *compiler) addShape(sh Shape, series, col, off, disp, last, textCol cx) cx {
+func (c *compiler) addShape(sh Shape, series, col, off, disp, last, textCol cx, f *fixedArgs) (cx, error) {
+	if f.err != nil {
+		return cx{}, f.err
+	}
+	begin := f.begin()
 	_, shown := drawArgs(fmt.Sprintf("shape:%d", len(c.s.Shapes)), disp, last)
 	sh.Order = c.s.placed()
 	c.s.Shapes = append(c.s.Shapes, sh)
@@ -807,10 +781,11 @@ func (c *compiler) addShape(sh Shape, series, col, off, disp, last, textCol cx) 
 		}
 		if m.i == 0 {
 			shown(m)
+			begin(m)
 			m.ShapeOff[j] = int(math.Round(off.f(m)))
 		}
 		return nan
-	}}
+	}}, nil
 }
 
 // The built-in variables and constants.
@@ -917,19 +892,25 @@ func init() {
 		"barstate.isconfirmed": func(m *Machine) float64 {
 			return boolF(m.i < m.n-1 || m.env.LastClosed)
 		},
-		"timeframe.multiplier": func(m *Machine) float64 { return float64(tfMultiplier(m.env)) },
-		"timeframe.isintraday": func(m *Machine) float64 { return boolF(m.env.IntervalMs < 86_400_000) },
-		"timeframe.isdaily":    func(m *Machine) float64 { return boolF(m.env.IntervalMs == 86_400_000) },
-		"timeframe.isweekly":   func(m *Machine) float64 { return boolF(m.env.IntervalMs == 7*86_400_000) },
-		"timeframe.ismonthly":  func(m *Machine) float64 { return boolF(m.env.IntervalMs > 7*86_400_000) },
-		"timeframe.isdwm":      func(m *Machine) float64 { return boolF(m.env.IntervalMs >= 86_400_000) },
-		"timeframe.isminutes":  func(m *Machine) float64 { return boolF(m.env.IntervalMs < 86_400_000 && m.env.IntervalMs >= 60_000) },
-		"timeframe.isseconds":  func(m *Machine) float64 { return boolF(m.env.IntervalMs < 60_000) },
-		"timeframe.isticks":    func(m *Machine) float64 { return 0 },
-		"ta.tr":                func(m *Machine) float64 { return trueRange(m, false) },
+		"ta.tr": func(m *Machine) float64 { return trueRange(m, false) },
 	}
 	for k, f := range series {
 		builtinVars[k] = func(*compiler) cx { return numX(f) }
+	}
+	for k, f := range map[string]func(n int, unit byte) bool{
+		"timeframe.isintraday": func(_ int, u byte) bool { return u == 0 || u == 'S' },
+		"timeframe.isminutes":  func(_ int, u byte) bool { return u == 0 },
+		"timeframe.isseconds":  func(_ int, u byte) bool { return u == 'S' },
+		"timeframe.isdwm":      func(_ int, u byte) bool { return u == 'D' || u == 'W' || u == 'M' },
+		"timeframe.isdaily":    func(_ int, u byte) bool { return u == 'D' },
+		"timeframe.isweekly":   func(_ int, u byte) bool { return u == 'W' },
+		"timeframe.ismonthly":  func(_ int, u byte) bool { return u == 'M' },
+		"timeframe.isticks":    func(int, byte) bool { return false },
+	} {
+		builtinVars[k] = func(*compiler) cx { return numX(func(m *Machine) float64 { return boolF(f(m.env.unit())) }) }
+	}
+	builtinVars["timeframe.multiplier"] = func(*compiler) cx {
+		return numX(func(m *Machine) float64 { n, _ := m.env.unit(); return float64(n) })
 	}
 	for k, f := range map[string]func(m *Machine) bool{
 		"barstate.isrealtime": func(m *Machine) bool { return m.isLive(m.i) },
@@ -1011,20 +992,6 @@ func (c *compiler) volumeIndex(sign float64) cx {
 		m.regs[o] = v
 		return v
 	})
-}
-
-func tfMultiplier(e Env) int64 {
-	switch ms := e.IntervalMs; {
-	case ms <= 0:
-		return 1
-	case ms < 86_400_000:
-		return max(ms/60_000, 1)
-	case ms < 7*86_400_000:
-		return ms / 86_400_000
-	case ms < 28*86_400_000:
-		return ms / (7 * 86_400_000)
-	}
-	return 1
 }
 
 // The functions written in Pine, as TradingView's reference has them.

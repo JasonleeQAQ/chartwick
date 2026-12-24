@@ -160,9 +160,24 @@ func TestFundsCoinsAndLists(t *testing.T) {
 	if s := env.call(t, cookie, "GET", "/api/markets/lists?by=industry&industry=Systems+Software&industry=Integrated+Oil+%26+Gas&venue=", "", &stocks); s != 200 || len(stocks.Groups) != 1 || stocks.Groups[0].ID != "Integrated Oil & Gas" {
 		t.Errorf("%d %+v", s, stocks.Groups)
 	}
+	for path, want := range map[string]int{"": 200, "?group=500": 200, "?group=realestate": 200, "?group=501": 400, "?group=../x": 400} {
+		var breadth struct {
+			State  string
+			Groups []struct{ ID string }
+		}
+		if s := env.call(t, cookie, "GET", "/api/markets/breadth"+path, "", &breadth); s != want || s == 200 && (breadth.State != "ok" || breadth.Groups == nil) {
+			t.Errorf("breadth%s = %d %+v", path, s, breadth)
+		}
+	}
 	for path, want := range map[string]int{"": 400, "?symbol=US:AAPL": 404, "?symbol=TVC:SPX": 404} { // no days are kept here
 		if s := env.call(t, cookie, "GET", "/api/markets/line"+path, "", nil); s != want {
 			t.Errorf("line%s = %d", path, s)
+		}
+	}
+	for q, want := range map[string]int{"symbols=US:AAPL,US:MSFT&days=63": 200, "symbols=US:AAPL&days=252&tf=1W&candles=1": 200, "symbols=US:AAPL": 400, "symbols=US:AAPL&days=4": 400,
+		"symbols=US:AAPL&days=505": 400, "symbols=US:AAPL&days=63&tf=1h": 400, "symbols=&days=63": 400, "days=63&symbols=US:A" + strings.Repeat(",US:A", 60): 400} {
+		if s := env.call(t, cookie, "GET", "/api/markets/charts?"+q, "", nil); s != want {
+			t.Errorf("charts?%.60s = %d", q, s)
 		}
 	}
 	for _, q := range []string{"market=moon", "n=0", "n=x", "f=cap"} {

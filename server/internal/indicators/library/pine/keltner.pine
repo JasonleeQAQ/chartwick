@@ -3,14 +3,14 @@
 //@name.zh 肯特纳通道
 //@short KC
 //@category bands & channels
-//@aliases KC Keltner Channels ATR band 肯特纳 通道 凯尔特纳
+//@aliases KC Keltner Channels ATR bands 肯特纳 通道 凯尔特纳
 //@desc.en A moving average with a band of average true ranges around it.
 //@desc.zh 均线上下各加若干倍真实波幅均值的通道。
 //@formula basis = EMA(x, 20); bands = basis ± 2*ATR(10)
 //@source C. W. Keltner (1960); L. B. Raschke's EMA/ATR version, StockCharts ChartSchool
 //@version=6
 indicator("Keltner Channels", "KC", overlay = true)
-len = input.int(20, "Length", minval = 1, maxval = 2000, step = 1)
+len = input.int(20, "Length", minval = 1, maxval = 2000, step = 1, tooltip = "1 puts the bands around the price itself: ATR bands.")
 mult = input.float(2.0, "Multiplier", minval = 0.001, maxval = 50, step = 0.1)
 src = input.source(close, "Source")
 useEma = input.bool(true, "Use exponential MA", tooltip = "Off uses the simple moving average.")

@@ -1,7 +1,7 @@
 import { commands } from '../core/commands';
 import { contextMenus, type MenuContext, type MenuTarget } from '../core/contextmenu';
 import { Disposer, type Unsub } from '../core/events';
-import { formatPct, formatSigned, formatVolume, shortSymbol, formatCompactNames } from '../core/format';
+import { formatPct, formatSigned, formatVolume, shortSymbol } from '../core/format';
 import { t } from '../core/i18n';
 import { perFrame } from '../core/scheduler';
 import { menuTarget } from '../ui/contextmenu';
@@ -36,6 +36,10 @@ export interface LegendRow {
   title(): string;
   /** Muted text after the title */
   detail?(): string;
+  /** Title and what tells it apart, in one, for menus; the title when missing */
+  label?(): string;
+  /** What the title is short for */
+  tip?(): string;
   /** index: display bar under the crosshair, or null for the latest */
   values(index: number | null): LegendValue[];
   visible(): boolean;
@@ -76,6 +80,8 @@ export class Legend {
   private readonly summary: HTMLButtonElement;
   /** Dot of a chart that changes together with others */
   private readonly mark: HTMLButtonElement;
+  /** What stands in the summary for each row it folds: name, inputs and the first value */
+  private briefs: Array<{ row: LegendRow; value: HTMLElement }> = [];
   private expanded = false;
   private readonly off = new Disposer();
   private readonly update = perFrame(() => this.writeValues());
@@ -124,6 +130,7 @@ export class Legend {
     for (const k of ['symbol', 'tf', 'info', 'settings', 'type'] as const) this.off.add(c.events.on(k, () => this.refresh()));
     this.off.add(
       c.events.on('bars', (x) => {
+        if (x.reason !== 'live' && this.builtAdj !== c.adj) this.refresh();
         this.update();
         // A replay has begun or ended.
         if (x.reason !== 'live' && this.dot.hidden === (c.replay === null)) this.drawMarket();
@@ -145,7 +152,7 @@ export class Legend {
   }
 
   private rowMenu(row: LegendRow): MenuAbout {
-    return { target: row.target, chart: this.c, pane: row.pane, ids: [row.id], data: row.data, title: row.title() };
+    return { target: row.target, chart: this.c, pane: row.pane, ids: [row.id], data: row.data, title: row.label?.() ?? row.title() };
   }
 
   /** Opens the same menu as a right click on the row, under the button. */
@@ -198,6 +205,8 @@ export class Legend {
   }
 
   private pending = false;
+  /** How the bars were adjusted when the titles were written */
+  private builtAdj: string | undefined;
   /** Titles, order, buttons and values; several calls in one turn do the work once. */
   refresh(): void {
     if (this.pending) return;
@@ -232,8 +241,12 @@ export class Legend {
     const title = s.titleMode === 'symbol' || !name ? short : s.titleMode === 'name' ? name : `${short} · ${name}`;
     setText(this.symbolTitle, title);
     const source = this.late.info?.source ?? c.info?.source;
-    const meta = [c.tf, c.type === 'candles' ? '' : `${t(c.typeDef().title)} ${c.data.transformDetail}`.trim(), c.info?.exchange ?? '', s.source && source !== c.info?.exchange ? (source ?? '') : ''];
+    // Its older prices are not those that were paid: that is said beside them.
+    const back = c.adj === 'back' && c.info?.rolls === true;
+    this.builtAdj = c.adj;
+    const meta = [c.tf, back ? t('legend.back') : '', c.type === 'candles' ? '' : `${t(c.typeDef().title)} ${c.data.transformDetail}`.trim(), c.info?.exchange ?? '', s.source && source !== c.info?.exchange ? (source ?? '') : ''];
     setText(this.symbolMeta, meta.filter(Boolean).join(' · '));
+    setTip(this.symbolMeta, back ? t('legend.back.tip') : '');
     this.symbolRow.querySelector<HTMLElement>('.legend-title')!.hidden = !s.title;
 
     this.logo.el.hidden = !s.logo;
@@ -250,11 +263,16 @@ export class Legend {
     const fold = inMain.length > (phone ? 0 : 1) || (!phone && !open && inMain.length > 0);
     this.summary.hidden = !fold || !s.indicators;
     this.summary.classList.toggle('small', !phone && open);
+    this.briefs = [];
     if (fold) {
-      this.summary.replaceChildren(
-        icon(open ? 'chevron-up' : 'chevron-down'),
-        h('span', { hidden: !phone && open }, formatCompactNames(inMain.map((b) => ({ name: b.row.title(), visible: b.row.visible() })))),
-      );
+      const list = open ? null : h('span', { class: 'legend-briefs' });
+      for (const { row } of list ? inMain : []) {
+        const value = h('b');
+        const name = [row.title(), s.indicatorInputs && row.detail?.()].filter(Boolean).join(' ');
+        list?.append(h('span', { class: `legend-brief${row.visible() ? '' : ' off'}` }, h('i', null, name), value));
+        this.briefs.push({ row, value });
+      }
+      this.summary.replaceChildren(icon(open ? 'chevron-up' : 'chevron-down'), ...(inMain.length > 1 ? [h('span', { class: 'legend-count' }, String(inMain.length))] : []), ...(list ? [list] : []));
       this.summary.setAttribute('aria-expanded', String(open));
       setTip(this.summary, t(open ? 'legend.fold' : 'legend.unfold'));
     }
@@ -284,6 +302,8 @@ export class Legend {
     b.el.classList.toggle('selected', row.selected?.() ?? false);
     b.el.classList.toggle('no-values', !values);
     setText(b.title, row.title());
+    const tip = row.tip?.() ?? '';
+    setTip(b.title, tip === row.title() ? '' : tip);
     setText(b.detail, detail ? (row.detail?.() ?? '') : '');
     b.status.hidden = !status;
     b.status.className = `legend-status ${status?.kind ?? ''}`;
@@ -357,7 +377,8 @@ export class Legend {
   /** Close of the last trading day before the newest bar's, looked up once per bar. */
   private closeBefore(): number | null {
     const bars = this.c.data.sourceBars();
-    const key = `${this.c.symbol}|${this.c.tf}|${bars.length}|${bars.at(-1)?.time ?? 0}|${this.c.info ? 1 : 0}`;
+    // While a symbol loads, the chart has its name and the bars of the one before, as many as it will have and up to the same time.
+    const key = [this.c.symbol, this.c.tf, bars.length, bars.at(-1)?.time, bars[0]?.close, bars.at(-2)?.close, this.c.info ? 1 : 0].join('|');
     if (key !== this.day.key) this.day = { key, close: previousClose(bars, this.c.tf, clockOf(this.c.info)) };
     return this.day.close;
   }
@@ -370,6 +391,11 @@ export class Legend {
     const show = c.settings.get().status.indicatorValues;
     for (const b of this.built.values()) {
       if (!b.el.hidden) writeSpans(b.values, show && b.row.visible() ? b.row.values(index) : []);
+    }
+    for (const { row, value } of this.briefs) {
+      const v = show && row.visible() ? row.values(index)[0] : undefined;
+      setText(value, v?.text ?? '');
+      value.style.color = v?.color ?? '';
     }
   }
 

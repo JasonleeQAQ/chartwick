@@ -52,7 +52,7 @@ runs again. At most 40 different requests, 100,000 bars each, 500,000 together. 
 
 ## Files
 
-`lex parse module compile decl types typenames loops` the compiler · `run runtime profile events size` a run · `builtins tamore array matrix linalg dict strings
+`lex parse module compile decl fixed expected look types typenames loops` the compiler · `run runtime profile events size varip varip_held` a run · `builtins tamore array matrix linalg dict strings
 numformat times calendar info udt obj table` the library · `security secrun slice freeze timeframe tickers charttypes values data` requests ·
 `strategy stratvars stratrun broker broker_fill stratstats` strategies · `layout ops window arrayrun` what makes a run fast (below) ·
 `cmd/pinesame` compares two versions of the engine.

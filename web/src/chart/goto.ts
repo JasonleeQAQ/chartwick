@@ -1,5 +1,6 @@
 import { t } from '../core/i18n';
-import { formatDateTime, isIntraday, parseDateTime } from '../core/time';
+import { formatDateTime, isIntraday } from '../core/time';
+import { parseDateTime } from '../core/time-input';
 import { button, openDialog } from '../ui/dialog';
 import { dateField, type DateField } from '../ui/date-field';
 import { h } from '../ui/dom';

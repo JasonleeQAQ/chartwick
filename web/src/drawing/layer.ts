@@ -7,7 +7,9 @@ import type {
   Time,
 } from 'lightweight-charts';
 import type { ChartController } from '../chart/controller';
-import { contrastText, withAlpha } from '../ui/color';
+import { FONT } from '../chart/theme';
+import { withAlpha } from '../ui/color';
+import { axisLabel, fadeBeside, labelWidth, spread } from './axis-labels';
 import type { GeoCtx, VolumeSource } from './context';
 import { handlesOf, offScreen, spanOfPoints } from './edit';
 import type { Pt } from './geometry';
@@ -50,8 +52,6 @@ const HANDLE = 5;
 const TOUCH_HANDLE = 8;
 /** Half the height of a label on an axis */
 const LABEL = 10;
-/** Colours of axis labels, by the colour of the drawing; asked for with every frame */
-const looks = new Map<string, { text: string; back: string }>();
 
 /** Draws the drawings of one pane and finds the one under the pointer from the same shapes. */
 export class PaneLayer implements ISeriesPrimitive<Time> {
@@ -120,6 +120,12 @@ export class PaneLayer implements ISeriesPrimitive<Time> {
     return this.ctx;
   }
 
+  /** Where d can be taken hold of */
+  grips(d: Drawing): Handle[] {
+    const ctx = this.context();
+    return ctx ? this.each(d, () => handlesOf(d, ctx), []) : [];
+  }
+
   shapes(d: Drawing): readonly Shape[] {
     const active = this.src.isActive(d.id);
     const known = this.cache.get(d.id);
@@ -170,7 +176,7 @@ export class PaneLayer implements ISeriesPrimitive<Time> {
       const d = list[i];
       if (!this.src.isSelected(d.id) || d.pane !== this.pane) continue;
       let best: { h: Handle; r: number } | null = null;
-      for (const h of this.each(d, () => handlesOf(d, ctx), [])) {
+      for (const h of this.grips(d)) {
         const r = Math.hypot(h.x - p.x, h.y - p.y);
         if (r <= near && (!best || r < best.r)) best = { h, r };
       }
@@ -199,29 +205,43 @@ export class PaneLayer implements ISeriesPrimitive<Time> {
 
   // --- Axes -------------------------------------------------------------------------
 
+  private prices: { key: string; list: ISeriesPrimitiveAxisView[] } = { key: '', list: [] };
+  /** The same list as long as the labels are the same: the chart keeps in it where it moved them so that none covers another. */
   priceAxisViews(): readonly ISeriesPrimitiveAxisView[] {
-    const out: ISeriesPrimitiveAxisView[] = [];
+    const all = new Map<string, { price: number; color: string }>();
     const ctx = this.context();
-    if (!ctx) return out;
+    if (!ctx) return [];
     for (const d of this.src.drawings(this.pane)) {
       if (d.pane !== this.pane) continue;
       const def = tool(d.tool);
-      const marks = this.each(d, () => def?.axisPrices?.(d), []);
+      const marks = this.each(d, () => def?.axisPrices?.(d, ctx), []);
       const own = new Set(marks.map((m) => m.price));
-      if (this.src.isSelected(d.id) && !def?.screen && d.points.length <= 8) {
-        for (const { p } of d.points) if (!own.has(p)) marks.push({ price: p, color: BLUE });
+      if (this.src.isSelected(d.id) && !def?.screen && !def?.quietAxis && d.points.length <= 8) {
+        // Two legs of an option may have the same strike.
+        for (const p of new Set(d.points.map((x) => x.p))) if (!own.has(p)) marks.push({ price: p, color: BLUE });
       }
       for (const m of marks) {
         // Labels out of sight would push the others aside.
         const y = ctx.y(m.price);
-        if (y > -LABEL && y < ctx.h + LABEL) out.push(this.label(() => this.ctx?.y(m.price) ?? NaN, () => axisPrice(this.src.c, this.pane, m.price) ?? this.ctx?.price(m.price) ?? '', m.color));
+        if (y > -LABEL && y < ctx.h + LABEL) all.set(`${m.price} ${m.color}`, m);
       }
     }
-    return out;
+    const key = Array.from(all.keys()).join('|');
+    if (key !== this.prices.key) {
+      const list = Array.from(all.values(), (m) => axisLabel(() => this.ctx?.y(m.price) ?? NaN, () => axisPrice(this.src.c, this.pane, m.price) ?? this.ctx?.price(m.price) ?? '', m.color));
+      this.prices = { key, list };
+    }
+    return this.prices.list;
   }
 
-  timeAxisViews(): readonly ISeriesPrimitiveAxisView[] {
-    const out: ISeriesPrimitiveAxisView[] = [];
+  timeAxisViews = (): readonly ISeriesPrimitiveAxisView[] => this.times().map((l) => axisLabel(() => l.x, () => l.text, l.color));
+
+  /** Labels on the time axis for all points in sight, beside each other where they would cover each other */
+  private times(): Array<{ x: number; w: number; text: string; color: string }> {
+    const ctx = this.context();
+    if (!ctx) return [];
+    const { fontSize } = this.src.c.settings.get().canvas;
+    const all = new Map<string, { x: number; w: number; text: string; color: string }>();
     for (const d of this.src.drawings(this.pane)) {
       if (d.pane !== this.pane) continue;
       const def = tool(d.tool);
@@ -230,28 +250,31 @@ export class PaneLayer implements ISeriesPrimitive<Time> {
       if (this.src.isSelected(d.id) && !def?.screen && d.points.length <= 8) {
         for (const { t } of d.points) if (!own.has(t)) marks.push({ time: t, color: BLUE });
       }
-      for (const m of marks) out.push(this.label(() => this.ctx?.x(m.time) ?? NaN, () => this.src.c.formatTime(m.time), m.color));
+      for (const m of marks) {
+        const x = ctx.x(m.time);
+        if (!(x >= 0 && x <= ctx.w)) continue;
+        const text = this.src.c.formatTime(m.time);
+        all.set(`${text} ${m.color}`, { x, w: labelWidth(ctx.measure(text, `${fontSize}px ${FONT}`), fontSize), text, color: m.color });
+      }
     }
-    return out;
-  }
-
-  private label(coordinate: () => number, value: () => string, color: string): ISeriesPrimitiveAxisView {
-    let look = looks.get(color);
-    if (!look) looks.set(color, (look = { text: contrastText(color), back: withAlpha(color, 1) }));
-    const { text, back } = look;
-    return {
-      coordinate: () => coordinate(),
-      text: value,
-      textColor: () => text,
-      backColor: () => back,
-      visible: () => Number.isFinite(coordinate()),
-      tickVisible: () => false,
-    };
+    const list = Array.from(all.values());
+    const at = spread(list.map((l) => l.x), list.map((l) => l.w), ctx.w);
+    return list.map((l, i) => ({ ...l, x: at[i] }));
   }
 
   /** The price range of what is selected, as a band on the axis. */
   priceAxisPaneViews = (): readonly IPrimitivePaneView[] => [this.axisBand('price')];
-  timeAxisPaneViews = (): readonly IPrimitivePaneView[] => [this.axisBand('time')];
+  timeAxisPaneViews = (): readonly IPrimitivePaneView[] => [this.beside, this.axisBand('time')];
+  /** The names of days and months are no labels and stay where they are. */
+  private readonly beside: IPrimitivePaneView = {
+    zOrder: () => 'normal',
+    renderer: () => ({
+      draw: (target) => {
+        const labels = this.times();
+        if (labels.length > 0 && this.ctx) target.useMediaCoordinateSpace((s) => fadeBeside(s.context, labels, this.src.c.settings.get().canvas.fontSize, this.src.c.settings.get().canvas.color || this.ctx?.bgColor || '#000'));
+      },
+    }),
+  };
 
   private axisBand(axis: 'price' | 'time'): IPrimitivePaneView {
     const renderer: IPrimitivePaneRenderer = {
@@ -274,6 +297,7 @@ export class PaneLayer implements ISeriesPrimitive<Time> {
         });
       },
     };
-    return { zOrder: () => 'bottom', renderer: () => renderer };
+    // On the time axis over what makes room for the labels, which would interrupt it.
+    return { zOrder: () => (axis === 'price' ? 'bottom' : 'normal'), renderer: () => renderer };
   }
 }

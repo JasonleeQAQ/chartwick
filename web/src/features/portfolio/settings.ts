@@ -1,4 +1,5 @@
 import { commands } from '../../core/commands';
+import { shortSymbol } from '../../core/format';
 import { t } from '../../core/i18n';
 import { button, openDialog } from '../../ui/dialog';
 import { h, setText } from '../../ui/dom';
@@ -40,7 +41,7 @@ export function openSettings(id: string | undefined, done?: (id: string) => void
   const none = h('button', { type: 'button', class: 'icon-btn sm', tip: t('pf.benchmark.none'), data: { act: 'no-benchmark' }, on: { click: () => setBenchmark('') } }, icon('x'));
   const setBenchmark = (s: string): void => {
     benchmark = s;
-    setText(mark, s || t('pf.benchmark.none'));
+    setText(mark, shortSymbol(s) || t('pf.benchmark.none'));
     none.hidden = s === '';
   };
   setBenchmark(benchmark);

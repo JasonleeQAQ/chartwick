@@ -51,6 +51,34 @@ export default async function (t) {
     }
   });
 
+  await t.step('seconds of a coin from the menu and typed; a stock has none', async () => {
+    await start(page, 'BTCUSDT', '1m');
+    await pick('5s');
+    const five = await shot(page);
+    t.ok(five.length > 100 && five.slice(1).every((b, i) => b.time - five[i].time === 5), 'not five seconds apart');
+    // Twelve of them end where the minute ends.
+    const minutes = await page.evaluate(async () => { const r = await (await fetch('/api/bars?symbol=BTCUSDT&tf=1m&limit=6')).json(); return r.t.map((x, i) => [x, r.o[i], r.c[i]]); });
+    for (const [at, open, close] of minutes.slice(1, -1)) {
+      const own = five.filter((b) => b.time >= at && b.time < at + 60);
+      t.equal([own.length, own[0]?.open, own.at(-1)?.close], [12, open, close], `the minute of ${new Date(at * 1000).toISOString()}`);
+    }
+    await t.shot(page, 'seconds');
+    await page.keyboard.type('20s', { delay: 30 });
+    await page.waitForFunction(() => document.querySelector('.interval-hint')?.textContent === '20s');
+    await page.keyboard.press('Enter');
+    await shows(page, '20s');
+    await ready(page);
+    t.equal([...new Set((await shot(page)).slice(1).map((b, i, l) => (i ? b.time - l[i - 1].time : 20)))], [20], 'typed: twenty seconds apart');
+    await start(page, 'BTCUSDT', '1m'); // else the stock is asked for seconds for a moment, and says it has none
+    await start(page, 'US:TEST', '1m');
+    await page.click('[data-open="intervals"]');
+    await page.waitForSelector('.menu-pop [data-item="chart.interval"]');
+    const seconds = await page.locator('.menu-pop [data-item="chart.interval"]').evaluateAll((l) => l.filter((e) => /^\d+s$/.test(e.querySelector('.menu-label').textContent) && !e.disabled && e.getAttribute('aria-disabled') !== 'true').length);
+    t.equal(seconds, 0, 'intervals of seconds offered for a stock');
+    await page.keyboard.press('Escape');
+    await start(page, 'US:TEST', '1D');
+  });
+
   await t.step('typed on the chart: digits, letters, a comma, what is no interval', async () => {
     const type = async (text, tf) => {
       await page.keyboard.type(text, { delay: 30 });

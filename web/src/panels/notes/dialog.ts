@@ -20,13 +20,17 @@ interface Shot extends Omit<NotePicture, 'id'> {
 const time = (s: number): string => new Date(s * 1000).toLocaleString(getLang() === 'zh' ? 'zh-CN' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 const caption = (s: Shot): string => [time(s.at), s.tf, s.price].filter(Boolean).join(' · ');
 
+/** Counts the calls: of those that wait for the list only the last one opens. */
+let asked = 0;
+
 /** `price`: what the symbol costs now, for the line with the date. `chart`: one that shows the symbol, for a picture of it. */
 export function openNote(symbol: string, price?: string, chart?: ChartController): void {
+  const turn = ++asked;
   if (!notes.loaded) {
     // An empty field would say that there is no note.
     return void notes.load().then(
-      () => openNote(symbol, price, chart),
-      (err: Error) => toast({ title: t('note.unread', { error: err.message }), kind: 'error' }),
+      () => (turn === asked ? openNote(symbol, price, chart) : undefined),
+      (err: Error) => turn === asked && toast({ title: t('note.unread', { error: err.message }), kind: 'error' }),
     );
   }
   const old = notes.get(symbol);

@@ -43,11 +43,12 @@ export function createNews(): Part {
       feed.want(some.map((x) => ({ kind: 'news', symbol: x.symbol, arg: lang })));
       const got = some.map((x) => ({ symbol: x.symbol, reply: feed.get('news', x.symbol, lang) }));
       const news = mergeNews(got.map((x) => ({ symbol: x.symbol, list: x.reply?.data ?? [] }))).slice(0, MOST);
+      const off = got.some((x) => x.reply?.off);
       const waiting = got.filter((x) => x.reply === undefined).length;
       const silent = got.filter((x) => x.reply === null).length;
       const from = Array.from(new Set(news.map((n) => n.source))).join(', ');
-      note.textContent = [from, t('wt.news.of', { n: some.length - waiting - silent, all: all.length }), silent > 0 && t('wt.news.silent', { n: silent }), all.length > NEWS_OF && t('wt.news.most', { n: NEWS_OF })].filter(Boolean).join(' · ');
-      const now = JSON.stringify([news.map((n) => [n.url, n.symbols]), waiting > 0, lang]);
+      note.textContent = off ? '' : [from, t('wt.news.of', { n: some.length - waiting - silent, all: all.length }), silent > 0 && t('wt.news.silent', { n: silent }), all.length > NEWS_OF && t('wt.news.most', { n: NEWS_OF })].filter(Boolean).join(' · ');
+      const now = JSON.stringify([news.map((n) => [n.url, n.symbols]), waiting > 0, off, lang]);
       if (now === sig) return;
       sig = now;
       const values = () => news.map((n) => ({ label: newsTime(n.time), value: n.title }));
@@ -65,7 +66,7 @@ export function createNews(): Part {
           itemMenu(row, { symbol: n.symbols[0], block: 'news', large: true, all: values }, () => ({ label: newsTime(n.time), value: n.title, url: n.url }));
           return row;
         }),
-        ...(news.length === 0 ? [h('div', { class: 'empty' }, t(waiting > 0 ? 'det.wait' : 'wt.news.none'))] : []),
+        ...(news.length === 0 ? [h('div', { class: 'empty' }, t(off ? 'wt.news.off' : waiting > 0 ? 'det.wait' : 'wt.news.none'))] : []),
       );
     },
     destroy: () => undefined,

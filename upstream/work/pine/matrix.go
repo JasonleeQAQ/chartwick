@@ -44,6 +44,7 @@ func (m *Machine) newMatrix(x *matrix) float64 {
 	m.chargeArray(len(x.v) + 1)
 	id := m.newID()
 	m.obj.mats.add(id, x, 0)
+	m.hasMore(1, matBytes+int64(len(x.v))*numberSize)
 	return float64(id)
 }
 
@@ -179,6 +180,7 @@ func addTo(row bool) func(m *Machine, id float64, v []float64) float64 {
 		if len(x.v)+len(vals) > maxArray {
 			m.runErr("矩阵最多 %d 个元素", maxArray)
 		}
+		m.hasMore(0, int64(len(vals))*numberSize)
 		x.insert(k, vals, row)
 		return nan
 	}
@@ -356,6 +358,7 @@ func init() {
 				m.runErr("矩阵最多 %d 个元素", maxArray)
 			}
 			m.chargeArray(len(more))
+			m.hasMore(0, int64(len(more))*numberSize)
 			x.v, x.rows = append(x.v, more...), x.rows+rows
 			return id
 		}},
@@ -522,7 +525,7 @@ func (c *compiler) matrixCall(name string, recv *cx, x *callX, sc *scope) (cx, e
 	}
 	op, ok := matOps[name]
 	if !ok {
-		return cx{}, errAt(x.t, "Chartwick 不认识函数 %s", fn)
+		return cx{}, c.noFunc(x.t, fn)
 	}
 	a, err := c.heldArgs(fn, recv, op.params, x, sc)
 	if err != nil {
@@ -566,7 +569,7 @@ func (c *compiler) heldArgs(fn string, recv *cx, params []string, x *callX, sc *
 	}
 	for i, v := range a {
 		if !given(v) && (i == 0 || !strings.HasSuffix(params[i-1], "?")) {
-			return nil, errAt(x.t, "%s 少了参数 %s", fn, append([]string{"id"}, params...)[i])
+			return nil, lacks(x.t, fn, append([]string{"id"}, params...)[i])
 		}
 	}
 	return a, nil

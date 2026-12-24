@@ -180,3 +180,32 @@ func TestDocsRoutes(t *testing.T) {
 	expect("DELETE", path, "", 404)
 	expect("GET", path, "", 404)
 }
+
+func TestDeletedPortfolioRoutes(t *testing.T) {
+	env := newTestEnv(t)
+	cookie := env.setupAndCookie(t)
+	var out struct {
+		Deleted []struct{ Key, ID, Name string }
+	}
+	expect := func(method, path, body string, status int) {
+		t.Helper()
+		if got := env.call(t, cookie, method, path, body, &out); got != status {
+			t.Fatalf("%s %s = %d, want %d", method, path, got, status)
+		}
+	}
+	expect("PUT", "/api/docs/portfolio/p-a", `{"rev":0,"data":{"name":"Savings"}}`, 200)
+	expect("DELETE", "/api/docs/portfolio/p-a", "", 200)
+	expect("GET", "/api/deleted/portfolio", "", 200)
+	if len(out.Deleted) != 1 || out.Deleted[0].ID != "p-a" || out.Deleted[0].Name != "Savings" {
+		t.Fatalf("%+v", out)
+	}
+	back := "/api/deleted/portfolio/" + out.Deleted[0].Key
+	expect("GET", "/api/deleted/note", "", 404)
+	expect("POST", "/api/deleted/portfolio/a", "", 400)
+	expect("POST", back, "", 200)
+	expect("GET", "/api/docs/portfolio/p-a", "", 200)
+	expect("POST", back, "", 404)
+	if got := env.call(t, &http.Cookie{Name: "none", Value: "x"}, "GET", "/api/deleted/portfolio", "", &out); got != 401 {
+		t.Errorf("signed out: %d", got)
+	}
+}

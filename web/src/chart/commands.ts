@@ -10,7 +10,7 @@ import { argOf, chartOf, charts, editSettings, editValue } from './host';
 import './menu-messages';
 import { MAIN } from './panes';
 import './readout/messages';
-import type { ChartSettings, SettingsPatch } from './settings';
+import type { ChartSettings, CrosshairLines, SettingsPatch } from './settings';
 import type { ScaleMode, ScaleState } from './state';
 import { chartType, chartTypes } from './types/registry';
 
@@ -66,6 +66,8 @@ const TOGGLES: Array<[id: string, title: string, path: BoolPath]> = [
   ['chart.line.prevClose', 'set.prevCloseMark', 'scales.prevCloseLine'],
   ['chart.label.ext', 'set.ext', 'scales.extLabel'],
   ['chart.line.ext', 'set.ext', 'scales.extLine'],
+  ['chart.label.bidAsk', 'set.bidAsk', 'scales.bidAskLabel'],
+  ['chart.line.bidAsk', 'set.bidAsk', 'scales.bidAskLine'],
   ['chart.label.highLow', 'set.highLow', 'scales.highLowLabel'],
   ['chart.line.highLow', 'set.highLow', 'scales.highLowLine'],
   ['chart.label.average', 'set.average', 'scales.averageLabel'],
@@ -320,11 +322,22 @@ const viewCommands: Command[] = [
     'cmd.adj',
     (c) => {
       const set = (adj: Adj | undefined): void => void c.switchTo({ adj });
-      const [was, now] = [c.adj, c.adj ? undefined : ('splits' as const)];
+      const [was, now] = [c.adj, c.adj === 'splits' ? undefined : ('splits' as const)];
       set(now);
       c.undo.push({ label: t('cmd.adj'), undo: () => set(was), redo: () => set(now) });
     },
-    { on: (c) => !c.adj, need: (c) => c.info?.dividends === true },
+    { on: (c) => c.adj !== 'splits', need: (c) => c.info?.dividends === true },
+  ),
+  onChart(
+    'chart.backAdjust',
+    'cmd.backAdjust',
+    (c) => {
+      const set = (adj: Adj | undefined): void => void c.switchTo({ adj });
+      const [was, now] = [c.adj, c.adj === 'back' ? undefined : ('back' as const)];
+      set(now);
+      c.undo.push({ label: t('cmd.backAdjust'), undo: () => set(was), redo: () => set(now) });
+    },
+    { on: (c) => c.adj === 'back', need: (c) => c.info?.rolls === true },
   ),
   onChart('chart.first', 'cmd.first', (c) => c.goToFirst(), { keys: ['Alt+Shift+Left'] }),
   onChart('chart.latest', 'cmd.latest', async (c) => {
@@ -361,12 +374,34 @@ const viewCommands: Command[] = [
     icon: 'copy',
     need: (c, { price }) => Number.isFinite(price ?? c.lastClose),
   }),
+  onChart('chart.volume.copy', 'menu.volumeCopy', (_c, arg) => copyText(String((arg as { volume: number }).volume)), { icon: 'copy', hidden: true }),
+  onChart('chart.volume.height', 'set.volumeHeight', (c, arg) => editSettings(c, { volume: { height: (arg as { height: number }).height } }, t('set.volumeHeight')), {
+    hidden: true,
+    on: (c, arg) => c.settings.get().volume.height === (arg as { height?: number }).height,
+  }),
   onChart('symbol.copy', 'cmd.copySymbol', (c, { symbol }) => copyText(symbol ?? c.symbol), { icon: 'copy' }),
   onChart(
     'chart.crosshair',
     'set.crosshair',
     (c, arg) => editSettings(c, { canvas: { crosshair: (arg as { mode: 'normal' }).mode } }, t('set.crosshair')),
     { hidden: true, on: (c, arg) => c.settings.get().canvas.crosshair === (arg as { mode?: string }).mode },
+  ),
+  onChart(
+    'chart.crosshair.lines',
+    'set.crosshairLines',
+    (c, arg) => {
+      const { crosshair, cursor } = c.settings.get().canvas;
+      // Who asks for a line wants to see it.
+      const seen = { ...(crosshair === 'hidden' && { crosshair: 'normal' as const }), ...(cursor === 'arrow' && { cursor: 'cross' as const }) };
+      editSettings(c, { canvas: { crosshairLines: (arg as { lines: CrosshairLines }).lines, ...seen } }, t('set.crosshairLines'));
+    },
+    {
+      hidden: true,
+      on: (c, arg) => {
+        const { crosshair, cursor, crosshairLines } = c.settings.get().canvas;
+        return crosshair !== 'hidden' && cursor !== 'arrow' && crosshairLines === (arg as { lines?: string }).lines;
+      },
+    },
   ),
   onChart(
     'chart.zone',

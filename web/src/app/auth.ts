@@ -1,5 +1,6 @@
 import { t } from '../core/i18n';
-import { ApiError, postChangePassword, postLogin, postSetup } from '../net/api';
+import { ApiError } from '../net/api-first';
+import { postChangePassword, postLogin, postSetup } from '../net/api-auth';
 import { button, openDialog } from '../ui/dialog';
 import { h } from '../ui/dom';
 import { card } from './cards';

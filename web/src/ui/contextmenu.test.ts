@@ -104,6 +104,24 @@ describe('right click', () => {
     expect(opened).toHaveLength(1);
   });
 
+  it('gives a field its own menu until it is written in, though the press puts the cursor there', () => {
+    const field = box.querySelector('input') as HTMLInputElement;
+    field.dataset.ownMenu = '';
+    const press = (): boolean => {
+      pointer('pointerdown', 5, 5, { pointerType: 'mouse', button: 2 }, field);
+      field.focus(); // as the browser does before it asks for the menu
+      const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5, clientY: 5, button: 2 });
+      field.dispatchEvent(ev);
+      return ev.defaultPrevented;
+    };
+    expect([press(), press()]).toEqual([true, true]);
+    expect(opened).toHaveLength(2);
+    expect(document.activeElement).not.toBe(field);
+    field.focus();
+    expect(press()).toBe(false);
+    expect(opened).toHaveLength(2);
+  });
+
   it('takes a drag with the right button for no click, where the browser reports it on release', () => {
     const release = (x: number, more: MouseEventInit = {}): MouseEvent => {
       const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: x, clientY: 5, button: 2, ...more });

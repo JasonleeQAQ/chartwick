@@ -26,7 +26,7 @@ import (
 	"chartwick/internal/state"
 )
 
-var version = "0.2.0"
+var version = "0.3.0"
 
 func main() {
 	showVersion := flag.Bool("version", false, "print version and exit")
@@ -39,6 +39,10 @@ func main() {
 	seedDir := flag.String("seed", envOr("CHARTWICK_SEED", "./seed"), "seed data directory for first-run watchlist and alerts")
 	secureCookies := flag.Bool("secure-cookies", true, "set Secure flag and __Host- prefix on cookies (default on unless -dev)")
 	fetchLogos := flag.Bool("logos", envBool("CHARTWICK_LOGOS", true), "fetch the logos of shares and funds (DuckDuckGo's icon service, Wikimedia Commons)")
+	defiLlama := flag.Bool("defillama", false, "ask DefiLlama for fees, revenue and value locked of coins; read its terms first (or CHARTWICK_DEFILLAMA)")
+	coinMetrics := flag.Bool("coin-metrics", false, "ask Coin Metrics for on-chain figures of coins, for non-commercial use (or CHARTWICK_COIN_METRICS)")
+	papers := flag.Bool("news", false, "ask Google News, CoinDesk, Cointelegraph and FXStreet for the news page, alerts on news and the headlines of a symbol; read docs/DATA-SOURCES.md first (or CHARTWICK_NEWS)")
+	keepMinutes := flag.Bool("keep-minutes", false, "fetch the one-minute bars of the watchlists once a day and keep them (or CHARTWICK_KEEP_MINUTES)")
 	secContact := flag.String("sec-contact", "", "an address the SEC may write to about this server's requests (or CHARTWICK_SEC_CONTACT); www.sec.gov alone is told. Without it there are no segments of companies")
 	trustedProxy := flag.String("trusted-proxy", envOr("CHARTWICK_TRUSTED_PROXY", ""), "comma-separated trusted proxy IPs or CIDRs for X-Forwarded-For")
 	trustXRealIP := flag.Bool("trust-x-real-ip", envBool("CHARTWICK_TRUST_X_REAL_IP", false), "honor X-Real-IP fallback from trusted proxies")
@@ -142,19 +146,23 @@ func main() {
 	}
 
 	a, err := app.New(app.Options{
-		DataDir:  *dataDir,
-		SeedDir:  *seedDir,
-		Provider: func(cacheDir string) provider.Provider { return provider.NewUpstream(cacheDir) },
+		CollectMinutes: *keepMinutes || envBool("CHARTWICK_KEEP_MINUTES", false),
+		DataDir:        *dataDir,
+		SeedDir:        *seedDir,
+		Provider:       func(cacheDir string) provider.Provider { return provider.NewUpstream(cacheDir) },
 		Auth: auth.Config{
 			SecureCookies:  effectiveSecure,
 			TrustedProxies: proxies,
 			TrustXRealIP:   *trustXRealIP,
 			PublicOrigins:  origins,
 		},
-		WebFS:      chartwick.WebFS(),
-		Derivs:     derivs.New(),
-		NoLogos:    !*fetchLogos,
-		SECContact: contact,
+		WebFS:       chartwick.WebFS(),
+		Derivs:      derivs.New(),
+		NoLogos:     !*fetchLogos,
+		SECContact:  contact,
+		DefiLlama:   *defiLlama || envBool("CHARTWICK_DEFILLAMA", false),
+		CoinMetrics: *coinMetrics || envBool("CHARTWICK_COIN_METRICS", false),
+		Papers:      *papers || envBool("CHARTWICK_NEWS", false),
 	})
 	if err != nil {
 		log.Fatalf("fatal %v", err)

@@ -1,0 +1,48 @@
+//@version=6
+indicator("Order blocks", overlay = true, max_boxes_count = 50, max_bars_back = 500)
+// check
+type Block
+    float top
+    float bottom
+    int from
+    bool bull
+    box drawn
+    label name
+const int KEEP = 5
+method hit(Block b) => b.bull ? low < b.bottom : high > b.top
+method remove(Block b) =>
+    b.drawn.delete()
+    b.name.delete()
+method draw(Block b) =>
+    b.drawn := box.new(b.from, b.top, bar_index, b.bottom, border_color = na, bgcolor = b.bull ? color.new(color.green, 80) : color.new(color.red, 80), extend = extend.right)
+    b.name := label.new(b.from, b.top, b.bull ? "Bull" : "Bear", style = label.style_none, textcolor = color.gray, size = size.small)
+    b
+var array<Block> blocks = array.new<Block>()
+swingHigh = ta.highest(10)[1]
+bullBreak = ta.crossover(close, swingHigh)
+if bullBreak
+    int at = na
+    for i = 1 to 10
+        if close[i] < open[i]
+            at := i
+            break
+    if not na(at)
+        blocks.unshift(Block.new(high[at], low[at], bar_index - at, true).draw())
+        if blocks.size() > KEEP
+            blocks.pop().remove()
+i = blocks.size() - 1
+while i >= 0
+    bl = blocks.get(i)
+    if bl.hit()
+        bl.remove()
+        blocks.remove(i)
+    i -= 1
+ok(blocks.size() <= KEEP, "no more than kept")
+eq(box.all.size(), blocks.size(), "boxes match")
+eq(label.all.size(), blocks.size(), "labels match")
+sorted = blocks.copy()
+sorted.sort(order.descending, sort_field = "top")
+for [k, x] in sorted
+    if k > 0
+        ok(x.top <= sorted.get(k - 1).top, "sorted by a field")
+plot(blocks.size())

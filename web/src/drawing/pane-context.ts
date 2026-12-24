@@ -2,6 +2,7 @@ import type { ChartController } from '../chart/controller';
 import { MAIN } from '../chart/panes';
 import { formatPrice } from '../core/format';
 import { measureText, type GeoCtx, type VolumeSource } from './context';
+import { marketOf } from './trading-days';
 
 /** What must be the same for shapes computed earlier to be right still. */
 export interface ViewState {
@@ -91,6 +92,7 @@ export function paneContext(c: ChartController, pane: string, { x0, spacing, w, 
     measure: measureText,
     version,
     volume,
+    market: marketOf(c.info),
   };
 }
 

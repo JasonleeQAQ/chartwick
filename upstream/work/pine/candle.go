@@ -8,14 +8,14 @@ import (
 // ohlcArgs are where plotcandle's and plotbar's arguments sit; -1 for one
 // the call does not have.
 type ohlcArgs struct {
-	style                                           int
-	title                                           string
-	color, wick, border, showLast, display, overlay int
+	style                                                   int
+	title                                                   string
+	color, wick, border, showLast, display, format, overlay int // the precision comes after the format
 }
 
 var (
-	candleArgs = ohlcArgs{style: StyleCandles, title: "PlotCandle", color: 5, wick: 6, showLast: 8, border: 9, display: 10, overlay: 13}
-	barArgs    = ohlcArgs{style: StyleBars, title: "PlotBar", color: 5, wick: -1, showLast: 7, border: -1, display: 8, overlay: 11}
+	candleArgs = ohlcArgs{style: StyleCandles, title: "PlotCandle", color: 5, wick: 6, showLast: 8, border: 9, display: 10, format: 11, overlay: 13}
+	barArgs    = ohlcArgs{style: StyleBars, title: "PlotBar", color: 5, wick: -1, showLast: 7, border: -1, display: 8, format: 9, overlay: 11}
 )
 
 func compileCandle(c *compiler, a []cx, x *callX) (cx, error) {
@@ -29,9 +29,11 @@ func compileOHLC(c *compiler, a []cx, x *callX, at ohlcArgs) (cx, error) {
 	if err := need(x, a, []string{"open", "high", "low", "close"}, "open", "high", "low", "close"); err != nil {
 		return cx{}, err
 	}
-	title, ok := konstStr(a[4], at.title)
-	if !ok {
-		return cx{}, errAt(a[4].tok, "plot 的 title 要是固定的文字")
+	f := &fixedArgs{x: x}
+	title, over := f.text("title", a[4], at.title), c.forced(a[at.overlay], f)
+	format, precision := f.lookOf(a[at.format], a[at.format+1], "")
+	if f.err != nil {
+		return cx{}, f.err
 	}
 	col, first, dynamic := colorArg(a[at.color], defaultPlotColor)
 	wick, border := naX, naX
@@ -41,7 +43,7 @@ func compileOHLC(c *compiler, a []cx, x *callX, at ohlcArgs) (cx, error) {
 	}
 	j := len(c.s.Plots)
 	hidden, shown := drawArgs(fmt.Sprintf("plot:%d", j), a[at.display], a[at.showLast])
-	c.s.Plots = append(c.s.Plots, Plot{Title: title, Color: first, Dynamic: dynamic, Style: at.style, Width: 1, Hidden: hidden, ForceOverlay: c.forced(a[at.overlay]), Precision: -1, Order: c.s.placed()})
+	c.s.Plots = append(c.s.Plots, Plot{Title: title, Color: first, Dynamic: dynamic, Style: at.style, Width: 1, Hidden: hidden, ForceOverlay: over, Format: format, Precision: precision, Order: c.s.placed()})
 	c.s.uniformPlots = append(c.s.uniformPlots, false)
 	c.s.plotColors = append(c.s.plotColors, col.kv)
 	open, high, low, last := c.operand(a[0]), c.operand(a[1]), c.operand(a[2]), c.operand(a[3])

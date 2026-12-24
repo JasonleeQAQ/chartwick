@@ -1,0 +1,212 @@
+.br {
+  container-type: inline-size;
+  --br-1: #338ced;
+  --br-2: #e76624;
+  --br-3: #00a888;
+}
+
+:root[data-theme='light'] .br {
+  --br-1: #257de0;
+  --br-2: #f47230;
+  --br-3: #00b894;
+}
+
+.br[hidden] {
+  display: none;
+}
+
+.br-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.br-head h2 {
+  margin: 20px 0 8px 4px;
+  color: var(--text-strong);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.br-parts {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 10px;
+  align-items: start;
+}
+
+.br-side {
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+}
+
+.br-of {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--text-strong);
+  font-size: 13px;
+}
+
+.br-of .mk-markets {
+  margin: 0;
+}
+
+.br-area {
+  min-height: 244px;
+}
+
+.br-none {
+  margin: 0;
+  padding: 90px 12px;
+  color: var(--text-muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.br-told {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  min-height: 24px;
+  align-items: center;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.br-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.br-key b {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+
+.br-key i {
+  width: 10px;
+  height: 3px;
+  border-radius: 2px;
+}
+
+.br-key .br-1 {
+  background: var(--br-1);
+}
+
+.br-key .br-2 {
+  background: var(--br-2);
+}
+
+.br-key .br-3 {
+  background: var(--br-3);
+}
+
+.br-key .br-up {
+  background: var(--up);
+}
+
+.br-key .br-down {
+  background: var(--down);
+}
+
+.br-chart {
+  display: block;
+  touch-action: pan-y;
+}
+
+.br-chart text {
+  fill: var(--text-muted);
+  font-size: 11px;
+}
+
+.br-grid {
+  stroke: var(--border);
+}
+
+.br-cross {
+  stroke: var(--text-muted);
+  stroke-dasharray: 3 3;
+}
+
+.br-line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.br-line.br-1 {
+  stroke: var(--br-1);
+}
+
+.br-line.br-2 {
+  stroke: var(--br-2);
+}
+
+.br-line.br-3 {
+  stroke: var(--br-3);
+}
+
+.br-chart .br-up {
+  fill: var(--up);
+}
+
+.br-chart .br-down {
+  fill: var(--down);
+}
+
+.br-table {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.br-tr {
+  grid-template-columns: minmax(130px, 1.5fr) repeat(3, minmax(98px, 1fr)) minmax(106px, 1fr) repeat(3, minmax(64px, 0.6fr));
+  min-width: 720px;
+  height: 28px;
+}
+
+.br-tr.on {
+  background: var(--active);
+}
+
+.br-share {
+  gap: 6px;
+}
+
+.br-meter {
+  display: inline-block;
+  overflow: hidden;
+  width: 34px;
+  height: 4px;
+  margin-right: 6px;
+  border-radius: 2px;
+  background: var(--border);
+  vertical-align: middle;
+}
+
+.br-meter i {
+  display: block;
+  height: 100%;
+  background: var(--text-muted);
+}
+
+@container (max-width: 1290px) {
+  .br-parts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 700px) {
+  .br-tr {
+    height: 40px;
+  }
+}

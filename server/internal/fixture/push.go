@@ -21,6 +21,10 @@ func (p *Provider) Push(sym string, price float64) error {
 	if err != nil {
 		return err
 	}
+	p.mu.Lock()
+	w.byHand.Store(true)
+	p.series[sym] = w
+	p.mu.Unlock()
 	now := p.Now().UnixMilli()
 	w.pushMu.Lock()
 	w.pushes = append(slices.Clone(w.pushes), push{now, price})

@@ -98,6 +98,12 @@ function special(m: DrawingManager, d: Drawing, a: Args, part?: string): Array<C
   ];
 }
 
+/** What was copied last, with how much it is */
+function pasteItem(x: MenuContext): ContextEntry | null {
+  const clip = readClip();
+  return clip && cmd('paste', { chart: x.chart }, clip.items.length > 1 ? { label: 'dr.paste.n', vars: { n: clip.items.length } } : {});
+}
+
 /** One drawing: on the chart, behind ⋯ of the quick toolbar, or in the object tree. */
 function single(m: DrawingManager, d: Drawing, x: MenuContext): MenuSection[] {
   const at = (x.data as { x?: number; y?: number; part?: string } | undefined) ?? {};
@@ -121,7 +127,7 @@ function single(m: DrawingManager, d: Drawing, x: MenuContext): MenuSection[] {
       ],
     },
     { id: 'objects', order: 65, items: [!x.fromTree && panelEntry('objects'), x.fromTree && cmd('goTo', a), cmd('group', a), d.group !== undefined && cmd('leaveGroup', a)] },
-    { id: 'copy', order: 75, items: [cmd('clone', a), cmd('copy', a), !x.fromTree && cmd('goTo', a)] },
+    { id: 'copy', order: 75, items: [cmd('clone', a), cmd('cut', a), cmd('copy', a), x.fromTree && pasteItem(x), !x.fromTree && cmd('goTo', a)] },
     { id: 'sync', order: 80, items: syncItems(a) },
     {
       id: 'remove',
@@ -150,7 +156,7 @@ function multi(m: DrawingManager, list: Drawing[], x: MenuContext): MenuSection[
       order: 65,
       items: [!x.fromTree && panelEntry('objects'), cmd('group', group ? { ...a, groups: [group] } : a), group !== undefined && cmd('ungroup', { chart: m.c, group })],
     },
-    { id: 'copy', order: 75, items: [cmd('clone', a), cmd('copy', a)] },
+    { id: 'copy', order: 75, items: [cmd('clone', a), cmd('cut', { ...a, group }), cmd('copy', { ...a, group }), x.fromTree && pasteItem(x)] },
     { id: 'sync', order: 80, items: syncItems(a) },
     {
       id: 'remove',
@@ -204,10 +210,9 @@ export function registerDrawingMenus(): Unsub {
       if (!m) return [];
       const a = { chart: x.chart };
       const list = m.list();
-      const clip = readClip();
       const empty = x.target === 'chart.empty';
       return [
-        { id: 'clipboard', order: 40, items: [clip && cmd('paste', a, clip.items.length > 1 ? { label: 'dr.paste.n', vars: { n: clip.items.length } } : {})] },
+        { id: 'clipboard', order: 40, items: [pasteItem(x)] },
         {
           id: 'remove',
           order: 90,
@@ -230,7 +235,7 @@ export function registerDrawingMenus(): Unsub {
       const n = m.removable().length;
       const a = { chart: x.chart };
       return [
-        { id: 'objects', order: 50, items: [m.list().some((d) => d.hidden) && cmd('showHidden', a), readClip() && cmd('paste', a)] },
+        { id: 'objects', order: 50, items: [m.list().some((d) => d.hidden) && cmd('showHidden', a), pasteItem(x)] },
         { id: 'remove', order: 90, items: [n > 0 && cmd('removeAll', a, removeLabel(n))] },
       ];
     }),

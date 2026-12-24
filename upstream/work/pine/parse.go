@@ -212,6 +212,8 @@ type typeField struct {
 	t   token
 	typ string
 	def expr // nil for na
+
+	varip bool
 }
 
 // keywords are the words that are not names.
@@ -446,9 +448,51 @@ func (p *parser) expect(s string) (token, error) {
 func (p *parser) lineDone() error {
 	if !p.atEnd() {
 		t := p.peek()
+		if t.kind == tkOp && t.text == "=" {
+			return errAt(t, "比较两个值要用 ==，= 只用来声明变量")
+		}
 		return errAt(t, "这一行多出了 %s", describe(t))
 	}
 	return nil
+}
+
+// foreign is what is wrong with t at the start of a statement when it is how
+// another language begins one, nil when it is not.
+func (p *parser) foreign(t token) *Error {
+	n := p.peekAt(1)
+	switch t.text {
+	case "function", "def", "func", "fn":
+		if n.kind == tkIdent {
+			return errAt(t, "定义函数不写 %s，直接写 名字(参数) => …", t.text)
+		}
+	case "elif", "elseif", "elsif":
+		if n.kind != tkOp || n.text == "(" {
+			return errAt(t, "%s 要写成 else if", t.text)
+		}
+	case "return":
+		if n.kind != tkOp || n.text == "(" || n.text == "" || n.text == "-" || n.text == "[" {
+			return errAt(t, "没有 return：函数最后一行的值就是它的结果")
+		}
+	case "let":
+		if n.kind == tkIdent {
+			return errAt(t, "声明变量不写 %s，直接写 名字 = 值", t.text)
+		}
+	}
+	return nil
+}
+
+// unfinished is what is wrong with a line that ends, at t, where a value has
+// to be.
+func (p *parser) unfinished(t token) *Error {
+	k := len(p.toks)
+	if k == 0 || p.toks[k-1].kind != tkOp && !keywords[p.toks[k-1].text] {
+		return errAt(t, "这一行还没写完")
+	}
+	last := p.toks[k-1]
+	if k > 1 && (last.text == "+" || last.text == "-") && p.toks[k-2].text == last.text && p.toks[k-2].end == last.start {
+		return errAt(token{start: p.toks[k-2].start, end: last.end}, "没有 %s：加减 1 要写成 x %s= 1", last.text+last.text, last.text)
+	}
+	return errAt(last, "%s 后面少了一个值", last.text)
 }
 
 // asError is err as an *Error, which all of the parser's and compiler's are.
@@ -480,6 +524,9 @@ func (p *parser) stmt(level int) (stmt, error) {
 	t := p.peek()
 	if t.kind == tkIdent {
 		n := p.peekAt(1)
+		if e := p.foreign(t); e != nil {
+			return nil, e
+		}
 		switch t.text {
 		case "if", "switch":
 			x, err := p.blockExpr(level)
@@ -949,10 +996,10 @@ func (p *parser) typeDef(level int) (stmt, error) {
 			return nil, errAt(l.toks[0], "缩进不对")
 		}
 		p.startLine()
-		if p.isWord("varip") {
+		f := typeField{varip: p.isWord("varip")}
+		if f.varip {
 			p.next()
 		}
-		f := typeField{}
 		t := p.peek()
 		var typed bool
 		if f.typ, typed = p.declType(); !typed {
@@ -1351,6 +1398,9 @@ func (p *parser) primary() (expr, error) {
 		if (t.text == "array.new" || t.text == "matrix.new" || t.text == "map.new") && p.isOp("<") {
 			at := p.peek()
 			if targs = p.typeArgs(); len(targs) != 1+boolInt(t.text == "map.new") {
+				if t.text == "map.new" {
+					return nil, errAt(at, "map.new 的类型要写成 map.new<键的类型, 值的类型>()")
+				}
 				return nil, errAt(at, "%s 的类型要写成 %s<类型>(…)", t.text, t.text)
 			}
 			if !p.isOp("(") {
@@ -1393,7 +1443,7 @@ func (p *parser) primary() (expr, error) {
 		}
 	}
 	if t.text == "" {
-		return nil, errAt(t, "这一行还没写完")
+		return nil, p.unfinished(t)
 	}
 	return nil, errAt(t, "这里不该出现 %s", describe(t))
 }

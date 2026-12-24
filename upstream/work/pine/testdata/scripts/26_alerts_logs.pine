@@ -1,0 +1,46 @@
+//@version=6
+indicator("Alerts as JSON", overlay = true)
+// check
+f = ta.crossover(ta.sma(close, 5), ta.sma(close, 20))
+json(string side, float p) =>
+    '{"side":"' + side + '","price":' + str.tostring(p) + ',"t":' + str.tostring(time) + '}'
+if f
+    alert(json("buy", close), alert.freq_once_per_bar_close)
+    log.info(str.format('"{0}" at {1,number,0.00}', "buy", close))
+alertcondition(f, "Up", "{{ticker}} {{close}} {{plot_0}} {{plot(\"Fast\")}}")
+plot(ta.sma(close, 5), "Fast")
+fact(int n) =>
+    r = 1
+    int i = n
+    while i > 1
+        r *= i
+        i -= 1
+    r
+eq(fact(5), 120, "while")
+sw = switch
+    close > open => "up"
+    close < open => "down"
+    => "same"
+ok(sw == "up" == (close > open), "switch without a subject")
+res = for i = 0 to 10
+    if i == 7
+        break
+    i * 2
+eq(res, 12, "a loop's value")
+v = for i = 10 to 1 by 3
+    i
+eq(v, 1, "down by 3")
+[a, b] = if close > open
+    [1, "x"]
+else
+    [2, "y"]
+ok(a == 1 == (b == "x"), "tuple of an if")
+c = close > open ? high > high[1] ? 1 : 2 : 3
+x = 5
+x += close > 0 ? 1 : 0
+eq(x, 6, "+=")
+eq(7 % 3, 1, "mod"), eq(-7 % 3, -1, "mod of a negative"), eq(5 / 2, 2.5, "int division in version 6"), eq(int(5 / 2), 2, "cut")
+ok(not (na == 1), "na compares false")
+eq(nz(close[10000]), 0, "far back")
+bool bb = na(close[1]) ? false : close > close[1]
+ok(bb == (nz(close - close[1]) > 0), "bool")

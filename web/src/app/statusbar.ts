@@ -13,6 +13,7 @@ import { socket } from '../net/market';
 import type { ConnectionState } from '../net/ws';
 import { h, setText } from '../ui/dom';
 import { icon } from '../ui/icons';
+import { barParts } from './bars';
 import { menu } from './complete';
 import { panelButtons } from './dock';
 import './messages';
@@ -31,25 +32,26 @@ const SWITCHES: ReadonlyArray<readonly ['percent' | 'log' | 'auto', string?]> = 
 export function createStatusBar(): { el: HTMLElement; destroy(): void } {
   const off = new Disposer();
   const tabs = panelButtons('bottom', 'bottom-tabs', true);
-  const connection = h('span', { class: 'connection', role: 'status' });
-  const zone: HTMLButtonElement = h('button', { type: 'button', class: 'status-btn clock', tip: t('app.zone'), data: { open: 'zone' }, on: { click: () => menu('openZones', zone) } });
+  const connection = h('span', { class: 'connection', role: 'status', data: { part: 'connection' } });
+  const zone: HTMLButtonElement = h('button', { type: 'button', class: 'status-btn clock', tip: t('app.zone'), data: { open: 'zone', part: 'clock' }, on: { click: () => menu('openZones', zone) } });
   const switches = SWITCHES.map(([k, keys]) => {
     const id = `chart.scale.${k}`;
     return h(
       'button',
-      { type: 'button', class: 'status-btn', tip: t(`cmd.scale.${k}`), tipKeys: keys, data: { command: id }, on: { click: () => commands.run(id) } },
+      { type: 'button', class: 'status-btn', tip: t(`cmd.scale.${k}`), tipKeys: keys, data: { command: id, part: 'scale' }, on: { click: () => commands.run(id) } },
       k === 'percent' ? '%' : t(`app.scale.${k}`),
     );
   });
   const ranges = h(
     'div',
-    { class: 'range-buttons', role: 'group', 'aria-label': t('nav.range') },
+    { class: 'range-buttons', role: 'group', 'aria-label': t('nav.range'), data: { part: 'ranges' } },
     RANGES.map((r) => h('button', { type: 'button', class: 'status-btn', tip: t(`nav.${r.id}`), data: { command: `chart.range.${r.id}` }, on: { click: () => commands.run(`chart.range.${r.id}`) } }, r.id)),
     h('button', { type: 'button', class: 'icon-btn sm', tip: t('cmd.goTo').replace('…', ''), tipKeys: 'Alt+G', on: { click: () => commands.run('chart.goTo') } }, icon('calendar')),
   );
-  const session: HTMLButtonElement = h('button', { type: 'button', class: 'status-btn', tip: t('cmd.session'), hidden: true, data: { open: 'session' }, on: { click: () => menu('openSessions', session) } });
-  const adj = h('button', { type: 'button', class: 'status-btn', tip: t('cmd.adj'), hidden: true, data: { command: 'chart.adj' }, on: { click: () => commands.run('chart.adj') } }, 'ADJ');
-  const el = h('footer', { class: 'statusbar' }, tabs.el, ranges, h('span', { class: 'spacer' }), connection, zone, session, adj, switches);
+  const session: HTMLButtonElement = h('button', { type: 'button', class: 'status-btn', tip: t('cmd.session'), hidden: true, data: { open: 'session', part: 'session' }, on: { click: () => menu('openSessions', session) } });
+  const adj = h('button', { type: 'button', class: 'status-btn', tip: t('cmd.adj'), hidden: true, data: { command: 'chart.adj', part: 'adj' }, on: { click: () => commands.run('chart.adj') } }, 'ADJ');
+  const back = h('button', { type: 'button', class: 'status-btn', tip: t('cmd.backAdjust'), hidden: true, data: { command: 'chart.backAdjust', part: 'back' }, on: { click: () => commands.run('chart.backAdjust') } }, 'B-ADJ');
+  const el = h('footer', { class: 'statusbar' }, tabs.el, ranges, h('span', { class: 'spacer' }), connection, zone, session, adj, back, switches);
 
   const drawConnection = (s: ConnectionState): void => {
     connection.className = `connection ${s}`;
@@ -69,7 +71,9 @@ export function createStatusBar(): { el: HTMLElement; destroy(): void } {
     session.hidden = !c || !isIntraday(c.tf) || (c.info?.sessions?.length ?? 0) < 2;
     setText(session, (c?.session ?? c?.info?.defaultSession) === 'eth' ? 'ETH' : 'RTH');
     adj.hidden = !c?.info?.dividends;
-    adj.classList.toggle('active', !c?.adj);
+    adj.classList.toggle('active', c?.adj !== 'splits');
+    back.hidden = !c?.info?.rolls;
+    back.classList.toggle('active', c?.adj === 'back');
   };
   let offChart: Array<() => void> = [];
   const drawScale = (): void => {
@@ -91,6 +95,7 @@ export function createStatusBar(): { el: HTMLElement; destroy(): void } {
     () => window.clearInterval(timer),
     () => offChart.forEach((f) => f()),
     () => tabs.destroy(),
+    barParts('status', el),
   );
   return { el, destroy: () => off.dispose() };
 }

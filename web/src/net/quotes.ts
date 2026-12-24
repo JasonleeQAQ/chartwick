@@ -17,6 +17,9 @@ export class QuoteHub {
   private seq = 0;
   private sent = '';
   private pending = false;
+  private resting = false;
+  /** Known from before a rest: to be shown, not to trade at */
+  private readonly old = new Set<string>();
 
   constructor(private readonly subscribeUnion: (symbols: string[]) => void) {}
 
@@ -26,6 +29,7 @@ export class QuoteHub {
 
   /** As `get`, but none when nobody follows the symbol: what is known then may be hours old. To trade at. */
   live(symbol: string): QuoteItem | undefined {
+    if (this.old.has(symbol)) return undefined;
     for (const s of this.subs.values()) if (s.symbols.has(symbol)) return this.last.get(symbol);
     return undefined;
   }
@@ -50,12 +54,23 @@ export class QuoteHub {
   }
 
   receive(items: QuoteItem[]): void {
-    for (const q of items) this.last.set(q.symbol, q);
+    for (const q of items) {
+      this.last.set(q.symbol, q);
+      if (!this.resting) this.old.delete(q.symbol);
+    }
     for (const { symbols, fn } of Array.from(this.subs.values())) {
       const mine = items.filter((q) => symbols.has(q.symbol));
       if (mine.length > 0) fn(mine);
     }
     this.hearers.forEach((fn) => fn(items));
+  }
+
+  /** While it is on, nothing is asked for: nobody sees the page. */
+  rest(on: boolean): void {
+    if (on === this.resting) return;
+    this.resting = on;
+    if (on) for (const s of this.last.keys()) this.old.add(s);
+    this.sync();
   }
 
   clear(): void {
@@ -71,7 +86,7 @@ export class QuoteHub {
     queueMicrotask(() => {
       this.pending = false;
       const union = new Set<string>();
-      for (const s of this.subs.values()) for (const sym of s.symbols) union.add(sym);
+      if (!this.resting) for (const s of this.subs.values()) for (const sym of s.symbols) union.add(sym);
       const list = Array.from(union);
       const key = list.slice().sort().join(',');
       if (key === this.sent) return;

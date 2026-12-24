@@ -56,6 +56,10 @@ export function registerNotices(): () => void {
         { id: 'remove', order: 90, items: [{ command: 'notices.remove', arg, danger: true }, { command: 'notices.clear', danger: true }] },
       ];
     }),
+    contextMenus.register('notice.list', () => [
+      { id: 'open', order: 10, items: [{ command: 'panel.alerts' }, { command: 'alert.settings' }] },
+      { id: 'remove', order: 90, items: [commands.enabled('notices.clear') && { command: 'notices.clear', danger: true }] },
+    ]),
     notices.events.on('changed', count),
     alerts.events.on('unread', count),
     alerts.events.on('log', ({ entry }) => {

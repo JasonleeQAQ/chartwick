@@ -21,6 +21,7 @@ type udt struct {
 	defined    bool // its type statement has compiled: new can give its fields' defaults
 	exported   bool
 	bad        bool // its type statement did not compile
+	varip      bool // it has a varip field
 }
 
 // udtField is a field: what its values are, where an object keeps it, and
@@ -31,6 +32,8 @@ type udtField struct {
 	str bool // text; else a number
 	at  int  // its place among the numbers, or the texts
 	def cx
+
+	varip bool // it keeps its value through the updates of a bar
 }
 
 func (u *udt) field(name string) *udtField {
@@ -52,6 +55,7 @@ type inst struct {
 func (m *Machine) addInst(o inst) float64 {
 	id := m.newID()
 	m.obj.udts.add(id, o, 0)
+	m.hasMore(1, o.bytes())
 	return float64(id)
 }
 
@@ -67,7 +71,10 @@ func (c *compiler) declareType(st *typeS) error {
 		if err != nil {
 			return err
 		}
-		f := &udtField{name: fd.t.text, ref: r, str: str}
+		f := &udtField{name: fd.t.text, ref: r, str: str, varip: fd.varip}
+		if fd.varip {
+			u.varip, c.s.varipFields = true, true
+		}
 		if str {
 			f.at, u.strs = u.strs, u.strs+1
 		} else {
@@ -312,7 +319,7 @@ func (c *compiler) udtCall(u *udt, name string, recv *cx, x *callX, sc *scope) (
 			return m.addInst(o)
 		}), nil
 	}
-	return cx{}, errAt(x.t, "Chartwick 不认识函数 %s", u.name+"."+name)
+	return cx{}, c.noFunc(x.t, u.name+"."+name)
 }
 
 func (c *compiler) udtNew(u *udt, x *callX, sc *scope) (cx, error) {

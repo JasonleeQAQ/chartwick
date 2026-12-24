@@ -32,6 +32,17 @@ docker compose start
 
 The copy holds the password hash and a private key: keep it to yourself.
 
+## Settings
+
+In `.env` beside `compose.yaml`, followed by `docker compose up -d`. All of these are off at first; [DATA-SOURCES.md](DATA-SOURCES.md) says why.
+
+| Setting | What it turns on |
+|---|---|
+| `CHARTWICK_NEWS=true` | papers on the news page and in alerts on news, headlines in the details of a symbol |
+| `CHARTWICK_KEEP_MINUTES=true` | bars of a minute of your watchlists, fetched and kept day by day |
+| `CHARTWICK_SEC_CONTACT=` an address of yours | revenue by segment of US companies |
+| `CHARTWICK_COIN_METRICS=true`, `CHARTWICK_DEFILLAMA=true` | on-chain figures of coins |
+
 ## From another device: HTTPS
 
 The port is open on 127.0.0.1 only, so nobody else reaches it, and signing in works over plain HTTP. **Do not simply open the port to the

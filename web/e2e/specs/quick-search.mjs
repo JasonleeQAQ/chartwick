@@ -1,6 +1,6 @@
 import { start } from '../chart.mjs';
 import { PHONE, ready, until } from '../lib.mjs';
-import { clickItem, longPress, readMenu, rightClick, spot } from '../menus.mjs';
+import { clickItem, longPress, pick, readMenu, rightClick, spot } from '../menus.mjs';
 
 export const serverArgs = ['-tick', '0'];
 
@@ -109,7 +109,7 @@ export default async function (t) {
     await page.reload();
     await ready(page);
     await rightClick(page, await spot(page, 'chart.empty'));
-    await page.click('.menu-item[data-item="note.edit"]:has-text("Edit note")');
+    await pick(page, 'note.edit', 'Edit note');
     t.equal(await page.inputValue('.note-dialog textarea'), text, 'the note after a reload');
     // With the chart as it is now: kept with the note, there after a reload, gone with it.
     const pictures = () => page.evaluate(async () => (await (await fetch('/api/docs/misc')).json()).docs?.filter((d) => d.id.startsWith('img-note-')).length ?? 0);

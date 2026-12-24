@@ -2,6 +2,7 @@ import { commands } from '../../core/commands';
 import { Disposer } from '../../core/events';
 import { t } from '../../core/i18n';
 import { perFrame } from '../../core/scheduler';
+import { menuTarget } from '../../ui/contextmenu';
 import { h, setText } from '../../ui/dom';
 import { icon } from '../../ui/icons';
 import { compactItems, commandItem, openMenu, type MenuItem } from '../../ui/menu';
@@ -89,6 +90,8 @@ export function createEconomy(status: Status): View {
     body,
     source,
   );
+
+  menuTarget(el, () => (economy.get().view === 'country' ? null : { target: 'economy.map', title: titleOf(economy.get().id) }));
 
   const drawSource = (f: Figures | undefined): void => {
     if (!f) return source.replaceChildren();

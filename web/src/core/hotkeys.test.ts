@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CommandRegistry } from './commands';
-import { chordMatches, formatChord, HotkeyDispatcher } from './hotkeys';
+import { chordMatches, HotkeyDispatcher } from './hotkeys';
+import { formatChord } from './chord-text';
 
 const ev = (key: string, o: Partial<KeyboardEventInit> = {}): KeyboardEvent =>
   new KeyboardEvent('keydown', { key, cancelable: true, bubbles: true, ...o });

@@ -94,6 +94,28 @@ export function normalizeDrawing(raw: unknown): Drawing | null {
   };
 }
 
+/** Groups that would be inside themselves: one of each loop stands alone instead. Two devices, or a text from elsewhere, can make one. */
+export function withoutLoops(groups: readonly DrawingGroup[]): DrawingGroup[] {
+  const byId = new Map(groups.map((g) => [g.id, g]));
+  const good = new Set<string>();
+  const cut = new Set<string>();
+  for (const { id } of groups) {
+    const way = new Set<string>();
+    let at = byId.get(id);
+    while (at && !good.has(at.id)) {
+      way.add(at.id);
+      const next = at.parent;
+      if (next && way.has(next)) {
+        cut.add(at.id);
+        break;
+      }
+      at = next ? byId.get(next) : undefined;
+    }
+    way.forEach((x) => good.add(x));
+  }
+  return groups.map((g) => (cut.has(g.id) ? { ...g, parent: undefined } : g));
+}
+
 export function normalizeDoc(raw: unknown): DrawingsDoc {
   const r = isObj(raw) ? raw : {};
   const items: Drawing[] = [];
@@ -108,7 +130,7 @@ export function normalizeDoc(raw: unknown): DrawingsDoc {
   );
   const gone: Record<string, number> = {};
   if (isObj(r.gone)) for (const [k, v] of Object.entries(r.gone)) if (typeof v === 'number') gone[k] = v;
-  return { v: 1, items, groups, gone, ...(unread.length > 0 && { unread }) };
+  return { v: 1, items, groups: withoutLoops(groups), gone, ...(unread.length > 0 && { unread }) };
 }
 
 /** The document as the server gets it. */
@@ -132,7 +154,7 @@ export function mergeDocs(theirs: DrawingsDoc, mine: DrawingsDoc): DrawingsDoc {
     return Array.from(out.values()).filter((x) => (gone[x.id] ?? -1) < (x.mod ?? 0));
   };
   const items = join(theirs.items, mine.items);
-  const groups = join(theirs.groups ?? [], mine.groups ?? []);
+  const groups = withoutLoops(join(theirs.groups ?? [], mine.groups ?? []));
   const alive = new Set([...items, ...groups].map((x) => x.id));
   const rest = Object.entries(gone)
     .filter(([id]) => !alive.has(id))

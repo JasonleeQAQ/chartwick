@@ -54,6 +54,8 @@ type CandleResult struct {
 	WickColors   ColorSeries `json:"wickColors,omitempty"`
 	BorderColor  string      `json:"borderColor,omitempty"`
 	BorderColors ColorSeries `json:"borderColors,omitempty"`
+	Format       string      `json:"format,omitempty"` // its own, not the script's
+	Precision    *int        `json:"precision,omitempty"`
 	Order        int         `json:"order"`
 	Shown
 }
@@ -205,9 +207,12 @@ func extractCandles(s *pine.Script, m *pine.Machine, n int) []CandleResult {
 		r := CandleResult{
 			Index: j, Title: p.Title, Style: "candles", Order: p.Order, Shown: shownOf(m, key),
 			Hidden:       p.Hidden || !m.Shows(key, pine.DisplayPane),
-			ForceOverlay: p.ForceOverlay,
-			O:            slices.Clone(FloatSeries(cs.Open)), H: slices.Clone(FloatSeries(cs.High)),
+			ForceOverlay: p.ForceOverlay, Format: p.Format,
+			O: slices.Clone(FloatSeries(cs.Open)), H: slices.Clone(FloatSeries(cs.High)),
 			L: slices.Clone(FloatSeries(cs.Low)), C: slices.Clone(FloatSeries(m.Plots[j])),
+		}
+		if p.Precision >= 0 {
+			r.Precision = &p.Precision
 		}
 		if p.Style == pine.StyleBars {
 			r.Style = "bars"

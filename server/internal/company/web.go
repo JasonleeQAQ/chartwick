@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -32,11 +33,12 @@ const (
 )
 
 // Web asks public pages: the SEC for reports, Eastmoney and Wikipedia for
-// profiles, CoinGecko for coins, Google News and Yahoo for headlines.
+// profiles, CoinGecko for coins, DefiLlama and Coin Metrics for what their
+// networks were used for, Google News and Yahoo for headlines.
 type Web struct {
 	HTTP *http.Client
 	// Base addresses, for tests
-	SEC, Archives, Eastmoney, Wikipedia, WikipediaZh, CoinGecko, Google, Yahoo string
+	SEC, Archives, Eastmoney, Wikipedia, WikipediaZh, CoinGecko, Google, Yahoo, Llama, CoinMetrics string
 
 	contact string // personal: for the SEC's archives, and for no log
 
@@ -51,28 +53,51 @@ type host struct {
 	next  time.Time
 	until time.Time // left alone until then, after it refused
 	pause time.Duration
-	rest  time.Duration
+	rest  time.Duration // doubled with every refusal in a row
 	// strict is a host that is asked for many files: whatever is no answer is a
-	// refusal, and each one after another makes the rest twice as long.
+	// refusal.
 	strict  bool
-	refused int
+	refused int // times in a row
+	// most is how often it is asked in an hour, 0 for as often as the pause
+	// lets; asked is when it was, lately.
+	most  int
+	asked []time.Time
 }
 
 const longestRest = 24 * time.Hour
 
-// refuse leaves the host alone for a while.
-func (h *host) refuse() {
-	rest := h.rest
-	if h.strict {
-		rest = min(rest<<min(h.refused, 5), longestRest)
+// mostHourly is for Google News, and for Yahoo behind it: that is for all of the
+// server together, for what is looked at and for alerts.
+const mostHourly = 300
+
+// enough is whether the host was asked as often as it may be; if not, it is
+// taken for asked now. The caller holds its turn.
+func (h *host) enough(now time.Time) bool {
+	if h.most == 0 {
+		return false
 	}
+	h.asked = slices.DeleteFunc(h.asked, func(t time.Time) bool { return now.Sub(t) >= time.Hour })
+	if len(h.asked) >= h.most {
+		return true
+	}
+	h.asked = append(h.asked, now)
+	return false
+}
+
+// refuse leaves the host alone for a while. The caller holds its turn.
+func (h *host) refuse() {
+	most := longestRest
+	if !h.strict {
+		most /= 2
+	}
+	h.until = time.Now().Add(min(h.rest<<min(h.refused, 10), most))
 	h.refused++
-	h.until = time.Now().Add(rest)
 }
 
 var (
 	errNotFound = errors.New("not found")
 	errResting  = fmt.Errorf("%w lately", ErrRefused)
+	errEnough   = errors.New("asked often enough this hour")
 )
 
 // NewWeb is the real source.
@@ -82,8 +107,16 @@ func NewWeb() *Web {
 		SEC:  "https://data.sec.gov", Archives: archives, Eastmoney: "https://datacenter.eastmoney.com",
 		Wikipedia: "https://en.wikipedia.org", WikipediaZh: "https://zh.wikipedia.org", CoinGecko: "https://api.coingecko.com",
 		Google: "https://news.google.com", Yahoo: "https://feeds.finance.yahoo.com",
+		CoinMetrics: "https://community-api.coinmetrics.io",
 	}
 }
+
+// AskLlama lets it ask DefiLlama too. Its terms allow personal use that is not
+// commercial and name a sum for each breach: the owner of a server says yes.
+func (w *Web) AskLlama() { w.Llama = "https://api.llama.fi" }
+
+// NoPapers leaves it nobody to ask for headlines.
+func (w *Web) NoPapers() { w.Google, w.Yahoo = "", "" }
 
 // SetContact names whom the SEC may write to about this program's requests for
 // files of reports, which it asks for. Without one they are not asked for. The
@@ -120,8 +153,12 @@ func (w *Web) host(address string) *host {
 			h.pause = 3 * time.Second
 		case w.CoinGecko: // five a minute without a key
 			h.pause, h.rest = 12*time.Second, 10*time.Minute
-		case w.Google: // refuses now and then, and not for long
-			h.pause, h.rest = 2*time.Second, 10*time.Minute
+		case w.Google: // refuses now and then
+			h.pause, h.most = 2*time.Second, mostHourly
+		case w.Yahoo:
+			h.most = mostHourly
+		case w.Llama, w.CoinMetrics: // the second allows ten in six seconds
+			h.pause, h.strict = 2*time.Second, true
 		case w.Archives:
 			h.pause, h.strict = 1500*time.Millisecond, true
 		}
@@ -146,6 +183,9 @@ func (w *Web) get(ctx context.Context, base, path string, most int64, read func(
 	if time.Now().Before(h.until) {
 		return fmt.Errorf("%s: %w", name, errResting)
 	}
+	if h.enough(time.Now()) {
+		return fmt.Errorf("%s: %w", name, errEnough)
+	}
 	select {
 	case <-time.After(time.Until(h.next)):
 	case <-ctx.Done():
@@ -160,7 +200,7 @@ func (w *Web) get(ctx context.Context, base, path string, most int64, read func(
 	req.Header.Set("User-Agent", w.agent(base))
 	resp, err := w.HTTP.Do(req)
 	if err != nil {
-		if ctx.Err() == nil && h.strict {
+		if errors.Is(err, fetch.ErrElsewhere) || ctx.Err() == nil && h.strict { // elsewhere is a check, most likely
 			h.refuse()
 		} else if ctx.Err() == nil {
 			h.until = time.Now().Add(h.rest / 4)
@@ -171,7 +211,7 @@ func (w *Web) get(ctx context.Context, base, path string, most int64, read func(
 	switch s := resp.StatusCode; {
 	case s == http.StatusNotFound:
 		return fmt.Errorf("%s: %w", name, errNotFound)
-	case s == http.StatusForbidden || s == http.StatusTooManyRequests || s != http.StatusOK && h.strict:
+	case s == http.StatusForbidden || s == http.StatusTooManyRequests || s == http.StatusBadGateway || s != http.StatusOK && h.strict:
 		h.refuse()
 		return fmt.Errorf("%s: status %d, %w", name, s, ErrRefused)
 	case s != http.StatusOK:

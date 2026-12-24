@@ -55,7 +55,6 @@ export default async function (t) {
     await run(page, 'markets.columnSet', { set: 'technical' });
     await calm(page);
     await page.click('[data-pill="add"]');
-    await page.hover(item('Indicators'));
     await page.waitForSelector(item('RSI'));
     await t.shot(page, 'condition-menu');
     await page.click(item('RSI'));
@@ -65,9 +64,9 @@ export default async function (t) {
     const want = await api(page, 'f=rsi::30&limit=2000&cols=rsi');
     t.ok(want.total > 0 && want.unknown > 0, `${want.total} found, ${want.unknown} unknown`);
     t.ok((await cells(page, 'rsi')).every((x) => Number(x) <= 30), 'all are at most 30');
-    t.ok((await status(page)).includes(`${want.unknown} left out: a value of a condition is not known`), await status(page));
+    const left = page.locator('.mk-unknown');
+    t.equal([await left.textContent(), await left.getAttribute('data-tip')], [`${want.unknown} without a value`, `${want.unknown} left out: a value of a condition is not known`], 'told beside the conditions');
     await page.click('[data-pill="add"]');
-    await page.hover(item('Indicators'));
     await page.click(item('Rating'));
     await t.shot(page, 'condition-rating');
     await page.click('.mk-choices .btn:has-text("Sell or worse")');

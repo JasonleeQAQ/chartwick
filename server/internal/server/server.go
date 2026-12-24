@@ -22,6 +22,7 @@ import (
 	"chartwick/internal/indicators"
 	"chartwick/internal/logos"
 	"chartwick/internal/markets"
+	"chartwick/internal/news"
 	"chartwick/internal/options"
 	"chartwick/internal/paper"
 	"chartwick/internal/portfolio"
@@ -65,6 +66,7 @@ type Dependencies struct {
 	Company    *company.Service
 	Logos      logos.Source // nil for none
 	Calendar   *calendar.Service
+	News       *news.Service
 	Yields     *yields.Book
 	World      *economy.Store
 	Options    *options.Store

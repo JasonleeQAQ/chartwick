@@ -1,6 +1,6 @@
 import { closeDialog, openSettings, openTab, run, setField, start, view } from '../chart.mjs';
 import { ready } from '../lib.mjs';
-import { drawn, spot } from '../menus.mjs';
+import { drawn, pick, spot } from '../menus.mjs';
 
 export const serverArgs = ['-tick', '0'];
 
@@ -68,7 +68,7 @@ const CONTROLS = {
     ['status.dayChange', 0, true, text],
     ['status.change', 0, false, text],
     ['status.volume', 0, false, text],
-    ['status.indicatorInputs', 0, true, text],
+    ['status.indicatorInputs', 0, false, text],
     ['status.indicatorValues', 0, false, text],
     ['status.background', 1, 10, row('backgroundColor')],
     ['status.background', 0, false, row('backgroundColor')],
@@ -122,6 +122,8 @@ const CONTROLS = {
     ['canvas.crosshair', 1, '#8090a0', lwc('crosshair.vertLine.color')],
     ['canvas.crosshair', 2, 3, lwc('crosshair.horzLine.width')],
     ['canvas.crosshair', 3, 0, lwc('crosshair.vertLine.style')],
+    ['canvas.crosshairLines', 0, 'horz', lwc('crosshair.vertLine.visible')],
+    ['canvas.crosshairLines', 0, 'vert', lwc('crosshair.horzLine.visible')],
     ['canvas.cursor', 0, 'arrow', lwc('crosshair.vertLine.labelVisible')],
     ['canvas.fontSize', 0, 16, picture],
     ['canvas.fontSize', 1, '#90a0b0', picture],
@@ -154,7 +156,7 @@ const CONTROLS = {
 };
 const ELSEWHERE = {
   'series.dividends': 'adjustment',
-  'scales.countdown': 'labels', 'status.tooltip': 'readout', 'scales.plus': 'labels', 'scales.extLabel': 'labels', 'scales.extLine': 'labels', 'scales.keepTime': 'navigation',
+  'scales.countdown': 'labels', 'status.tooltip': 'readout', 'scales.plus': 'labels', 'scales.extLabel': 'labels', 'scales.extLine': 'labels', 'scales.bidAskLabel': 'labels', 'scales.bidAskLine': 'labels', 'scales.keepTime': 'navigation',
   'events.sessionBreaks': 'intervals', 'events.rolls': 'futures', 'trading.orders': 'paper', 'trading.positions': 'paper', 'trading.executions': 'paper', 'trading.reverse': 'paper', 'trading.align': 'paper', 'shared.paperButtons': 'keys-more',
 };
 const HEX = { 'rgba(255, 0, 0)': '#ff0000', 'rgba(0, 255, 0)': '#00ff00' };
@@ -300,7 +302,8 @@ export default async function (t) {
     const menu = async (id, label) => {
       const p = await spot(page, 'chart.empty');
       await page.mouse.click(p.x, p.y, { button: 'right' });
-      await page.locator('.menu-pop .menu-item').filter({ hasText: 'Chart template' }).click();
+      await page.waitForSelector('.menu-pop');
+      await pick(page, null, 'Chart template');
       await page.locator(`.menu-pop [data-item="${id}"]`).filter({ hasText: label ?? '' }).first().click();
     };
     const look = () => page.evaluate(() => { const c = window.__chartwick.chart(); return [c.type, c.lwc.options().layout.background.color, c.mainSeries().options().upColor ?? null]; });

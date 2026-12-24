@@ -9,9 +9,10 @@ import { push } from '../../features/push/service';
 import { indicatorsOf } from '../../indicators/manager';
 import { isNative } from '../../indicators/native/registry';
 import type { AlertItem, AlertLogEntry } from '../../net/types';
+import { registerCompanyMenus } from './company-menu';
 import { isPlain } from './draft';
 import { drawingPrices, findDrawing } from './drawings';
-import { isPast, nearestLevel, timeText, zoneNow } from './format';
+import { alertName, isPast, nearestLevel, timeText, zoneNow } from './format';
 import { decimalsOf } from './levels';
 import type { ListColumn, LogColumn, SortKey } from './prefs';
 import { isHotList, watchlists } from '../watchlist/service';
@@ -30,7 +31,7 @@ function addItem(x: MenuContext, withValue = false): ContextEntry | null {
     // The server watches alerts and cannot run what only the browser computes.
     if (!m || !inst?.id || isNative(inst.id) || !isPlain(inst)) return null;
     const hit = x.data as { plot?: number; title?: string } | undefined;
-    const name = m.title(key);
+    const name = m.label(key);
     const plot = hit?.title && hit.title !== name ? `${name}: ${hit.title}` : name;
     const value = withValue ? x.price : undefined;
     const arg = { chart: c, indicator: { key, plot: hit?.plot, value } };
@@ -67,10 +68,16 @@ const inSubPane = (x: MenuContext): boolean => x.pane !== undefined && x.pane !=
 const pushItem = (l: readonly AlertItem[]): ContextEntry | null =>
   push.devices.length > 0 || l.some((a) => a.notify.push) ? cmd('alert.push', { ids: l.map((a) => a.id) }) : null;
 
+const loudItem = (l: readonly AlertItem[]): ContextEntry | null =>
+  alerts.quiet?.on || l.some((a) => a.notify.loud) ? cmd('alert.loud', { ids: l.map((a) => a.id) }) : null;
+
 /** Several alerts at once: a selection in the list, or the ones beyond the edge of the chart. */
-function manyMenu(l: readonly AlertItem[]): MenuSection[] {
+function manyMenu(l: readonly AlertItem[], x: MenuContext): MenuSection[] {
   const arg = { ids: l.map((a) => a.id) };
+  const { chart } = x;
+  const onEdge = x.target === 'alertLine' && chart !== undefined;
   return [
+    { id: 'open', order: 10, items: onEdge ? [cmd('alert.locate', { ...arg, chart }), l.length <= 12 && { label: 'alert.edit', icon: 'pencil', submenu: l.map((a) => cmd('alert.edit', { chart, ids: [a.id] }, { label: alertName(a), icon: undefined })) }] : [] },
     {
       id: 'edit',
       order: 20,
@@ -78,10 +85,13 @@ function manyMenu(l: readonly AlertItem[]): MenuSection[] {
         l.some((a) => a.enabled) && cmd('alert.pause', arg),
         l.some((a) => !a.enabled && !isPast(a)) && cmd('alert.resume', arg),
         pushItem(l),
+        loudItem(l),
         cmd('alert.clone', arg, { label: 'alert.clone.many' }),
       ],
     },
+    { id: 'look', order: 60, items: [onEdge && cmd('chart.line.alerts', { chart })] },
     { id: 'remove', order: 90, items: [cmd('alert.delete', arg, { label: 'alert.delete.many', vars: { n: l.length }, danger: true })] },
+    { id: 'settings', order: 100, items: [onEdge && cmd('chart.settings', { chart, tab: 'trading' }, { label: 'menu.settings' })] },
   ];
 }
 
@@ -90,7 +100,7 @@ export const toggleLook = (a: AlertItem): { label: string; icon: string } =>
 
 function alertMenu(x: MenuContext): MenuSection[] {
   const l = (x.ids ?? []).map(alerts.get).filter((a) => a !== undefined);
-  if (l.length > 1) return manyMenu(l);
+  if (l.length > 1) return manyMenu(l, x);
   const a = l[0];
   if (!a) return [];
   const inList = x.target === 'alert.item';
@@ -106,6 +116,7 @@ function alertMenu(x: MenuContext): MenuSection[] {
         cmd('alert.edit', arg),
         (a.enabled || !isPast(a)) && cmd('alert.toggle', arg, toggleLook(a)),
         pushItem([a]),
+        loudItem([a]),
         cmd('alert.clone', arg),
         price !== null && chart && cmd('price.copy', { chart, price }, { label: 'menu.copyPrice', vars: { price: formatPrice(price) } }),
         !inList && cmd('alert.locate', arg),
@@ -132,6 +143,8 @@ function logMenu(x: MenuContext): MenuSection[] {
       id: 'open',
       order: 10,
       items: [
+        e.url !== undefined && cmd('news.openStory', { url: e.url }, { label: 'alert.event.read' }),
+        e.url !== undefined && cmd('news.copyLink', { url: e.url }),
         cmd('alert.open', { symbol: e.symbol, tf: e.tf }),
         cmd('alert.open', { symbol: e.symbol, tf: e.tf, time: e.barTime ?? e.firedAt }, { label: 'alert.log.goTo', icon: 'clock' }),
         alerts.get(e.alertId) && cmd('alert.edit', { ids: [e.alertId] }, { label: 'alert.log.edit' }),
@@ -146,7 +159,7 @@ function logMenu(x: MenuContext): MenuSection[] {
 const SORTS: SortKey[] = ['symbol', 'name', 'message', 'created', 'fired', 'status'];
 const COLUMNS: ListColumn[] = ['name', 'message', 'meta', 'price'];
 const LOG_COLUMNS: LogColumn[] = ['name', 'message', 'values', 'webhook'];
-export const TYPES = ['price', 'time', 'indicator', 'drawing', 'script', 'strategy', 'watchlist'];
+export const TYPES = ['price', 'time', 'event', 'company', 'indicator', 'drawing', 'script', 'strategy', 'watchlist'];
 export const STATUSES = ['active', 'paused', 'triggered', 'expired', 'error'];
 
 const choices = (command: string, prefix: string, values: string[]): Array<ContextEntry | 'separator'> => [
@@ -191,7 +204,7 @@ function listMenu(x: MenuContext): MenuSection[] {
       ],
     },
     { id: 'all', order: 70, items: allItems() },
-    { id: 'settings', order: 100, items: [cmd('alert.settings')] },
+    { id: 'settings', order: 100, items: [cmd('alert.quiet.settings'), cmd('alert.settings')] },
   ];
 }
 
@@ -218,6 +231,7 @@ export function registerAlertMenus(): () => void {
       const watchlist = watchlists.active(s)?.id;
       return [{ id: 'alert', order: 30, items: [watchlist !== undefined && !isHotList(watchlist) && cmd('alert.create', { watchlist }, { label: 'alert.new.list' })] }];
     }),
+    registerCompanyMenus(),
     contextMenus.register(['alertLine', 'alert.item'], alertMenu),
     contextMenus.register('alert.logRow', logMenu),
     contextMenus.register('alert.list', listMenu),

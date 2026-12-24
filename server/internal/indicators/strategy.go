@@ -46,6 +46,7 @@ type StrategyConfig struct {
 	MarginShort      float64 `json:"marginShort"`
 	CalcOnOrderFills bool    `json:"calcOnOrderFills"`
 	CalcOnEveryTick  bool    `json:"calcOnEveryTick"`
+	CalcOnHistory    bool    `json:"calcOnEveryHistoryTick"`
 	ProcessOnClose   bool    `json:"processOnClose"`
 	BarMagnifier     bool    `json:"barMagnifier"`
 	CloseRule        string  `json:"closeRule"` // FIFO, ANY
@@ -122,7 +123,7 @@ func configOf(c pine.StrategyConfig, currency string) StrategyConfig {
 	return StrategyConfig{
 		InitialCapital: c.InitialCapital, Currency: currency, QtyType: c.DefaultQtyType, QtyValue: c.DefaultQtyValue, Pyramiding: c.Pyramiding,
 		CommissionType: c.CommissionType, CommissionValue: c.CommissionValue, Slippage: c.Slippage, FillLimits: c.FillLimits,
-		MarginLong: c.MarginLong, MarginShort: c.MarginShort, CalcOnOrderFills: c.CalcOnOrderFills, CalcOnEveryTick: c.CalcOnEveryTick,
+		MarginLong: c.MarginLong, MarginShort: c.MarginShort, CalcOnOrderFills: c.CalcOnOrderFills, CalcOnEveryTick: c.CalcOnEveryTick, CalcOnHistory: c.CalcOnEveryHistoryTick,
 		ProcessOnClose: c.ProcessOnClose, BarMagnifier: c.BarMagnifier, CloseRule: c.CloseEntriesRule, RiskFreeRate: c.RiskFreeRate,
 	}
 }

@@ -187,8 +187,8 @@ export const dividendsBlock: Block = {
         h(
           'div',
           { class: 'dt-lines' },
-          next && line(c, { label: t('det.exNext'), value: next.date }),
-          sum !== null && line(c, { label: t('det.year12'), value: dollars(sum, all.at(-1)?.currency) }),
+          next && line(c, { label: t('det.exNext'), value: next.date, column: 'exDays' }),
+          sum !== null && line(c, { label: t('det.year12'), value: dollars(sum, all.at(-1)?.currency), column: 'divShare' }),
         ),
         c.large &&
           sheet(c, {

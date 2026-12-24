@@ -28,13 +28,14 @@ const (
 	maxReply  = 2 << 20
 	maxFiled  = 8 << 20       // a year of a bank's filings are 5 MB
 	hostPause = time.Second   // between two requests to one host
-	hostRest  = 3 * time.Hour // for a host that refuses
+	hostRest  = 3 * time.Hour // for a host that refuses, twice as long each time
+	mostRest  = 24 * time.Hour
 	timeout   = 12 * time.Second
 	stuck     = 5 * time.Second // then another address of the source is asked
 )
 
 // Web asks Nasdaq's public pages for the earnings and dividends of US stocks
-// and Yahoo's chart for their splits, and for the dividends Nasdaq lacks. Some
+// and Yahoo's chart for their splits and for the dividends Nasdaq lacks. Some
 // addresses get no answer from either: then the SEC's filings have the past
 // earnings, and Sina's price factors the dividends and splits.
 type Web struct {
@@ -55,6 +56,7 @@ type Web struct {
 	mu   sync.Mutex
 	turn map[string]*fetch.Turns // by host
 	down map[string]time.Time    // until when one that refused is left alone
+	no   map[string]int          // how often it refused, one time after the other
 }
 
 var (
@@ -72,7 +74,7 @@ func NewWeb() *Web {
 		},
 		Nasdaq: "https://api.nasdaq.com", Yahoo: "https://query1.finance.yahoo.com",
 		SEC:   "https://data.sec.gov",
-		pause: hostPause, rest: hostRest, turn: map[string]*fetch.Turns{}, down: map[string]time.Time{},
+		pause: hostPause, rest: hostRest, turn: map[string]*fetch.Turns{}, down: map[string]time.Time{}, no: map[string]int{},
 	}
 }
 
@@ -93,7 +95,7 @@ func (w *Web) wait(ctx context.Context, host string) error {
 }
 
 // get reads one address, and leaves its host alone for a while when that does
-// not answer or refuses.
+// not answer, and longer each time when it refuses.
 func (w *Web) get(ctx context.Context, address string, into any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
@@ -106,16 +108,36 @@ func (w *Web) get(ctx context.Context, address string, into any) error {
 	if resting {
 		return fmt.Errorf("%s: %w", host, errResting)
 	}
-	refused, err := w.ask(req, into)
-	if refused && ctx.Err() == nil && w.rest > 0 {
-		w.mu.Lock()
-		w.down[host] = time.Now().Add(w.rest)
-		w.mu.Unlock()
+	failed, err := w.ask(req, into)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	switch {
+	case !failed:
+		if !errors.Is(err, errNotFound) && !errors.As(err, new(fetch.Status)) && ctx.Err() == nil {
+			delete(w.no, host)
+		}
+	case ctx.Err() == nil && w.rest > 0:
+		long := w.rest
+		if refuses(err) {
+			long = min(w.rest<<min(w.no[host], 10), mostRest)
+			w.no[host]++
+		}
+		w.down[host] = time.Now().Add(long)
 	}
 	return err
 }
 
-func (w *Web) ask(req *http.Request, into any) (refused bool, err error) {
+// refuses is whether err is a host's no, and not a line that is down.
+func refuses(err error) bool {
+	for _, no := range []error{fetch.ErrElsewhere, fetch.Status(http.StatusForbidden), fetch.Status(http.StatusTooManyRequests), fetch.Status(http.StatusBadGateway)} {
+		if errors.Is(err, no) {
+			return true
+		}
+	}
+	return false
+}
+
+func (w *Web) ask(req *http.Request, into any) (failed bool, err error) {
 	ctx := req.Context()
 	if err := w.wait(ctx, req.URL.Host); err != nil {
 		return false, err
@@ -131,16 +153,25 @@ func (w *Web) ask(req *http.Request, into any) (refused bool, err error) {
 	case s == http.StatusNotFound:
 		return false, fmt.Errorf("%s: %w", req.URL.Host, errNotFound)
 	case s != http.StatusOK:
-		return s == http.StatusForbidden || s == http.StatusTooManyRequests, fmt.Errorf("%s: status %d", req.URL.Host, s)
+		err := fmt.Errorf("%s: %w", req.URL.Host, fetch.Status(s))
+		return refuses(err), err
 	}
-	if list, ok := into.(*submissions); ok {
+	var read func(io.Reader) error
+	long := int64(maxFiled)
+	switch v := into.(type) {
+	case *submissions:
+		read = v.read
+	case *yahooReply:
+		read, long = v.read, maxDays
+	}
+	if read != nil {
 		done, err := large.Turn(ctx)
 		if err != nil {
 			return false, err
 		}
 		defer done()
-		body := &io.LimitedReader{R: resp.Body, N: maxFiled}
-		if err := list.read(body); err != nil {
+		body := &io.LimitedReader{R: resp.Body, N: long}
+		if err := read(body); err != nil {
 			return false, fmt.Errorf("%s: %w, %d bytes left", req.URL.Host, err, body.N)
 		}
 		return false, nil
@@ -198,11 +229,14 @@ func (w *Web) Events(ctx context.Context, symbol string) (Found, error) {
 	dividends := div.events()
 	add("Nasdaq", dividends)
 	var y yahooReply
-	yerr := w.get(ctx, w.Yahoo+"/v8/finance/chart/"+url.PathEscape(code)+"?range=max&interval=3mo&events=div%2Csplit", &y)
-	add("Yahoo Finance", y.events(len(dividends) == 0))
+	yerr := w.get(ctx, w.yahooDays(code), &y)
 	if yerr == nil {
+		splits, all := y.events()
+		all = newest(all, mostEvents, func(e Event) string { return e.Date })
+		add("Yahoo Finance", append(splits, lacking(dividends, all)...))
+		f.Whole = len(all) > 0
 		f.Counted = w.count(ctx, symbol, f.Events)
-		perShare(f.Events, newest(y.events(true), mostEvents, func(e Event) string { return e.Date }), f.Counted)
+		perShare(f.Events, all, f.Counted)
 		return f, errors.Join(errs...) // it has the dividends too
 	}
 	actions, aerr := w.Actions(ctx, symbol)
@@ -336,53 +370,6 @@ func (r *dividendReply) events() []Event {
 			Kind: Dividend, Date: d, Amount: *amount, Currency: clip(x.Currency),
 			Declared: usDate(x.Declared), Record: usDate(x.Record), Paid: usDate(x.Paid),
 		})
-	}
-	return out
-}
-
-type yahooReply struct {
-	Chart struct {
-		Result []struct {
-			Meta struct {
-				Currency string `json:"currency"`
-				Zone     string `json:"exchangeTimezoneName"`
-			} `json:"meta"`
-			Events struct {
-				Dividends map[string]struct {
-					Amount float64 `json:"amount"`
-					Date   int64   `json:"date"`
-				} `json:"dividends"`
-				Splits map[string]struct {
-					Date int64   `json:"date"`
-					New  float64 `json:"numerator"`
-					Old  float64 `json:"denominator"`
-				} `json:"splits"`
-			} `json:"events"`
-		} `json:"result"`
-	} `json:"chart"`
-}
-
-func (r *yahooReply) events(dividends bool) []Event {
-	var out []Event
-	for _, x := range r.Chart.Result {
-		loc, err := time.LoadLocation(x.Meta.Zone)
-		if err != nil || x.Meta.Zone == "" {
-			loc = time.UTC // the times are of the morning in New York
-		}
-		day := func(t int64) string { return time.Unix(t, 0).In(loc).Format(time.DateOnly) }
-		for _, s := range x.Events.Splits {
-			if s.New > 0 && s.Old > 0 && s.Date > 0 {
-				out = append(out, Event{Kind: Split, Date: day(s.Date), Ratio: short(s.New) + ":" + short(s.Old)})
-			}
-		}
-		if !dividends {
-			continue
-		}
-		for _, d := range x.Events.Dividends {
-			if d.Amount > 0 && d.Date > 0 {
-				out = append(out, Event{Kind: Dividend, Date: day(d.Date), Amount: d.Amount, Currency: clip(x.Meta.Currency)})
-			}
-		}
 	}
 	return out
 }

@@ -47,6 +47,7 @@ type depthFeed struct {
 	exchange string
 	cancel   context.CancelFunc
 	clients  map[*client]float64 // the step of its rows
+	tops     map[*client]TopMsg  // who wants the best prices alone, and what it was told last
 	state    string              // "" while there is a book
 	bids     []priceSize         // the best first
 	asks     []priceSize
@@ -91,38 +92,44 @@ func (h *Hub) subDepth(c *client, symbol string, step float64) {
 	if symbol == "" {
 		return
 	}
-	source := h.depth
-	f := h.depths[symbol]
+	f, why := h.depthFeedLocked(symbol)
 	if f == nil {
-		none := DepthMsg{Type: "depth", Symbol: symbol, State: depthNone}
-		if source == nil {
-			c.enqueueJSON(none)
-			return
-		}
-		exchange, ok := source.DepthExchange(symbol)
-		if !ok {
-			c.enqueueJSON(none)
-			return
-		}
-		ofOne := 0
-		for _, o := range h.depths {
-			if o.exchange == exchange {
-				ofOne++
-			}
-		}
-		if len(h.depths) >= maxDepthFeeds || ofOne >= maxDepthOfOne {
-			none.State = depthFull
-			c.enqueueJSON(none)
-			return
-		}
-		ctx, cancel := context.WithCancel(h.ctx)
-		f = &depthFeed{symbol: symbol, exchange: exchange, cancel: cancel, clients: map[*client]float64{}, state: depthWait}
-		h.depths[symbol] = f
-		go h.runDepth(ctx, source, f)
+		c.enqueueJSON(DepthMsg{Type: "depth", Symbol: symbol, State: why})
+		return
 	}
 	c.depth = symbol
 	f.clients[c] = step
 	c.enqueueJSON(f.message(step))
+}
+
+// depthFeedLocked is the feed of symbol, begun when there is none yet; nil
+// with the reason when there can be none.
+func (h *Hub) depthFeedLocked(symbol string) (*depthFeed, string) {
+	if f := h.depths[symbol]; f != nil {
+		return f, ""
+	}
+	source := h.depth
+	if source == nil {
+		return nil, depthNone
+	}
+	exchange, ok := source.DepthExchange(symbol)
+	if !ok {
+		return nil, depthNone
+	}
+	ofOne := 0
+	for _, o := range h.depths {
+		if o.exchange == exchange {
+			ofOne++
+		}
+	}
+	if len(h.depths) >= maxDepthFeeds || ofOne >= maxDepthOfOne {
+		return nil, depthFull
+	}
+	ctx, cancel := context.WithCancel(h.ctx)
+	f := &depthFeed{symbol: symbol, exchange: exchange, cancel: cancel, clients: map[*client]float64{}, tops: map[*client]TopMsg{}, state: depthWait}
+	h.depths[symbol] = f
+	go h.runDepth(ctx, source, f)
+	return f, ""
 }
 
 func (h *Hub) leaveDepthLocked(c *client) {
@@ -132,7 +139,12 @@ func (h *Hub) leaveDepthLocked(c *client) {
 		return
 	}
 	delete(f.clients, c)
-	if len(f.clients) == 0 {
+	h.endDepthLocked(f)
+}
+
+// endDepthLocked closes a feed nobody follows any more.
+func (h *Hub) endDepthLocked(f *depthFeed) {
+	if len(f.clients) == 0 && len(f.tops) == 0 {
 		f.cancel()
 		delete(h.depths, f.symbol)
 	}
@@ -197,6 +209,7 @@ func (h *Hub) setDepth(ctx context.Context, f *depthFeed, change func()) {
 		return
 	}
 	change()
+	f.tellTops()
 	sent := map[float64][]byte{}
 	for c, step := range f.clients {
 		if f.state == "" && c.queued.Load() > depthBehind {

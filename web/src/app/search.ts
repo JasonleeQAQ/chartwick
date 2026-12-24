@@ -3,15 +3,17 @@ import { chartSettingsTabs } from '../chart/settings';
 import { addCompare } from '../chart/compare/commands';
 import { charts } from '../chart/host';
 import { commands } from '../core/commands';
-import { formatChord } from '../core/hotkeys';
+import { formatChord } from '../core/chord-text';
 import { shortSymbol } from '../core/format';
 import { t } from '../core/i18n';
 import { prefs, store } from '../core/store';
-import { catalog, titleOf } from '../indicators/catalog';
+import { catalog } from '../indicators/catalog';
+import { titleOf } from '../indicators/catalog-groups';
 import { getSymbolInfo, isAbort, searchSymbols } from '../net/api';
 import type { IndicatorInfo, SearchResult } from '../net/types';
 import { edits } from '../panels/watchlist/edits';
 import { watchlists } from '../panels/watchlist/service';
+import { menuTarget } from '../ui/contextmenu';
 import { openDialog } from '../ui/dialog';
 import { h, isTouch, setText, setTip } from '../ui/dom';
 import { icon } from '../ui/icons';
@@ -28,6 +30,8 @@ interface Hit {
 
 type Found = Pick<SearchResult, 'symbol' | 'code'> & Partial<SearchResult>;
 
+/** Commands after which the search is no longer needed */
+const GOES = ['watchlist.open', 'layout.openIn', 'layout.openInNewCell'];
 const WAIT_MS = 140;
 const KINDS = ['stock', 'index', 'future', 'fx', 'crypto'] as const;
 
@@ -182,6 +186,7 @@ export function openSearch(o: SearchArg & { chart?: ChartController }): void {
       h('span', { class: 'search-kind muted' }, r.kind ? t(`kind.${r.kind}`) : ''),
       mode === 'compare' ? compareButtons(r.symbol) : watch,
     );
+    menuTarget(row, () => ({ target: 'search.hit', ids: [r.symbol], data: { symbol: r.symbol, display: r.code }, title: [r.code, r.name].filter(Boolean).join(' · ') }));
     return add(row, () => pick(r.symbol, r.code));
   };
 
@@ -348,12 +353,15 @@ export function openSearch(o: SearchArg & { chart?: ChartController }): void {
   });
 
   const off = store.subscribe((s) => watchlists.active(s), () => ticks.forEach((f) => f()));
+  // From the menu of a row: what shows the symbol somewhere has done what the search was for.
+  const offRan = commands.events.on('ran', ({ id }) => GOES.includes(id) && dlg.close());
   const dlg = openDialog({
     title: t(palette ? 'app.palette' : mode === 'compare' ? 'cmp.title' : mode === 'add' ? 'search.add.title' : 'search.title'),
     className: 'search-dialog',
     body: h('div', { class: 'search-body' }, h('div', { class: 'search-head' }, icon(palette ? 'command' : 'search'), input), kinds, status, list, mode === 'add' && !isTouch() && h('div', { class: 'search-foot muted' }, t('search.add.hint'))),
     onClose: () => {
       off();
+      offRan();
       window.clearTimeout(timer);
       abort?.abort();
     },

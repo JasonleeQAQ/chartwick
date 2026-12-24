@@ -52,7 +52,7 @@ export interface HitTester {
   test(p: PointerInfo): Hit | null;
 }
 
-export const HIT = { drawing: 10, line: 20, indicator: 30, series: 40 } as const;
+export const HIT = { bell: 5, drawing: 10, line: 20, indicator: 30, series: 40, volume: 50 } as const;
 
 /** Context for a menu or a command about something on a chart. */
 export type ChartMenuContext = MenuContext & { chart: ChartController };

@@ -32,8 +32,8 @@
   border-bottom: 0;
 }
 
-/* Twelve names, and what is said of the data, need the room more than the pictures beside them. */
-@container mk-top (max-width: 1500px) {
+/* Thirteen names, and what is said of the data, need the room more than the pictures beside them. */
+@container mk-top (max-width: 1800px) {
   .tabs .icon {
     display: none;
   }
@@ -47,8 +47,13 @@
   flex: 0 0 0;
 }
 
-.mk-bar .spacer {
-  flex: 1 1 auto;
+/* How it is shown: goes to the next line as one */
+.mk-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
 }
 
 .mk-status {
@@ -98,6 +103,13 @@
 
   .mk-status:has(> .mk-count:empty) {
     padding: 0;
+  }
+}
+
+/* On a phone what is said of the data has a line of its own: beside the markets it was six short ones. */
+@container mk-top (max-width: 600px) {
+  .mk-status {
+    flex-basis: 100%;
   }
 }
 
@@ -411,6 +423,19 @@
   gap: 6px;
 }
 
+.mk-cond-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mk-fields > span:first-child {
+  flex: none;
+  min-width: 56px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
 .mk-fields .field {
   flex: 1 1 0;
   width: 0;
@@ -583,8 +608,9 @@
     flex: none;
   }
 
-  .mk-bar .spacer {
-    display: none;
+  .mk-tools {
+    flex-wrap: nowrap;
+    margin-left: 0;
   }
 
   .mk-pill,
@@ -632,5 +658,103 @@
 
   .heat-area {
     margin: 0 4px 4px;
+  }
+}
+
+/* Screens as buttons */
+.mk-pins {
+  position: relative;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.mk-pins[hidden] {
+  display: none;
+}
+
+.mk-pins.dragging,
+.mk-pins.dragging .mk-pin {
+  cursor: grabbing;
+}
+
+.mk-pin-drop {
+  position: absolute;
+  width: 2px;
+  height: 28px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.mk-pin-drop[hidden] {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  .mk-pins {
+    flex-wrap: nowrap;
+  }
+}
+
+/* What is said of the data, on a phone: one line, beside the choice of the market where there is room */
+.mk-short,
+.mk-short[hidden] {
+  display: none;
+}
+
+.mk-told {
+  max-width: min(320px, 90vw);
+  padding: 10px 14px;
+  font-size: 13px;
+}
+
+.mk-told p {
+  margin: 0 0 6px;
+}
+
+.mk-told p:last-child {
+  margin: 0;
+}
+
+@media (max-width: 700px) {
+  /* A second line only when stocks were left out for want of a value */
+  .mk-top .mk-status {
+    flex-basis: 150px; /* below the markets where these leave less */
+    align-items: center;
+    justify-content: flex-end;
+    padding: 0 4px 4px;
+    white-space: nowrap;
+  }
+
+  .mk-top .mk-status:has(> .mk-count:empty) {
+    padding: 0;
+  }
+
+  .mk-status > .mk-left {
+    flex: 0 0 100%;
+    order: 1;
+    text-align: right;
+  }
+
+  .mk-status > .mk-left:empty,
+  .mk-status > .mk-count,
+  .mk-status > .mk-age {
+    display: none;
+  }
+
+  .mk-short:not([hidden]) {
+    display: block;
+    overflow: hidden;
+    min-width: 0;
+    min-height: 32px;
+    padding: 0 4px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }

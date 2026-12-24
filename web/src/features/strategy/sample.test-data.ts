@@ -15,6 +15,7 @@ export const CONFIG: StrategyConfig = {
   marginShort: 100,
   calcOnOrderFills: false,
   calcOnEveryTick: false,
+  calcOnEveryHistoryTick: false,
   processOnClose: false,
   barMagnifier: false,
   closeRule: 'FIFO',

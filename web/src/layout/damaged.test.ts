@@ -1,66 +1,25 @@
 // @vitest-environment happy-dom
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import '../chart/setup';
-import '../chart/types';
-import { ChartController } from '../chart/controller';
 import { ComparePlugin } from '../chart/compare/manager';
 import { chartPlugins, registerChartPlugin, type ChartPlugin } from '../chart/plugins';
 import { Legend } from '../chart/legend';
-import type { MarketApi } from '../chart/loader';
-import type { ChartCellState } from '../chart/state';
 import { IndicatorManager } from '../indicators/manager';
 import type { IndicatorApi } from '../indicators/manager-parts';
+import { makeChart, market, never, stubBrowser } from '../testing/chart';
 import { damaged, fullLayout, random } from '../testing/layouts';
-import { parseColor } from '../ui/color';
 import { normalizeLayout, storedLayout, type LayoutDoc } from './model';
 
-const off = () => () => undefined;
-const market: MarketApi = {
-  bars: async (symbol, tf) => {
-    const n = 300;
-    const t = Array.from({ length: n }, (_, i) => 1_700_000_000 + i * 86_400);
-    const c = t.map((_, i) => 100 + 10 * Math.sin(i / 9));
-    return { symbol, tf, t, o: c, h: c.map((x) => x + 1), l: c.map((x) => x - 1), c, v: t.map(() => 5), more: false } as never;
-  },
-  info: async (symbol) => ({ symbol, timezone: 'America/New_York', decimals: 2, tick: 0.01, kind: 'stock' }) as never,
-  subscribe: () => undefined,
-  unsubscribe: () => undefined,
-  onBar: off,
-  onResumed: off,
-};
-const scripts: IndicatorApi = { run: () => new Promise(() => undefined), subscribe: () => undefined, onUpdate: off, onError: off };
+const scripts: IndicatorApi = { run: () => new Promise(() => undefined), subscribe: () => undefined, onUpdate: never, onError: never };
 
 beforeAll(() => {
-  vi.stubGlobal('fetch', () => new Promise(() => undefined));
-  // A canvas that takes everything: what is drawn is for the browser tests.
-  const ctx = new Proxy({} as Record<string, unknown>, {
-    get: (o, k) => (k === 'measureText' ? () => ({ width: 10, actualBoundingBoxAscent: 5, actualBoundingBoxDescent: 2 }) : k === 'createLinearGradient' ? () => ({ addColorStop: () => undefined }) : k === 'getImageData' ? () => ({ data: [0, 0, 0, 255] }) : (o[k as string] ?? (() => undefined))),
-    set: (o, k, v) => ((o[k as string] = v), true),
-  });
-  // No spies: they would remember every canvas.
-  HTMLCanvasElement.prototype.getContext = (() => ctx) as never;
-  // As a browser answers; what is no colour makes the chart library throw.
-  const computed = window.getComputedStyle.bind(window);
-  window.getComputedStyle = (el, pseudo) => {
-    const style = computed(el, pseudo);
-    const c = parseColor((el as HTMLElement).style.color);
-    return new Proxy(style, { get: (o, k) => (k === 'color' ? (c ? `rgba(${c.r}, ${c.g}, ${c.b}, ${c.a})` : '') : (Reflect.get(o, k) as unknown)) });
-  };
+  stubBrowser();
   registerChartPlugin(() => new IndicatorManager(scripts));
   registerChartPlugin(() => new ComparePlugin(market));
 });
 
-const make = async (state: ChartCellState, plugins: ChartPlugin[]): Promise<ChartController> => {
-  const host = document.createElement('div');
-  document.body.append(host);
-  const c = new ChartController(host, state, { api: market, theme: 'dark', plugins });
-  await c.start();
-  return c;
-};
-
 /** Makes every chart of it and hands back the layout as it would be stored then. */
 async function open(l: LayoutDoc): Promise<LayoutDoc> {
-  const all = await Promise.all(l.charts.map((state) => make(state, chartPlugins())));
+  const all = await Promise.all(l.charts.map((state) => makeChart(state, chartPlugins())));
   // Drawn, too: an error there would fail the test.
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r))));
   const charts = all.map((c) => {
@@ -119,7 +78,7 @@ describe('a stored layout', () => {
         throw new Error('no luck');
       },
     };
-    const c = await make(state, [manager, broken]);
+    const c = await makeChart(state, [manager, broken]);
     legend.mockRestore();
     expect(manager.list().map((i) => i.key)).toEqual(['rsi', 'macd', 'vp']);
     expect(c.left.map((l) => [l.path.join('.'), l.error])).toEqual([['indicators', 'no room'], ['plugin.broken', 'no luck']]);

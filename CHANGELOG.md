@@ -2,6 +2,31 @@
 
 The newest version is at the top. Dates are year-month-day.
 
+## 0.3.0 - 2026-12-24
+
+### New
+
+- News page: by market, watchlist, symbol and words, with flows you can save, and marks on the time axis. At first only central banks and filings of US companies; the papers with `CHARTWICK_NEWS=true`
+- Alerts on figures of companies, reports, filings, news and the levels of volume and market profiles; quiet times and presets
+- Drawings of options and of the expected move, worked out from a model, not from quotes
+- Market breadth and six more indicators; on-chain figures of coins, off until turned on
+- Screener: conditions such as "crosses above" an average, small charts, settings of the display, names found in English and Chinese
+- Bars of seconds for coins of Binance, futures without the jumps between contracts, settings of an indicator beside the chart, tables of scripts below it
+- Bars of a minute can be kept day by day, with `CHARTWICK_KEEP_MINUTES=true`; the chart says how far back a source goes
+- Menus on a right click where there were none; deleted portfolios and scripts can be brought back for 30 days
+- Pine Script: errors name the missing or wrong argument, `calc_on_every_history_tick`, `calc_bars_count`, collections in `varip`
+
+### Changed
+
+- **Headlines about a symbol are off until `CHARTWICK_NEWS=true`**: in its details, as marks on the chart, in the overview and in the table of a watchlist. Before, the server asked Google News for them whenever somebody looked, and Google does not want programs there. Without the switch it does not ask Google News at all; the filings of US companies stay.
+
+### Repaired
+
+- A finished day that Yahoo sends without prices is taken from another source; before, the close of the day before stood in its place.
+- The change of the day in the legend after a change of the symbol could be that of the symbol before.
+- A script with very long chains of objects could end the whole program; there is a limit now. Only a signed-in person can run scripts.
+- A backup says what it lacks; what could not be saved is sent once more before the page closes.
+
 ## 0.2.0 - 2026-12-24
 
 ### New

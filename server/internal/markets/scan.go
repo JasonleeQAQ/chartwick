@@ -55,27 +55,12 @@ func (s *Store) NameOf(symbol string) string {
 // which day of the week it is there. nil when they are not at hand, or do not
 // fit to its price.
 func (s *Store) DayBars(symbol string) []provider.Bar {
-	d := s.days
-	if d == nil {
+	kept := s.keptDays(symbol)
+	if kept == nil {
 		return nil
 	}
-	now := s.now()
-	over := lastOver(now)
-	d.mu.Lock()
-	note, ok := d.notes[symbol]
-	d.mu.Unlock()
-	if !ok || !note.usable(now, over) {
-		return nil
-	}
-	s.mu.Lock()
-	q := s.kept.Quotes[symbol]
-	s.mu.Unlock()
-	kept, _, ok := d.withNow(symbol, q)
-	if !ok {
-		return nil
-	}
-	out := ofDay(kept.bars)
-	for i, d := range kept.bars {
+	out := ofDay(kept)
+	for i, d := range kept {
 		out[i].T = time.Date(1970, 1, 1+int(d.Day), 9, 30, 0, 0, newYork).UnixMilli()
 	}
 	return out

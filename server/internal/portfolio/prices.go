@@ -53,7 +53,16 @@ type Source struct {
 	// Traded is whether the closes of a symbol may have changed between two
 	// times; nil for always.
 	Traded func(symbol string, from, to time.Time) bool
+	// Older are dollars for a unit of each currency with a pair, for the days
+	// before the pairs begin; nil for none.
+	Older func(ctx context.Context, currencies []string) (map[string]Closes, error)
 }
+
+// How the rates of Older are named among what is loaded, and to the reader.
+const (
+	olderRates  = "ECB"
+	olderSource = "European Central Bank"
+)
 
 // mostPrice is the first price that is none: one that cannot be entered
 // either, and with it sums would leave what a number can hold.
@@ -115,6 +124,7 @@ type known struct {
 	closes map[string]*Closes // also of the pairs
 	events map[string]*Events
 	given  map[string][]given // rates the owner entered, by currency and day
+	older  map[string]Closes  // dollars for a unit, for the days before a pair begins
 }
 
 func (k *known) currency(symbol string) string { return moneyOf(k.facts[symbol].Currency) }
@@ -137,7 +147,14 @@ func (k *known) usd(currency string, day int) float64 {
 		return 0
 	}
 	i := c.upTo(day)
-	if i < 0 || !(c.Price[i] > 0) {
+	if i < 0 {
+		old := k.older[currency]
+		if j := old.upTo(day); j >= 0 && day-old.Days[j] < staleAfter {
+			return old.Price[j]
+		}
+		return 0
+	}
+	if !(c.Price[i] > 0) {
 		return 0
 	}
 	if pairs[currency] {

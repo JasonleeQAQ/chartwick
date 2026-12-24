@@ -66,7 +66,7 @@ export function readings(c: ChartController, index: number | null): ReadingGroup
     const digits = Math.max(0, Math.min(8, r.precision));
     out.push({
       id: inst.key,
-      title: ind?.title(inst.key) ?? inst.id,
+      title: ind?.label(inst.key) ?? inst.id,
       menu: { target: 'legend.indicator', pane: ind?.paneOf(inst.key), ids: [inst.key] },
       items: plotValues(r, b.srcTo).map((v, k) => ({
         label: v.title || `${t('read.value')} ${k + 1}`,
@@ -102,7 +102,7 @@ export function sheet(c: ChartController, from: number, to: number, time: TimeFo
   const views = (m?.list() ?? []).filter((s) => s.visible).map((s) => ({ name: shortSymbol(s.symbol), view: m?.view(s.key) }));
   const scripts = (ind?.list() ?? []).filter((x) => x.visible).flatMap((x) => {
     const result = ind?.result(x.key);
-    return result ? [{ name: ind?.title(x.key) ?? x.id, result, plots: plotValues(result, null).map((p, k) => p.title || String(k + 1)) }] : [];
+    return result ? [{ name: ind?.label(x.key) ?? x.id, result, plots: plotValues(result, null).map((p, k) => p.title || String(k + 1)) }] : [];
   });
   const columns = [
     'time', 'open', 'high', 'low', 'close', 'volume',

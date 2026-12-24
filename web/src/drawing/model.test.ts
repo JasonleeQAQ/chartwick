@@ -1,9 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { docId, intervalModeOf, mergeDocs, newId, normalizeDoc, visibilityFor, visibleOn, type Drawing, type DrawingsDoc } from './model';
+import { docId, intervalModeOf, mergeDocs, newId, normalizeDoc, visibilityFor, visibleOn, withoutLoops, type Drawing, type DrawingsDoc } from './model';
 
 const d = (id: string, mod: number, over: Partial<Drawing> = {}): Drawing => ({ id, tool: 'ray', pane: 'main', points: [{ t: 1, p: 1 }], style: {}, z: 0, createdAt: 0, mod, ...over });
 const doc = (items: Drawing[], gone = {}): DrawingsDoc => ({ v: 1, items, groups: [], gone });
 const ids = (x: DrawingsDoc): string[] => x.items.map((i) => i.id).sort();
+
+describe('groups inside each other in a circle', () => {
+  const g = (id: string, parent?: string) => ({ id, name: id, parent });
+  it('are opened at one place, those around and beside stay', () => {
+    const got = withoutLoops([g('x', 'a'), g('a', 'b'), g('b', 'c'), g('c', 'a'), g('self', 'self'), g('in', 'out'), g('out')]);
+    expect(got.map((i) => i.parent)).toEqual(['a', 'b', 'c', undefined, undefined, 'out', undefined]);
+  });
+  it('are repaired in a stored document and when two devices make one together', () => {
+    expect(normalizeDoc({ groups: [g('a', 'b'), g('b', 'a')] }).groups?.filter((i) => i.parent)).toHaveLength(1);
+    const side = (...groups: Array<{ id: string; name: string; parent?: string; mod: number }>): DrawingsDoc => ({ ...doc([]), groups });
+    const both = mergeDocs(side({ ...g('a', 'b'), mod: 2 }, { ...g('b'), mod: 1 }), side({ ...g('a'), mod: 1 }, { ...g('b', 'a'), mod: 2 }));
+    expect(both.groups?.filter((i) => i.parent)).toHaveLength(1);
+  });
+});
 
 describe('merging two tabs', () => {
   it('keeps what each side added and the newer version of what both have', () => {

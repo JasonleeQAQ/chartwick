@@ -35,6 +35,9 @@ export interface TipArea {
   right: number;
   bottom: number;
   text: string;
+  /** Of a table: which one, and the cell */
+  table?: string;
+  cell?: { col: number; row: number };
 }
 
 const MONO = "ui-monospace, 'SF Mono', Menlo, Consolas, monospace";
@@ -44,22 +47,13 @@ export function fontOf(px: number, look: TextLook = {}, weight = 400): string {
   return `${look.italic ? 'italic ' : ''}${w} ${Math.max(1, Math.round(px))}px ${look.mono ? MONO : FONT}`;
 }
 
-/** Text size in CSS pixels: a name, or points. */
+/** Scripts may give the number in place of the name; both must look the same. */
+const SIZES: Record<string, number> = { tiny: 8, small: 10, normal: 14, large: 20, huge: 36 };
+
+/** Text size in CSS pixels: a name, or a number. */
 export function sizeToPx(size: string | undefined, auto = 11): number {
-  switch (size) {
-    case 'tiny':
-      return 9;
-    case 'small':
-      return 10.5;
-    case 'normal':
-      return 13;
-    case 'large':
-      return 18;
-    case 'huge':
-      return 28;
-  }
-  const points = Number(size);
-  return Number.isFinite(points) && points > 0 ? Math.min(points * 1.33, 200) : auto;
+  const n = SIZES[size ?? ''] ?? Number(size);
+  return n > 0 ? Math.min(n, 200) : auto;
 }
 
 const widths = new Map<string, number>();
@@ -69,7 +63,7 @@ export function textWidth(ctx: CanvasRenderingContext2D, font: string, text: str
   const key = `${font}\n${text}`;
   let w = widths.get(key);
   if (w === undefined) {
-    if (widths.size > 4000) widths.clear();
+    if (widths.size > 20_000) widths.clear();
     ctx.font = font;
     w = ctx.measureText(text).width;
     widths.set(key, w);

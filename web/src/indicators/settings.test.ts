@@ -4,9 +4,11 @@ import type { IndicatorRunResult, InputSpec } from '../net/types';
 import { barColors } from './bar-colors';
 import { changedInputs, changedSources, inputOption, readSession, writeSession } from './inputs-tab';
 import { dependents, makesLoop, PRICES, renamed, sourceRefs, symbolKey, withoutKeys } from './sources';
-import { inSpans, readSpans, spanValues } from './spans';
+import { inSpans } from './spans';
+import { readSpans, spanValues } from './spans-form';
 import { readStyles, styleValues } from './style-tab';
-import { distinctColors, styled } from './styles';
+import { styled } from './styles';
+import { distinctColors } from './distinct-colors';
 
 const ind = (key: string, over: Partial<IndicatorInstance> = {}): IndicatorInstance => ({ key, id: key, visible: true, ...over });
 const res: IndicatorRunResult = {

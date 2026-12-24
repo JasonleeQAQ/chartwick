@@ -258,3 +258,9 @@ export interface ScannedRow extends StockRow {
   scan: ScanRow;
 }
 export const asRow = (r: ScanRow): ScannedRow => ({ symbol: r.symbol, name: r.name ?? '', price: r.price, pct: r.pct, volume: r.volume, scan: r });
+
+/** In the little room beside the chart the change of the day and what was asked for come first. */
+export function sideColumns(cols: readonly string[], look: Pick<ScanLook, 'where' | 'sort'>): string[] {
+  const first = ['pct', ...look.where.map((w) => w.col), look.sort].filter((c) => cols.includes(c));
+  return [...new Set([...first, ...cols])];
+}

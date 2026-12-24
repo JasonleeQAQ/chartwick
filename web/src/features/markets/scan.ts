@@ -32,7 +32,7 @@ const n = (v: number): string => v.toLocaleString('en-US');
 const dayText = (seconds: number): string => new Date(seconds * 1000).toLocaleDateString([], { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
 /** What is wrong with a scan that has ended, or '' */
-function errorText(r: ScanReply): string {
+export function errorText(r: ScanReply): string {
   const vars = { done: n(r.done), total: n(r.total), detail: inWords(r.detail ?? '', r.detailZh) };
   if (r.state === 'cancelled') return t('scan.stopped', vars);
   if (!r.error) return r.state === 'failed' ? t('scan.error.other', vars) : '';

@@ -1,5 +1,3 @@
-import { charts } from '../../chart/host';
-import { deepEqual } from '../../core/equal';
 import { t } from '../../core/i18n';
 import { said } from '../../core/said';
 import { perFrame } from '../../core/scheduler';
@@ -9,20 +7,13 @@ import { h } from '../../ui/dom';
 import { icon } from '../../ui/icons';
 import { createTabs } from '../../ui/tabs';
 import type { DrawerTab } from './host';
-
-/** One line of the console: a log.*() call, or an error of the script while it ran */
-export interface ConsoleRow extends LogLine {
-  text: string;
-}
+import { LogView } from './log-view';
 
 export interface DrawerHost {
   goTo(line: number, col?: number): void;
   closed(): void;
   startProfiler(): void;
 }
-
-const MOST = 500;
-const LEVELS = ['info', 'warning', 'error'] as const;
 
 /** Below the text: what is wrong with it, what it wrote, and where its time goes. */
 export class PineDrawer {
@@ -32,14 +23,8 @@ export class PineDrawer {
   private readonly tools = h('div', { class: 'pine-drawer-tools' });
   private readonly tabs;
   private problems: Array<Diagnostic & { kind: 'error' | 'warning' }> = [];
-  private logs: LogLine[] = [];
-  /** Lines up to this many were cleared away */
+  readonly log = new LogView({ goTo: (line) => this.host.goTo(line), count: (n) => this.count('console', n) });
   private costs: LineCost[] | null = null;
-  private level: (typeof LEVELS)[number] | 'all' = 'all';
-  private query = '';
-  private clearedTo = -Infinity;
-  /** Draws again even what has not changed */
-  private stale = true;
   private readonly drawSoon = perFrame(() => this.draw());
 
   constructor(private readonly host: DrawerHost) {
@@ -83,59 +68,20 @@ export class PineDrawer {
     if (this.tab === 'problems') this.drawSoon();
   }
 
-  setLogs(logs: readonly LogLine[]): void {
-    const next = logs.slice(-MOST);
-    // Comes with every live price: rows that stay the same must not go from under the pointer.
-    if (!this.stale && deepEqual(next, this.logs)) return;
-    this.stale = false;
-    this.logs = next;
-    this.count('console', this.shownLogs().length);
-    if (this.tab === 'console') this.drawSoon();
-  }
+  setLogs = (logs: readonly LogLine[]): void => this.log.set(logs);
 
   setCosts(costs: LineCost[] | null): void {
     this.costs = costs;
     if (this.tab === 'profiler') this.drawSoon();
   }
 
-  clearLogs(): void {
-    this.clearedTo = this.logs.at(-1)?.t ?? -Infinity;
-    this.count('console', 0);
-    this.draw();
-  }
-
-  /** The console again from its beginning, after another run */
-  resetLogs(): void {
-    this.clearedTo = -Infinity;
-    this.stale = true;
-  }
-
-  allLogs = (): string => this.shownLogs().map(logText).join('\n');
-
   private count(tab: DrawerTab, n: number): void {
     this.tabs.setTitle(tab, n > 0 ? `${t(`pine.tab.${tab}`)} ${n}` : t(`pine.tab.${tab}`));
   }
 
-  private shownLogs(): LogLine[] {
-    const q = this.query.toLowerCase();
-    return this.logs.filter((l) => l.t > this.clearedTo && (this.level === 'all' || l.level === this.level) && (!q || l.msg.toLowerCase().includes(q)));
-  }
-
   private drawTools(): void {
-    if (this.tab !== 'console') return this.tools.replaceChildren();
-    const level = h('select', { class: 'field short', 'aria-label': t('pine.log.level') }, ...['all', ...LEVELS].map((l) => h('option', { value: l }, t(`pine.log.${l}`))));
-    level.value = this.level;
-    level.addEventListener('change', () => {
-      this.level = level.value as typeof this.level;
-      this.draw();
-    });
-    const find = h('input', { type: 'search', class: 'field text', placeholder: t('pine.log.search'), value: this.query, 'aria-label': t('pine.log.search') });
-    find.addEventListener('input', () => {
-      this.query = find.value;
-      this.draw();
-    });
-    const clear = h('button', { type: 'button', class: 'icon-btn sm', tip: t('pine.console.clear'), on: { click: () => this.clearLogs() } }, icon('trash'));
-    this.tools.replaceChildren(level, find, clear);
+    if (this.tab === 'console') this.tools.replaceChildren(this.log.tools);
+    else this.tools.replaceChildren();
   }
 
   private draw(): void {
@@ -166,27 +112,8 @@ export class PineDrawer {
   }
 
   private drawConsole(): void {
-    const rows = this.shownLogs();
-    this.count('console', rows.length);
-    if (rows.length === 0) return this.empty('pine.console.none');
-    const { body } = this;
-    // Follows the newest line, unless the user has scrolled up to read.
-    const follow = body.scrollTop + body.clientHeight >= body.scrollHeight - 30;
-    const chart = charts.active();
-    body.replaceChildren(
-      ...rows.map((l) => {
-        const el = h(
-          'button',
-          { type: 'button', class: `pine-row log ${l.level}`, on: { click: () => goToBar(l.t) } },
-          h('span', { class: 'when' }, chart ? chart.formatTime(l.t) : ''),
-          h('span', { class: 'msg' }, l.msg),
-          l.line ? h('span', { class: 'where' }, t('pine.line', { line: l.line })) : null,
-        );
-        menuTarget(el, () => ({ target: 'pine.console', data: l, title: l.msg }));
-        return el;
-      }),
-    );
-    if (follow) body.scrollTop = body.scrollHeight;
+    if (this.log.el.parentElement !== this.body) this.body.replaceChildren(this.log.el);
+    this.log.draw();
   }
 
   private drawProfiler(): void {
@@ -221,11 +148,4 @@ export class PineDrawer {
       ),
     );
   }
-}
-
-export const logText = (l: LogLine): string => `[${new Date(l.t * 1000).toISOString()}] ${l.level}: ${l.msg}`;
-
-/** Brings the chart to a bar the script spoke of. */
-export function goToBar(sec: number): void {
-  void charts.active()?.goTo(sec);
 }

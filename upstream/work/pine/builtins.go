@@ -4,7 +4,6 @@ import (
 	"math"
 	"slices"
 	"sort"
-	"strconv"
 	"time"
 )
 
@@ -270,17 +269,23 @@ func init() {
 		"math.round": pure([]string{"number", "precision"}, func(a []num) func(m *Machine) float64 {
 			x, digits := a[0], a[1]
 			if !digits.given() {
-				return func(m *Machine) float64 { return roundHalfUp(x.get(m)) }
+				return func(m *Machine) float64 { return roundHalfAway(x.get(m)) }
 			}
 			return func(m *Machine) float64 {
-				p := math.Pow(10, math.Round(digits.get(m)))
-				return roundHalfUp(x.get(m)*p) / p
+				v, d := x.get(m), digits.get(m)
+				if d > 0 {
+					return roundTo(v, math.Pow(10, math.Round(min(d, 16))))
+				}
+				return roundHalfAway(v)
 			}
 		}),
 		"math.round_to_mintick": {params: []string{"number"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
 			return numX(func(m *Machine) float64 {
-				t := m.tick()
-				return roundHalfUp(a[0].f(m)/t) * t
+				if t := m.tick(); t < 1 {
+					return roundTo(a[0].f(m), 1/t)
+				} else {
+					return roundHalfAway(a[0].f(m)/t) * t
+				}
 			}), nil
 		}},
 		"math.max": fold(func(a, b float64) float64 { return max(a, b) }, false),
@@ -753,7 +758,29 @@ func init() {
 	initStrategyBuiltins()
 }
 
-func roundHalfUp(v float64) float64 { return math.Floor(v + 0.5) }
+// roundHalfAway is the whole number nearest to v, of two as near the one
+// further from 0.
+func roundHalfAway(v float64) float64 {
+	size := math.Abs(v)
+	whole := math.Floor(size)
+	if size-whole >= 0.5 { // not of size + 0.5, which is rounded itself
+		whole++
+	}
+	return math.Copysign(whole, v) + 0 // no -0
+}
+
+// roundTo is v with its fraction rounded to parts of 1/scale. As the
+// language's comparisons do, it takes what is within 1e-10 of a tie for one.
+func roundTo(v, scale float64) float64 {
+	size := math.Abs(v)
+	frac := size - math.Floor(size)
+	parts := frac * scale
+	n := math.Floor(parts)
+	if parts-n >= 0.5-1e-10 {
+		n++
+	}
+	return math.Copysign(size-frac+n/scale, v) + 0
+}
 
 func channel(v float64) uint8 { return uint8(min(max(math.Round(v), 0), 255)) }
 
@@ -778,13 +805,6 @@ func channelFn(k int) *bfn {
 			return math.Round((1 - float64(al)/255) * 100)
 		}
 	})
-}
-
-func numText(v float64) string {
-	if math.IsNaN(v) {
-		return "NaN"
-	}
-	return strconv.FormatFloat(math.Round(v*1e8)/1e8, 'f', -1, 64)
 }
 
 // extremeAt is how many bars back from the newest the highest (sign 1) or
@@ -919,8 +939,8 @@ func (c *compiler) pivot(a []cx, x *callX, def string, sign float64) (cx, error)
 	if !given(right) {
 		src, left, right = c.barX(def), a[0], a[1]
 	}
-	if !given(src) || !given(left) || !given(right) {
-		return cx{}, errAt(x.t, "%s 少了参数", x.fn)
+	if err := complete(x.fn, x.t, []string{"source", "leftbars", "rightbars"}, []cx{src, left, right}, []string{"source", "leftbars", "rightbars"}); err != nil {
+		return cx{}, err
 	}
 	rec, b := c.record(src)
 	before, after := c.span(left), c.span(right)

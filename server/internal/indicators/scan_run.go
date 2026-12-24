@@ -246,6 +246,7 @@ func (r *scanRun) row(ctx context.Context, symbol string) (ScanRow, error) {
 			row.Name = in.Name
 		}
 	}
+	list = calculated(r.script, list)
 	m, err := r.pass(ctx, series, list)
 	if err != nil {
 		return ScanRow{}, err

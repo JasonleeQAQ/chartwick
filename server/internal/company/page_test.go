@@ -92,6 +92,10 @@ func TestFilings(t *testing.T) {
 	if f := list[2]; f.Title != "" || strings.Join(f.Items, " ") != "2.02 9.01" {
 		t.Errorf("%+v", f)
 	}
+	timed := strings.Replace(papers, `[1,2]`, `["2026-10-30T20:30:28.000Z"]`, 1)
+	if list, err := readFilings(strings.NewReader(timed), "0000320193", "BRK-B"); err != nil || list[2].At != 1793392228 || list[1].At != 0 {
+		t.Errorf("when it was filed: %v %+v", err, list)
+	}
 	if _, err := readFilings(strings.NewReader(papers), "0000320193", "AAPL"); err != ErrNone {
 		t.Errorf("of another company: %v", err)
 	}

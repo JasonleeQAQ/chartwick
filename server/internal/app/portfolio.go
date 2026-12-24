@@ -2,12 +2,14 @@ package app
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
 	"time"
 
 	"chartwick/internal/bars"
 	"chartwick/internal/docs"
 	"chartwick/internal/events"
+	"chartwick/internal/fxrates"
 	"chartwick/internal/paper"
 	"chartwick/internal/portfolio"
 	"chartwick/internal/provider"
@@ -15,6 +17,9 @@ import (
 
 // openPortfolios works on the same daily bars and events as the charts.
 func openPortfolios(o Options, prov provider.Provider, mapper *provider.Mapper, store *bars.Store, stored *docs.Store, happened *events.Store) *portfolio.Service {
+	if o.OldRates == nil {
+		o.OldRates = fxrates.Open(filepath.Join(o.DataDir, "cache", "fxrates")).Load
+	}
 	dayOf := func(t time.Time) int {
 		y, m, d := t.Date()
 		return int(time.Date(y, m, d, 0, 0, 0, 0, time.UTC).Unix() / 86_400)
@@ -34,6 +39,17 @@ func openPortfolios(o Options, prov provider.Provider, mapper *provider.Mapper, 
 			Traded: func(symbol string, from, to time.Time) bool {
 				info, err := provider.StaticInfo(symbol)
 				return err != nil || tradedBetween(info, from, to)
+			},
+			Older: func(ctx context.Context, currencies []string) (map[string]portfolio.Closes, error) {
+				got, err := o.OldRates(ctx, currencies)
+				if err != nil {
+					return nil, err
+				}
+				out := make(map[string]portfolio.Closes, len(got))
+				for c, x := range got {
+					out[c] = portfolio.Closes{Days: x.Days, Price: x.Price}
+				}
+				return out, nil
 			},
 			Closes: func(ctx context.Context, symbol string, total bool) (portfolio.Closes, error) {
 				adj := provider.AdjSplits

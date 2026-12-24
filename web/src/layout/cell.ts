@@ -9,7 +9,7 @@ import { t } from '../core/i18n';
 import { putBack, type Left } from '../core/left';
 import { intervalWords } from '../core/time';
 import type { UndoStack } from '../core/undo';
-import { ApiError } from '../net/api';
+import { ApiError } from '../net/api-first';
 import { marketApi } from '../net/market';
 import type { Theme } from '../net/types';
 import { menuTarget } from '../ui/contextmenu';

@@ -5,7 +5,7 @@ import { drawLabel } from './draw/labels';
 import { drawLineFill, drawLineObject, drawPolyline } from './draw/lines';
 import { drawShapes } from './draw/shapes';
 import type { Place } from './draw/place';
-import { drawTable } from './draw/table';
+import { drawTable, seenTables } from './draw/table';
 import type { LayerPaint } from './layer';
 
 /** Colours of the background, then areas: what lies under the bars. */
@@ -29,7 +29,7 @@ export const paintFront: LayerPaint = (s, p, res, tips) => {
 };
 
 export const paintTables: LayerPaint = (s, _p, res, tips) => {
-  for (const t of res.tables ?? []) drawTable(s, t, tips);
+  for (const t of seenTables(res.tables)) drawTable(s, t, tips);
 };
 
 export const hasBack = (r: IndicatorRunResult): boolean => Boolean(r.bgcolors?.length || r.fills?.length);

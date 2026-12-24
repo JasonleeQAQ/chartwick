@@ -3,14 +3,19 @@ import { t } from '../../core/i18n';
 import { writeText } from '../../ui/clipboard';
 import { toast } from '../../ui/toast';
 import { desk } from '../portfolio/current';
+import { autoSaveCommand } from './autosave';
 import { openAdd, openScreens } from './bar';
 import { hasChart } from './coins';
 import { market } from './market';
 import type { View } from './page';
 import { refreshes } from './refreshes';
+import { pinCommands } from './pins';
 import { openedAs, recent, screens } from './screens';
 import { isTableOnly } from './tabs';
 import { barHidden, heat, screen } from './state';
+import { displayCommands } from './display';
+import { paramCommands } from './params-menu';
+import { chartCommands } from './tiles';
 
 interface Arg {
   symbols?: string[];
@@ -31,6 +36,11 @@ export const screenCommands = (view: () => View | null): Command[] => {
     return at(pill);
   };
   return [
+    ...chartCommands(onScreener),
+    ...displayCommands(),
+    ...paramCommands(),
+    ...pinCommands(),
+    autoSaveCommand,
     { ...hidden, id: 'markets.addCondition', title: 'mkt.condition', icon: 'plus', keys: ['Shift+F'], keysFirst: true, when: onScreener, run: () => { const el = shownBar('add'); if (el) openAdd(el); } },
     { ...hidden, id: 'markets.screens', title: 'mkt.screens', icon: 'folder', keys: ['.'], keysFirst: true, when: onScreener, run: () => { const el = shownBar('screens'); if (el) openScreens(el); } },
     { ...hidden, id: 'markets.newScreen', title: 'mkt.screen.new', icon: 'plus', keys: ['Shift+N'], keysFirst: true, when: onScreener, run: () => screen.open(market.now.empty, '') },

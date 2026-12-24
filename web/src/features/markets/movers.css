@@ -252,7 +252,9 @@
 /* The market the pages show */
 .mk-markets {
   display: inline-flex;
-  flex: none;
+  flex: 0 1 auto;
+  overflow-x: auto; /* eight of them on a phone */
+  scrollbar-width: none;
   gap: 2px;
   margin: 0 6px 0 4px;
   padding: 2px;
@@ -261,6 +263,7 @@
 }
 
 .mk-market {
+  flex: none;
   height: 24px;
   padding: 0 9px;
   border: 0;

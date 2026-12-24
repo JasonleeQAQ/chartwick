@@ -202,6 +202,15 @@ const menu: MenuProvider = (x) => {
   ];
 };
 
+/** The same of a coin; figures of its network only until they are known not to be there */
+const coinMenu = (symbol: string): ContextEntry => ({
+  label: 'det.coinMetrics',
+  icon: 'info',
+  submenu: (['coin', 'chain', 'performance', 'rating', 'seasons', 'risk'] as const)
+    .filter((block) => block !== 'chain' || book.known('chain', symbol)?.data !== null)
+    .map((block) => cmd('details.enlarge', { symbol, block }, { label: `det.${block}`, icon: undefined })),
+});
+
 /** All that is known of a stock beside its price, one step from the chart */
 export const metricsMenu = (symbol: string): ContextEntry | false =>
   symbol.startsWith('US:') && {
@@ -221,7 +230,7 @@ export function registerDetails(): () => void {
     contextMenus.register('details.block', menu),
     contextMenus.register(['chart.series', 'legend.symbol'], (x) => {
       const symbol = x.chart?.symbol ?? '';
-      return [{ id: 'objects', order: 50, items: [symbol.startsWith('US:') && cmd('indicator.financials', { chart: x.chart }), metricsMenu(symbol)] }];
+      return [{ id: 'objects', order: 50, items: [symbol.startsWith('US:') && cmd('indicator.financials', { chart: x.chart }), x.chart?.info?.kind === 'crypto' ? coinMenu(symbol) : metricsMenu(symbol)] }];
     }),
     contextMenus.register('watchlist.header', () => [{ id: 'view', order: 50, items: [cmd('details.below', undefined, { toggle: true })] }]),
     watchView.each(detailsBelow),

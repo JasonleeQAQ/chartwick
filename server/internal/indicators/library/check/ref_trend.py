@@ -1,7 +1,7 @@
 """Trend indicators, stops, pivots and swing drawings."""
 import math
 
-from refcore import (NA, Ev, Obj, atr, each, highest, isna, lag, lowest, pearson, pivots, ref, total, true_range, wilder)
+from refcore import (NA, Ev, Obj, atr, diff, each, ema, highest, isna, lag, lowest, pearson, pivots, ref, total, true_range, wilder)
 
 
 @ref("supertrend", {"ATR length": 14, "Factor": 2.0})
@@ -307,3 +307,48 @@ def _(b, i):
     if i("Show 0.5 lines", True):
         rows += [parallel(bx, db / 2), parallel(cx, dc / 2)]
     return {"Last swing": last, "lines": Obj(rows)}
+
+
+@ref("rwi", {"Shortest span": 8, "Longest span": 64}, {"Longest span": 7})
+def _(b, i):
+    least, most = i("Shortest span", 2), i("Longest span", 14)
+    tr = true_range(b)
+    up, down = [], []
+    for j in range(b.n):
+        if j < most:
+            up.append(NA)
+            down.append(NA)
+            continue
+        walk = {n: math.fsum(tr[j - n:j]) / math.sqrt(n) for n in range(least, most + 1)}
+        up.append(max((b.h[j] - b.l[j - n]) / w for n, w in walk.items() if w > 0))
+        down.append(max((b.h[j - n] - b.l[j]) / w for n, w in walk.items() if w > 0))
+    return {"High": up, "Low": down}
+
+
+@ref("elder_impulse", {"EMA length": 22}, {"MACD fast length": 5, "MACD slow length": 35, "MACD signal length": 5})
+def _(b, i):
+    avg = ema(b.c, i("EMA length", 13))
+    line = each(lambda p, q: p - q, ema(b.c, i("MACD fast length", 12)), ema(b.c, i("MACD slow length", 26)))
+    hist = each(lambda p, q: p - q, line, ema(line, i("MACD signal length", 9)))
+    def way(p, q):
+        return NA if isna(p) or isna(q) else (min(p, q) > 0) - (max(p, q) < 0)
+    return {"Histogram": hist, "Impulse": each(way, diff(avg), diff(hist))}
+
+
+@ref("atr_stop", {"ATR length": 14, "Multiplier": 2.5}, {"Source": "hl2"})
+def _(b, i):
+    x, k = b.src(i("Source", "close")), i("Multiplier", 3.0)
+    a = atr(b, i("ATR length", 21))
+    below, above, stop, up = [], [], NA, True
+    for v, r in zip(x, a):
+        if not isna(r):
+            if isna(stop):
+                stop = v - k * r
+            elif up and v < stop or not up and v > stop:
+                up = not up
+                stop = v - k * r if up else v + k * r
+            else:
+                stop = max(stop, v - k * r) if up else min(stop, v + k * r)
+        below.append(stop if up else NA)
+        above.append(NA if up else stop)
+    return {"Stop below": below, "Stop above": above}

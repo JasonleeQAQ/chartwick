@@ -101,6 +101,9 @@ func stale(r events.Reply, whole bool, now time.Time) bool {
 	if age >= reportAge || !whole && age >= restAfter {
 		return true
 	}
+	if age >= awaitedAge && awaits(r, now) {
+		return true
+	}
 	// A day on which a report was due is over.
 	next := companyOf(r.Symbol, r, time.Unix(r.AsOf, 0)).Next
 	return next != nil && age >= dayHours/2 && next.Date < now.UTC().Format(time.DateOnly)

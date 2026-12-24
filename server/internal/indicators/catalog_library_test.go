@@ -5,12 +5,34 @@ import (
 	"context"
 	"math"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
 
 	"chartwick/internal/indicators/library"
 )
+
+// The scripts are compiled at the same time, and one that does not compile is left out.
+func TestCatalogKeepsItsOrder(t *testing.T) {
+	list := []*catalogEntry{{source: "indicator('A')\nplot(close)"}, {source: "plot("}, {info: IndicatorInfo{Name: "Mine", Scan: true}, source: "indicator('C', 'c', overlay = true)\nplot(close)"}}
+	compileAll(list)
+	if a, b, c := list[0], list[1], list[2]; !a.works || b.works || !c.works || a.info.Name != "A" || a.info.Pane != "separate" || c.info.Name != "Mine" || c.info.Short != "c" || c.info.Pane != "overlay" || !c.info.Scan {
+		t.Errorf("%+v %+v %+v", *a, *b, *c)
+	}
+	var want, got []string
+	for _, e := range ofLibrary(nil) {
+		want = append(want, e.info.ID)
+	}
+	for _, e := range loadCatalog(nil, nil).list {
+		if strings.HasPrefix(e.info.ID, "lib:") {
+			got = append(got, e.info.ID)
+		}
+	}
+	if len(got) == 0 || !slices.Equal(got, want) {
+		t.Errorf("%v\nwant %v", got, want)
+	}
+}
 
 func TestLibraryInCatalog(t *testing.T) {
 	eng := newTestEngine(t, makeOscillatingBars(300, 1_700_000_000_000, 86_400_000), 10*time.Second)

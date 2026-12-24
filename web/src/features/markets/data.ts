@@ -1,17 +1,20 @@
 import { request } from '../../net/api';
+import { extendedOf } from './extended';
 import { refreshes } from './refreshes';
 import { queryOf, type Screen } from './model';
+import { getLang } from '../../core/i18n';
 import { market } from './market';
+import { isAbroad } from './tabs';
 import type { ListsReply, StockReply, StockRow } from './types';
 
 /** Rows in one request */
 export const PAGE = 100;
 
-const beside = (row: StockRow): void => void Object.assign(row, row.tech, row.fund);
+const beside = (row: StockRow): void => void Object.assign(row, row.tech, row.fund, extendedOf(row), row.nameZh && getLang() === 'zh' && { name: row.nameZh });
 
 /** Rows of the market that is shown */
 export async function askRows(query: string, signal?: AbortSignal): Promise<StockReply> {
-  const r = await request<StockReply>(`/api/markets/${market.id}?${query}`, { signal });
+  const r = await request<StockReply>(`/api/markets/${isAbroad(market.id) ? `stocks?market=${market.id}&` : `${market.id}?`}${query}`, { signal });
   r.rows.forEach(beside);
   return r;
 }
@@ -20,6 +23,8 @@ export const askPage = (s: Screen, offset: number, signal?: AbortSignal, limit =
 export async function askLists(query: string, signal?: AbortSignal, of = market.id): Promise<ListsReply> {
   const r = await request<ListsReply>(`/api/markets/lists?market=${of}&${query}`, { signal });
   for (const top of r.tops) top.rows.forEach(beside);
+  // Not every country's source has what each list is of.
+  if (isAbroad(of)) r.tops = r.tops.filter((top) => top.rows.length > 0 || r.count === 0);
   return r;
 }
 

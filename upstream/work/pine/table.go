@@ -126,7 +126,7 @@ func init() {
 			look := o.textLook()
 			return voidX(func(m *Machine) {
 				tables(m).set(id(m), func(t *Table) {
-					if c := t.cellAt(col(m), row(m)); c != nil {
+					if c := t.cellAt(m, col(m), row(m)); c != nil {
 						*c = TableCell{Set: true, Text: text(m), Width: w(m), Height: h(m), TextColor: tc(m), Bg: bg(m),
 							HAlign: int(ha(m)), VAlign: int(va(m)), TextSize: int(ts(m)), TextLook: look(m)}
 					}
@@ -151,7 +151,7 @@ func init() {
 			id, col, row, v, s := o.num(o.params[0], nan), o.num("column", nan), o.num("row", nan), o.num(param, nan), o.text(param)
 			return voidX(func(m *Machine) {
 				tables(m).set(id(m), func(t *Table) {
-					if c := t.cellAt(col(m), row(m)); c != nil {
+					if c := t.cellAt(m, col(m), row(m)); c != nil {
 						if !c.Set {
 							*c = TableCell{Set: true, TextColor: float64(colors["black"]), Bg: nan, HAlign: AlignCenter, VAlign: AlignCenter, TextSize: 3}
 						}
@@ -207,9 +207,13 @@ func init() {
 
 // cellAt is the cell at the column and row a script gives, nil for na or
 // one outside the table.
-func (t *Table) cellAt(col, row float64) *TableCell {
+func (t *Table) cellAt(m *Machine, col, row float64) *TableCell {
 	if math.IsNaN(col + row) {
 		return nil
 	}
-	return t.Cell(int(col), int(row))
+	c := t.Cell(int(col), int(row))
+	if c == nil {
+		m.runErr("表格有 %d 列 %d 行，没有第 %v 列第 %v 行的格子（从 0 数起）", t.Cols, t.Rows, col, row)
+	}
+	return c
 }

@@ -7,6 +7,8 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"runtime"
+	"runtime/pprof"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,9 +20,12 @@ import (
 
 // control adds what a test steers the fixture with, under /__fixture/ and
 // without signing in: POST price {symbol, price}, POST clock {advance} and POST
-// feed {symbol, source, delay, missing}, in effect when the reply comes, and
-// GET hooks and push, the webhooks and push messages received.
-func control(app http.Handler, prov *fixture.Provider, hooks *hookSink, pushes *pushSink) http.Handler {
+// feed {symbol, source, delay, missing} and POST news {about, title, paper, url,
+// zh} or {code, form, title, items} or {code, report}, in effect when the reply comes, and
+// GET hooks and push, the webhooks and push messages received. GET profile/NAME
+// is a profile of the server for "go tool pprof", heap after a collection, and
+// profile/memory what the runtime counts.
+func control(app http.Handler, prov *fixture.Provider, desk *fixture.NewsDesk, hooks *hookSink, pushes *pushSink) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/", app)
 	mux.HandleFunc("POST /__fixture/price", func(w http.ResponseWriter, r *http.Request) {
@@ -61,6 +66,16 @@ func control(app http.Handler, prov *fixture.Provider, hooks *hookSink, pushes *
 		prov.SetFeed(in.Symbol, in.Feed)
 		reply(w, map[string]any{"now": prov.Now().Unix()})
 	})
+	mux.HandleFunc("GET /__fixture/profile/{name}", profile)
+	mux.HandleFunc("POST /__fixture/news", func(w http.ResponseWriter, r *http.Request) {
+		var in fixture.Published
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.About == "" && in.Code == "" {
+			http.Error(w, "want {about, title, paper, url, zh} or {code, form, title, items} or {code, report}", http.StatusBadRequest)
+			return
+		}
+		desk.Publish(in)
+		reply(w, map[string]any{"now": prov.Now().Unix()})
+	})
 	mux.HandleFunc("GET /__fixture/hooks", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, map[string]any{"hooks": hooks.list()})
 	})
@@ -68,6 +83,23 @@ func control(app http.Handler, prov *fixture.Provider, hooks *hookSink, pushes *
 		reply(w, map[string]any{"messages": pushes.list()})
 	})
 	return mux
+}
+
+func profile(w http.ResponseWriter, r *http.Request) {
+	runtime.GC()
+	runtime.GC() // What finalizers and pools let go in the first.
+	if name := r.PathValue("name"); name != "memory" {
+		p := pprof.Lookup(name)
+		if p == nil {
+			http.NotFound(w, r)
+			return
+		}
+		_ = p.WriteTo(w, 0)
+		return
+	}
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	reply(w, map[string]any{"heap": m.HeapAlloc, "objects": m.HeapObjects, "sys": m.Sys, "released": m.HeapReleased, "goroutines": runtime.NumGoroutine()})
 }
 
 func reply(w http.ResponseWriter, v any) {

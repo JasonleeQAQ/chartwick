@@ -6,6 +6,9 @@ import './nav/messages';
 import { zoneChoices } from './zones';
 
 /** Colours may be '' = as the theme has them. */
+export const CROSSHAIR_LINES = ['both', 'horz', 'vert'] as const;
+export type CrosshairLines = (typeof CROSSHAIR_LINES)[number];
+
 export interface ChartSettings {
   symbol: {
     body: boolean;
@@ -68,6 +71,9 @@ export interface ChartSettings {
     /** Price outside regular hours */
     extLabel: boolean;
     extLine: boolean;
+    /** Best bid and ask, of coins */
+    bidAskLabel: boolean;
+    bidAskLine: boolean;
     /** Button at the crosshair, next to the price scale */
     plus: boolean;
     indicatorValues: boolean;
@@ -94,6 +100,8 @@ export interface ChartSettings {
     horzColor: string;
     horzStyle: LineStyleName;
     crosshair: 'normal' | 'magnet' | 'hidden';
+    /** Which of its two lines are drawn, each with its label at the axis */
+    crosshairLines: CrosshairLines;
     crosshairColor: string;
     crosshairWidth: number;
     crosshairStyle: LineStyleName;
@@ -178,7 +186,7 @@ export const DEFAULT_SETTINGS: ChartSettings = {
     change: true,
     volume: true,
     indicators: true,
-    indicatorInputs: false,
+    indicatorInputs: true,
     indicatorValues: true,
     background: true,
     opacity: 60,
@@ -204,6 +212,8 @@ export const DEFAULT_SETTINGS: ChartSettings = {
     averageLine: false,
     extLabel: true,
     extLine: false,
+    bidAskLabel: false,
+    bidAskLine: false,
     plus: true,
     indicatorValues: true,
     indicatorNames: false,
@@ -227,6 +237,7 @@ export const DEFAULT_SETTINGS: ChartSettings = {
     horzColor: '',
     horzStyle: 'solid',
     crosshair: 'normal',
+    crosshairLines: 'both',
     crosshairColor: '',
     crosshairWidth: 1,
     crosshairStyle: 'dashed',
@@ -363,6 +374,7 @@ const tabs: Array<{ id: string; title: string; specs: OptionSpec[] }> = [
       { kind: 'bool', key: 'scales.countdown', label: 'set.countdown' },
       { kind: 'bool', key: 'scales.prevCloseLabel', label: 'set.prevCloseMark' },
       { kind: 'bool', key: 'scales.extLabel', label: 'set.ext' },
+      { kind: 'bool', key: 'scales.bidAskLabel', label: 'set.bidAsk', tooltip: 'set.bidAsk.tip' },
       { kind: 'bool', key: 'scales.highLowLabel', label: 'set.highLow' },
       { kind: 'bool', key: 'scales.averageLabel', label: 'set.average' },
       { kind: 'bool', key: 'scales.indicatorValues', label: 'set.indicatorLabels' },
@@ -371,6 +383,7 @@ const tabs: Array<{ id: string; title: string; specs: OptionSpec[] }> = [
       { kind: 'bool', key: 'scales.priceLine', label: 'set.priceLine', group: 'menu.lines' },
       { kind: 'bool', key: 'scales.prevCloseLine', label: 'set.prevCloseMark' },
       { kind: 'bool', key: 'scales.extLine', label: 'set.ext' },
+      { kind: 'bool', key: 'scales.bidAskLine', label: 'set.bidAsk', tooltip: 'set.bidAsk.tip' },
       { kind: 'bool', key: 'scales.highLowLine', label: 'set.highLow' },
       { kind: 'bool', key: 'scales.averageLine', label: 'set.average' },
       {
@@ -433,6 +446,7 @@ const tabs: Array<{ id: string; title: string; specs: OptionSpec[] }> = [
       { kind: 'color', key: 'canvas.crosshairColor', label: 'ui.color', inline: true, allowEmpty: true },
       { kind: 'lineWidth', key: 'canvas.crosshairWidth', label: 'set.width', inline: true },
       { kind: 'lineStyle', key: 'canvas.crosshairStyle', label: 'set.style', inline: true },
+      { kind: 'select', key: 'canvas.crosshairLines', label: 'set.crosshairLines', choices: CROSSHAIR_LINES.map((k) => ({ value: k, label: `set.crosshairLines.${k}` })) },
       {
         kind: 'select',
         key: 'canvas.cursor',

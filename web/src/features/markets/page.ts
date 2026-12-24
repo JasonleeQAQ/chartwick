@@ -3,16 +3,19 @@ import { isOverlayOpen } from '../../ui/overlay';
 import { menuTarget } from '../../ui/contextmenu';
 import { h } from '../../ui/dom';
 import { icon } from '../../ui/icons';
+import { openMenu } from '../../ui/menu';
 import { createTabs, type Tabs } from '../../ui/tabs';
 import './markets.css';
 import './movers.css';
-import { registerPageMenus } from './menus';
+import './tiles.css';
+import { registerPageMenus, type PageData } from './menus';
 import './page-messages';
 import { createScreener } from './screener';
 import { market, MARKET_IDS, type MarketId } from './market';
 import './movers-messages';
 import './pairs-messages';
-import { isTableOnly, NAMED, nameFor, type TabId } from './tabs';
+import './abroad-messages';
+import { isTableOnly, NAMED, nameFor, TAB_ICONS, type TabId } from './tabs';
 import { Status } from './status';
 import { commands } from '../../core/commands';
 
@@ -23,8 +26,6 @@ export interface View {
   refresh(): void;
 }
 
-const ICONS: Record<TabId, string> = { start: 'house', world: 'globe', screener: 'filter', heatmap: 'treemap', movers: 'sort', pine: 'indicators', list: 'table', calendar: 'calendar', yields: 'percent', options: 'options', graphs: 'graphs', portfolio: 'portfolio', economy: 'globe' };
-
 /** All but the screener are loaded when they are opened. */
 const VIEWS: Record<Exclude<TabId, 'screener'>, () => Promise<(status: Status) => View>> = {
   start: () => import('../world/start').then((m) => m.createStart),
@@ -33,6 +34,7 @@ const VIEWS: Record<Exclude<TabId, 'screener'>, () => Promise<(status: Status) =
   movers: () => import('./movers').then((m) => m.createMovers),
   list: () => import('../watchtable/view').then((m) => m.createWatchTable),
   pine: () => import('./scan').then((m) => m.createScan),
+  news: () => import('../news/view').then((m) => m.createNewsPage),
   calendar: () => import('../calendar/view').then((m) => m.createCalendar),
   yields: () => import('../yields/view').then((m) => m.createYields),
   options: () => import('../options/view').then((m) => m.createOptions),
@@ -50,6 +52,8 @@ export class MarketsPage {
   private readonly choice = h('div', { class: 'mk-markets', role: 'group', 'aria-label': t('mkt.title') }, this.markets);
   private readonly status = new Status();
   private readonly again: HTMLElement;
+  /** All pages by name, when the bar has no room for them. */
+  private readonly pages: HTMLElement;
   private view: View | null = null;
   private tab: TabId | null = null;
   /** Counts what was asked for: code on its way for an earlier one is not shown. */
@@ -58,10 +62,12 @@ export class MarketsPage {
   private readonly before = document.activeElement as HTMLElement | null;
 
   constructor(host: HTMLElement, close: () => void) {
+    this.pages = h('button', { type: 'button', class: 'icon-btn sm mk-pages', hidden: true, 'aria-haspopup': 'menu', tip: t('mkt.pages'), on: { click: () => this.openPages() } }, icon('chevron-down'));
     this.tabs = createTabs({
-      items: NAMED.map((id) => ({ id, title: `mkt.tab.${id}`, icon: ICONS[id] })),
+      items: NAMED.map((id) => ({ id, title: `mkt.tab.${id}`, icon: TAB_ICONS[id] })),
       active: 'screener',
       onSelect: (tab) => commands.run('markets.view', { tab }),
+      onCut: (cut) => (this.pages.hidden = !cut),
     });
     this.again = h('button', { type: 'button', class: 'icon-btn sm', tip: t('mkt.refresh'), on: { click: () => this.view?.refresh() } }, icon('refresh'));
     menuTarget(this.again, () => ({ target: 'markets.refresh', title: t('mkt.every') }));
@@ -73,6 +79,7 @@ export class MarketsPage {
         { class: 'mk-top' },
         this.choice,
         this.tabs.el,
+        this.pages,
         h('span', { class: 'spacer' }),
         this.status.el,
         this.again,
@@ -81,6 +88,12 @@ export class MarketsPage {
       this.status.notice,
       this.body,
     );
+    // What lies in the page and has a menu of its own answers first.
+    menuTarget(this.el, (p) => {
+      const over = p.el.closest<HTMLElement>('.mk-top [data-tab]')?.dataset.tab as TabId | undefined;
+      const tab = over ?? (this.tab && nameFor(this.tab));
+      return tab ? { target: 'markets.page', title: t(`mkt.tab.${tab}`), data: { tab, here: this.tab ? nameFor(this.tab) : null } satisfies PageData } : null;
+    });
     const esc = (ev: KeyboardEvent): void => {
       if (ev.key !== 'Escape' || ev.defaultPrevented || ev.isComposing || isOverlayOpen()) return;
       ev.preventDefault();
@@ -105,11 +118,12 @@ export class MarketsPage {
     this.status.clear();
     market.set(of);
     // A watchlist's table has what the list has, of whatever market, the Pine screener its own choice of stocks; the other pages are of none.
-    this.choice.hidden = tab === 'list' || tab === 'world' || tab === 'pine' || tab === 'calendar' || tab === 'yields' || tab === 'options' || tab === 'graphs' || tab === 'portfolio' || tab === 'economy';
+    this.choice.hidden = tab === 'list' || tab === 'world' || tab === 'pine' || tab === 'news' || tab === 'calendar' || tab === 'yields' || tab === 'options' || tab === 'graphs' || tab === 'portfolio' || tab === 'economy';
     this.markets.forEach((b) => {
       b.hidden = several && isTableOnly(b.dataset.market as MarketId);
       b.classList.toggle('active', b.dataset.market === of);
       b.setAttribute('aria-pressed', String(b.dataset.market === of));
+      if (b.dataset.market === of) requestAnimationFrame(() => b.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
     });
     // It has a button of its own to work everything out again.
     this.again.hidden = tab === 'pine';
@@ -119,6 +133,11 @@ export class MarketsPage {
     void make.then((create) => {
       if (this.shown === shown && this.tab === tab && !this.view && this.el.isConnected) this.mount(create(this.status));
     });
+  }
+
+  private openPages(): void {
+    const now = this.tab && nameFor(this.tab);
+    openMenu(this.pages, NAMED.map((id) => ({ id: `page.${id}`, label: `mkt.tab.${id}`, icon: TAB_ICONS[id], checked: id === now, run: () => commands.run('markets.view', { tab: id }) })));
   }
 
   private mount(v: View): void {

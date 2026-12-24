@@ -8,10 +8,13 @@ import (
 	"time"
 )
 
+// ErrElsewhere is what SameHost says: to a check, most likely.
+var ErrElsewhere = errors.New("redirect to another host")
+
 // SameHost is a CheckRedirect that stays at the host that was asked.
 func SameHost(req *http.Request, via []*http.Request) error {
 	if len(via) >= 4 || req.URL.Host != via[0].URL.Host || req.URL.Scheme != via[0].URL.Scheme {
-		return errors.New("redirect to another host")
+		return ErrElsewhere
 	}
 	return nil
 }

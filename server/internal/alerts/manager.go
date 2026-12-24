@@ -2,16 +2,19 @@ package alerts
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"chartwick/internal/bars"
 	"chartwick/internal/fsutil"
+	"chartwick/internal/happening"
 	"chartwick/internal/indicators"
 	"chartwick/internal/provider"
 	"chartwick/internal/safehttp"
@@ -46,9 +49,21 @@ type Config struct {
 	Webhooks *safehttp.Client // nil for the usual one
 	// Push sends an entry to devices without an open page. It must not wait
 	// for them.
-	Push   func(LogEntry)
-	MaxLog int
-	Now    func() time.Time // the market clock
+	Push func(LogEntry)
+	// Events tells what has happened of what an alert on events waits for. It
+	// has the sources asked when that is due and waits for none of them; nil
+	// where there is nothing of the kind.
+	Events func(ctx context.Context, w happening.Watch) happening.Found
+	// Companies knows what companies are worth and report; nil where nothing
+	// does.
+	Companies Companies
+	// EventRoom says for which of all that is waited for there is room, the
+	// first ones first, and keeps it for them if keep; nil for all.
+	EventRoom func(list []happening.Watch, keep bool) []bool
+	MaxLog    int
+	Now       func() time.Time // the market clock
+
+	quiet bool // a test looks at the figures and events itself
 
 	Callbacks
 }
@@ -64,6 +79,7 @@ type Callbacks struct {
 type lastPrice struct {
 	price float64
 	at    time.Time
+	heard time.Time // by the clock of the manager, which a test may set
 }
 
 // Manager keeps the alerts and judges them on what the hub hears.
@@ -80,6 +96,16 @@ type Manager struct {
 
 	cbMu sync.RWMutex
 	cb   Callbacks
+
+	events  func(context.Context, happening.Watch) happening.Found // may be nil
+	room    func(list []happening.Watch, keep bool) []bool         // may be nil
+	lookNow chan struct{}                                          // the events are to be looked for now
+	lookMu  sync.Mutex                                             // held while that is done
+
+	companies     Companies     // may be nil
+	figuresNow    chan struct{} // alerts on companies are to be judged now
+	lookFiguresMu sync.Mutex    // held while that is done
+	following     bool          // Companies follows some stocks
 
 	push     func(LogEntry) // may be nil
 	hooks    *safehttp.Client
@@ -105,7 +131,26 @@ type Manager struct {
 	timing   map[string]bool // alerts whose time has come and that are being told of
 	pricing  chan struct{}   // has room for as many as may ask for a price for them
 
-	dirtyAlerts, dirtyLog, dirtyStates bool
+	heard         map[string]*remembered // by alert on events
+	eventProblems map[string]*Problem
+	eventsKept    bool    // there is an events file; guarded by ioMu, as are all alerts on disk
+	eventsSaved   []Alert // that are in it
+
+	quiet    Quiet
+	wasQuiet bool // what the pages were told
+
+	figures      map[string]*figured // of the alerts on companies, by stateKey
+	figuresKept  bool                // there is a file of them
+	figuresSaved []Alert             // that are in it
+
+	alertsKept  bool // there is the file of the others
+	alertsSaved []Alert
+
+	writeFile func(path string, data []byte) error // a test has it fail
+
+	dirtyAlerts, dirtyLog, dirtyStates, dirtyEvents, dirtyFigures bool
+
+	levels levelBook
 
 	seriesMu sync.Mutex
 	seriesOf map[provider.Series]*seriesLock
@@ -134,10 +179,15 @@ func Open(cfg Config) (*Manager, error) {
 	}
 	m.rebuild()
 	for _, a := range m.alerts {
+		if a.Symbol == "" {
+			continue
+		}
 		m.ticker(a.Symbol) // has the list of exchanges read before the first firing
 	}
-	m.wg.Add(2 + hookWorkers)
+	m.wg.Add(4 + hookWorkers)
 	go m.saver()
+	go m.eventClock()
+	go m.figureClock()
 	go m.clock()
 	for range hookWorkers {
 		go m.hookWorker()
@@ -148,9 +198,15 @@ func Open(cfg Config) (*Manager, error) {
 func newManager(cfg Config) *Manager {
 	m := &Manager{
 		dir: cfg.DataDir, mapper: cfg.Mapper, bars: cfg.Bars, ind: cfg.Indicators, watchlist: cfg.Watchlist, ticker: cfg.Ticker,
-		maxLog: cfg.MaxLog, now: cfg.Now, cb: cfg.Callbacks, push: cfg.Push, hooks: cfg.Webhooks,
+		maxLog: cfg.MaxLog, now: cfg.Now, cb: cfg.Callbacks, push: cfg.Push, events: cfg.Events, room: cfg.EventRoom, lookNow: make(chan struct{}, 1),
+		companies: cfg.Companies, figuresNow: make(chan struct{}, 1), figures: map[string]*figured{},
+		heard: map[string]*remembered{}, eventProblems: map[string]*Problem{}, hooks: cfg.Webhooks,
 		hookJobs: make(chan hookJob, hookQueue), wake: make(chan struct{}, 1),
 		states: map[string]*runState{}, last: map[string]lastPrice{}, timing: map[string]bool{}, pricing: make(chan struct{}, pricesAtOnce), seriesOf: map[provider.Series]*seriesLock{},
+	}
+	m.writeFile = fsutil.WriteFileAtomic
+	if cfg.quiet {
+		m.figuresNow, m.lookNow = nil, nil
 	}
 	if m.maxLog <= 0 {
 		m.maxLog = MaxLogEntries
@@ -205,48 +261,40 @@ func (m *Manager) Flush() error {
 	m.ioMu.Lock()
 	defer m.ioMu.Unlock()
 	m.mu.Lock()
-	type file struct {
-		name string
-		data []byte
+	var files []*alertFile
+	if m.dirtyAlerts || m.dirtyEvents || m.dirtyFigures {
+		files = m.alertFiles(true)
 	}
-	var files []file
-	add := func(dirty *bool, name string, encode func() ([]byte, error)) {
-		if !*dirty {
-			return
+	m.dirtyAlerts, m.dirtyEvents, m.dirtyFigures = false, false, false
+	part := func(name string, dirty *bool, encode func() ([]byte, error)) *alertFile {
+		f := &alertFile{name: name, disk: new([]Alert), there: new(bool), dirty: dirty, write: *dirty}
+		if *dirty {
+			data, err := encode()
+			f.encode = func([]Alert) ([]byte, error) { return data, err }
+			*dirty = false
 		}
-		data, err := encode()
-		if err != nil {
-			log.Printf("alerts: encode %s: %v", name, err)
-			return
-		}
-		*dirty = false
-		files = append(files, file{name, data})
+		return f
 	}
-	// How far judging got goes last: were it on disk without the firing it
-	// tells of, that would be lost; the other way round "once" still holds.
-	add(&m.dirtyAlerts, alertsName, m.encodeAlerts)
-	add(&m.dirtyLog, logName, func() ([]byte, error) { return encode(logFile{Version: fileVersion, Entries: m.log}) })
-	add(&m.dirtyStates, stateName, func() ([]byte, error) { return encode(stateFile{Version: fileVersion, States: m.states}) })
+	// The log goes after the alerts that say how often they fired, and before
+	// what others were told.
+	files = slices.Insert(files, min(1, len(files)), part(logName, &m.dirtyLog, func() ([]byte, error) { return encode(logFile{Version: fileVersion, Entries: m.log}) }))
+	states := part(stateName, &m.dirtyStates, func() ([]byte, error) { return encode(stateFile{Version: fileVersion, States: m.states}) })
 	m.mu.Unlock()
 
-	for i, f := range files {
-		if err := fsutil.WriteFileAtomic(m.path(f.name), f.data); err != nil {
-			m.mu.Lock()
-			for _, f := range files[i:] {
-				switch f.name {
-				case alertsName:
-					m.dirtyAlerts = true
-				case logName:
-					m.dirtyLog = true
-				default:
-					m.dirtyStates = true
-				}
-			}
-			m.mu.Unlock()
-			return fmt.Errorf("write %s: %w", f.name, err)
-		}
+	// How far judging got goes last: were it on disk without the firing it
+	// tells of, that would be lost; the other way round "once" still holds.
+	err := m.writeAlertFiles(files)
+	if !slices.ContainsFunc(files, func(f *alertFile) bool { return f.write }) {
+		err = errors.Join(err, m.writeAlertFiles([]*alertFile{states}))
 	}
-	return nil
+	if err != nil {
+		m.mu.Lock()
+		for _, f := range append(files, states) {
+			*f.dirty = *f.dirty || f.write || f.broken
+		}
+		m.mu.Unlock()
+	}
+	return err
 }
 
 func (m *Manager) saveSoon() {
@@ -305,7 +353,7 @@ func (m *Manager) tick() *sync.WaitGroup {
 		}
 	}
 	troubles := m.troubles()
-	news := troubles != m.told
+	news := m.quietTurned() || troubles != m.told
 	m.told = troubles
 	m.mu.Unlock()
 	for _, series := range due {
@@ -354,6 +402,7 @@ func (m *Manager) RequiredFeeds() (quotes []string, charts []provider.Series) {
 	for key := range m.quotes {
 		symbols[strings.TrimSuffix(key, allDay)] = true
 	}
+	m.companyQuotes(func(symbol string) { symbols[symbol] = true })
 	for symbol := range symbols {
 		quotes = append(quotes, symbol)
 	}
@@ -372,6 +421,9 @@ func (m *Manager) RequiredFeeds() (quotes []string, charts []provider.Series) {
 	for s, g := range m.groups {
 		add(s)
 		for _, j := range g.jobs {
+			add(j.series)
+		}
+		for _, j := range g.levels {
 			add(j.series)
 		}
 	}

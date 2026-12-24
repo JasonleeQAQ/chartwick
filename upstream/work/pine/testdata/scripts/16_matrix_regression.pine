@@ -1,0 +1,20 @@
+//@version=6
+indicator("Polynomial regression by matrices", overlay = true)
+// check
+int len = input.int(30, "Length", 5, 200)
+int deg = input.int(2, "Degree", 1, 5)
+fit(float src, int n, int d) =>
+    if bar_index >= n - 1
+        x = matrix.new<float>(n, d + 1, 1.0)
+        y = matrix.new<float>(n, 1)
+        for i = 0 to n - 1
+            y.set(i, 0, src[i])
+            for j = 1 to d
+                x.set(i, j, math.pow(i, j))
+        xt = x.transpose()
+        xt.mult(x).inv().mult(xt.mult(y))
+b = fit(close, len, deg)
+float now = na(b) ? na : b.get(0, 0)
+one = fit(close, len, 1)
+eq(na(one) ? na : one.get(0, 0), ta.linreg(close, len, 0), "of degree one it is linreg")
+plot(now)

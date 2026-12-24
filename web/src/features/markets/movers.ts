@@ -5,9 +5,12 @@ import { menuTarget } from '../../ui/contextmenu';
 import { h, isPhone, setText } from '../../ui/dom';
 import { icon } from '../../ui/icons';
 import { commandItem, compactItems, openMenu } from '../../ui/menu';
+import { countriesByName, countryName, moversCountry } from './countries';
+import { createBreadth } from './breadth';
 import { askLists, Poll } from './data';
 import { groupName, numberText, sectorName } from './format';
 import { market, mt } from './market';
+import { isAbroad } from './tabs';
 import { shortNumber } from './model';
 import { bar, createCards, fillBreadth, listsOf, tone } from './movers-cards';
 import type { View } from './page';
@@ -18,6 +21,8 @@ import type { GroupRow, ListsReply } from './types';
 export const floorText = (v: number): string => (v > 0 ? `≥ ${shortNumber(v)}` : t('mkt.floor.none'));
 
 const venueText = (v: string): string => (v ? t(`mkt.venue.${v}`) : t('mkt.venue.all'));
+
+const countryText = (c: string): string => (c ? countryName(c) : t('mkt.country.all'));
 
 type GroupColumn = 'id' | 'count' | 'cap' | 'pct' | 'up' | 'turnover' | 'pe' | 'divYield' | 'best' | 'worst';
 
@@ -30,7 +35,8 @@ export function createMovers(status: Status): View {
   const cards = createCards();
   const groups = h('div', { class: 'mv-groups' });
   const none = h('div', { class: 'mk-none', hidden: true }, h('p', null, mt('mkt.none')));
-  const scroll = h('div', { class: 'mv-scroll', tabIndex: -1 }, cards.el, groups, none);
+  const wide = market.id === 'stocks' ? createBreadth() : null;
+  const scroll = h('div', { class: 'mv-scroll', tabIndex: -1 }, cards.el, wide?.el, groups, none);
   const breadth = h('div', { class: 'mv-breadth' });
   const size = h('span', { class: 'mk-pill-text' });
   const pill: HTMLButtonElement = h(
@@ -57,6 +63,21 @@ export function createMovers(status: Status): View {
       on: { click: () => void openMenu(venues, compactItems(['', ...market.now.venues].map((v) => commandItem('markets.venue', { arg: { venue: v }, label: venueText(v), icon: undefined }))), { sheet: true, title: t('mkt.venue') }) },
     },
     at,
+    icon('chevron-down'),
+  );
+
+  const from = h('span', { class: 'mk-pill-text' });
+  const country: HTMLButtonElement = h(
+    'button',
+    {
+      type: 'button',
+      class: 'mk-pill',
+      'aria-haspopup': 'true',
+      tip: t('mkt.about.country'),
+      data: { pill: 'country' },
+      on: { click: () => void openMenu(country, compactItems(['', ...countriesByName()].map((c) => commandItem('markets.moversCountry', { arg: { country: c }, label: countryText(c), icon: undefined }))), { sheet: true, title: t('mkt.country') }) },
+    },
+    from,
     icon('chevron-down'),
   );
 
@@ -91,7 +112,7 @@ export function createMovers(status: Status): View {
         'div',
         { class: 'mv-groups-head' },
         h('h2', null, mt('mkt.groups')),
-        market.now.indices &&
+        (market.now.indices || isAbroad(market.id)) &&
           h(
             'div',
             { class: 'mk-markets', role: 'group', 'aria-label': t('mkt.groupBy') },
@@ -141,6 +162,7 @@ export function createMovers(status: Status): View {
   const draw = (): void => {
     setText(size, `${mt('mkt.floor')}: ${floorText(floor.get())}`);
     setText(at, `${t('mkt.venue')}: ${venueText(venue.get())}`);
+    setText(from, `${t('mkt.country')}: ${countryText(moversCountry.get())}`);
     if (!last) return;
     fillBreadth(breadth, last);
     const tops = last.tops.filter((x) => x.rows.length > 0);
@@ -159,7 +181,8 @@ export function createMovers(status: Status): View {
         if (own.signal.aborted) return;
         last = r;
         poll.answered(r.state);
-        status.answered({ ...r, rows: [] }, least > 0 || venue.get() ? null : mt('mkt.all', { n: r.total.toLocaleString('en-US') }));
+        // During the regular hours those lists are not there, and nobody asked for them.
+        status.answered({ ...r, rows: [], extended: r.extended?.session ? r.extended : undefined }, least > 0 || venue.get() || moversCountry.get() ? null : mt('mkt.all', { n: r.total.toLocaleString('en-US') }));
         draw();
       },
       (err: Error) => {
@@ -171,7 +194,7 @@ export function createMovers(status: Status): View {
   };
   const poll = new Poll(load);
   const off = [
-    ...[floor, venue, groupBy].map((x) =>
+    ...[floor, venue, moversCountry, groupBy].map((x) =>
       x.on(() => {
         draw();
         load();
@@ -181,11 +204,15 @@ export function createMovers(status: Status): View {
   draw();
   load();
   return {
-    el: h('div', { class: 'mk-view' }, h('div', { class: 'mk-bar', role: 'toolbar' }, pill, market.now.venues.length > 0 && venues, breadth), scroll),
-    refresh: load,
+    el: h('div', { class: 'mk-view' }, h('div', { class: 'mk-bar', role: 'toolbar' }, pill, market.now.venues.length > 0 && venues, market.now.countries.length > 0 && country, breadth), scroll),
+    refresh: () => {
+      load();
+      wide?.refresh();
+    },
     destroy: () => {
       off.forEach((f) => f());
       cards.destroy();
+      wide?.destroy();
       poll.destroy();
       asking?.abort();
     },

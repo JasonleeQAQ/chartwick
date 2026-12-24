@@ -353,8 +353,10 @@ export default async function (t) {
     await t.shot(p, 'phone-yield');
     await p.tap('.dt-dialog [data-mode="payments"]');
     await p.waitForSelector('.dt-dialog .dt-sheet td');
+    await drawn(p);
     const cell = p.locator('.dt-dialog .dt-sheet td').last();
-    await cell.scrollIntoViewIfNeeded();
+    // At once: the table may be drawn again while Playwright waits for it to keep still.
+    await cell.evaluate((e) => e.scrollIntoView({ block: 'nearest' }));
     await drawn(p);
     const c = await cell.boundingBox();
     await longPress(p, { x: c.x + 10, y: c.y + 10 });

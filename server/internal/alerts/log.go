@@ -33,9 +33,11 @@ type LogEntry struct {
 	DueAt int64 `json:"dueAt,omitempty"`
 	// Parts are the prices of a position that were crossed: entry, target, stop.
 	Parts []string `json:"parts,omitempty"`
+	URL   string   `json:"url,omitempty"` // where to read of an event
 
 	Notify  *Notify        `json:"notify,omitempty"` // for the page; the webhook's address is left out
 	Webhook *WebhookResult `json:"webhook,omitempty"`
+	Quiet   bool           `json:"quiet,omitempty"`   // it fired at a quiet time: Notify is what was left
 	Problem *Problem       `json:"problem,omitempty"` // it did not fire: its script fails
 
 	// As version 1 had them.

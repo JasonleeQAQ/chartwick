@@ -241,6 +241,17 @@
   white-space: nowrap;
 }
 
+.alert-line.alert-company {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  line-height: 1.45;
+}
+
+.alert-company [data-fact] {
+  color: var(--text);
+}
+
 .alert-and {
   display: flex;
   flex: 1 1 100%;
@@ -279,4 +290,126 @@
     padding-top: 0;
     font-size: 12px;
   }
+}
+
+/* Quiet times */
+.alert-bell.quiet {
+  color: var(--warn);
+}
+
+.alert-quiet {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 4px 8px 4px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--raised);
+  color: var(--text-strong);
+}
+
+.alert-quiet[hidden] {
+  display: none;
+}
+
+.alert-quiet .icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--warn);
+}
+
+.alert-quiet.loud .icon {
+  color: var(--up);
+}
+
+.alert-quiet .btn {
+  flex: none;
+}
+
+.alert-settings .form-row[data-key='quiet.loud'] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 6px 0;
+}
+
+.alert-spans {
+  display: flex;
+  flex: 1 1 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.alert-spans.disabled {
+  opacity: 0.55;
+}
+
+.alert-span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.alert-span-time {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.alert-span-note {
+  flex: 1 1 100%;
+  font-size: 12px;
+}
+
+.alert-span .days {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.alert-span .day {
+  min-width: 24px;
+  height: 26px;
+  padding: 0 3px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: none;
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.alert-span .day.active {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+@media (max-width: 700px) {
+  .alert-span .day {
+    min-width: 34px;
+    height: 34px;
+  }
+}
+
+/* Presets */
+.alert-preset {
+  gap: 8px;
+  max-width: 100%;
+}
+
+.alert-preset span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.alert-preset .icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
 }

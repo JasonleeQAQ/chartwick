@@ -50,7 +50,7 @@ it('best and worst holding are not the same one', () => {
 });
 
 it('a stock without its exchange, as brokers write it, is found; a word that is none is not', () => {
-  expect([namesOf('0700.HK'), namesOf('600519.SS'), namesOf('000001'), namesOf('BRK/B'), namesOf('US:AAPL')]).toEqual([['HKEX:00700'], ['SSE:600519'], ['SZSE:000001'], ['BRK/B', 'US:BRK.B'], ['US:AAPL']]);
+  expect([namesOf('0700.HK'), namesOf('600519.SS'), namesOf('000001'), namesOf('00700'), namesOf('BRK/B'), namesOf('US:AAPL')]).toEqual([['HKEX:00700'], ['SSE:600519'], ['SZSE:000001'], ['HKEX:00700'], ['BRK/B', 'US:BRK.B'], ['US:AAPL']]);
   const known: Record<string, Partial<SymbolInfo>> = { AAPL: { symbol: 'AAPL', kind: 'crypto', unlisted: true }, 'US:AAPL': { symbol: 'US:AAPL', kind: 'stock' }, 'US:NOPE': { symbol: 'US:NOPE', kind: 'stock', unlisted: true }, BTCUSD: { symbol: 'BITSTAMP:BTCUSD', kind: 'crypto', currency: 'USD' } };
   const of = (symbol: string): { line: number; tx: Tx; portfolio: string; settings: string } => ({ line: 1, tx: { id: symbol, type: 'buy', date: '2026-01-05', seq: 1, symbol, qty: '1', price: '1' }, portfolio: '', settings: '' });
   const out = judge(['AAPL', 'NOPE', 'BTCUSD', 'US:NOPE'].map(of), (s) => known[s] as SymbolInfo | undefined);

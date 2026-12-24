@@ -1,5 +1,6 @@
 import type { ISeriesPrimitive, IPrimitivePaneView, Time } from 'lightweight-charts';
 import type { ChartController } from '../../chart/controller';
+import { bunchMiddle, bunchStood, bunchTarget, drawCount, openBunch, type BunchItem } from '../../chart/events/bunch';
 import { MAIN } from '../../chart/panes';
 import { HIT, type ChartPlugin } from '../../chart/plugins';
 import type { PointerInfo } from '../../chart/pointer';
@@ -19,9 +20,15 @@ interface Mark {
   index: number;
   x: number;
   y: number;
+  dir: 1 | -1;
+  size: number;
 }
 
 const SIZE = 6;
+const HIGH = SIZE * 2 + 3;
+/** Arrows above each other at one bar; more are a number */
+const HIGHEST = 3;
+const COLOR = { buy: '#2962ff', sell: '#f23645' } as const;
 
 /** Rows about a fill, for the tooltip and the dialog. */
 export function fillRows(a: PaperAccount | null, f: Fill, time: (sec: number) => string): Array<[string, string, string?]> {
@@ -49,6 +56,9 @@ export class FillMarksPlugin implements ChartPlugin {
   readonly id = 'paper-marks';
   private fills: Fill[] = [];
   private marks: Mark[] = [];
+  /** Those drawn one by one, and those that would cover each other */
+  private alone: Mark[] = [];
+  private bunches: Mark[][] = [];
   private repaint: (() => void) | null = null;
   private selected = 0;
 
@@ -87,7 +97,8 @@ export class FillMarksPlugin implements ChartPlugin {
         draw: (target) => {
           this.layout(c);
           target.useMediaCoordinateSpace(({ context: g }) => {
-            for (const m of this.marks) {
+            for (const b of this.bunches) drawCount(g, bunchMiddle(b), b.length, { color: COLOR[b[0].fill.side], bg: c.palette().bg });
+            for (const m of this.alone) {
               const up = m.fill.side === 'buy';
               const dir = up ? 1 : -1;
               g.beginPath();
@@ -99,7 +110,7 @@ export class FillMarksPlugin implements ChartPlugin {
               g.lineTo(m.x + 2, m.y + dir * SIZE);
               g.lineTo(m.x + SIZE, m.y + dir * SIZE);
               g.closePath();
-              g.fillStyle = up ? '#2962ff' : '#f23645';
+              g.fillStyle = COLOR[m.fill.side];
               g.fill();
               g.lineWidth = m.fill.id === this.selected ? 2 : 1;
               g.strokeStyle = m.fill.id === this.selected ? c.palette().text : c.palette().bg;
@@ -141,6 +152,8 @@ export class FillMarksPlugin implements ChartPlugin {
       c.addHitTester({
         order: HIT.line + 1,
         test: (p) => {
+          const b = this.findBunch(p);
+          if (b) return bunchTarget(() => this.itemsOf(c, b), b.length);
           const m = this.find(p);
           return m && { target: 'execution', ids: [String(m.fill.id)], data: { account: paper.forChart(c)?.id, fill: m.fill }, title: fillText(paper.forChart(c), m.fill), cursor: 'pointer', open: 'paper.fill.details' };
         },
@@ -150,13 +163,17 @@ export class FillMarksPlugin implements ChartPlugin {
           hover: (p) => {
             const m = p && this.find(p);
             show(m || null);
-            return m ? 'pointer' : null;
+            return m || (p && this.findBunch(p)) ? 'pointer' : null;
           },
         },
         { order: HIT.line + 1 },
       ),
       // A tap shows what a mouse sees by pointing.
-      c.events.on('click', (p) => p.touch && show(this.find(p))),
+      c.events.on('click', (p) => {
+        const b = this.findBunch(p);
+        if (b) openBunch(this.itemsOf(c, b), p.clientX, p.clientY);
+        else if (p.touch) show(this.find(p));
+      }),
       () => load.cancel(),
       () => tip.remove(),
     );
@@ -169,13 +186,17 @@ export class FillMarksPlugin implements ChartPlugin {
     const { from, to } = c.visibleBars();
     const stack = new Map<string, number>();
     this.marks = [];
+    this.alone = [];
+    this.bunches = [];
     const n = c.data.length;
     if (n === 0) return;
     const first = c.data.bars[0].srcFrom;
+    // Those a little outside count too: else a bunch at the edge would change while the chart is moved.
+    const out = 1 + Math.ceil((SIZE * 8) / c.lwc.timeScale().options().barSpacing);
     for (const fill of this.fills) {
       if (fill.t < first || (c.replay && fill.t >= c.replay.time)) continue;
       const index = c.data.indexAt(fill.t);
-      if (index < from - 1 || index > to + 1) continue;
+      if (index < from - out || index > to + out) continue;
       const bar = c.data.bars[Math.min(index, n - 1)];
       if (!bar) continue;
       const buy = fill.side === 'buy';
@@ -185,15 +206,38 @@ export class FillMarksPlugin implements ChartPlugin {
       const k = `${index}:${fill.side}`;
       const place = stack.get(k) ?? 0;
       stack.set(k, place + 1);
-      this.marks.push({ fill, index, x, y: y + (buy ? 1 : -1) * (5 + place * (SIZE * 2 + 3)) });
+      const dir = buy ? 1 : -1;
+      this.marks.push({ fill, index, x, y: y + dir * (5 + place * HIGH), dir, size: HIGH });
     }
+    ({ alone: this.alone, bunches: this.bunches } = bunchStood(this.marks, SIZE * 2 + 2, HIGHEST));
+  }
+
+  private itemsOf(c: ChartController, b: readonly Mark[]): BunchItem[] {
+    const a = paper.forChart(c);
+    return b
+      .map(({ fill }) => fill)
+      .sort((x, y) => y.t - x.t || y.id - x.id)
+      .map((fill) => ({
+        sign: fill.side === 'buy' ? '↑' : '↓',
+        color: COLOR[fill.side],
+        label: fillText(a, fill),
+        hint: c.formatTime(fill.t),
+        menu: { target: 'execution', chart: c, pane: MAIN, ids: [String(fill.id)], data: { account: a?.id, fill }, title: fillText(a, fill) },
+        open: () => showFill(a, fill, (sec) => c.formatTime(sec)),
+      }));
+  }
+
+  private findBunch(p: PointerInfo): Mark[] | null {
+    if (p.area !== 'pane' || p.pane !== MAIN) return null;
+    const near = p.touch ? 16 : 10;
+    return this.bunches.find((b) => Math.hypot(p.paneX - bunchMiddle(b).x, p.paneY - bunchMiddle(b).y) <= near) ?? null;
   }
 
   private find(p: PointerInfo): Mark | null {
     if (p.area !== 'pane' || p.pane !== MAIN) return null;
     const near = p.touch ? 14 : 4;
     return (
-      [...this.marks].reverse().find((m) => {
+      [...this.alone].reverse().find((m) => {
         const dy = (p.paneY - m.y) * (m.fill.side === 'buy' ? 1 : -1);
         return Math.abs(p.paneX - m.x) <= SIZE + near && dy >= -near && dy <= SIZE * 2 + near;
       }) ?? null

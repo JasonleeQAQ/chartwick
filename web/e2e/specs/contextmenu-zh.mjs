@@ -7,7 +7,7 @@ import { MACD, openTab, report } from './strategy.mjs';
 export const serverArgs = ['-tick', '0'];
 
 /** What stays as it is in Chinese: names the user gave, symbols, intervals, abbreviations. */
-const NAMES = /^(Watchlist|Second list|[A-Z0-9:._ ()+-]+|\d+.*)$/;
+const NAMES = /^(English|Watchlist|Second list|[A-Z0-9:._ ()+-]+|\d+.*)$/;
 
 /** Every menu in Chinese and in the light theme: no entry without a text, none left in English. Its pictures are for looking at. */
 export default async function (t) {
@@ -37,6 +37,13 @@ export default async function (t) {
     await page.waitForSelector('.menu-pop');
   };
 
+  // The empty part of a bar has a width only: no element to click on for Playwright.
+  const empty = (selector) => async () => {
+    const b = await page.locator(selector).boundingBox();
+    await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2, { button: 'right' });
+    await page.waitForSelector('.menu-pop');
+  };
+
   await t.step('charts', async () => {
     for (const target of ['chart.empty', 'chart.series', 'chart.priceAxis', 'chart.timeAxis']) await look(page, target, at(target));
     await look(page, 'indicator', at('indicator', 'ind-1'));
@@ -62,6 +69,17 @@ export default async function (t) {
     await page.evaluate(() => window.__chartwick.panels.open('alerts'));
     await page.waitForSelector('.alert-card[data-alert]');
     await look(page, 'alert.item', on('.alert-card[data-alert]'));
+  });
+  await t.step('both bars, the search and the trade buttons', async () => {
+    for (const part of ['symbol', 'intervals', 'types', 'indicators', 'templates', 'alert', 'replay', 'markets', 'arrangement', 'theme', 'notices', 'account']) await look(page, `bar.${part}`, on(`.topbar [data-part="${part}"]`), false);
+    await look(page, 'bar', empty('.topbar > .spacer'), false);
+    await look(page, 'status', empty('.statusbar > .spacer'), false);
+    await look(page, 'paper.quick', on('.paper-quick-box [data-side="buy"]'), false);
+    await look(page, 'paper.quick.quantity', on('.paper-quick-box input'), false);
+    await run(page, 'symbol.search', { text: 'nvda' });
+    await page.waitForSelector('.search-row[data-symbol="US:NVDA"]');
+    await look(page, 'search.hit', on('.search-row[data-symbol="US:NVDA"]'), false);
+    while ((await page.locator('.dialog').count()) > 0) await page.keyboard.press('Escape');
   });
   await t.step('a drawing', async () => {
     await run(page, 'drawing.tool.hline');

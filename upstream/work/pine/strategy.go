@@ -31,9 +31,13 @@ type StrategyConfig struct {
 	// with BrokerOptions.Wait. The
 	// script itself is run on every tick either way.
 	CalcOnEveryTick bool
-	BarMagnifier    bool    // use_bar_magnifier: needs RunData
-	RiskFreeRate    float64 // percent a year
-	Currency        string  // "" for the symbol's; amounts are not converted
+	// CalcOnEveryHistoryTick runs the script at every point of a past bar the
+	// broker comes by: the four of its path, or with the magnifier the end of
+	// every smaller bar. Each run sees the whole bar, as it does after fills.
+	CalcOnEveryHistoryTick bool
+	BarMagnifier           bool    // use_bar_magnifier: needs RunData
+	RiskFreeRate           float64 // percent a year
+	Currency               string  // "" for the symbol's; amounts are not converted
 
 	version int
 }
@@ -141,16 +145,7 @@ var strategyDeclParams = []string{
 	"commission_type", "commission_value", "process_orders_on_close", "close_entries_rule",
 	"margin_long", "margin_short", "explicit_plot_zorder", "max_lines_count", "max_labels_count",
 	"max_boxes_count", "calc_bars_count", "risk_free_rate", "use_bar_magnifier",
-	"fill_orders_on_standard_ohlc", "max_polylines_count", "dynamic_requests", "behind_chart",
-}
-
-func paramByName(params []string, a []cx, name string) cx {
-	for i, p := range params {
-		if p == name && i < len(a) {
-			return a[i]
-		}
-	}
-	return cx{k: kMissing}
+	"fill_orders_on_standard_ohlc", "max_polylines_count", "dynamic_requests", "behind_chart", "calc_on_every_history_tick",
 }
 
 func compileStrategy(c *compiler, a []cx, x *callX) (cx, error) {
@@ -158,89 +153,49 @@ func compileStrategy(c *compiler, a []cx, x *callX) (cx, error) {
 	if s.declared {
 		return cx{}, errAt(x.t, "strategy 只能写一次")
 	}
-	get := func(name string) cx { return paramByName(strategyDeclParams, a, name) }
-	title, ok := konstStr(get("title"), "")
-	if !ok || title == "" {
+	o, f := objArgs{strategyDeclParams, a}, &fixedArgs{x: x}
+	title := f.text("title", o.get("title"), "")
+	if title == "" && f.err == nil {
 		return cx{}, errAt(x.t, "strategy 的第一个参数要是策略名字，如 strategy(\"我的策略\")")
 	}
-	short, _ := konstStr(get("shorttitle"), "")
-	overlayArg := get("overlay")
-	overlay, ok := konstNum(overlayArg, 0)
-	if !ok {
-		return cx{}, errAt(overlayArg.tok, "overlay 要写 true 或 false")
-	}
-	if f, ok := konstStr(get("format"), "inherit"); ok {
-		s.Format = f
-		if f == "mintick" {
-			s.Format = "price"
-		}
-	}
-	if p, ok := konstNum(get("precision"), -1); ok && p >= 0 {
-		s.Precision = min(int(p), 10)
-	}
-	for _, spec := range []struct {
-		name string
-		dst  *int
-	}{
-		{"max_labels_count", &s.MaxLabels},
-		{"max_lines_count", &s.MaxLines},
-		{"max_boxes_count", &s.MaxBoxes},
-	} {
-		if n, ok := konstNum(get(spec.name), defaultObjects); ok && !math.IsNaN(n) {
-			*spec.dst = min(max(int(n), 1), maxObjects)
-		}
-	}
-	if n, ok := konstNum(get("max_polylines_count"), defaultObjects); ok && !math.IsNaN(n) {
-		s.MaxPolylines = min(max(int(n), 1), maxPolylines)
-	}
-	if v, ok := konstNum(get("behind_chart"), 1); ok {
-		s.AboveChart = !truth(v)
-	}
-	if v, ok := konstNum(get("explicit_plot_zorder"), 0); ok {
-		s.ExplicitOrder = truth(v)
-	}
-	s.Scale, _ = konstStr(get("scale"), "")
+	s.Title, s.IsStrategy, s.declared = title, true, true
+	s.look(o, f)
 
 	// The defaults are the documented ones: a million to trade with, one
 	// contract an order, and since version 6 no more than the account can pay
 	// for.
 	cfg := StrategyConfig{version: c.mod.version}
-	num := func(name string, def, least float64) float64 {
-		if v, ok := konstNum(get(name), def); ok && v >= least && !math.IsInf(v, 0) {
-			return v
-		}
-		return def
-	}
-	text := func(name, def string) string {
-		if v, ok := konstStr(get(name), def); ok && v != "" {
-			return v
-		}
-		return def
-	}
+	num := func(name string, def float64) float64 { return f.atLeast(0, name, o.get(name), def) }
+	whole := func(name string) int { return int(math.Round(min(num(name, 0), 1e9))) }
+	flag := func(name string) bool { return f.flag(name, o.get(name), false) }
 	margin := 0.0
 	if cfg.version >= 6 {
 		margin = 100
 	}
-	if cfg.InitialCapital = num("initial_capital", defaultCapital, 0); cfg.InitialCapital == 0 {
+	if cfg.InitialCapital = num("initial_capital", defaultCapital); cfg.InitialCapital == 0 {
 		cfg.InitialCapital = defaultCapital
 	}
-	cfg.DefaultQtyType, cfg.DefaultQtyValue = text("default_qty_type", "fixed"), num("default_qty_value", 1, 0)
-	cfg.CommissionType, cfg.CommissionValue = text("commission_type", "percent"), num("commission_value", 0, 0)
-	cfg.Slippage, cfg.Pyramiding = int(math.Round(num("slippage", 0, 0))), int(math.Round(num("pyramiding", 0, 0)))
-	cfg.FillLimits = int(math.Round(num("backtest_fill_limits_assumption", 0, 0)))
-	cfg.MarginLong, cfg.MarginShort = num("margin_long", margin, 0), num("margin_short", margin, 0)
-	cfg.ProcessOnClose, cfg.CalcOnOrderFills = truth(num("process_orders_on_close", 0, 0)), truth(num("calc_on_order_fills", 0, 0))
-	cfg.CalcOnEveryTick, cfg.BarMagnifier = truth(num("calc_on_every_tick", 0, 0)), truth(num("use_bar_magnifier", 0, 0))
-	cfg.RiskFreeRate = num("risk_free_rate", 2, math.Inf(-1))
-	if cfg.CloseEntriesRule = strings.ToUpper(text("close_entries_rule", "FIFO")); cfg.CloseEntriesRule != "ANY" {
-		cfg.CloseEntriesRule = "FIFO"
+	cfg.DefaultQtyType = f.word("default_qty_type", o.get("default_qty_type"), "fixed", "fixed", "cash", "percent_of_equity")
+	cfg.DefaultQtyValue = num("default_qty_value", 1)
+	cfg.CommissionType = f.word("commission_type", o.get("commission_type"), "percent", "percent", "cash_per_order", "cash_per_contract")
+	cfg.CommissionValue = num("commission_value", 0)
+	cfg.Slippage, cfg.Pyramiding, cfg.FillLimits = whole("slippage"), whole("pyramiding"), whole("backtest_fill_limits_assumption")
+	cfg.MarginLong, cfg.MarginShort = num("margin_long", margin), num("margin_short", margin)
+	cfg.ProcessOnClose, cfg.CalcOnOrderFills = flag("process_orders_on_close"), flag("calc_on_order_fills")
+	cfg.CalcOnEveryTick, cfg.BarMagnifier = flag("calc_on_every_tick"), flag("use_bar_magnifier")
+	cfg.CalcOnEveryHistoryTick = flag("calc_on_every_history_tick")
+	flag("fill_orders_on_standard_ohlc") // which bars they are filled on is the host's to say
+	cfg.RiskFreeRate = f.num("risk_free_rate", o.get("risk_free_rate"), 2)
+	cfg.CloseEntriesRule = f.word("close_entries_rule", o.get("close_entries_rule"), "FIFO", "FIFO", "ANY")
+	if cur := f.text("currency", o.get("currency"), ""); cur != "" && cur != "NONE" {
+		if _, ok := builtinVars["currency."+cur]; !ok {
+			f.wrong(errAt(o.get("currency").tok, "没有叫 %s 的货币", cur))
+		}
+		cfg.Currency = cur
 	}
-	cfg.Currency = text("currency", "")
-
-	s.Title, s.Short, s.Overlay = title, short, truth(overlay)
-	s.IsStrategy, s.Strategy, s.declared = true, cfg, true
+	s.Strategy = cfg
 	s.OrderMessage = orderMessage(s.src)
-	return cx{k: kVoid}, nil
+	return cx{k: kVoid}, f.err
 }
 
 // orderText are the parameters of the order functions that take text.
@@ -318,11 +273,7 @@ func closing(kind orderKind) func(o objArgs) func(m *Machine, st *strategyState)
 			if !truth(now(m)) {
 				st.place(w)
 			} else if st.posSide != 0 && st.open() && !st.waits(m) {
-				again := st.again
-				st.again = nil // the script is running
-				st.price = m.bars[m.i].C
 				st.fill(w, st.slip(st.price, st.posSide < 0))
-				st.again = again
 			}
 		}
 	}

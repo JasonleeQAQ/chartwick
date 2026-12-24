@@ -228,10 +228,11 @@ func (d *Drawing) over(t int64) bool {
 	return t > max(d.Points[0].T, d.Points[1].T)*1000
 }
 
-// extends is which ways d goes on for good. A ray goes on beyond its second
-// point, which may be the earlier one.
+// extends is which ways d goes on for good. Lines and channels go on beyond
+// their first or second point, as they are drawn on the chart: the second may
+// be the earlier one. A box has a left and a right side.
 func (d *Drawing) extends() (left, right bool) {
-	if len(d.Points) > 1 && d.Points[1].T < d.Points[0].T && toolKey(d.Tool) == "ray" {
+	if len(d.Points) > 1 && d.Points[1].T < d.Points[0].T && (d.Shape == ShapeLine || d.Shape == ShapeChannel) {
 		return d.ExtendRight, d.ExtendLeft
 	}
 	return d.ExtendLeft, d.ExtendRight

@@ -296,7 +296,7 @@ export function createDepthPanel(host: HTMLElement): PanelInstance {
   const size = new ResizeObserver(fit);
   size.observe(rows);
   menuTarget(head, () => ({ target: 'depth.head', chart: depth.chart ?? undefined, title: title.textContent ?? '' }));
-  menuTarget(why, () => ({ target: 'depth.head', chart: depth.chart ?? undefined, title: title.textContent ?? '' }));
+  menuTarget(panel, () => ({ target: 'depth.head', chart: depth.chart ?? undefined, title: title.textContent ?? '' }));
 
   let stop: (() => void) | null = null;
   let live: (() => void) | null = null;

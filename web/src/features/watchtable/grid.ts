@@ -110,7 +110,7 @@ export class Grid implements Part {
       if (!it) return null;
       const col = p.origin === 'keyboard' ? undefined : this.cols.find((c) => c.id === at.closest<HTMLElement>('.wt-cell')?.dataset.col);
       const text = col && cellText(this.cell(it.symbol, col), col.unit, { id: col.id, decimals: facts.get(it.symbol)?.decimals, signed: col.signed });
-      return { target: 'watchTable.row', ids: [it.symbol], data: { symbol: it.symbol, tab, value: text === '—' || text === '…' ? undefined : text, row: toTabs(this.texts(it.symbol)) }, title: `${it.display}${text && col ? ` · ${t(`wt.col.${col.id}`)} ${text}` : ''}` };
+      return { target: 'watchTable.row', ids: [it.symbol], data: { symbol: it.symbol, tab, column: col?.id, value: text === '—' || text === '…' ? undefined : text, row: toTabs(this.texts(it.symbol)) }, title: `${it.display}${text && col ? ` · ${t(`wt.col.${col.id}`)} ${text}` : ''}` };
     });
     this.size = new ResizeObserver(() => this.rows.set(this.rows.items));
     this.size.observe(this.scroll);

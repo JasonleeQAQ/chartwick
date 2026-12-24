@@ -10,15 +10,12 @@ func (s *Script) placed() int {
 }
 
 // lookOf reads the format and precision arguments of a plot.
-func lookOf(format, precision cx) (string, int) {
-	f, _ := konstStr(format, "")
-	if f == "mintick" {
-		f = "price"
+func (f *fixedArgs) lookOf(format, precision cx, def string) (string, int) {
+	word := f.word("format", format, def, "inherit", "price", "volume", "percent", "mintick")
+	if word == "mintick" {
+		word = "price"
 	}
-	if p, ok := konstNum(precision, -1); ok && p >= 0 {
-		return f, min(int(p), 16)
-	}
-	return f, -1
+	return word, min(int(f.atLeast(0, "precision", precision, -1)), 16)
 }
 
 // inputSource is the source input j at bar i: the price the input names, or

@@ -42,8 +42,12 @@ func main() {
 	random := flag.Int("made", 0, "also run this many scripts made up at random")
 	show := flag.Bool("list", false, "print the scripts and whether they compile, and run nothing")
 	workers := flag.Int("p", min(4, runtime.GOMAXPROCS(0)), "scripts run at a time")
+	skip := flag.String("skip", "", "fields to leave out, as those only the newer version has: Chosen,CalcBars")
 	flag.Parse()
 	lang.Set("en")
+	for _, name := range strings.Split(*skip, ",") {
+		skipped[name] = true
+	}
 
 	scripts, err := corpus(flag.Args())
 	if err != nil {

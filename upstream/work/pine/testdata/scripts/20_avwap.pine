@@ -1,0 +1,20 @@
+//@version=6
+indicator("Anchored VWAP and bands", overlay = true)
+// check
+t0 = input.time(timestamp("2026-01-08T00:00:00"), "Anchor", confirm = true)
+src = input.source(hlc3, "Source")
+mult = input.float(1.0, "Bands", active = true)
+var float pv = 0, var float vv = 0, var float p2 = 0
+started = time >= t0
+if started
+    pv += src * volume, vv += volume, p2 += src * src * volume
+v = started ? pv / vv : na
+sd = started ? math.sqrt(math.max(p2 / vv - v * v, 0)) : na
+[w, up, dn] = ta.vwap(src, started and not started[1], mult)
+if started
+    eq(w, v, "anchored vwap"), ok(math.abs(up - (v + sd * mult)) < 1e-4, "band")
+plot(v, "AVWAP", color.orange, 2, plot.style_linebr)
+p1 = plot(v + sd * mult, display = display.none), pl2 = plot(v - sd * mult, display = display.none)
+fill(p1, pl2, v + sd * mult, v - sd * mult, color.new(color.green, 80), color.new(color.red, 80))
+day = ta.vwap(hlc3, timeframe.change("D"))
+eq(day, ta.vwap, "vwap of the day")

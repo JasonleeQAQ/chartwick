@@ -261,8 +261,9 @@ export class Strip {
   /** What the crosshair's height is on each scale of its pane. */
   crosshair(pane: string | null, y: number): void {
     for (const el of this.crosses.values()) if (!this.columns.some((k) => k.cross === el)) el.hidden = true;
+    const level = this.c.settings.get().canvas.crosshairLines !== 'vert';
     for (const k of this.columns) {
-      const v = k.pane === pane && this.c.crosshair ? k.reading.at(y) : null;
+      const v = level && k.pane === pane && this.c.crosshair ? k.reading.at(y) : null;
       k.cross.hidden = v === null;
       if (v === null) continue;
       setText(k.cross, k.reading.text(v));

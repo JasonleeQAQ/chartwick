@@ -103,7 +103,6 @@ func TestArgumentTypes(t *testing.T) {
 		{`matrix.new<float>(2, 2).get("a", 0)`, "3:29 matrix.get 的参数 row 要是数值", "row"},
 		{`box.delete(label.new(bar_index, high))`, "3:12 box.delete 的参数 id 要是 box", ""},
 		{`label.new(bar_index, high, "a", color = "red")`, "3:41 label.new 的参数 color 要是颜色", ""},
-		{`label.new(bar_index, high).foo()`, "3:28 Chartwick 还不支持 label.foo，会被跳过", ""},
 		{`strategy.entry("L", strategy.long)`, "3:1 strategy.entry 只能用在策略里：把开头的 indicator() 换成 strategy()", ""},
 	} {
 		for _, never := range []bool{false, true} {
@@ -143,6 +142,7 @@ func TestArgumentTypes(t *testing.T) {
 	}
 	for _, c := range []struct{ line, want string }{
 		{`plot(ta.foo(close))`, "3:6 Chartwick 不认识函数 ta.foo"},
+		{`label.new(bar_index, high).foo()`, "3:28 Chartwick 不认识函数 label.foo"},
 	} {
 		_, err := Compile("//@version=6\nindicator(\"t\")\n" + c.line + "\n")
 		got := ""

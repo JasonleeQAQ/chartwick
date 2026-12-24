@@ -56,6 +56,7 @@ type daily struct {
 	asked   map[string]time.Time // lines, when they were last looked at
 	working chan struct{}        // closed when the worker ends that works figures out; nil without one
 	written int                  // files, for their versions
+	course  *course              // the breadth of a year, never changed in place; nil before it is known
 
 	disk sync.Mutex // held while the state is written
 }
@@ -103,6 +104,7 @@ func (s *Store) openDays(src Source) {
 			d.note(sym, kept)
 		}
 	}
+	d.course = readCourse(filepath.Join(d.dir, courseFile), today)
 	s.days = d
 	if s.now().UnixMilli()-d.state.Asked < daysForgotten.Milliseconds() {
 		s.workAhead()
@@ -223,6 +225,7 @@ func (s *Store) daysStep() (wait time.Duration, more bool) {
 	if !s.addDay(now, over) {
 		return daysPause, true
 	}
+	s.keepCourse(now, over)
 	next, ok := s.nextHistory(now, over)
 	if s.twin != nil && s.twin.readsDays(now, over) {
 		return daysIdle, true
