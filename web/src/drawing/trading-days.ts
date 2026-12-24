@@ -9,6 +9,8 @@ export interface Market {
   days: TradingDays;
   /** Units of one contract of an option */
   contract: number;
+  /** What one point of price of one contract is worth: 50 for ES, 1 for a share */
+  point: number;
 }
 
 /** Counts time as a market does: nights, weekends and holidays do not pass, a day is as long as its trading. */
@@ -119,7 +121,7 @@ export class TradingDays {
 const known = new WeakMap<object, Market>();
 const make = (info: SymbolInfo | null): Market => {
   const always = !info || info.kind === 'crypto' || (info.hours?.weekend ?? false);
-  return { days: new TradingDays(clockOf(info), always), contract: always ? 1 : 100 };
+  return { days: new TradingDays(clockOf(info), always), contract: always ? 1 : 100, point: info?.point ?? 1 };
 };
 const unknown = make(null);
 

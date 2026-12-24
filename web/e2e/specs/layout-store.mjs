@@ -1,5 +1,5 @@
 import { run } from '../chart.mjs';
-import { ready } from '../lib.mjs';
+import { ready, until } from '../lib.mjs';
 import { drawn, spot } from '../menus.mjs';
 
 export const serverArgs = ['-tick', '0'];
@@ -180,6 +180,15 @@ export default async function (t) {
     await other.waitForFunction(() => window.__chartwick.workspace.all().some((c) => c.symbol === 'US:NVDA'), undefined, { timeout: 15_000 });
     await other.reload();
     await allReady(other, 4);
+    // Opening a layout and choosing a symbol both save the state, each in its own tab: what each has done is there.
+    await t.settled();
+    const state = await until(page, async () => { const s = await (await fetch('/api/state')).json(); return s.prefs.recentSymbols?.[0] === 'US:NVDA' && s; });
+    const id = await page.evaluate(() => window.__chartwick.workspace.id);
+    t.equal([state.activeLayout, state.prefs.layoutRecent[0]], [id, id], 'the layout that the other tab opened');
+    const want = JSON.stringify([state.activeLayout, state.prefs.layoutRecent, state.prefs.recentSymbols]);
+    for (const p of [page, other]) {
+      await until(p, (x) => { const { activeLayout, prefs } = window.__chartwick.store.get(); return JSON.stringify([activeLayout, prefs.layoutRecent, prefs.recentSymbols]) === x; }, want);
+    }
     await other.close();
   });
 }

@@ -39,7 +39,7 @@ type alertFile struct {
 func (m *Manager) alertFiles(dirtyToo bool) []*alertFile {
 	files := []*alertFile{
 		{name: alertsName, disk: &m.alertsSaved, there: &m.alertsKept, dirty: &m.dirtyAlerts, encode: func(list []Alert) ([]byte, error) {
-			return encode(alertsFile{Version: fileVersion, Alerts: list})
+			return encode(alertsFile{Version: fileVersion, Alerts: forFile(list)})
 		}},
 		{name: eventsName, disk: &m.eventsSaved, there: &m.eventsKept, dirty: &m.dirtyEvents},
 		{name: figuresName, disk: &m.figuresSaved, there: &m.figuresKept, dirty: &m.dirtyFigures},
@@ -73,13 +73,17 @@ func same(a, b []Alert) bool {
 }
 
 // leaving are the alerts on disk in f that belong into another file and are
-// not there yet.
+// not there yet as they are now: what an edit that failed left of one there is
+// not the alert.
 func (f *alertFile) leaving(files []*alertFile) []Alert {
 	var out []Alert
 	for _, a := range *f.disk {
-		is := func(b Alert) bool { return b.ID == a.ID }
 		for _, to := range files {
-			if to != f && slices.ContainsFunc(to.list, is) && !slices.ContainsFunc(*to.disk, is) {
+			i := slices.IndexFunc(to.list, func(b Alert) bool { return b.ID == a.ID })
+			if to == f || i < 0 {
+				continue
+			}
+			if !slices.ContainsFunc(*to.disk, func(b Alert) bool { return b.ID == a.ID && reflect.DeepEqual(b, to.list[i]) }) {
 				out = append(out, a)
 			}
 		}

@@ -1,5 +1,6 @@
 import { Disposer } from '../core/events';
 import { t } from '../core/i18n';
+import { formatDate } from '../core/time';
 import { getSeriesInfo } from '../net/api-first';
 import type { SymbolInfo } from '../net/types';
 import { h, setText, setTip } from '../ui/dom';
@@ -22,6 +23,12 @@ export function lateText(i: SymbolInfo | null): { text: string; tip: string } {
   }
   if (parts.length && i?.source) tips.push(t('late.source', { source: i.source }));
   return { text: parts.join(' · '), tip: tips.join(' ') };
+}
+
+/** Up to when opens, highs and lows may be slightly off, '' where all are sure. */
+export function tradesText(i: SymbolInfo | null): string {
+  if (!i?.tradesFrom) return '';
+  return t('info.tradesFrom', { date: formatDate(i.tradesFrom / 1000, { zone: i.timezone ?? 'UTC' }) });
 }
 
 /** Says beside the symbol that its bars are behind the market. The source can change while the chart is open, so it keeps asking. */

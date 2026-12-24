@@ -8,7 +8,13 @@ import { FONT } from './theme';
 
 /** The chart as a picture, with the symbol and prices written on it. */
 export function chartImage(c: ChartController): HTMLCanvasElement {
-  const shot = c.lwc.takeScreenshot(true, false);
+  const more = c.inPicture();
+  let shot: HTMLCanvasElement;
+  try {
+    shot = c.lwc.takeScreenshot(true, false);
+  } finally {
+    more.forEach((m) => m.done?.());
+  }
   const ctx = shot.getContext('2d');
   if (!ctx) return shot;
   const k = shot.width / c.root.clientWidth;
@@ -17,6 +23,11 @@ export function chartImage(c: ChartController): HTMLCanvasElement {
   for (const el of c.root.querySelectorAll<HTMLElement>('.axes:not([hidden])')) {
     const canvas = el.querySelector('canvas');
     if (canvas) ctx.drawImage(canvas, el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight);
+  }
+  for (const m of more) {
+    ctx.save();
+    m.paint?.(ctx);
+    ctx.restore();
   }
   ctx.textBaseline = 'top';
   const p = c.palette();

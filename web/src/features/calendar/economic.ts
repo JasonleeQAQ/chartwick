@@ -8,7 +8,7 @@ import { zoneName } from '../../chart/zones';
 import { getEconomic, TOPICS, type EconomicEvent, type EconomicReply } from './api';
 import { createDetail } from './detail';
 import { aboutText, againstForecast, countryName, figureName, valueText } from './figures';
-import { ageOf, Again, counted, dayHead, groupBy, isSilent, none, nowSec, pause, pill, redraw, resetPill, trouble, weekNav, type Frame, type Sheet, type Table } from './parts';
+import { ageOf, Again, countBy, counted, dayHead, dayStrip, groupBy, isSilent, none, nowSec, pause, pill, redraw, resetPill, trouble, weekNav, type Frame, type Sheet, type Table } from './parts';
 import { isFiltered, LARGEST, MAJOR, OTHERS, onChartZone, view, ZONES, zoneNow, type CalendarView } from './state';
 import { addDays, dateAt, dayText, startOf } from './week';
 
@@ -59,14 +59,21 @@ export function createEconomic(f: Frame): Sheet {
   let aim: { at?: number; day?: string } | null = null;
   let zone = zoneNow();
 
+  const kept = (f.kept ?? {}) as { monday?: string; day?: string };
   const el = h('div', { class: 'cal-list', role: 'table' });
+  const days = dayStrip(() => {
+    if (open && !shown().some((e) => e.id === open?.id)) close();
+    draw();
+    if (el.parentElement) el.parentElement.scrollTop = 0;
+  }, kept.day);
   const nav = weekNav((date) => {
+    days.clear();
     aim = { day: date };
     last = null;
     close();
     draw();
     load();
-  });
+  }, kept.monday);
   const levels = pill('level', 'cal.level', openLevels);
   const countries = pill('countries', 'cal.countries', (a) => openCountries(a, last?.events.map((e) => e.country) ?? []));
   const topics = pill('topics', 'cal.topics', openTopics);
@@ -120,10 +127,11 @@ export function createEconomic(f: Frame): Sheet {
     return r;
   };
 
-  const shown = (): EconomicEvent[] => {
+  const ofWeek = (): EconomicEvent[] => {
     const v = view.get();
     return (last?.events ?? []).filter((e) => passes(e, v));
   };
+  const shown = (): EconomicEvent[] => ofWeek().filter((e) => days.day() === '' || dateAt(e.at, zone) === days.day());
 
   function draw(): void {
     const v = view.get();
@@ -137,10 +145,11 @@ export function createEconomic(f: Frame): Sheet {
     reset.hidden = !isFiltered(v);
     if (!last) return redraw(el, [failed === '' && none(t('cal.loading'))]);
     const list = shown();
-    f.say([last.source === 'ForexFactory' && t('cal.backup'), trouble(last, last.events.length === 0)].filter(Boolean).join(' '));
+    f.say([last.source === 'ForexFactory' && t('cal.backup'), failed || trouble(last, last.events.length === 0)].filter(Boolean).join(' '));
     if (isSilent(last, last.events)) return f.status.plain(''), redraw(el, []);
     f.status.plain(counted('cal.from', list.length, { source: last.source === 'ForexFactory' ? 'ForexFactory' : getLang() === 'zh' ? '华尔街见闻' : 'Wallstreetcn', time: ageOf(last.asOf) }) + (last.more ? ` · ${t('cal.reading')}` : ''));
-    if (list.length === 0) return redraw(el, [none(t(last.events.length > 0 ? 'cal.none' : last.more ? 'cal.loading' : 'cal.none.week'), last.events.length > 0 && isFiltered(v))]);
+    const strip = days.el(nav.monday(), countBy(ofWeek(), (e) => dateAt(e.at, zone)));
+    if (list.length === 0) return redraw(el, [days.day() !== '' && strip, none(t(last.events.length > 0 ? 'cal.none' : last.more ? 'cal.loading' : 'cal.none.week'), last.events.length > 0 && isFiltered(v))]);
     const now = nowSec();
     const today = dateAt(now, zone);
     const out: HTMLElement[] = [];
@@ -154,6 +163,7 @@ export function createEconomic(f: Frame): Sheet {
       });
     }
     redraw(el, [
+      strip,
       h('div', { class: 'cal-row cal-head', role: 'row' }, (['time', 'country', 'level', 'name', 'actual', 'forecast', 'previous'] as const).map((c) => h('span', { class: `cal-cell ${{ time: 'time', country: 'land', level: 'level', name: 'name', actual: 'num actual', forecast: 'num forecast', previous: 'num previous' }[c]}`, role: 'columnheader' }, t(`cal.col.${c}`)))),
       ...out,
     ]);
@@ -221,7 +231,8 @@ export function createEconomic(f: Frame): Sheet {
       load();
     }),
   ];
-  aim = { day: dateAt(nowSec(), zone) };
+  // Where one was before is the calendar's to find.
+  if (!kept.monday) aim = { day: dateAt(nowSec(), zone) };
   draw();
   load();
 
@@ -231,8 +242,9 @@ export function createEconomic(f: Frame): Sheet {
     refresh: load,
     show,
     toggle,
+    keep: () => ({ monday: nav.monday(), day: days.day() }),
     table: (): Table => ({
-      name: `economic-calendar-${nav.monday()}`,
+      name: `economic-calendar-${days.day() || nav.monday()}`,
       head: ['date', 'time', 'country', 'level', 'name', 'period', 'actual', 'forecast', 'previous'].map((c) => t(c === 'period' ? 'cal.about.period' : `cal.col.${c}`)),
       rows: shown().map((e) => [dateAt(e.at, zone), formatClock(e.at, { zone }), countryName(e.country), String(e.level), figureName(e), aboutText(e), valueText(e.actual, e.unit), valueText(e.forecast, e.unit), valueText(e.revised ?? e.previous, e.unit)]),
     }),

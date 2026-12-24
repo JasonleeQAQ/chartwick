@@ -159,7 +159,7 @@ export const edits = {
   },
 
   /** Those the list does not have yet, to a place: by default the top. Says how many were added; -1 when they do not fit. */
-  add(symbols: ReadonlyArray<WatchSymbol | string>, to: { id?: string; section?: number; after?: string } = {}): number {
+  add(symbols: ReadonlyArray<WatchSymbol | string>, to: { id?: string; section?: number; after?: string; offer?(n: number): string } = {}): number {
     const w = watchlists.get(to.id);
     if (!w) return 0;
     const seen = new Set<string>();
@@ -181,6 +181,7 @@ export const edits = {
         s.symbols.splice(s.symbols.findIndex((y) => y.symbol === to.after) + 1, 0, ...fresh);
       },
       w.id,
+      to.offer?.(fresh.length),
     );
     return fresh.length;
   },
@@ -210,6 +211,25 @@ export const edits = {
     const gone = Array.from(symbols);
     const said = gone.length === 1 ? t('watch.done.remove', { symbol: shortSymbol(gone[0]) }) : t('watch.done.removeMany', { n: gone.length });
     edits.list('watch.undo.remove', (w) => dropSymbols(w, gone), id, said);
+  },
+  /** Out of the open list into another, as one step. What the other has already only goes from here. */
+  transfer(symbols: Iterable<string>, id: string): void {
+    const [from, to] = [watchlists.active(), watchlists.get(id)];
+    if (!from || !to || from.id === to.id || [from.id, to.id].some((x) => isHotList(x) || isFlagList(x))) return;
+    const gone = new Set(symbols);
+    const mine = from.sections.flatMap((s) => s.symbols.filter((x) => gone.has(x.symbol)));
+    const fresh = mine.filter((x) => !holds(to, x.symbol));
+    if (mine.length === 0) return;
+    if (count(to) + fresh.length > LIMITS.symbols) return void full('watch.full.symbols', LIMITS.symbols);
+    const name = to.name || t('watch.unnamed');
+    const said = mine.length === 1 ? t('watch.moveTo.done', { symbol: shortSymbol(mine[0].symbol), name }) : t('watch.moveTo.many', { n: mine.length, name });
+    step('watch.undo.move', (s) => {
+      change(s, from.id, (w) => dropSymbols(w, gone));
+      change(s, to.id, (w) => {
+        if (w.sections.length === 0) w.sections.push(newSection());
+        w.sections[0].symbols.unshift(...structuredClone(fresh));
+      });
+    }, said);
   },
   move: (symbols: Iterable<string>, to: Place): void => edits.list('watch.undo.move', (w) => moveSymbols(w, symbols, to)),
   clear: (id?: string): void => edits.list('watch.undo.clear', (w) => w.sections.forEach((s) => (s.symbols = [])), id, t('watch.done.clear')),
@@ -286,6 +306,8 @@ export const edits = {
         if (section !== undefined && i !== section) return;
         s.symbols = inOrder(s.symbols, value, desc);
       }),
+      undefined,
+      t('watch.done.sort'),
     );
   },
 };

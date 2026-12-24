@@ -25,6 +25,8 @@ type Row struct {
 	Price     *float64 `json:"price,omitempty"`
 	Pct       *float64 `json:"pct,omitempty"` // of the regular session, percent
 	Chg       *float64 `json:"chg,omitempty"`
+	Min60     *float64 `json:"pct60m,omitempty"` // of the last 60 minutes of trading, percent; see pulse.go
+	Min240    *float64 `json:"pct240m,omitempty"`
 	Gap       *float64 `json:"gap,omitempty"` // the open against the close before, percent
 	Open      *float64 `json:"open,omitempty"`
 	High      *float64 `json:"high,omitempty"`
@@ -93,6 +95,7 @@ var numbers = map[string]func(*Row) *float64{
 	"avgVolume": func(r *Row) *float64 { return r.AvgVolume }, "relVolume": func(r *Row) *float64 { return r.RelVolume },
 	"turnover": func(r *Row) *float64 { return r.Turnover }, "cap": func(r *Row) *float64 { return r.Cap }, "pe": func(r *Row) *float64 { return r.PE },
 	"yearHigh": func(r *Row) *float64 { return r.YearHigh }, "yearLow": func(r *Row) *float64 { return r.YearLow },
+	"pct60m": func(r *Row) *float64 { return r.Min60 }, "pct240m": func(r *Row) *float64 { return r.Min240 },
 	"fromHigh": func(r *Row) *float64 { return r.FromHigh }, "fromLow": func(r *Row) *float64 { return r.FromLow },
 }
 
@@ -113,6 +116,15 @@ type Between struct {
 	Min, Max float64 // infinite for none
 }
 
+// OrdersMost is how many columns a question may name in Then.
+const OrdersMost = 3
+
+// Order is a column to sort by.
+type Order struct {
+	Column string
+	Up     bool
+}
+
 // Query is what a page asks for.
 type Query struct {
 	Text    string // a code's beginning or a part of a name
@@ -127,12 +139,16 @@ type Query struct {
 	OneClass bool
 	// ByIndustry is for Lists: their groups are the industries, not the sectors.
 	ByIndustry bool
+	// Judged has the reply say who does not meet the conditions, too.
+	Judged bool
 	// Cols are the columns of daily bars and of the companies' reports that the
 	// rows are to have.
 	Cols []string
 
-	Sort          string // a column, "" for market value
-	Up            bool
+	Sort string // a column, "" for market value
+	Up   bool
+	// Then are the next columns to go by, among rows that are equal so far.
+	Then          []Order
 	Offset, Limit int
 }
 
@@ -147,6 +163,15 @@ type Reply struct {
 	// Unknown is how many meet every condition that can be judged, but have no
 	// value for another; they are not in Total.
 	Unknown int `json:"unknown,omitempty"`
+	// Unsure are the symbols of Unknown.
+	Unsure []string `json:"-"`
+	// Out are the symbols that were judged and do not meet the conditions, if
+	// Query.Judged. One that is in none of these lists is not in the table now,
+	// or another class of its company stands for it.
+	Out []string `json:"-"`
+	// Stale is whether the prices are older than they are while somebody looks:
+	// those of the last visit, or of before the source fell silent.
+	Stale bool `json:"-"`
 	// Technical is there when a column of daily bars is asked for.
 	Technical *Technical `json:"technical,omitempty"`
 	// Fundamentals is there when one of the companies' reports is.
@@ -154,7 +179,12 @@ type Reply struct {
 	// Extended is there when a column of the hours outside the regular ones is.
 	Extended *Extended `json:"extended,omitempty"`
 	// AsOf is when the prices were read, the oldest of them; Unix seconds.
-	AsOf       int64 `json:"asOf"`
+	AsOf int64 `json:"asOf"`
+	// PriceAt is of when the newest trade of the table is, in the tables of other
+	// countries: a source may be late. Late is by how many minutes this one is by
+	// rule, while the market trades.
+	PriceAt    int64 `json:"priceAt,omitempty"`
+	Late       int   `json:"late,omitempty"`
 	EarningsAt int64 `json:"earningsAt,omitempty"`
 	// Next is when a source that refused is asked again.
 	Next int64 `json:"next,omitempty"`
@@ -173,6 +203,9 @@ type Reply struct {
 
 const (
 	firstWait = 8 * time.Second // for the first numbers
+	// staleAge is when prices that are asked for every five minutes are too old
+	// to say of anything that it has happened now: a few looks, and a round.
+	staleAge = 20 * time.Minute
 	// LimitMost is how many rows a page may have: all of them, for the heatmap
 	// and for a file.
 	LimitMost = 2000
@@ -266,7 +299,9 @@ func (s *Store) table() (rows []Row, asOf int64) {
 		if s.kept.Round == 0 && (asOf == 0 || q.Got < asOf) {
 			asOf = q.Got
 		}
-		rows = append(rows, s.row(q))
+		r := s.row(q)
+		r.Min60, r.Min240 = s.beats.move(q, hourBack, hourOff), s.beats.move(q, fourBack, fourOff)
+		rows = append(rows, r)
 	}
 	return rows, cmp.Or(s.kept.Round, asOf) / 1000
 }
@@ -330,6 +365,7 @@ func (s *Store) Stocks(ctx context.Context, q Query) Reply {
 	if s.down(countsDown, now) {
 		out.CountsNext = s.kept.Down[countsDown].Until / 1000
 	}
+	out.Stale = !fresh(s.kept.Round, now, staleAge) || q.Extended() && s.kept.extStale(now)
 	if out.State == "ok" && s.kept.RankAt == 0 {
 		out.State = "reading"
 	}
@@ -367,16 +403,18 @@ func (s *Store) Stocks(ctx context.Context, q Query) Reply {
 
 // answer puts the page of rows that q asks for in out.
 func (q Query) answer(out Reply, rows []Row) Reply {
-	rows, out.Unknown = q.choose(rows)
+	rows, out.Unsure, out.Out = q.choose(rows)
+	out.Unknown = len(out.Unsure)
 	out.Total = len(rows)
 	from := min(max(q.Offset, 0), len(rows))
 	out.Rows = append([]Row{}, rows[from:min(from+q.Limit, len(rows))]...)
 	return out
 }
 
-// choose are the rows that meet the conditions, in order, and how many more
-// may meet them but have no value to say so.
-func (q Query) choose(rows []Row) (_ []Row, unknown int) {
+// choose are the rows that meet the conditions, in order, and which others
+// may meet them but have no value to say so; not are those that do not, if
+// q.Judged.
+func (q Query) choose(rows []Row) (_ []Row, unknown, not []string) {
 	only := map[string]bool{}
 	for _, sym := range q.Only {
 		only[sym] = true
@@ -384,7 +422,9 @@ func (q Query) choose(rows []Row) (_ []Row, unknown int) {
 	text := strings.ToUpper(strings.TrimSpace(q.Text))
 	code := strings.ReplaceAll(text, ".", "-")
 	pair := strings.ReplaceAll(text, "/", "") // "BTC/USDT", as its code is shown
-	rows = slices.DeleteFunc(rows, func(r Row) bool {
+	// A row is a large thing: which ones there are and their order are found by their places.
+	in := make([]*Row, 0, len(rows))
+	fits := func(r *Row) (is, known bool) {
 		if q.Only != nil && !only[r.Symbol] ||
 			len(q.Sectors) > 0 && !slices.Contains(q.Sectors, cmp.Or(r.Sector, "other")) ||
 			len(q.Index) > 0 && !slices.Contains(q.Index, r.Index) && !(r.NDX && slices.Contains(q.Index, "ndx")) ||
@@ -392,46 +432,77 @@ func (q Query) choose(rows []Row) (_ []Row, unknown int) {
 			len(q.Industries) > 0 && !slices.Contains(q.Industries, cmp.Or(r.Industry, "other")) ||
 			len(q.Venues) > 0 && !slices.Contains(q.Venues, r.Venue) ||
 			text != "" && !strings.HasPrefix(strings.ToUpper(r.code()), code) && !(r.Quote != "" && strings.HasPrefix(r.code(), pair)) && !strings.Contains(strings.ToUpper(r.Name), text) && !r.abroadIs(text) {
-			return true
+			return false, true
 		}
 		missing := false
 		for _, w := range q.Where {
-			in, known := w.meets(&r)
-			if known && !in {
-				return true
+			is, known := w.meets(r)
+			if known && !is {
+				return false, true
 			}
 			missing = missing || !known
 		}
 		for _, c := range q.Compare {
-			in, known := c.meets(&r)
-			if known && !in {
-				return true
+			is, known := c.meets(r)
+			if known && !is {
+				return false, true
 			}
 			missing = missing || !known
 		}
-		unknown += b2i(missing)
-		return missing
-	})
-	if q.OneClass {
-		rows = oneClass(rows)
+		return !missing, !missing
 	}
-	by := cmp.Or(q.Sort, "cap")
-	of := numberOf(by)
-	slices.SortStableFunc(rows, func(a, b Row) int {
-		if word := words[by]; word != nil {
-			x, y := word(&a), word(&b)
-			if x == "" || y == "" { // what is not known comes last, either way
+	for i := range rows {
+		switch is, known := fits(&rows[i]); {
+		case is:
+			in = append(in, &rows[i])
+		case !known:
+			unknown = append(unknown, rows[i].Symbol)
+		case q.Judged:
+			not = append(not, rows[i].Symbol)
+		}
+	}
+	if q.OneClass {
+		in = oneClass(in)
+	}
+	var by []func(a, b *Row) int
+	for _, o := range append([]Order{{cmp.Or(q.Sort, "cap"), q.Up}}, q.Then...) {
+		by = append(by, o.compare())
+	}
+	slices.SortStableFunc(in, func(a, b *Row) int {
+		for _, of := range by {
+			if c := of(a, b); c != 0 {
+				return c
+			}
+		}
+		return strings.Compare(a.Symbol, b.Symbol)
+	})
+	out := make([]Row, len(in))
+	for i, r := range in {
+		out[i] = *r
+	}
+	return out, unknown, not
+}
+
+// compare is the order of two rows by the column: what is not known comes last,
+// either way.
+func (o Order) compare() func(a, b *Row) int {
+	if word := words[o.Column]; word != nil {
+		return func(a, b *Row) int {
+			x, y := word(a), word(b)
+			if x == "" || y == "" {
 				return cmp.Compare(b2i(x == ""), b2i(y == ""))
 			}
-			return cmp.Or(turned(strings.Compare(strings.ToUpper(x), strings.ToUpper(y)), !q.Up), strings.Compare(a.Symbol, b.Symbol))
+			return turned(strings.Compare(strings.ToUpper(x), strings.ToUpper(y)), !o.Up)
 		}
-		x, y := of(&a), of(&b)
+	}
+	of := numberOf(o.Column)
+	return func(a, b *Row) int {
+		x, y := of(a), of(b)
 		if x == nil || y == nil {
 			return cmp.Compare(b2i(x == nil), b2i(y == nil))
 		}
-		return cmp.Or(turned(cmp.Compare(*x, *y), !q.Up), strings.Compare(a.Symbol, b.Symbol))
-	})
-	return rows, unknown
+		return turned(cmp.Compare(*x, *y), !o.Up)
+	}
 }
 
 func b2i(b bool) int {
@@ -450,8 +521,8 @@ func turned(c int, turn bool) int {
 
 // oneClass keeps of each company the shares that are traded most: the market
 // value of each class is that of the whole company.
-func oneClass(rows []Row) []Row {
-	traded := func(r Row) float64 {
+func oneClass(rows []*Row) []*Row {
+	traded := func(r *Row) float64 {
 		if r.Turnover != nil {
 			return *r.Turnover
 		}

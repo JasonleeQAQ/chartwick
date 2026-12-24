@@ -22,7 +22,7 @@ export function symbolSections(symbol: string, price?: number): MenuSection[] {
         cmd('symbol.info', a),
       ],
     },
-    { id: 'alert', order: 30, items: [cmd('alert.create', { symbol, price }), cmd('watchlist.compare', a)] },
+    { id: 'alert', order: 30, items: [cmd('alert.create', { symbol, price }, { label: 'alert.new.on', vars: { symbol: shortSymbol(symbol) } }), cmd('watchlist.compare', a)] },
     { id: 'place', order: 40, items: [addToMenu([symbol])] },
     { id: 'edit', order: 50, items: [cmd('note.edit', a), cmd('symbol.copy', a)] },
   ];

@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { formatClock, formatDate, formatDateTime, formatTick, intervalSeconds, isIntraday, parseInterval, zoneOffset } from './time';
-import { parseDateTime, parseTicks } from './time-input';
+import { intervalText, parseDateTime, parseTicks, stockCode } from './time-input';
+
+describe('intervals in Chinese', () => {
+  it('reads units and full-width digits', () => {
+    const read = (text: string): string | null => parseInterval(intervalText(text));
+    expect(['5分钟', '１５', '90分', '4小时', '2时', '日线', '3天', '周', '1个月', '30秒', '30m', '1M'].map(read)).toEqual(['5m', '15m', '90m', '4h', '2h', '1D', '3D', '1W', '1M', '30s', '30m', '1M']);
+    expect(read('多少')).toBe(null);
+  });
+  it('knows a stock from an interval', () => {
+    expect(['0700', '9988', '600519', '００７００', '700.hk'].map(stockCode)).toEqual(['0700', '9988', '600519', '00700', '700.hk']);
+    expect(['5', '60', '240', '700', '1440', '999h', '10R', '2.5', ''].map(stockCode)).toEqual(Array(9).fill(null));
+  });
+});
 
 describe('intervals', () => {
   it('reads the size of range bars', () => {

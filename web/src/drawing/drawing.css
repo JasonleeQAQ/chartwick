@@ -167,6 +167,28 @@ body:has(.mk-page) > .float-bar {
   height: 26px;
 }
 
+/* A finger covers what it drags: buttons for the last bit */
+.nudge-what {
+  flex: none;
+  min-width: 76px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.nudge-ring {
+  position: fixed;
+  z-index: 4;
+  width: 26px;
+  height: 26px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  pointer-events: none;
+  translate: -50% -50%;
+}
+
 .float-sep {
   flex: none;
   width: 1px;
@@ -270,6 +292,7 @@ body:has(.mk-page) > .float-bar {
   .quickbar [data-bar='template'],
   .quickbar [data-bar='dash'],
   .quickbar [data-bar='lock'],
+  .quickbar [data-bar='text'],
   .quickbar .float-sep {
     display: none;
   }

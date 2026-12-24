@@ -44,6 +44,7 @@ type chartFeed struct {
 	lastBarMu  sync.Mutex
 	lastBar    provider.Bar
 	lastClosed bool
+	live       bool // the stream that brought lastBar is still open
 }
 
 var chartIDRe = regexp.MustCompile(`^[A-Za-z0-9_.:~|-]{0,64}$`)
@@ -165,6 +166,13 @@ func (h *Hub) follow(c *client, id string, series provider.Series) {
 		cf.clients[c] = map[string]struct{}{}
 	}
 	cf.clients[c][id] = struct{}{}
+	// The page may have read its bars before this one, and the next change may be hours away.
+	cf.lastBarMu.Lock()
+	last, closed, live := cf.lastBar, cf.lastClosed, cf.live
+	cf.lastBarMu.Unlock()
+	if last.T > 0 && h.isNewest(series, last, live) {
+		c.enqueueJSON(barMsg(series, last, closed))
+	}
 	c.mu.Lock()
 	ch.series = series
 	if before.Symbol != "" { // the page's results are of that one
@@ -176,6 +184,22 @@ func (h *Hub) follow(c *client, id string, series provider.Series) {
 		cf.wake()
 	}
 	c.mu.Unlock()
+}
+
+// isNewest is whether the store has nothing later than the last bar of a
+// stream. The store has had that bar too, so once the stream has ended what
+// differs there came later, from asking: not every market has a volume to
+// tell it by.
+func (h *Hub) isNewest(k provider.Series, last provider.Bar, live bool) bool {
+	var newest provider.Bar
+	known := false
+	if h.bars != nil {
+		newest, known = h.bars.Newest(k.Symbol, k.Interval)
+	}
+	if !live {
+		return known && last == newest
+	}
+	return !known || last.T > newest.T || last.T == newest.T && last.V >= newest.V
 }
 
 // detachLocked takes c's chart id off its feed, which ends with the last
@@ -295,27 +319,28 @@ func (h *Hub) SyncAlertFeeds() {
 		return
 	}
 	// New alerts begin from the price now, not from the next change of it.
-	var known []QuoteItem
-	allDay := map[string]float64{}
-	now := h.now()
+	known, allDay := map[string]float64{}, map[string]float64{}
+	now, at := h.now(), time.Now()
 	for _, qf := range h.quoteFeeds {
 		for _, sym := range qf.symbols {
 			if q, ok := h.lastQuotes[sym]; ok && slices.Contains(qSyms, sym) {
-				known = append(known, q)
-				t := provider.Ticker{Symbol: sym, Last: q.Last, At: h.quoteAt[sym], Ext: market.ExtQuote{Price: q.Ext.Price, At: q.Ext.At * 1000}}
+				t := provider.Ticker{Symbol: sym, Last: q.Last, At: h.knownAt[sym], Ext: market.ExtQuote{Price: q.Ext.Price, At: q.Ext.At * 1000}}
 				if p, ok := provider.PriceAllDay(t, now); ok {
 					allDay[sym] = p
+				}
+				if !provider.Outdated(sym, t.At, now) { // that of a day before is shown, and nothing happens at it
+					known[sym] = q.Last
 				}
 			}
 		}
 	}
 	defer func() {
 		h.mu.Unlock()
-		for _, q := range known {
-			h.alerts.OnQuote(q.Symbol, q.Last)
-			if p, ok := allDay[q.Symbol]; ok {
-				h.alerts.OnAllDayQuote(q.Symbol, p)
-			}
+		for sym, p := range known {
+			h.alerts.OnKnownQuote(sym, p, at)
+		}
+		for sym, p := range allDay {
+			h.alerts.OnKnownAllDayQuote(sym, p, at)
 		}
 	}()
 
@@ -400,13 +425,14 @@ func (h *Hub) runChartFeed(ctx context.Context, cf *chartFeed) {
 		err := h.prov.Stream(ctx, k.Symbol, k.Interval, func(bar provider.Bar, closed bool, _ int64) {
 			heard = true
 			now := time.Now()
-			price := usual(k) && gate.current(k, bar, now) && h.isNow(k, bar, now)
-			if h.bars != nil && !h.bars.MergeLive(k.Symbol, k.Interval, bar, closed) {
+			price := usual(k) && gate.current(k, bar, now) && h.isNow(k, bar, h.now())
+			if h.bars != nil && !h.bars.MergeLive(k.Symbol, k.Interval, bar) {
 				_, _, _ = h.bars.Get(ctx, k.Symbol, k.Interval, 0, bars.DefaultLimit)
 			}
 			cf.lastBarMu.Lock()
 			cf.lastBar = bar
 			cf.lastClosed = closed
+			cf.live = true
 			cf.lastBarMu.Unlock()
 			cf.fresh.Store(true)
 
@@ -426,6 +452,9 @@ func (h *Hub) runChartFeed(ctx context.Context, cf *chartFeed) {
 		if ctx.Err() != nil {
 			return
 		}
+		cf.lastBarMu.Lock()
+		cf.live = false
+		cf.lastBarMu.Unlock()
 		if err != nil {
 			if errors.Is(err, provider.ErrNoTimeframe) || errors.Is(err, provider.ErrUnsupported) {
 				return // asking again changes nothing
@@ -452,19 +481,22 @@ func allDayPrice(k provider.Series, bar provider.Bar, now time.Time) (float64, b
 }
 
 // isNow is whether the close of bar is as new as the quote known of its symbol:
-// the bars of a source that lags end at a price the market has left.
+// the bars of a source that lags end at a price the market has left, and so does
+// the bar of the day before, which comes once more as a day begins.
 func (h *Hub) isNow(series provider.Series, bar provider.Bar, now time.Time) bool {
 	till := min(alerts.BarEnd(series.Symbol, series.Interval, bar.T), now.UnixMilli())
 	h.mu.Lock()
-	quoted := h.quoteAt[series.Symbol]
+	quoted := max(h.quoteAt[series.Symbol], h.heardAt[series.Symbol])
 	h.mu.Unlock()
 	return till >= quoted && !provider.Outdated(series.Symbol, till, now)
 }
 
-// broadcastBar sends a bar to the charts; with price its close is the price of now.
-func (h *Hub) broadcastBar(cf *chartFeed, bar provider.Bar, closed, price bool) {
-	k := cf.series
-	payload, err := json.Marshal(BarMsg{
+func barMsg(k provider.Series, bar provider.Bar, closed bool) BarMsg {
+	var bought *float64
+	if provider.TellsBought(k.Symbol) && bar.Buy >= 0 {
+		bought = &bar.Buy
+	}
+	return BarMsg{
 		Type:    "bar",
 		Symbol:  k.Symbol,
 		TF:      k.TF,
@@ -476,8 +508,15 @@ func (h *Hub) broadcastBar(cf *chartFeed, bar provider.Bar, closed, price bool) 
 		L:       bar.L,
 		C:       bar.C,
 		V:       bar.V,
+		B:       bought,
 		Closed:  closed,
-	})
+	}
+}
+
+// broadcastBar sends a bar to the charts; with price its close is the price of now.
+func (h *Hub) broadcastBar(cf *chartFeed, bar provider.Bar, closed, price bool) {
+	k := cf.series
+	payload, err := json.Marshal(barMsg(k, bar, closed))
 	if err != nil {
 		return
 	}
@@ -494,6 +533,7 @@ func (h *Hub) broadcastBar(cf *chartFeed, bar provider.Bar, closed, price bool) 
 			q.Chg = q.Last/q.Open - 1
 		}
 		h.lastQuotes[k.Symbol] = q
+		h.knownAt[k.Symbol] = min(alerts.BarEnd(k.Symbol, k.Interval, bar.T), h.now().UnixMilli())
 		h.queueQuoteLocked(q)
 	}
 }

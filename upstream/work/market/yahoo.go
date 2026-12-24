@@ -179,6 +179,7 @@ type Instrument struct {
 	Spot  time.Duration
 	Index bool // an index (上证指数, VIX), found by its names as a future is
 	FX    bool // a currency pair, which Yahoo has with no volume
+	Fund  bool // an ETF; only lists and searches tell
 }
 
 // The CME contracts OpenBar offers. Yahoo has the micro contracts' own trades
@@ -1022,10 +1023,7 @@ func (y Yahoo) Search(ctx context.Context, query string) ([]Instrument, error) {
 	}
 	got, err := y.search(ctx, query)
 	if y.failedOver(ctx, err) {
-		// Yahoo answers 400 to words it cannot search for, Chinese ones for
-		// instance. That is no outage: its prices are as good as before.
-		var se *StatusError
-		if !errors.As(err, &se) || se.Code != http.StatusBadRequest {
+		if !refused(err) {
 			y.failed()
 		}
 		return y.Backup.Search(ctx, query)
@@ -1036,7 +1034,8 @@ func (y Yahoo) Search(ctx context.Context, query string) ([]Instrument, error) {
 	return got, err
 }
 
-// search finds US stocks and ETFs by symbol or name.
+// search finds stocks and ETFs by symbol, name, ISIN or CUSIP: those of the US,
+// and those abroad that OpenBar has too.
 func (y Yahoo) search(ctx context.Context, query string) ([]Instrument, error) {
 	q := url.Values{"q": {query}, "quotesCount": {"12"}, "newsCount": {"0"}, "listsCount": {"0"}}
 	base := y.base()
@@ -1065,12 +1064,36 @@ func parseSearch(body []byte) ([]Instrument, error) {
 	}
 	var out []Instrument
 	for _, q := range r.Quotes {
-		if (q.Type != "EQUITY" && q.Type != "ETF") || !usExchanges[q.Exchange] || q.Symbol == "" || strings.ContainsAny(q.Symbol, ".=^") {
+		if q.Type != "EQUITY" && q.Type != "ETF" {
 			continue
 		}
-		out = append(out, Instrument{ID: "US:" + q.Symbol, Code: q.Symbol, Ticker: q.Symbol, Tick: 0.01, Name: strings.TrimSpace(cmp.Or(q.Long, q.Short))})
+		in, ok := abroadTicker(q.Symbol)
+		if usExchanges[q.Exchange] && q.Symbol != "" && !strings.ContainsAny(q.Symbol, ".=^") {
+			in, ok = Instrument{ID: "US:" + q.Symbol, Code: q.Symbol, Ticker: q.Symbol, Tick: 0.01}, true
+		}
+		if ok {
+			in.Name = strings.TrimSpace(cmp.Or(q.Long, q.Short))
+			in.Fund = q.Type == "ETF" || strings.HasSuffix(in.Name, " ETF") // Shanghai's are "EQUITY" there
+			out = append(out, in)
+		}
 	}
 	return out, nil
+}
+
+// yahooSuffixes are Yahoo's ends of the tickers of the exchanges OpenBar has.
+var yahooSuffixes = map[string]string{"HK": "HKEX:", "SS": "SSE:", "SZ": "SZSE:", "T": "TSE:", "KS": "KRX:", "NS": "NSE:", "SA": "BMFBOVESPA:"}
+
+// abroadTicker is the market of Yahoo's ticker 0700.HK or 600519.SS.
+func abroadTicker(ticker string) (Instrument, bool) {
+	code, end, _ := strings.Cut(ticker, ".")
+	prefix := yahooSuffixes[end]
+	if prefix == "" || code == "" {
+		return Instrument{}, false
+	}
+	if n := 5 - len(code); end == "HK" && n > 0 {
+		code = strings.Repeat("0", n) + code
+	}
+	return listedOf(prefix + code)
 }
 
 // Chart returns a ticker's bars between from and to (Unix seconds) as Yahoo
@@ -1096,6 +1119,7 @@ type Chart struct {
 	Splits   int    // splits inside the range; prices are already adjusted for them
 	// ratios are what each of Bars was multiplied by for the dividends after it.
 	ratios []float64
+	splits []shareStep
 	// missing are when the days of the last week opened that are over and have
 	// no prices, Unix ms.
 	missing []int64
@@ -1211,6 +1235,16 @@ func parseChart(body []byte, interval string) (Chart, error) {
 	}
 	size := granularity(interval)
 	c := Chart{Timezone: res.Meta.Timezone, Splits: len(res.Events.Splits), Bars: make([]Bar, 0, len(res.Timestamp))}
+	for _, raw := range res.Events.Splits {
+		var x struct {
+			Date int64   `json:"date"`
+			Num  float64 `json:"numerator"`
+			Den  float64 `json:"denominator"`
+		}
+		if json.Unmarshal(raw, &x) == nil && x.Num > 0 && x.Den > 0 {
+			c.splits = append(c.splits, shareStep{x.Date * 1000, x.Num / x.Den})
+		}
+	}
 	j := 0
 	for i, ts := range res.Timestamp {
 		o, h, l, cl := at(q.Open, i), at(q.High, i), at(q.Low, i), at(q.Close, i)

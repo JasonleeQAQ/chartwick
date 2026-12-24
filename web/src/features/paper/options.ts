@@ -1,5 +1,6 @@
+import type { Distance } from './exits';
 import { prefs } from '../../core/store';
-import { isPhone } from '../../ui/dom';
+import { isLow, isPhone } from '../../ui/dom';
 import type { QtyUnit, ExitUnit } from './math';
 import { DEFAULT_QTY } from './math';
 import type { AssetClass, OrderRequest } from './types';
@@ -17,6 +18,8 @@ export interface Preset {
   exitUnit: ExitUnit;
   tp?: number;
   sl?: number;
+  /** Several of them, or one that trails; 0.10.0 takes the first pair and leaves these alone */
+  levels?: Distance[];
 }
 
 const FLAGS = {
@@ -40,7 +43,7 @@ const key = (k: string): string => `paper.${k}`;
 
 /** What the user prefers in paper trading; the same on every device. */
 export const options = {
-  flag: (f: PaperFlag): boolean => prefs.get<boolean>(key(f), FLAGS[f] && !(f === 'buttons' && isPhone())),
+  flag: (f: PaperFlag): boolean => prefs.get<boolean>(key(f), FLAGS[f] && !(f === 'buttons' && (isPhone() || isLow()))),
   setFlag: (f: PaperFlag, on: boolean): void => prefs.set(key(f), on),
   onFlag: (f: PaperFlag, fn: () => void): (() => void) => prefs.on(key(f), fn),
 

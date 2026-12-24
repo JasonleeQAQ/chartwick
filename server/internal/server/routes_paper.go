@@ -65,7 +65,7 @@ func (s *Server) paperReply(w http.ResponseWriter, r *http.Request, out paperRep
 		writeError(w, http.StatusBadRequest, err.Error())
 	default:
 		log.Printf("paper trading err=%v", err)
-		writeError(w, http.StatusInternalServerError, "paper trading failed")
+		writeNotStored(w, err, "paper trading failed")
 	}
 }
 

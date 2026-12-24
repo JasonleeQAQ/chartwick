@@ -1,0 +1,48 @@
+/* An indicator on its way to another pane or scale */
+.ind-drop,
+.ind-drag-name {
+  position: absolute;
+  z-index: calc(var(--z-legend) + 1);
+  pointer-events: none;
+}
+
+.ind-drop {
+  border: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.ind-drop[data-to='new'] {
+  border: 0;
+  background: var(--accent);
+}
+
+.ind-drop-text {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  padding: 2px 8px;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+}
+
+.ind-drop[data-to='scale'] .ind-drop-text {
+  right: 4px;
+  left: auto;
+  transform: translate(0, -50%);
+}
+
+.ind-drag-name {
+  top: 0;
+  left: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--text-strong);
+  font-size: 12px;
+  white-space: nowrap;
+}

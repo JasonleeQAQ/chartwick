@@ -28,6 +28,17 @@ export function readable(text: string | undefined, layers: ReadonlyArray<string 
   return on > 0.18 ? '#131722' : '#f0f3fa';
 }
 
+/** A finger has no hover: a tap on a cell shows what it has to say. */
+export function tapForTips(table: HTMLElement): void {
+  if (!isTouch()) return;
+  table.addEventListener('click', (ev) => {
+    const tip = (ev.target as Element).closest<HTMLElement>('[data-tip]')?.dataset.tip;
+    if (!tip) return;
+    pointerTip({ text: tip, x: ev.clientX, y: ev.clientY });
+    document.addEventListener('pointerdown', () => pointerTip(null), { once: true, capture: true });
+  });
+}
+
 const sameGrid = (a: Grid, b: Grid): boolean => {
   const shape = (g: Grid): string => JSON.stringify([g.cols, g.numeric, g.sortable, g.heads !== null, [...g.titles, g.heads ?? [], ...g.body].map((r) => r.map((c) => [c.col, c.colSpan, c.rowSpan]))]);
   return shape(a) === shape(b);
@@ -68,15 +79,7 @@ export class TableView implements TableHandle {
       const data: CellData = { shown: this, col: sorts ? cell.col : null, text: cell?.text ?? '', el: td?.querySelector('.out-text') ?? this.table };
       return { target: 'script.output', chart: this.c, ids: [script.key], data, title: script.title };
     });
-    // A finger has no hover: a tap on a cell shows what it has to say.
-    if (isTouch()) {
-      this.table.addEventListener('click', (ev) => {
-        const tip = (ev.target as Element).closest<HTMLElement>('[data-tip]')?.dataset.tip;
-        if (!tip) return;
-        pointerTip({ text: tip, x: ev.clientX, y: ev.clientY });
-        document.addEventListener('pointerdown', () => pointerTip(null), { once: true, capture: true });
-      });
-    }
+    tapForTips(this.table);
   }
 
   texts = (): string[][] => (this.all ? textsOf(this.all, this.order) : []);

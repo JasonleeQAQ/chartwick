@@ -9,7 +9,7 @@ import { makeChart, market, never, stubBrowser } from '../testing/chart';
 import { damaged, fullLayout, random } from '../testing/layouts';
 import { normalizeLayout, storedLayout, type LayoutDoc } from './model';
 
-const scripts: IndicatorApi = { run: () => new Promise(() => undefined), subscribe: () => undefined, onUpdate: never, onError: never };
+const scripts: IndicatorApi = { run: () => new Promise(() => undefined), subscribe: () => undefined, onUpdate: never, onError: never, onResumed: never };
 
 beforeAll(() => {
   stubBrowser();

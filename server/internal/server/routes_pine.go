@@ -27,7 +27,7 @@ func writeScriptError(w http.ResponseWriter, err error) {
 	case errors.Is(err, indicators.ErrInvalidScript):
 		writeError(w, http.StatusBadRequest, err.Error())
 	default:
-		writeError(w, http.StatusInternalServerError, "failed to save script")
+		writeNotStored(w, err, "failed to save script")
 	}
 }
 

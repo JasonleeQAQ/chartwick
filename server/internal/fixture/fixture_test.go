@@ -99,6 +99,34 @@ func TestSessions(t *testing.T) {
 	}
 }
 
+// The day after Thanksgiving ends at one, late trading at five, a future's day at
+// the last minute it can be. The days around it stay as they are.
+func TestShortDays(t *testing.T) {
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	whole, short := New(now, 0), New(now, 0)
+	short.ShortDays = true
+	for _, c := range []struct{ symbol, interval, ends string }{
+		{"US:AAPL", "1m", "12:59"}, {"US:AAPL", "1m+eth", "16:59"}, {"TVC:SPX", "1m", "12:59"}, {"CBOE:VIX", "1m", "13:14"}, {"CME:ES", "1m", "13:59"},
+	} {
+		ny, _ := time.LoadLocation("America/New_York")
+		last, rest := "", [2][]provider.Bar{}
+		for k, p := range []*Provider{whole, short} {
+			for _, b := range get(t, p, c.symbol, c.interval, 0, 5000) {
+				at := time.UnixMilli(b.T).In(ny)
+				if at.Format("01-02") != "11-27" || at.Hour() >= 18 {
+					rest[k] = append(rest[k], b)
+				} else if k == 1 {
+					last = at.Format("15:04")
+				}
+			}
+		}
+		n := min(len(rest[0]), len(rest[1]), 700)
+		if last != c.ends || n < 300 || !slices.Equal(rest[0][len(rest[0])-n:], rest[1][len(rest[1])-n:]) {
+			t.Errorf("%s %s ends at %s, want %s; %d bars of other days compared", c.symbol, c.interval, last, c.ends, n)
+		}
+	}
+}
+
 func TestStreamGoesOnWhereKlinesEnd(t *testing.T) {
 	p := New(DefaultNow.Add(55*time.Second), 5*time.Millisecond)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { setLang } from '../../core/i18n';
 import './defs';
-import { changedValues, isNative, nativeDef, nativeInfos, nativeValues } from './registry';
+import { changedValues, isNative, nativeDef, nativeValues } from './registry';
+import { nativeInfos } from './infos';
 import { anchorPeriod } from './views';
 
 describe('native indicators', () => {

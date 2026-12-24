@@ -13,8 +13,18 @@ func (m *Manager) view(a *Alert) Alert {
 	out := a.clone()
 	out.Type = a.typeOf()
 	out.Status, out.Error, out.Symbols = m.status(a)
+	out.Now = m.standing(a)
 	if out.Status == StatusActive && a.company() != nil {
 		_, _, out.Hint, _ = m.companyStatus(a)
+	}
+	if out.Hint == nil {
+		out.Hint = m.sessionHint(a)
+	}
+	if out.Hint == nil {
+		out.Hint = m.againHint(a)
+	}
+	if out.Hint == nil {
+		out.Hint = a.splitHint()
 	}
 	return out
 }
@@ -48,7 +58,7 @@ func (m *Manager) status(a *Alert) (status string, problem *Problem, symbols map
 			continue
 		}
 		p := st.problem
-		if p == nil && !st.fed && time.Since(st.since) > patience {
+		if p == nil && !st.fed && time.Since(st.since) > patience && !m.nextSession(symbol, m.now()) {
 			p = &Problem{Code: ErrNoData, Message: "no prices have come for this symbol", Zh: "这个品种还没有价格"}
 		}
 		if p == nil {
@@ -77,7 +87,7 @@ func (m *Manager) troubles() string {
 			continue
 		}
 		_, p, symbols := m.status(a)
-		var hint *Problem
+		hint := m.sessionHint(a)
 		if a.company() != nil {
 			_, _, hint, _ = m.companyStatus(a)
 		}
@@ -139,6 +149,12 @@ func (m *Manager) index(id string) int {
 // an error everything stays as it was, and files that have the new list
 // already get the old one back. The caller holds m.ioMu.
 func (m *Manager) edit(change func() ([]*Alert, error)) error {
+	return m.editThen(change, func() {})
+}
+
+// editThen is edit, and has then set right what the alerts remember, before any
+// price is judged by them as they are now. It is called with m.mu held.
+func (m *Manager) editThen(change func() ([]*Alert, error), then func()) error {
 	m.mu.Lock()
 	before, got := m.alerts, m.judged()
 	after, err := change()
@@ -156,6 +172,7 @@ func (m *Manager) edit(change func() ([]*Alert, error)) error {
 	}
 	m.dirtyAlerts, m.dirtyFigures, m.dirtyStates = false, true, true
 	m.rebuild()
+	then()
 	m.mu.Unlock()
 	m.saveSoon()
 	m.lookSoon()
@@ -215,7 +232,8 @@ func (m *Manager) Clone(id string) (Alert, error) {
 	a := m.alerts[i].clone()
 	m.mu.Unlock()
 	now := m.now().Unix()
-	a.ID, a.CreatedAt, a.UpdatedAt, a.ArmedAt = newID("al"), now, now, now
+	a.touch(now)
+	a.ID, a.CreatedAt, a.ArmedAt = newID("al"), now, now
 	a.LastTriggeredAt, a.TriggerCount = 0, 0
 	if a.Stopped == StatusTriggered {
 		a.Stopped = "" // that one was, not this
@@ -276,6 +294,12 @@ func (m *Manager) modify(id string, input func(*Alert) (UpsertInput, error)) (Al
 	}
 	same := a.Symbol == existing.Symbol && a.Watchlist == existing.Watchlist && a.TF == existing.TF && a.Session == existing.Session && a.Adj == existing.Adj &&
 		a.Trigger == existing.Trigger && reflect.DeepEqual(a.Conditions, existing.Conditions)
+	if !same {
+		a.Split = nil
+	}
+	if a.Symbol == existing.Symbol && reflect.DeepEqual(withoutMods(a.Conditions), withoutMods(existing.Conditions)) {
+		a.PricedAt = existing.pricedAt()
+	}
 	switch {
 	case a.Enabled && (!existing.Enabled || !same):
 		if err := m.hasRoom(&a); err != nil {
@@ -326,6 +350,8 @@ const (
 	ActionDelete  = "delete"
 	ActionPush    = "push" // also to devices without an open page
 	ActionNoPush  = "no_push"
+	ActionEmail   = "email"
+	ActionNoEmail = "no_email"
 	ActionLoud    = "loud" // also at quiet times
 	ActionNoLoud  = "no_loud"
 )
@@ -341,7 +367,7 @@ type BulkResult struct {
 func (m *Manager) Bulk(action string, ids []string) (BulkResult, error) {
 	res := BulkResult{}
 	switch action {
-	case ActionPause, ActionResume, ActionRestart, ActionDelete, ActionPush, ActionNoPush, ActionLoud, ActionNoLoud:
+	case ActionPause, ActionResume, ActionRestart, ActionDelete, ActionPush, ActionNoPush, ActionEmail, ActionNoEmail, ActionLoud, ActionNoLoud:
 	default:
 		return res, bad("unknown action %q", action)
 	}
@@ -376,13 +402,17 @@ func (m *Manager) Bulk(action string, ids []string) (BulkResult, error) {
 			}
 			next := a.clone()
 			mark := &next.Notify.Push
-			if action == ActionLoud || action == ActionNoLoud {
+			switch action {
+			case ActionLoud, ActionNoLoud:
 				mark = &next.Notify.Loud
+			case ActionEmail, ActionNoEmail:
+				mark = &next.Notify.Email
 			}
 			switch action {
-			case ActionPush, ActionNoPush, ActionLoud, ActionNoLoud:
-				if on := action == ActionPush || action == ActionLoud; *mark != on {
-					*mark, next.UpdatedAt = on, now
+			case ActionPush, ActionNoPush, ActionEmail, ActionNoEmail, ActionLoud, ActionNoLoud:
+				if on := action == ActionPush || action == ActionEmail || action == ActionLoud; *mark != on {
+					*mark = on
+					next.touch(now)
 					res.Done++
 				}
 				list = append(list, &next)
@@ -410,7 +440,8 @@ func (a *Alert) switchTo(action string, now int64) bool {
 		if !a.Enabled {
 			return false
 		}
-		a.Enabled, a.Stopped, a.UpdatedAt = false, "", now
+		a.Enabled, a.Stopped = false, ""
+		a.touch(now)
 		return true
 	}
 	if action == ActionResume && a.on(now) {
@@ -423,70 +454,12 @@ func (a *Alert) switchTo(action string, now int64) bool {
 		// It gets as long again as it had.
 		a.ExpiresAt = now + max(a.ExpiresAt-a.ArmedAt, 3600)
 	}
-	a.Enabled, a.Stopped, a.ArmedAt, a.UpdatedAt = true, "", now, now
+	a.Enabled, a.Stopped, a.ArmedAt = true, "", now
+	a.touch(now)
 	if action == ActionRestart {
 		a.TriggerCount, a.LastTriggeredAt = 0, 0
 	}
 	return true
-}
-
-// FollowDrawings brings the alerts on drawings of a document up to date with
-// it; data is nil when it was deleted.
-func (m *Manager) FollowDrawings(docID string, data json.RawMessage) {
-	var found map[string]docDrawing
-	if data != nil {
-		var err error
-		if found, err = drawingsIn(data); err != nil {
-			return
-		}
-	}
-	m.ioMu.Lock()
-	defer m.ioMu.Unlock()
-	m.mu.Lock()
-	next := map[string]*Alert{}
-	for _, a := range m.alerts {
-		c := a.clone()
-		changed := false
-		for i := range c.Conditions {
-			for _, o := range c.Conditions[i].operands() {
-				d := o.Drawing
-				if d == nil || d.DocID != docID || d.ID == "" {
-					continue
-				}
-				now, ok := found[d.ID]
-				switch {
-				case ok:
-					changed = d.follow(now) || changed
-				case !d.Gone:
-					d.Gone, changed = true, true
-				}
-			}
-		}
-		if changed {
-			next[a.ID] = &c
-		}
-	}
-	m.mu.Unlock()
-	if len(next) == 0 {
-		return
-	}
-	_ = m.edit(func() ([]*Alert, error) {
-		list := slices.Clone(m.alerts)
-		for i, a := range list {
-			if c := next[a.ID]; c != nil {
-				moved := a.clone()
-				moved.Conditions = c.Conditions
-				if at, ok := moved.moment(); ok {
-					if was, _ := a.moment(); was != at {
-						moved.ArmedAt = m.now().Unix() // it waits for another moment from now on
-					}
-				}
-				moved.setLegacy()
-				list[i] = &moved
-			}
-		}
-		return list, nil
-	})
 }
 
 // WatchlistsChanged plans the alerts on lists anew if their symbols changed.

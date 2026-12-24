@@ -1,6 +1,7 @@
 import { registerIcons, strokeIcon } from '../../ui/icons';
 import './messages';
 import { baseline } from './baseline';
+import { columns } from './columns';
 import { footprint } from './footprint';
 import { highLow } from './high-low';
 import { hlcArea } from './hlc-area';
@@ -18,6 +19,7 @@ const solid = (d: string): string => `<path fill="currentColor" d="${d}"/>`;
 /** Loaded with app/later.ts, or before the charts when one of them needs it (`typesFor`). */
 registerIcons({
   'type-baseline': strokeIcon('<path stroke-dasharray="2 3" d="M3 12h18"/><path d="m3 15 4 3 6-12 4 3 4-4"/>'),
+  'type-columns': strokeIcon('<path d="M4 20v-7h3v7zM10.5 20V8h3v12zM17 20V4h3v16z"/>'),
   'type-highlow': strokeIcon(solid('M4 8h4v9H4zM10 5h4v8h-4zM16 9h4v10h-4z')),
   'type-hlc': strokeIcon('<path d="m3 9 6-5 5 4 7-4"/><path d="m3 14 6-4 5 4 7-5"/><path d="m3 20 6-4 5 4 7-5"/>'),
   'type-renko': strokeIcon(`${solid('M3 15h5v5H3z')}<path d="M3 15h5v5H3zM8 10h5v5H8zM13 5h5v5h-5z"/>`),
@@ -31,4 +33,4 @@ registerIcons({
   'type-footprint': strokeIcon(`<path d="M4 4h16v16H4zM12 4v16M4 9.3h16M4 14.7h16"/>${solid('M12 9.3h8v5.4h-8z')}`),
 });
 
-registerChartType(volumeCandles, hlcArea, baseline, highLow, renko, lineBreak, kagi, pointFigure, rangeBars, footprint, marketProfile, sessionProfile);
+registerChartType(volumeCandles, hlcArea, baseline, columns, highLow, renko, lineBreak, kagi, pointFigure, rangeBars, footprint, marketProfile, sessionProfile);

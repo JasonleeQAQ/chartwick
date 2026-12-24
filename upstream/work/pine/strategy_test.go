@@ -293,10 +293,11 @@ plot(strategy.position_size[1])
 	}
 	// Check built-in series values exposed to Pine script.
 	checkPlot(t, m, 0, 10000, 10490, 9490)
-	checkPlot(t, m, 1, 0, 0, 0, 0, 979, 979, 979+pnl2)
-	checkPlot(t, m, 2, 0, 490, -510)
+	// The fee of an open entry is lost already, and not in the open profit.
+	checkPlot(t, m, 1, 0, -10, -10, -10, 979-10.979, 979-10.979, 979+pnl2)
+	checkPlot(t, m, 2, 0, 500, -500)
 	checkPlot(t, m, 3, 0, 0, 0, 0, 979, 979, 979)
-	checkPlot(t, m, 4, 0, 0, 0, 0, 0, 0, -pnl2)
+	checkPlot(t, m, 4, 0, 10, 10, 10, 10.979, 10.979, -pnl2)
 	checkPlot(t, m, 5, 0, 0, 0, 0, 1, 1, 1)
 	checkPlot(t, m, 6, 0, 0, 0, 0, 0, 0, 1)
 	checkPlot(t, m, 7, 10000, 10000)

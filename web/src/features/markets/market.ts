@@ -1,3 +1,4 @@
+import { Emitter, type Unsub } from '../../core/events';
 import { t } from '../../core/i18n';
 import { COIN_NUMBERS, type CoinNumberId } from './coins';
 import { POOL_NUMBERS, type PoolNumberId } from './pools';
@@ -14,7 +15,7 @@ export const MARKET_IDS: readonly MarketId[] = ['stocks', 'funds', 'coins', 'pai
 
 const some = (ids: ReadonlyArray<keyof typeof PRESETS>): Partial<Record<PresetId, Preset>> => Object.fromEntries(ids.map((id) => [id, PRESETS[id]]));
 
-const FUND_NUMBERS: readonly NumberId[] = ['price', 'pct', 'chg', 'gap', 'open', 'high', 'low', 'range', 'volume', 'avgVolume', 'relVolume', 'turnover', 'cap', 'yearHigh', 'yearLow', 'fromHigh', 'fromLow', 'extPrice', 'extChg', 'extPct', 'extVolume', ...TECHNICAL_IDS.filter((id) => id !== 'beta')];
+const FUND_NUMBERS: readonly NumberId[] = ['price', 'pct', 'chg', 'pct60m', 'pct240m', 'gap', 'open', 'high', 'low', 'range', 'volume', 'avgVolume', 'relVolume', 'turnover', 'cap', 'yearHigh', 'yearLow', 'fromHigh', 'fromLow', 'extPrice', 'extChg', 'extPct', 'extVolume', ...TECHNICAL_IDS.filter((id) => id !== 'beta')];
 const FUND_OVERVIEW: readonly ColumnId[] = ['price', 'pct', 'volume', 'relVolume', 'turnover', 'cap', 'sector'];
 const FUNDS: Market = {
   numbers: FUND_NUMBERS,
@@ -24,6 +25,8 @@ const FUNDS: Market = {
   kinds: ['equity', 'bonds', 'commodities', 'coins', 'options', 'leveraged'],
   venues: ['ARCA', 'NASDAQ', 'CBOE', 'NYSE'],
   indices: false,
+  indexIds: [],
+  daily: true,
   countries: [],
   quotes: [],
   empty: { ...EMPTY, cols: [...FUND_OVERVIEW] },
@@ -51,6 +54,8 @@ const COINS: Market = {
   kinds: ['coin', 'stable'],
   venues: [],
   indices: false,
+  indexIds: [],
+  daily: false,
   countries: [],
   quotes: [],
   empty: { ...EMPTY, cols: [...COIN_OVERVIEW] },
@@ -68,6 +73,8 @@ const PAIRS: Market = {
   kinds: ['spot', 'perp'],
   venues: ['Binance', 'Bybit', 'MEXC', 'Bitget', 'Hyperliquid', 'Bitstamp'],
   indices: false,
+  indexIds: [],
+  daily: false,
   countries: [],
   quotes: ['USDT', 'USDC', 'USD', 'FDUSD', 'USD1', 'USDE', 'TUSD', 'BUSD', 'U', 'RLUSD', 'USDS', 'USDG', 'USDF', 'BTC', 'ETH', 'BNB', 'SOL', 'XRP', 'EUR', 'EURC', 'EURI', 'EURCV', 'GBP', 'TRY', 'BRL', 'JPY', 'AUD', 'MXN', 'PLN', 'RON', 'CZK', 'ARS', 'ZAR', 'UAH', 'IDR', 'COP', 'THB', 'AED', 'KZT', 'VND'],
   empty: { ...EMPTY, sort: 'turnover', cols: [...PAIR_OVERVIEW] },
@@ -92,6 +99,8 @@ const POOLS: Market = {
   kinds: ['eth', 'solana', 'bsc', 'base', 'arbitrum', 'polygon_pos', 'sui-network', 'ton', 'other'],
   venues: [],
   indices: false,
+  indexIds: [],
+  daily: false,
   countries: [],
   quotes: [],
   empty: { ...EMPTY, sort: 'turnover', cols: [...POOL_OVERVIEW] },
@@ -109,6 +118,7 @@ const stored = (): MarketId => {
 };
 let current = stored();
 
+const events = new Emitter<{ changed: void }>();
 /** The market the pages show, on this device */
 export const market = {
   get id(): MarketId {
@@ -117,6 +127,7 @@ export const market = {
   get now(): Market {
     return MARKETS[current];
   },
+  on: (fn: () => void): Unsub => events.on('changed', fn),
   set(id: MarketId): void {
     if (id === current) return;
     current = id;
@@ -125,6 +136,7 @@ export const market = {
     } catch {
       // Without storage the next visit begins with the stocks.
     }
+    events.emit('changed', undefined);
   },
 };
 

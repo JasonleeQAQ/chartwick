@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cdf, estimateOf, greeksOf, outcome, pastVol, planned, PLANS, position, stepOf, valueOf, volOf, type Leg, type Terms, type World } from './model';
+import { cdf, chanceOf, estimateOf, greeksOf, outcome, pastVol, planned, PLANS, position, stepOf, valueOf, volOf, type Leg, type Terms, type World } from './model';
 
 const near = (a: number, b: number, by: number): void => expect(Math.abs(a - b)).toBeLessThan(by);
 
@@ -118,6 +118,31 @@ describe('several legs', () => {
     expect(r.even).toHaveLength(2);
     expect(r.most ?? 0).toBeGreaterThan(0);
     near(r.least ?? 0, -p.cost, 1);
+  });
+  it('the chance of a gain is the share of outcomes that win', () => {
+    const plans: Leg[][] = [
+      [leg('call', 1, 100, 4)],
+      [leg('put', -1, 95, 3)],
+      [leg('put', 1, 90, 1), leg('put', -1, 95, 2), leg('call', -1, 105, 2), leg('call', 1, 110, 1)],
+      [leg('call', 1, 100, 6), leg('put', 1, 100, 2.5)],
+      [leg('call', 1, 100, 0.5), leg('call', -1, 110, 0.5)],
+      planned('calendar', 100, '2027-01-22', '2027-02-19').map((l) => ({ ...l, premium: estimateOf(l, w) })),
+    ];
+    for (const legs of plans) {
+      const p = position(legs, w);
+      const years = (p.end - w.now) / (365 * 86_400_000);
+      // Slices of equal width of the normal distribution, one after the other.
+      let [won, all] = [0, 0];
+      for (let z = -8; z < 8; z += 1e-4) {
+        const share = Math.exp((-z * z) / 2);
+        all += share;
+        if (p.at(w.spot * Math.exp((w.rate - w.vol ** 2 / 2) * years + w.vol * Math.sqrt(years) * z), p.end) > 1e-6) won += share;
+      }
+      near(chanceOf(p, outcome(legs, p, w), w) ?? NaN, won / all, 2e-4);
+    }
+    const only = [leg('asset', 1, 0, 100)];
+    const p = position(only, w);
+    expect(chanceOf(p, outcome(only, p, w), w)).toBeNull();
   });
   it('makes every plan with round or with traded strikes', () => {
     expect([100, 6800, 272, 0.4].map(stepOf)).toEqual([2, 200, 10, 0.01]);

@@ -2,7 +2,7 @@
 import { chartChecks } from '../checks.mjs';
 import { closeDialog, openSettings, setField } from '../chart.mjs';
 import { PHONE, ready } from '../lib.mjs';
-import { clickEvery, clickItem, closeMenus, drawn, longPress, readMenu, rightClick, spot } from '../menus.mjs';
+import { clickEvery, clickItem, closeMenus, drawn, longPress, pick, readMenu, rightClick, spot } from '../menus.mjs';
 import { tradeChecks } from '../checks-trade.mjs';
 import { draw, drawings, plot, run, still } from './drawing.mjs';
 
@@ -166,9 +166,9 @@ export default async function (t) {
     await page.waitForFunction(() => window.__chartwick.chart().plugin('drawings').list().length === 1);
     t.equal(await groupsOf(page), [], 'groups after cutting');
     await row(page, ids[3]).click({ button: 'right' });
-    await page.waitForSelector('.menu-pop .menu-item[data-item="drawing.paste"]');
+    await page.waitForSelector('.menu-pop .menu-item');
     await t.shot(page, 'tree-menu');
-    await page.locator('.menu-pop .menu-item[data-item="drawing.paste"]').click();
+    await pick(page, 'drawing.paste');
     await page.waitForFunction(() => window.__chartwick.chart().plugin('drawings').list().length === 4);
     t.equal([await places(), (await groupsOf(page)).length], [before, 2], 'after cut and paste');
 
@@ -213,12 +213,12 @@ export default async function (t) {
     await page.route(/\/api\/symbol\?/, async (route) => {
       // Asked for the lateness of 10 s, the made-up market would say that it has none.
       const r = await route.fetch({ url: route.request().url().replace(/&tf=\d+s$/, '') });
-      await route.fulfill({ response: r, json: { ...(await r.json()), hasSeconds: true } });
+      await route.fulfill({ response: r, json: { ...(await r.json()), hasSeconds: !route.request().url().includes('NVDA') } });
     });
     const asked = [];
     await page.route(/\/api\/bars\?.*tf=\d+s/, async (route) => {
       const q = new URL(route.request().url()).searchParams;
-      asked.push(q.get('tf'));
+      asked.push(q.get('symbol') === 'US:NVDA' ? `NVDA ${q.get('tf')}` : q.get('tf'));
       const step = parseInt(q.get('tf'), 10);
       const n = q.get('before') ? 0 : 300;
       const end = Math.floor(Date.UTC(2026, 11, 16, 14) / 1000 / step) * step;
@@ -228,12 +228,17 @@ export default async function (t) {
     });
     await use(page, 'BITSTAMP:BTCUSD', '1m');
     await page.waitForFunction(() => window.__chartwick.chart().info?.hasSeconds);
-    t.equal(await listed(), ['5s', '10s', '15s', '30s'], 'for a coin');
+    t.equal(await listed(), ['1s', '5s', '10s', '15s', '30s', '45s'], 'for a coin');
     await t.shot(page, 'seconds-menu');
     await page.locator('.menu-pop [data-item="chart.interval"]').filter({ has: page.locator('.menu-label:text-is("10s")') }).click();
     await page.waitForFunction(() => window.__chartwick.chart().tf === '10s' && window.__chartwick.chart().data.length === 300);
     t.ok(asked.includes('10s'), `asked for ${asked}`);
     await t.shot(page, 'seconds');
+    // A share beside the coin: told in the legend, without asking the server for bars it has not.
+    await page.evaluate(() => window.__chartwick.commands.run('compare.add', { symbol: 'US:NVDA' }));
+    await page.waitForSelector('.legend-row:has-text("no bars of 10 seconds")');
+    t.ok(!asked.some((x) => x.startsWith('NVDA')), 'bars that do not exist were asked for');
+    await page.evaluate(() => window.__chartwick.commands.run('compare.removeAll'));
     await page.unroute(/\/api\/symbol\?/);
     await use(page, 'US:TEST', '1D');
     await page.unroute(/\/api\/bars\?.*tf=\d+s/);

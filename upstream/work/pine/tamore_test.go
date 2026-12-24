@@ -77,20 +77,7 @@ func TestMoreTaAgainstDefinitions(t *testing.T) {
 			}
 			return best
 		}),
-		// 100·(1 - 6Σd²/(n(n²-1))), d a value's rank less its place in time,
-		// equal values sharing their mean rank.
-		"ta.rci(close, 9)": window(9, func(w []float64) float64 {
-			s, d2 := slices.Sorted(slices.Values(w)), 0.0
-			for i, v := range w {
-				first, last := slices.Index(s, v), len(s)-1
-				for s[last] != v {
-					last--
-				}
-				d := float64(first+last)/2 - float64(i)
-				d2 += d * d
-			}
-			return 100 * (1 - 6*d2/(9*80))
-		}),
+		"ta.rci(close, 9)": window(9, rankCorrelation),
 		"ta.percentile_nearest_rank(close, 10, 35)": window(10, func(w []float64) float64 {
 			return slices.Sorted(slices.Values(w))[3] // ⌈0.35·10⌉ = 4th
 		}),
@@ -136,30 +123,38 @@ func TestMoreTaAgainstDefinitions(t *testing.T) {
 	}
 }
 
+// rankCorrelation is that of rank and place, in percent, equal values sharing
+// their mean rank; na when one is na, and when all are alike.
+func rankCorrelation(w []float64) float64 {
+	n := float64(len(w))
+	var xy, xx, yy float64
+	for i, v := range w {
+		rank := -(n - 1) / 2
+		for _, u := range w {
+			if u != u {
+				return na
+			} else if u < v {
+				rank++
+			} else if u == v {
+				rank += 0.5
+			}
+		}
+		rank -= 0.5 // v itself
+		place := float64(i) - (n-1)/2
+		xy, xx, yy = xy+rank*place, xx+rank*rank, yy+place*place
+	}
+	if xx == 0 {
+		return na
+	}
+	return 100 * xy / math.Sqrt(xx*yy)
+}
+
 // Prices with many equal ones and holes, over lengths that hold, change and
 // begin late: what is kept from the bar before is what the ranks give.
 func TestRankCorrelationAsTheBarsGoOn(t *testing.T) {
 	bars := randomWalk(400, 3_600_000)
 	for i := range bars {
 		bars[i].C = math.Round(bars[i].C / 2)
-	}
-	ranks := func(w []float64) float64 {
-		d2, n := 0.0, float64(len(w))
-		for i, v := range w {
-			less, same := 0.0, 0.0
-			for _, u := range w {
-				if u != u {
-					return na
-				} else if u < v {
-					less++
-				} else if u == v {
-					same++
-				}
-			}
-			d := less + (same+1)/2 - float64(i+1)
-			d2 += d * d
-		}
-		return 100 * (1 - 6*d2/(n*(n*n-1)))
 	}
 	value := func(i int) float64 {
 		if i%91 == 40 {
@@ -176,19 +171,26 @@ func TestRankCorrelationAsTheBarsGoOn(t *testing.T) {
 			return 14
 		},
 	} {
-		// The second is not worked out on every bar: there its window has holes.
+		// The second is not worked out on every bar, and knows only those on which it is.
 		_, m := run(t, "//@version=6\nindicator(\"t\")\nfloat x = bar_index % 91 == 40 ? na : close\nplot(ta.rci(x, "+length+"))\nplot(bar_index % 91 != 40 ? ta.rci(close, "+length+") : na)\n", bars)
+		var called []float64
 		for i := range bars {
-			want := na
-			if n := of(i); n > 1 && i >= n-1 {
+			want, some := na, na
+			n := of(i)
+			if n > 1 && i >= n-1 {
 				var w []float64
 				for k := i - n + 1; k <= i; k++ {
 					w = append(w, value(k))
 				}
-				want = ranks(w)
+				want = rankCorrelation(w)
 			}
-			for k := range 2 {
-				if got := m.Plots[k][i]; got != want && !(got != got && want != want) {
+			if i%91 != 40 {
+				if called = append(called, bars[i].C); n > 1 && len(called) >= n {
+					some = rankCorrelation(called[len(called)-n:])
+				}
+			}
+			for k, want := range []float64{want, some} {
+				if got := m.Plots[k][i]; !(math.Abs(got-want) < 1e-9) && !(got != got && want != want) {
 					t.Fatalf("length %s, plot %d, bar %d: %v, want %v", length, k, i, got, want)
 				}
 			}
@@ -217,30 +219,25 @@ func TestExtremesAsTheBarsGoOn(t *testing.T) {
 	if m.Err != nil {
 		t.Fatal(m.Err)
 	}
+	var there, called []float64 // the values there are, and those the calls in the if were given
 	for i := range bars {
+		x := bars[i].C
+		if i%50 < 12 && i > 100 {
+			x = na
+		} else {
+			there = append(there, x)
+			if i%5 != 2 {
+				called = append(called, x+1)
+			}
+		}
 		for k, length := range lengths {
 			hi, lo, some := na, na, na
 			if n := length(i); i >= n-1 {
-				for j := i - n + 1; j <= i; j++ {
-					if j%50 < 12 && j > 100 {
-						continue
-					}
-					if v := bars[j].C; hi != hi {
-						hi, lo = v, v
-					} else {
-						hi, lo = max(hi, v), min(lo, v)
-					}
-					if v := bars[j].C + 1; j%5 != 2 && !(some >= v) { // where the call was made
-						some = v
-					}
-				}
-			}
-			x := bars[i].C
-			if i%50 < 12 && i > 100 {
-				x = na
+				w := there[max(0, len(there)-n):]
+				hi, lo, some = slices.Max(w), slices.Min(w), slices.Max(called[max(0, len(called)-n):])
 			}
 			stoch := 100 * (x - lo) / (hi - lo)
-			if hi == lo {
+			if hi == lo || x != x {
 				stoch = na
 			}
 			if i%5 == 2 {
@@ -278,7 +275,7 @@ plot(ta.percentrank(close, 0))
 		if got := m.Plots[0][i]; !near(got, w) {
 			t.Errorf("bar %d: %v, want %v", i, got, w)
 		}
-		if got := m.Plots[2][i]; i > 5 && !near(got, w) || i <= 5 && got == got {
+		if got := m.Plots[2][i]; i > 8 && !near(got, w) || i <= 8 && got == got { // it needs four calls
 			t.Errorf("in an if, bar %d: %v, want %v", i, got, w)
 		}
 		if got := m.Plots[3][i]; got == got {
@@ -397,7 +394,7 @@ func TestTheOtherTaFunctions(t *testing.T) {
 			return 100 * up / (up + down)
 		},
 		"ta.falling(close, 2) ? 1 : 0": func(i int) float64 {
-			if i > 1 && price(i) < price(i-1) && price(i) < price(i-2) {
+			if i > 1 && price(i) < price(i-1) && price(i-1) < price(i-2) {
 				return 1
 			}
 			return 0

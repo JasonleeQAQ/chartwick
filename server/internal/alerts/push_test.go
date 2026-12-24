@@ -8,7 +8,7 @@ import (
 func TestOnlyMarkedAlertsArePushed(t *testing.T) {
 	b := newBench(t)
 	var told []LogEntry
-	b.push = func(e LogEntry) { told = append(told, e) }
+	b.push = func(l []LogEntry) { told = append(told, l...) }
 	a := b.create(on("US:SPY", "", TriggerEvery, cond(OpCrossing, 100)))
 	if a.Notify.Push {
 		t.Fatal("marked without being asked")
@@ -22,7 +22,7 @@ func TestOnlyMarkedAlertsArePushed(t *testing.T) {
 			t.Fatalf("%d: %+v %v", i, res, err)
 		}
 	}
-	b.at = b.at.Add(time.Hour)
+	b.setClock(b.at.Add(time.Hour))
 	// The mark is no reason to forget on which side the price was.
 	if n := len(b.OnQuote("US:SPY", 99)); n != 1 || len(told) != 1 || !told[0].Notify.Push || told[0].Message == "" {
 		t.Fatalf("%d fired, told of %+v", n, told)

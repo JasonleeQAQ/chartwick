@@ -46,7 +46,7 @@ func (m *markets) Klines(_ context.Context, symbol, interval string, end int64, 
 		if size == 86_400_000 && strings.HasPrefix(symbol, "US:") { // a stock's day opens in the morning
 			opens = provider.DayStart(symbol, "1d")(t + size/2)
 		}
-		out = append(out, provider.Bar{T: opens, O: at(t), H: at(t + size), L: at(t), C: at(t + size), V: float64(size) / 60_000})
+		out = append(out, provider.Bar{T: opens, O: at(t), H: at(t + size), L: at(t), C: at(t + size), V: float64(size) / 60_000, Buy: float64(size) / 240_000})
 	}
 	return out, nil
 }
@@ -179,5 +179,26 @@ plot(request.security("US:XYZ", "1D", syminfo.shares_outstanding_total / 1e9), "
 	}
 	if es := symbolInfo("CME:ES", "5m"); es.Type != "futures" || es.MinTick != 0.25 || es.Hours != "" {
 		t.Errorf("%+v", es)
+	}
+}
+
+// What was bought is what the source says where it does, else a guess by where
+// the small bars close.
+func TestFootprintOfWhatWasBought(t *testing.T) {
+	eng, m := marketEngine(t, time.Date(2026, 1, 20, 10, 0, 0, 0, time.UTC))
+	m.factor = map[string]float64{"FX:EURUSD": 1, "BTCUSDT": 1}
+	src := `//@version=6
+indicator("x")
+fp = request.footprint(100)
+plot(fp.buy_volume())
+plot(fp.sell_volume())
+`
+	for symbol, want := range map[string][]float64{"BTCUSDT": {15, 45}, "FX:EURUSD": {60, 0}} {
+		res := plotsOf(t, eng, RunRequest{Symbol: symbol, TF: "1h", Source: src, Limit: 5})
+		for i, p := range res.Plots {
+			if got := p.Values[2]; math.Abs(got-want[i]) > 1e-9 {
+				t.Errorf("%s, plot %d: %v, want %v", symbol, i, p.Values, want[i])
+			}
+		}
 	}
 }

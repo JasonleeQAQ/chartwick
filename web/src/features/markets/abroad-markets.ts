@@ -1,3 +1,4 @@
+import { TECHNICAL_IDS, TECHNICAL_SETS } from './technical';
 import { EMPTY, PRESETS, SECTORS, type ColumnId, type Market, type NumberId, type Preset, type PresetId } from './model';
 import type { AbroadId } from './tabs';
 
@@ -13,9 +14,12 @@ const some = (ids: ReadonlyArray<keyof typeof PRESETS>): Partial<Record<PresetId
 const NUMBERS: readonly NumberId[] = ['price', 'pct', 'chg', 'gap', 'open', 'high', 'low', 'range', 'volume', 'cap', 'yearHigh', 'yearLow', 'fromHigh', 'fromLow'];
 const TRADED: readonly NumberId[] = ['relVolume', 'turnover', 'pe', 'yield', 'pct5', 'pct10', 'pct20', 'pct60', 'pctYtd'];
 
+/** Of the largest of each market, whose daily bars the server keeps. There is no index to say a beta against. */
+const TECHNICAL: readonly NumberId[] = TECHNICAL_IDS.filter((id) => id !== 'beta');
+
 /** `numbers`: beside those of every source; `venues`: exchanges to choose from */
 function abroad(id: AbroadId, numbers: readonly NumberId[], venues: readonly string[] = []): Market {
-  const all = [...NUMBERS, ...numbers];
+  const all = [...NUMBERS, ...numbers, ...TECHNICAL];
   const has = (cols: readonly ColumnId[]): ColumnId[] => cols.filter((c) => c === 'sector' || c === 'industry' || all.includes(c as NumberId));
   const overview = has(['price', 'pct', 'volume', 'relVolume', 'cap', 'pe', 'yield', 'sector', 'industry']);
   const rich = numbers.length > 0;
@@ -27,10 +31,12 @@ function abroad(id: AbroadId, numbers: readonly NumberId[], venues: readonly str
       day: ['price', 'pct', 'chg', 'gap', 'open', 'high', 'low', 'range'],
       volume: has(['price', 'pct', 'volume', 'relVolume', 'turnover', 'cap']),
       year: ['price', 'pct', 'yearHigh', 'fromHigh', 'yearLow', 'fromLow', 'cap'],
-      ...(rich ? { performance: has(['price', 'pct', 'pct5', 'pct10', 'pct20', 'pct60', 'pctYtd', 'pctY']) } : {}),
+      performance: rich ? has(['price', 'pct', 'pct5', 'pct10', 'pct20', 'pct60', 'pctYtd', 'pctY']) : TECHNICAL_SETS.performance,
+      technical: TECHNICAL_SETS.technical,
+      trend: TECHNICAL_SETS.trend,
     },
     presets: {
-      ...some(['largest', 'gainers', 'losers', 'gapUp', 'gapDown', 'volatile', 'nearHigh', 'nearLow']),
+      ...some(['largest', 'gainers', 'losers', 'gapUp', 'gapDown', 'volatile', 'nearHigh', 'nearLow', 'strongBuy', 'oversold', 'overbought', 'uptrend', 'newHighs', 'quiet']),
       ...(rich
         ? {
             ...some(['active', 'unusual', 'cheap']),
@@ -43,6 +49,8 @@ function abroad(id: AbroadId, numbers: readonly NumberId[], venues: readonly str
     kinds: SECTORS,
     venues,
     indices: false,
+    indexIds: id === 'jp' ? ['topix100'] : [],
+    daily: true,
     countries: [],
     quotes: INDUSTRIES[id],
     empty: { ...EMPTY, cols: overview },

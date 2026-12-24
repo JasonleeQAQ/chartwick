@@ -87,6 +87,10 @@ func queryTime(q url.Values, name string) (int64, bool) {
 func (s *Server) handleBars(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	series, err := provider.ResolveAdjusted(s.deps.Mapper, strings.TrimSpace(q.Get("symbol")), q.Get("tf"), q.Get("session"), q.Get("adj"))
+	if errors.Is(err, provider.ErrNoTimeframe) { // only bars of seconds are missing everywhere
+		writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": err.Error(), "finest": "1m"})
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return

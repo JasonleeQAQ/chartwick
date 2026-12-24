@@ -23,6 +23,19 @@ func TestBarEnds(t *testing.T) {
 		{"US:SPY", "1d", "2026-12-16 00:00", "2026-12-16 21:00"},
 		{"US:SPY", "1d", "2026-12-16 14:30", "2026-12-16 21:00"},
 		{"US:SPY", "1w", "2026-12-14 00:00", "2026-12-18 21:00"},
+		// Christmas Eve ends at one, and with it the week.
+		{"US:SPY", "1h", "2026-12-24 17:30", "2026-12-24 18:00"},
+		{"US:SPY", "1h+eth", "2026-12-24 21:00", "2026-12-24 22:00"},
+		{"US:SPY", "1d", "2026-12-24 14:30", "2026-12-24 18:00"},
+		{"US:SPY", "1w", "2026-12-21 14:30", "2026-12-24 18:00"},
+		{"TVC:SPX", "1d", "2026-12-24 14:30", "2026-12-24 18:00"},
+		{"TVC:SPX", "1M", "2026-12-01 14:30", "2026-12-31 21:00"},
+		{"CBOE:VIX", "1d", "2026-12-24 08:00", "2026-12-24 18:15"},
+		{"CME:NQ", "1d", "2026-12-23 23:00", "2026-12-24 19:00"}, // not later than that
+		{"CME:NQ", "1h", "2027-01-18 17:00", "2027-01-18 18:00"},
+		{"CME:NQ", "1d", "2027-01-18 23:00", "2027-01-19 22:00"},
+		{"US:SPY", "1w", "2027-01-19 14:30", "2027-01-22 21:00"},
+		{"BITSTAMP:BTCUSD", "1d", "2026-12-24 00:00", "2026-12-25 00:00"},
 		{"BITSTAMP:BTCUSD", "1d", "2026-12-16 00:00", "2026-12-17 00:00"},
 		{"BITSTAMP:BTCUSD", "1M", "2026-02-01 00:00", "2026-03-01 00:00"},
 	} {
@@ -115,7 +128,7 @@ alert("said " + str.tostring(close), alert.freq_once_per_bar_close)
 	b.judgeBars()
 	look := func(after time.Duration, want string) {
 		t.Helper()
-		b.at = testStart.Add(after)
+		b.setClock(testStart.Add(after))
 		var said []string
 		for _, e := range b.judgeBars() {
 			said = append(said, e.Message)

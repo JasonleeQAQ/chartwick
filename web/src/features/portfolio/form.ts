@@ -9,11 +9,12 @@ import { h, setText } from '../../ui/dom';
 import { icon } from '../../ui/icons';
 import { money, plain } from '../strategy/format';
 import { segments } from '../strategy/parts';
-import { check } from './api';
-import { apply, hasAmount, hasSymbol, heldAt, isTrade, lacking, localToday, newId, nextSeq, only, readNumber, readRatio, type Op } from './model';
+import { closeOn } from './api';
+import { apply, decimal, hasAmount, hasSymbol, heldAt, isTrade, lacking, localToday, newId, nextSeq, only, readNumber, readRatio, type Op } from './model';
 import './portfolio.css';
+import { newProblems } from './problems';
 import { portfolios } from './store';
-import { problemText, txText } from './text';
+import { txText } from './text';
 import { CURRENCIES, NOTE_LENGTH, TYPES, type Portfolio, type Tx, type TxType } from './types';
 
 export interface FormOptions {
@@ -25,26 +26,6 @@ export interface FormOptions {
   onSaved?(portfolio: string): void;
 }
 
-const COUNTS = { all: 0, part: 1, none: 2 } as const;
-
-/** Problems that a change brings about, in other entries too: an earlier sale may leave a later one without shares. */
-async function newProblems(before: Portfolio, after: Portfolio): Promise<string[]> {
-  try {
-    const [old, now] = await Promise.all([check(before), check(after)]);
-    const had = new Map(old.map((p) => [`${p.tx} ${p.code}`, COUNTS[p.counted]]));
-    return now
-      .filter((p) => COUNTS[p.counted] > (had.get(`${p.tx} ${p.code}`) ?? -1))
-      .slice(0, 5)
-      .map((p) => {
-        const x = after.txs.find((y) => y.id === p.tx);
-        return `${x ? `${x.date} ${txText(x)}: ` : ''}${problemText(p)}`;
-      });
-  } catch {
-    // Without the server it is saved as it is; the page shows the problem later.
-    return [];
-  }
-}
-
 /** The form of one transaction. Its fields are those the type has. */
 export function openForm(o: FormOptions): void {
   let { portfolio } = o;
@@ -52,6 +33,8 @@ export function openForm(o: FormOptions): void {
   let symbol = o.tx.symbol ?? '';
   let warned = '';
   let quote = (): void => undefined;
+  /** What the price that is offered is asked for: a symbol and a day */
+  let offered = '';
   const today = localToday();
   const data = (): Portfolio => portfolios.get(portfolio) as Portfolio;
 
@@ -84,12 +67,15 @@ export function openForm(o: FormOptions): void {
     { class: 'field', data: { field: 'portfolio' } },
     portfolios.list().map((p) => h('option', { value: p.id, selected: p.id === portfolio }, `${p.data.name} · ${p.data.currency}`)),
   );
+  const offer = h('button', { type: 'button', class: 'pf-offer-price', hidden: true, on: { click: () => take() } });
+  /** The offer that stands in the field as it was made */
+  let taken = '';
   const kinds = h('div');
   const row = (label: string, ...inner: HTMLElement[]): HTMLElement => h('label', { class: 'stack-field' }, h('span', null, label), ...inner);
   const rows = {
     symbol: h('div', { class: 'stack-field' }, h('span', null, t('pf.f.symbol')), pick),
     qty: row(t('pf.f.qty'), fields.qty),
-    price: row('', fields.price),
+    price: h('div', { class: 'stack-field' }, h('span'), fields.price, offer),
     ratio: row(t('pf.f.ratio'), fields.ratio),
     amount: row('', fields.amount),
     fee: row('', fields.fee),
@@ -135,6 +121,7 @@ export function openForm(o: FormOptions): void {
     rows.rate.hidden = type === 'split' || cur() === p.currency;
     currency.placeholder = own() || p.currency;
     label(rows.price, t('pf.f.price', { currency: cur() }));
+    fields.price.setAttribute('aria-label', t('pf.f.price', { currency: cur() }));
     label(rows.amount, t(type === 'dividend' ? 'pf.f.dividend' : 'pf.f.amount', { currency: cur() }));
     label(rows.fee, t(type === 'dividend' ? 'pf.f.tax' : 'pf.f.fee', { currency: cur() }));
     label(rows.rate, t('pf.f.rate', { from: cur(), to: p.currency }));
@@ -143,6 +130,7 @@ export function openForm(o: FormOptions): void {
     pick.classList.toggle('none', !symbol);
     if (symbol) pick.dataset.symbol = symbol;
     kinds.replaceChildren(segments({ label: t('pf.f.type'), items: TYPES.map((id) => ({ id, title: t(`pf.type.${id}`) })), value: type, onPick: (id) => ((type = id), draw()) }));
+    offerPrice();
     say();
   };
   /** The total, and what is held on that day */
@@ -171,17 +159,37 @@ export function openForm(o: FormOptions): void {
 
   function setSymbol(s: string): void {
     symbol = s;
-    quote();
-    quote = () => undefined;
     void facts.of([s]).then(draw, () => undefined);
-    // The price of now is only an offer, and only for today.
-    if (!o.was && isTrade(type) && fields.price.value === '' && date.value() === today) {
-      quote = quotes.subscribe([s], ([q]) => {
-        if (fields.price.value === '' && symbol === s && date.value() === today) fields.price.placeholder = String(q.last);
-      });
-    } else fields.price.placeholder = '';
     draw();
   }
+
+  /** A price to begin with: that of now, or what the day of the trade ended with. It is only an offer until it is clicked. */
+  const offerPrice = (): void => {
+    const day = date.value()?.slice(0, 10) ?? '';
+    const wanted = o.was || !isTrade(type) || !symbol || !day || day > today ? '' : `${symbol} ${day}`;
+    if (wanted === offered) return;
+    offered = wanted;
+    quote();
+    const say = (price: string, note: string): void => {
+      fields.price.placeholder = price;
+      offer.disabled = price === '';
+      setText(offer, note);
+      offer.hidden = note === '';
+    };
+    say('', '');
+    // The price of another day or symbol must not stay behind.
+    if (taken !== '' && fields.price.value === taken) fields.price.value = '';
+    taken = '';
+    if (!wanted) return void (quote = () => undefined);
+    if (day === today) return void (quote = quotes.subscribe([symbol], ([q]) => offered === wanted && say(decimal(q.last), t('pf.f.price.now'))));
+    const timer = window.setTimeout(() => {
+      closeOn(symbol, day).then(
+        (c) => offered === wanted && open && say(c.price, c.price ? t('pf.f.price.close', { date: c.on }) : t(`pf.f.price.${c.why ?? 'none'}`)),
+        () => undefined, // Only the offer is missing.
+      );
+    }, 250);
+    quote = () => window.clearTimeout(timer);
+  };
 
   const save = async (another: boolean): Promise<void> => {
     const x = read();
@@ -205,6 +213,7 @@ export function openForm(o: FormOptions): void {
     o.onSaved?.(portfolio);
     if (!another) return dlg.close();
     fail('');
+    offered = '';
     for (const el of [fields.qty, fields.price, fields.amount, fields.fee, note]) el.value = '';
     draw();
     setText(sum, t('pf.f.saved', { tx: txText(tx) }));
@@ -252,13 +261,15 @@ export function openForm(o: FormOptions): void {
     draw();
   });
   // A click on the price that is offered takes it.
-  fields.price.addEventListener('focus', () => {
-    if (fields.price.value === '' && fields.price.placeholder !== '') {
-      fields.price.value = readNumber(fields.price.placeholder) ?? '';
-      fields.price.select();
-      draw();
-    }
-  });
+  function take(): void {
+    if (fields.price.value !== '' || fields.price.placeholder === '') return;
+    fields.price.value = taken = readNumber(fields.price.placeholder) ?? '';
+    fields.price.select();
+    draw();
+  }
+  fields.price.addEventListener('focus', take);
+  // The calendar says "change" only. The buttons stay: one of them may be under the pointer that left the field.
+  date.input.addEventListener('change', () => (offerPrice(), say()));
   const dlg = openDialog({
     title: t(o.was ? 'pf.form.edit' : 'pf.form.new'),
     className: 'pf-dialog',

@@ -100,7 +100,7 @@ func TestAbroadHours(t *testing.T) {
 		{at(23, 16, 31), at(24, 9, 29), false}, {at(23, 16, 31), at(24, 9, 30), true},
 		{at(25, 16, 31), at(27, 12, 0), false}, {at(25, 12, 0), at(27, 12, 0), true}, {at(25, 16, 31), at(28, 9, 0), false},
 	} {
-		if got := hk.due(c.round.UnixMilli(), c.now); got != c.want {
+		if got := hk.due(c.round.UnixMilli(), c.now, openAge); got != c.want {
 			t.Errorf("read %v, now %v: %v", c.round, c.now, got)
 		}
 	}
@@ -198,17 +198,97 @@ func TestOverSessions(t *testing.T) {
 
 func TestAbroadQuery(t *testing.T) {
 	where := func(id string) Query { return Query{Where: []Between{{Column: id}}} }
-	for _, q := range []Query{{}, {Sort: "pctYtd"}, where("yield"), {Compare: []Compare{compare(t, "price:gt:open")}}} {
+	for _, q := range []Query{{}, {Sort: "pctYtd"}, where("yield"), {Compare: []Compare{compare(t, "price:gt:open")}},
+		{Cols: []string{"rsi"}}, {Compare: []Compare{compare(t, "price:up:3")}}, {Compare: []Compare{compare(t, "price:gt:ema.50")}}} {
 		if !q.Abroad() {
 			t.Errorf("%+v", q)
 		}
 	}
-	for _, q := range []Query{{Cols: []string{"rsi"}}, {Sort: "beta"}, {Sort: "country"}, where("avgVolume"), where("rank"), {Countries: []string{"US"}}, {Compare: []Compare{compare(t, "price:up:3")}}, {Compare: []Compare{compare(t, "price:gt:ema.50")}}} {
+	for _, q := range []Query{{Cols: []string{"beta"}}, {Cols: []string{"revenue"}}, {Sort: "beta"}, {Sort: "country"}, where("avgVolume"), where("rank"), {Countries: []string{"US"}}} {
 		if q.Abroad() {
 			t.Errorf("%+v", q)
 		}
 	}
 	if !(Query{Sort: "pct5"}).AbroadOnly() || (Query{Sort: "pct"}).AbroadOnly() {
 		t.Error("AbroadOnly")
+	}
+}
+
+// A page has to say how old the prices are by the trades in them: a source may
+// be late, and is asked at another time than it is of.
+func TestAbroadSaysOfWhenItIs(t *testing.T) {
+	tokyo, _ := time.LoadLocation("Asia/Tokyo")
+	c := &clock{t: time.Date(2026, 12, 24, 9, 40, 0, 0, tokyo)}
+	f := &abroadFake{quote: func(q *market.AbroadQuote) {
+		q.At, q.VolRate = 1, 14.8
+		switch q.Symbol {
+		case "TSE:7203", "HKEX:00700":
+			q.At = c0(q.Symbol)
+		case "TSE:6758", "HKEX:00005": // a clock that goes wrong
+			q.At = time.Date(2027, 1, 1, 0, 0, 0, 0, tokyo).UnixMilli()
+		}
+	}}
+	a := openAbroad(t, f, c, t.TempDir())
+	ask := func(name string) Reply {
+		a.List(context.Background(), name, Query{Limit: 5})
+		a.settle(t)
+		return a.List(context.Background(), name, Query{Limit: 5})
+	}
+	if r := ask("jp"); r.PriceAt != c.now().Unix() || r.Late != 20 || r.AsOf != c.now().Unix() {
+		t.Errorf("a trade of tomorrow is %d, now is %d, late %d", r.PriceAt, c.now().Unix(), r.Late)
+	}
+	f.mu.Lock()
+	f.quote = func(q *market.AbroadQuote) {
+		if q.At, q.VolRate = 1, 14.8; q.Symbol == "TSE:7203" || q.Symbol == "HKEX:00700" {
+			q.At = c0(q.Symbol)
+		}
+	}
+	f.mu.Unlock()
+	c.add(openAge)
+	if r := ask("jp"); r.PriceAt != c0("TSE:7203")/1000 || r.AsOf != c.now().Unix() || r.Late != 20 || r.Total != r.Count {
+		t.Errorf("of %d, asked at %d, late %d", r.PriceAt, r.AsOf, r.Late)
+	}
+	c.add(7 * time.Hour) // the close is long over: these are the last prices
+	if r := ask("jp"); r.Late != 0 || r.PriceAt == 0 {
+		t.Errorf("late %d after the close", r.Late)
+	}
+}
+
+// c0 is when the last trade of a stock was in the test above.
+func c0(string) int64 {
+	tokyo, _ := time.LoadLocation("Asia/Tokyo")
+	return time.Date(2026, 12, 24, 9, 20, 23, 0, tokyo).UnixMilli()
+}
+
+func TestThePaceOfTheFirstMinutes(t *testing.T) {
+	hk := abroadMarkets()["hk"].hours
+	zone, _ := time.LoadLocation(hk.Zone)
+	at := func(day, h, m, s int) time.Time { return time.Date(2026, 12, day, h, m, s, 0, zone) }
+	c := &clock{t: at(24, 10, 0, 0)}
+	when := map[string]time.Time{
+		"HKEX:00700": at(24, 9, 20, 23), "HKEX:00005": at(24, 9, 31, 20), "HKEX:09988": at(24, 9, 44, 59),
+		"HKEX:01810": at(24, 9, 45, 0), "HKEX:03690": at(24, 9, 59, 0), "HKEX:00941": at(23, 16, 8, 0),
+	}
+	a := openAbroad(t, &abroadFake{quote: func(q *market.AbroadQuote) {
+		if q.VolRate = 6.28; !when[q.Symbol].IsZero() {
+			q.At = when[q.Symbol].UnixMilli()
+		}
+	}}, c, t.TempDir())
+	a.List(context.Background(), "hk", Query{Limit: 5})
+	a.settle(t)
+	r := a.List(context.Background(), "hk", Query{Limit: LimitMost, Judged: true, Where: []Between{{Column: "relVolume", Min: 5, Max: 9}}})
+	in := func(sym string) bool { return slices.ContainsFunc(r.Rows, func(x Row) bool { return x.Symbol == sym }) }
+	for sym, want := range map[string]bool{"HKEX:00700": false, "HKEX:00005": false, "HKEX:09988": false, "HKEX:01810": true, "HKEX:03690": true, "HKEX:00941": true} {
+		if in(sym) != want || slices.Contains(r.Unsure, sym) == want {
+			t.Errorf("%s: %t, want %t; not known %t", sym, in(sym), want, slices.Contains(r.Unsure, sym))
+		}
+	}
+	for _, x := range []struct {
+		at   time.Time
+		want bool
+	}{{at(24, 9, 29, 0), false}, {at(24, 9, 30, 0), true}, {at(24, 12, 30, 0), true}, {at(24, 16, 29, 0), true}, {at(24, 16, 30, 0), false}, {at(26, 11, 0, 0), false}} {
+		if got := hk.trades(x.at); got != x.want {
+			t.Errorf("%s: %t", x.at, got)
+		}
 	}
 }

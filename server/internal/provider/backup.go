@@ -102,7 +102,7 @@ func GroupBars(src []Bar, size int64, start func(int64) int64) []Bar {
 		t := s + floorDiv(bar.T-s, size)*size
 		if n := len(out); n > 0 && out[n-1].T == t {
 			o := &out[n-1]
-			o.H, o.L, o.C, o.V = max(o.H, bar.H), min(o.L, bar.L), bar.C, o.V+bar.V
+			o.H, o.L, o.C, o.V, o.Buy = max(o.H, bar.H), min(o.L, bar.L), bar.C, o.V+bar.V, o.Buy+bar.Buy
 			continue
 		}
 		bar.T = t

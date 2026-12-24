@@ -26,16 +26,63 @@
   background: var(--bg);
 }
 
+/* Where grid.ts puts cells and dividers. */
+.grid > .cell,
+.grid > .splitter {
+  left: calc(var(--cell-x) * 100%);
+  top: calc(var(--cell-y) * 100%);
+}
+
+.grid > .cell,
+.grid > .splitter-y {
+  width: calc(var(--cell-w) * 100%);
+}
+
+.grid > .cell,
+.grid > .splitter-x {
+  height: calc(var(--cell-h) * 100%);
+}
+
+/* On whole pixels: a border between two of them is drawn over both, half as strong. */
+@supports (width: round(1%, 1px)) {
+  .grid > .cell,
+  .grid > .splitter {
+    left: round(var(--cell-x) * 100%, 1px);
+    top: round(var(--cell-y) * 100%, 1px);
+  }
+
+  .grid > .cell,
+  .grid > .splitter-y {
+    width: calc(round((var(--cell-x) + var(--cell-w)) * 100%, 1px) - round(var(--cell-x) * 100%, 1px));
+  }
+
+  .grid > .cell,
+  .grid > .splitter-x {
+    height: calc(round((var(--cell-y) + var(--cell-h)) * 100%, 1px) - round(var(--cell-y) * 100%, 1px));
+  }
+}
+
 .grid.single .cell {
   border: none;
 }
 
-.cell.active {
-  z-index: 1;
-  border-color: var(--accent);
+/* The dividers lie on the borders of the cells; the outline of the active chart is drawn above them. */
+.cell.active::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: 4;
+  border: 1px solid var(--accent);
+  pointer-events: none;
+}
+
+.grid.single .cell.active::after {
+  content: none;
 }
 
 .cell-body {
+  position: relative;
+  z-index: 0;
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
@@ -253,6 +300,10 @@
 .layout-row .menu-item {
   flex: 1 1 auto;
   min-width: 0;
+}
+
+.layout-row.selected {
+  background: var(--hover);
 }
 
 .layout-row.active .menu-label {

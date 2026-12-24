@@ -127,9 +127,9 @@ export function openDrawingSettings(m: DrawingManager, ids: readonly string[], t
     { key: 'shift.bars', label: 'dr.shift.bars', kind: 'int', group: 'dr.tab.shift' },
   ];
   const tabs: SettingsTab[] = [
-    { id: 'inputs', title: 'dr.tab.inputs', icon: 'settings', specs: [...(own?.specs.map(within('own')) ?? []), ...(own ? inputs.map((p) => ({ ...p, group: 'dr.inputs.more' })) : inputs)] },
+    { id: 'inputs', title: 'dr.tab.inputs', icon: 'settings', specs: own && !own.tab ? [...own.specs.map(within('own')), ...inputs.map((p) => ({ ...p, group: 'dr.inputs.more' }))] : inputs },
     { id: 'style', title: 'dr.tab.style', icon: 'pencil', specs: style },
-    { id: 'text', title: 'dr.tab.text', icon: 'text-color', specs: [...(writes ? [{ key: 'text', label: 'dr.text', kind: 'textarea', rows: 4, placeholder: 'dr.text.hint' } as OptionSpec] : []), ...text] },
+    { id: 'text', title: 'dr.tab.text', icon: 'text-color', specs: [...(writes ? [{ key: 'text', label: 'dr.text', kind: 'textarea', rows: 4, placeholder: 'dr.text.hint' } as OptionSpec] : []), ...text, ...(own?.tab ? own.specs.map(within('own')) : [])] },
     { id: 'points', title: 'dr.tab.points', icon: 'crosshair', specs: one ? pointSpecs(first, m) : [] },
     { id: 'shift', title: 'dr.tab.shift', icon: 'scale', specs: one ? [] : shiftSpecs },
     { id: 'visibility', title: 'dr.tab.visibility', icon: 'eye', specs: visSpecs() },
@@ -216,7 +216,8 @@ export function openDrawingSettings(m: DrawingManager, ids: readonly string[], t
         const next = applied(d, v as Model);
         return deepEqual(next, d) ? null : next;
       });
-      if (!deepEqual((v as Model).style, initial.style)) for (const d of m.many(ids)) rememberStyle(d);
+      const now = m.many(ids);
+      if (now.some((d, i) => !deepEqual(d.style, list[i]?.style))) now.forEach(rememberStyle);
     },
   });
 }

@@ -100,6 +100,9 @@ class Notes {
 
   get = (symbol: string): (Note & { updatedAt: number }) | undefined => this.map.get(noteId(symbol));
 
+  /** The one changed last first */
+  all = (): Array<Note & { updatedAt: number }> => Array.from(this.map.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+
   /** Stores a picture (a data address) for a note and gives its id. */
   async keep(url: string): Promise<string> {
     const id = `img-note-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;

@@ -202,28 +202,27 @@ func figures(s pine.StrategyStats, trades []pine.StrategyTrade, side int, used [
 	return f
 }
 
-// ratios are the Sharpe and the Sortino ratio of the returns of months, or of
-// days when there are less than two months of them:
+// ratios are the Sharpe and the Sortino ratio of r and how many returns they
+// are of: those of months, which the engine works out of the trades. A test of
+// less than 60 days that has not two of them gets those of days:
 //
 //	Sharpe  = (mean(x) − rf) / sqrt(Σ(x − mean(x))² / n)
-//	Sortino = (mean(x) − rf) / sqrt(Σ min(x, 0)² / n)
+//	Sortino = (mean(x) − rf) / sqrt(Σ min(x − rf, 0)² / n)
 //
-// x is the equity at the end of a period over that at its start, less 1, and
-// rf the yearly rate for the length of a period. Neither is made yearly.
-func ratios(times []int64, equity []float64, capital, yearlyPct float64, loc *time.Location) (sharpe, sortino float64, basis string, n int) {
-	nan := math.NaN()
-	basis = "month"
+// x is then the equity at the end of a day over that at its start, less 1, and
+// rf the yearly rate for the length of a day. Neither is made yearly.
+func ratios(r *pine.StrategyResult, times []int64, equity []float64, yearlyPct float64, loc *time.Location) (sharpe, sortino float64, basis string, n int) {
 	if len(times) == 0 {
-		return nan, nan, basis, 0
+		return math.NaN(), math.NaN(), "month", 0
 	}
 	span := float64(times[len(times)-1]-times[0]) / 86_400_000
-	if span < 60 {
-		basis = "day"
+	if r.Months >= 2 || span >= 60 {
+		return r.Sharpe, r.Sortino, "month", r.Months
 	}
 	var x []float64
-	start, last, at := capital, capital, int64(math.MinInt64)
+	start, last, at := r.InitialCapital, r.InitialCapital, int64(math.MinInt64)
 	for i, t := range times {
-		if p := periodStart(basis, t, loc); p != at {
+		if p := periodStart("day", t, loc); p != at {
 			if at != math.MinInt64 {
 				x, start = append(x, last/start-1), last
 			}
@@ -232,29 +231,25 @@ func ratios(times []int64, equity []float64, capital, yearlyPct float64, loc *ti
 		last = equity[i]
 	}
 	x = append(x, last/start-1)
-	n = len(x)
-	rf := yearlyPct / 100 / 12
-	if basis == "day" {
-		rf = yearlyPct / 100 / 365 * max(span/float64(n), 1)
-	}
+	sharpe, sortino, basis, n = math.NaN(), math.NaN(), "day", len(x)
 	if n < 2 {
-		return nan, nan, basis, n
+		return sharpe, sortino, basis, n
 	}
+	rf := yearlyPct / 100 / 365 * max(span/float64(n), 1)
 	mean := 0.0
 	for _, v := range x {
 		mean += v / float64(n)
 	}
-	up, down := 0.0, 0.0
+	both, down := 0.0, 0.0
 	for _, v := range x {
-		up += (v - mean) * (v - mean)
-		down += min(v, 0) * min(v, 0)
+		both += (v - mean) * (v - mean)
+		down += min(v-rf, 0) * min(v-rf, 0)
 	}
-	sharpe, sortino = nan, nan
-	if sd := math.Sqrt(up / float64(n)); sd > 1e-12 {
+	if sd := math.Sqrt(both / float64(n)); sd > 1e-12 {
 		sharpe = (mean - rf) / sd
-	}
-	if dd := math.Sqrt(down / float64(n)); dd > 1e-12 {
-		sortino = (mean - rf) / dd
+		if dd := math.Sqrt(down / float64(n)); dd > 1e-12 {
+			sortino = (mean - rf) / dd
+		}
 	}
 	return sharpe, sortino, basis, n
 }

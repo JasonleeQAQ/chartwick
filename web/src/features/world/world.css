@@ -128,6 +128,30 @@
   padding-bottom: 6px;
 }
 
+/* A head and five rows; those of the third list have two lines. */
+.wd-soon {
+  height: 182px;
+}
+
+.wd-soon:nth-child(3) {
+  height: 232px;
+}
+
+.wd-start .mv-breadth:empty {
+  min-height: 22px;
+}
+
+@media (max-width: 700px) {
+  .wd-soon {
+    height: 242px;
+  }
+
+  .wd-start .mv-breadth:empty {
+    flex-basis: 100%;
+    min-height: 40px;
+  }
+}
+
 /* Three lists have the whole width, however wide it is. */
 @media (min-width: 701px) {
   .wd-start .mv-cards {
@@ -266,6 +290,44 @@
 
 .wd-event {
   grid-template-columns: 42px 26px 26px minmax(0, 1fr) auto;
+}
+
+/* The reports of the companies in the lists */
+.wd-event.wd-report {
+  display: flex;
+  gap: 6px;
+}
+
+.wd-report > b {
+  flex: none;
+  color: var(--text-strong);
+}
+
+.wd-report.current {
+  background: var(--active);
+}
+
+.wd-report .wd-what {
+  flex: 1 1 0;
+  overflow: hidden;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wd-report .wd-figure,
+.wd-report .cal-guess {
+  flex: none;
+}
+
+.wd-report .wd-figure.up {
+  color: var(--up);
+}
+
+.wd-report .wd-figure.down {
+  color: var(--down);
 }
 
 .wd-headline {

@@ -26,6 +26,8 @@ const NUMBERS: Record<Exclude<NumberId, ParamId>, NumberKind> = {
   price: 'price',
   pct: 'percent',
   chg: 'price',
+  pct60m: 'percent',
+  pct240m: 'percent',
   gap: 'percent',
   open: 'price',
   high: 'price',
@@ -82,9 +84,18 @@ export interface Condition {
   op?: Op;
   right?: string;
   bars?: number;
+  by?: string;
 }
 /** Tells the conditions apart: a column has one range, and any number of comparisons. */
-export const keyOf = (c: Condition): string => (c.op ? `${c.col} ${c.op} ${c.right}` : c.col);
+export const keyOf = (c: Condition): string => (c.op ? `${c.col} ${c.op} ${c.right}${c.by ? ` ${c.by}` : ''}` : c.col);
+
+/** One of the columns a table is sorted by */
+export interface Order {
+  col: SortId;
+  up: boolean;
+}
+/** Beside the first one; as many as the server takes */
+export const MOST_THEN = 3;
 
 /** What is asked for and how it is shown; also what a saved screen holds. */
 export interface Screen {
@@ -100,10 +111,12 @@ export interface Screen {
   where: Condition[];
   sort: SortId;
   up: boolean;
+  /** Among rows that are equal in `sort`: the next columns to go by */
+  then: Order[];
   cols: ColumnId[];
 }
 
-export const EMPTY: Screen = { q: '', sectors: [], index: [], venues: [], industries: [], countries: [], list: '', where: [], sort: 'cap', up: false, cols: [...COLUMN_SETS.overview] };
+export const EMPTY: Screen = { q: '', sectors: [], index: [], venues: [], industries: [], countries: [], list: '', where: [], sort: 'cap', up: false, then: [], cols: [...COLUMN_SETS.overview] };
 
 /** As many as the server takes */
 const MOST_CONDITIONS = 40;
@@ -115,28 +128,33 @@ const finite = (v: unknown): number | undefined => (typeof v === 'number' && Num
 export function readScreen(raw: unknown, m: Market = STOCKS): Screen {
   const o = (raw ?? {}) as Partial<Record<keyof Screen, unknown>>;
   const where: Condition[] = [];
-  /** Only stocks have columns with a length of one's own; more of them than the server takes are left out. */
+  /** Only markets with daily bars have columns with a length of one's own; more of them than the server takes are left out. */
   const lengths = new Set<string>();
   const fits = (id: unknown): boolean => {
     if (typeof id !== 'string' || !isParam(id)) return true;
-    if (!m.indices || (!lengths.has(id) && lengths.size === MOST_PARAMS)) return false;
+    if (!m.daily || (!lengths.has(id) && lengths.size === MOST_PARAMS)) return false;
     lengths.add(id);
     return true;
   };
   const known = (id: unknown): id is NumberId => typeof id === 'string' && (m.numbers.includes(id as NumberId) || isParam(id)) && fits(id);
   for (const x of Array.isArray(o.where) ? (o.where as Array<Partial<Condition> | null>) : []) {
     if (!x || !known(x.col)) continue;
-    const than = x.op === undefined ? null : readComparison(x.col, x, m.indices);
+    const than = x.op === undefined ? null : readComparison(x.col, x, m);
     if (x.op !== undefined && !(than && fits(than.right))) continue;
     const c: Condition = than ? { col: x.col, ...than } : { col: x.col, from: finite(x.from), to: finite(x.to) };
     if ((than || c.from !== undefined || c.to !== undefined) && where.length < MOST_CONDITIONS && !where.some((w) => keyOf(w) === keyOf(c))) where.push(c);
   }
-  const sort = typeof o.sort === 'string' && ([...m.columns, 'symbol', 'name'].includes(o.sort) || (isParam(o.sort) && fits(o.sort))) ? (o.sort as SortId) : m.empty.sort;
+  const sortable = (id: unknown): id is SortId => typeof id === 'string' && ([...m.columns, 'symbol', 'name'].includes(id) || (isParam(id) && fits(id)));
+  const sort = sortable(o.sort) ? o.sort : m.empty.sort;
+  const then: Order[] = [];
+  for (const x of Array.isArray(o.then) ? (o.then as Array<Partial<Order> | null>) : []) {
+    if (x && then.length < MOST_THEN && x.col !== sort && !then.some((y) => y.col === x.col) && sortable(x.col)) then.push({ col: x.col, up: x.up === true });
+  }
   const cols = [...new Set(strings(o.cols))].filter((c): c is ColumnId => m.columns.includes(c as ColumnId) || (isParam(c) && fits(c)));
   return {
     q: typeof o.q === 'string' ? o.q.slice(0, 100) : '',
     sectors: m.kinds.filter((s) => strings(o.sectors).includes(s)),
-    index: m.indices ? INDICES.filter((i) => strings(o.index).includes(i)) : [],
+    index: m.indexIds.filter((i) => strings(o.index).includes(i)),
     venues: m.venues.filter((v) => strings(o.venues).includes(v)),
     industries: m.indices ? [...new Set(strings(o.industries))].slice(0, 40) : m.quotes.filter((x) => strings(o.industries).includes(x)),
     countries: m.countries.filter((c) => strings(o.countries).includes(c)),
@@ -144,6 +162,7 @@ export function readScreen(raw: unknown, m: Market = STOCKS): Screen {
     where,
     sort,
     up: o.up === true,
+    then,
     cols: cols.length > 0 ? cols : [...m.empty.cols],
   };
 }
@@ -156,10 +175,11 @@ export const unfiltered = (s: Screen): Screen => ({ ...s, q: '', sectors: [], in
 export const askedCols = (s: Screen): ColumnId[] => s.cols.filter((c) => isTechnical(c) || isFundamental(c) || isParam(c) || isExtended(c));
 
 /** The columns with a length of one's own that a screen has to do with */
-export const lengthsOf = (s: Screen): Set<string> => new Set([...s.cols, s.sort, ...s.where.flatMap((w) => [w.col, w.right ?? ''])].filter(isParam));
+export const lengthsOf = (s: Screen): Set<string> => new Set([...s.cols, s.sort, ...s.then.map((x) => x.col), ...s.where.flatMap((w) => [w.col, w.right ?? ''])].filter(isParam));
 
 export function queryOf(s: Screen, page: { offset: number; limit: number }): string {
   const p = new URLSearchParams({ sort: s.sort, dir: s.up ? 'asc' : 'desc', offset: String(page.offset), limit: String(page.limit) });
+  for (const x of s.then) p.append('then', `${x.col}:${x.up ? 'asc' : 'desc'}`);
   if (s.q.trim()) p.set('q', s.q.trim());
   if (s.sectors.length > 0) p.set('sector', s.sectors.join(','));
   if (s.index.length > 0) p.set('index', s.index.join(','));
@@ -169,7 +189,7 @@ export function queryOf(s: Screen, page: { offset: number; limit: number }): str
   if (s.list) p.set('list', s.list);
   const cols = askedCols(s);
   if (cols.length > 0) p.set('cols', cols.join(','));
-  for (const w of s.where) p.append('f', w.op && w.right !== undefined ? comparisonQuery(w.col, { op: w.op, right: w.right, bars: w.bars }) : `${w.col}:${w.from ?? ''}:${w.to ?? ''}`);
+  for (const w of s.where) p.append('f', w.op && w.right !== undefined ? comparisonQuery(w.col, { op: w.op, right: w.right, bars: w.bars, by: w.by }) : `${w.col}:${w.from ?? ''}:${w.to ?? ''}`);
   return p.toString();
 }
 
@@ -209,8 +229,12 @@ export interface Market {
   kinds: readonly SectorId[];
   /** Exchanges its members are listed on */
   venues: readonly string[];
-  /** Whether its members are in an index, and of an industry */
+  /** Whether it is that of the US stocks, with their industries and reports */
   indices: boolean;
+  /** Indices whose members are known */
+  indexIds: readonly string[];
+  /** Whether there are daily bars: averages of any length, and crosses */
+  daily: boolean;
   /** Where its members can be from; none when that is not told */
   countries: readonly string[];
   /** What pairs are priced in, which is their `industry`; the names of the industries of another country's stocks */
@@ -219,7 +243,7 @@ export interface Market {
 }
 
 const NUMBER_IDS = (Object.keys(NUMBERS) as NumberId[]).filter((id) => !isCoinNumber(id) && !isPoolNumber(id) && !isAbroadNumber(id) && !isSum(id));
-export const STOCKS: Market = { numbers: NUMBER_IDS, columns: [...NUMBER_IDS, 'sector', 'industry', 'country'], sets: COLUMN_SETS, presets: PRESETS, kinds: SECTORS, venues: ['NASDAQ', 'NYSE', 'AMEX'], indices: true, countries: COUNTRIES, quotes: [], empty: EMPTY };
+export const STOCKS: Market = { numbers: NUMBER_IDS, columns: [...NUMBER_IDS, 'sector', 'industry', 'country'], sets: COLUMN_SETS, presets: PRESETS, kinds: SECTORS, venues: ['NASDAQ', 'NYSE', 'AMEX'], indices: true, indexIds: INDICES, daily: true, countries: COUNTRIES, quotes: [], empty: EMPTY };
 
 export const presetIds = (m: Market = STOCKS): PresetId[] => Object.keys(m.presets) as PresetId[];
 export const setIds = (m: Market): ColumnSet[] => Object.keys(m.sets) as ColumnSet[];
@@ -251,6 +275,8 @@ export const RANGES: Partial<Record<NumberId, ReadonlyArray<readonly [number | u
   age: [[undefined, 30], [undefined, 90], [undefined, 365], [1000, undefined]],
   rank: [[undefined, 100], [undefined, 300], [2, undefined]],
   pct1h: [[1, undefined], [undefined, -1]],
+  pct60m: [[1, undefined], [undefined, -1]],
+  pct240m: [[1, undefined], [3, undefined], [undefined, -1], [undefined, -3]],
   pct4h: [[1, undefined], [3, undefined], [undefined, -1], [undefined, -3]],
   pct7d: [[0, undefined], [10, undefined], [undefined, 0], [undefined, -10]],
   pct30d: [[0, undefined], [25, undefined], [undefined, 0], [undefined, -25]],

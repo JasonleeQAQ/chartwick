@@ -19,6 +19,13 @@ What `server/internal/portfolio` works out, and why. The routes are in [API.md](
   and owed shares of a symbol are two holdings.
 - A short sale is counted as if what it brought in were set aside beside it: put in B = quantity × price − fee, value 2B − what buying back costs. So it
   can be added up with the others, and its gain is right. The return on it assumes a deposit as large as the sale.
+  The page shows the two parts: the position with what buying it back costs, below zero, and 2B of all of them as "Set aside for shorts".
+- Shares are parts of the sum of all positions by their size and of the cash there is, so that they add up to 100% with shorts and on credit too.
+- What is taken over from a paper account has its dividends on the ex-date, less tax: whether they were received or paid follows from what was held then.
+- Into a portfolio that is there only what it lacks is taken. An entry is known by its name (account, last reset and fill), else by the second of the
+  fill, else, entered by hand, by day, quantity and price; each entry stands for one. A dividend of the same stock that was entered from a day before the
+  ex-date to 60 days after stands for it, whatever its amount; the dialog names those. The starting balance is added only when it is asked for.
+- The fee of a paper trade is in the currency of the account and is converted to that of the symbol at the rate the account has now.
 - A dividend is entered as a whole amount; its fee is the tax. While only a short holding is there it is paid, not received.
 - A split multiplies the quantity and leaves the cost. One that would leave 10¹⁵ shares or more, or less than 10⁻¹⁵, does not count.
 - A future counts with its contract size, as if it were paid in full.
@@ -40,6 +47,23 @@ What `server/internal/portfolio` works out, and why. The routes are in [API.md](
   for more than 10 days, those days are in `gaps` too, under the name of the pair.
 - Closes are asked for again only after the market has traded, 50 seconds later at the earliest and later with many symbols; otherwise after 6 hours.
 
+## Upcoming
+
+For every stock and fund that is held, the page asks `/api/events`, one after the other, and lists the next report (`~` where nobody has announced the day), ex-dates and splits, and the
+dividends that will be paid: of those that are ex already for what was held on the evening before, also if it has been sold since. Amounts are shares × amount at the rate of today, before
+tax, below zero for a short position; none is given where a split came in between or the dividend is in another currency than the shares.
+
+"Gains" in the breakdown is the column "Whole gain" put together by group, and its part of all that was put in.
+
+"Set the quantity held…" enters the difference as a trade of today at the last price, all of it to the last digit when it becomes 0.
+
+## Sums and groups of the holdings
+
+The last line, and the line of each group, add up the rows that are shown; a holding without a price is not in them, and the line says so. The day in
+percent is Σ gain / Σ what it is a part of, the open gain Σ gain / Σ cost, the whole gain Σ gain / Σ put in. Of the figures of companies three have one for
+the whole, over what is owned (no short positions) and has the figure: yield and beta are the mean by value, P/E is Σ value / Σ (value / P/E), without
+companies that lose money.
+
 ## Files
 
 An export as CSV holds every transaction with its numbers as they were entered, and the settings of the portfolio, and can be imported again without loss. Splits
@@ -47,15 +71,21 @@ and dividends that were left out (`skip`) are not in it and are offered again th
 
 ## Figures
 
+Below the returns by month stand the dividends by month, less tax, each at the rate of its day; what a short position paid counts below zero. The sum is the
+"Dividends" of the holdings (`TestReference`).
+
 V is the value at the end of a day, in and out what came in and went out on it.
 
 | | |
 |---|---|
 | Time-weighted return | ∏ (V + out) / (V before + in) − 1. What comes in is there when the day begins, what goes out leaves when it ends |
 | Money-weighted return | the rate r at which Σ flow · (1+r)^(−days/365) = 0, with the value at the beginning as paid in and that at the end as paid out; found by bisection in ln(1+r), the root next to 0. Shown for the span: (1+r)^(days/365) − 1 |
+| A year, of a holding | the same rate r of what was put into the holding and came out of it, dividends and fees included, with its value at the end; of one that was sold, up to its last transaction. Only from 365 days on (`TestReference`) |
 | A year | (1+return)^(365/days) − 1, only from 365 days on |
 | Volatility | sample standard deviation of the daily returns × √252, or √365 where something is traded at weekends; from 20 returns on. Days on which nothing held was traded are left out |
 | Sharpe ratio | (mean daily return × 252 − risk-free rate) / volatility |
+| Sortino ratio | the same over the root of the mean square of what each day is below the daily risk-free rate (days above it count as 0), × √252 |
+| Beta | covariance of the portfolio's and the benchmark's returns over the variance of the benchmark's, from one close of the benchmark to the next (what a coin does at a weekend counts to Monday), in the portfolio's currency; from 20 pairs on |
 | Drawdown | the deepest fall of the chained returns from their peak, so money taken out is no loss |
 | Benchmark | close / close before the first day, in the currency of the portfolio where there is a rate; with dividends where the source has them. An index such as the S&P 500 is one of prices only |
 
@@ -67,4 +97,4 @@ When nothing of one's own is left (more owed than owned) no return can be told: 
 `check/reference.py` works out four made-up portfolios (with and without cash, three currencies, a coin, a split, short sales; 65 to 85 transactions over
 19 months) in another way: fractions, a replay from the first transaction for every day, a fund that issues units, bisection with 60 digits. It needs only
 Python. `go test ./internal/portfolio -run Reference -v` compares: values, costs and gains are the same to the last digit, the returns differ by 3·10⁻¹⁵
-at most and the Sharpe ratio by 1.1·10⁻¹⁴.
+at most, the Sharpe and Sortino ratios by 1.7·10⁻¹⁴ and beta by 8.5·10⁻¹⁶ (beta there is the slope of the line of least squares).

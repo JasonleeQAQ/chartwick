@@ -1,6 +1,6 @@
 import { chartChecks } from '../checks.mjs';
 import { PHONE, ready, until } from '../lib.mjs';
-import { clickEvery, clickItem, closeMenus, longPress, readMenu, rightClick, spot } from '../menus.mjs';
+import { clickEvery, clickItem, closeMenus, drawn, longPress, readMenu, rightClick, spot } from '../menus.mjs';
 
 // Wednesday, 17:10 in New York: regular trading is over, late trading goes on.
 const NOW = Date.UTC(2026, 11, 16, 22, 10);
@@ -21,13 +21,13 @@ async function start(page, symbol, tf) {
   await page.waitForFunction(() => window.__chartwick.chart().info);
 }
 
-/** Every text the chart writes on its canvases within one drawing of it. */
-const written = (page) =>
-  page.evaluate(async () => {
+/** Every text the chart writes on its canvases within one drawing of it; `inks`: with its colour. */
+const written = (page, inks = false) =>
+  page.evaluate(async (ink) => {
     const own = CanvasRenderingContext2D.prototype.fillText;
     const out = [];
     CanvasRenderingContext2D.prototype.fillText = function (text, ...at) {
-      out.push(String(text));
+      out.push(ink ? [String(text), this.fillStyle] : String(text));
       return own.call(this, text, ...at);
     };
     try {
@@ -36,7 +36,7 @@ const written = (page) =>
       CanvasRenderingContext2D.prototype.fillText = own;
     }
     return out;
-  });
+  }, inks);
 const COUNTDOWN = /^(\d+:)?\d\d:\d\d$/;
 /** Waits until the axis shows this countdown; null: none. */
 async function countdown(page, want, what) {
@@ -114,6 +114,49 @@ export default async function (t) {
     await countdown(page, null, 'a countdown that is switched off');
     await run(page, 'chart.label.countdown');
     await countdown(page, '48:37', 'switched on again');
+    // Scrolled back a little, the newest price is still on the scale: the time stands under it, not alone.
+    const price = () => page.evaluate(() => { const c = window.__chartwick.chart(); return c.formatPrice(c.data.last.close); });
+    const before = await page.evaluate(() => { const c = window.__chartwick.chart(); const ts = c.lwc.timeScale(); const r = ts.getVisibleLogicalRange(); const n = c.data.length; ts.setVisibleLogicalRange({ from: n - 60, to: n - 3 }); return { from: r.from, to: r.to }; });
+    await until(page, () => { const c = window.__chartwick.chart(); return c.visibleBars().to < c.data.length - 1; });
+    await countdown(page, '48:37', 'time left, scrolled back');
+    t.ok((await written(page)).includes(await price()), 'the price of now is not written');
+    await t.shot(page, 'countdown-back');
+    // On white candles the filled labels are written in dark letters.
+    const colours = await page.evaluate(() => { const { up, down } = window.__chartwick.chart().settings.get().symbol; return { up, down }; });
+    await set(page, { symbol: { up: '#ffffff', down: '#ffffff' } });
+    await drawn(page);
+    await t.shot(page, 'white-candles');
+    const inks = await written(page, true);
+    for (const text of ['48:37', await price()]) {
+      const seen = inks.filter((x) => x[0] === text).map((x) => x[1]); // a tick of the scale may say the same in its grey
+      t.ok(seen.includes('#131722') && !seen.includes('#ffffff'), `the colour of ${text} on a white label: ${seen}`);
+    }
+    await set(page, { symbol: colours });
+    // The label with a filling stays at the line of the last price; the bar at the edge has one without.
+    const seen = await page.evaluate(() => { const c = window.__chartwick.chart(); return c.formatPrice(c.data.bars[c.visibleBars().to].close); });
+    for (const on of [true, false]) {
+      await set(page, { scales: { countdown: on } });
+      await drawn(page);
+      const texts = await written(page);
+      t.ok(texts.includes(await price()) && texts.includes(seen), `countdown ${on}: the last price and that of the last bar in sight`);
+      t.equal(await page.evaluate(() => window.__chartwick.chart().mainSeries().options().lastValueVisible), false, 'the library does not call the bar at the edge the last');
+    }
+    await t.shot(page, 'last-price-back');
+    // On a percent scale the labels are percent like all others there.
+    await page.evaluate(() => window.__chartwick.chart().scales.set('main', { mode: 'percent' }));
+    await drawn(page);
+    const shares = await page.evaluate(() => { const c = window.__chartwick.chart(); const { from, to } = c.visibleBars(); const first = c.data.bars[from].close; return [c.data.bars[to].close, c.data.last.close].map((x) => `${((x / first - 1) * 100).toFixed(2)}%`); });
+    const percent = (await written(page)).filter((x) => x.endsWith('%'));
+    await t.shot(page, 'last-price-percent');
+    for (const x of shares) t.ok(percent.some((y) => Math.abs(parseFloat(y.replace('\u2212', '-')) - parseFloat(x)) < 0.02), `${x} among ${percent.join(' ')}`);
+    await page.evaluate(() => window.__chartwick.chart().scales.set('main', { mode: 'normal' }));
+    await set(page, { scales: { countdown: true, lastPrice: false } });
+    await drawn(page);
+    await page.waitForTimeout(100);
+    await t.shot(page, 'last-price-off');
+    await set(page, { scales: { lastPrice: true } });
+    await page.evaluate((r) => { const c = window.__chartwick.chart(); c.lwc.timeScale().setVisibleLogicalRange(r); }, before);
+    await until(page, () => window.__chartwick.chart().mainSeries().options().lastValueVisible === true);
     await page.clock.setFixedTime(new Date(NOW));
     await run(page, 'chart.session', { session: 'rth' });
     await page.waitForTimeout(300);

@@ -4,18 +4,16 @@ import { contextMenus } from '../core/contextmenu';
 import { docs } from '../core/docs';
 import { Disposer } from '../core/events';
 import { HotkeyDispatcher } from '../core/hotkeys';
-import { browserLang, getLang, isLang, t } from '../core/i18n';
+import { browserLang, isLang, t } from '../core/i18n';
 import { asStartError } from '../core/start';
 import { prefs, store } from '../core/store';
 import { texts } from '../core/texts';
 import { onTheme } from '../core/theme';
-import { unsent } from '../core/unsent';
 import { readTab } from '../features/replay/tab';
 import { panels } from '../panels/registry';
-import { mayLeave } from '../layout/leave';
 import { workspace } from '../layout/workspace';
 import { CLIENT_ID, getState, putState } from '../net/api-first';
-import { socket } from '../net/market';
+import { arrives, socket } from '../net/market';
 import { installContextMenus } from '../ui/contextmenu';
 import { isOverlayOpen } from '../ui/overlay';
 import { clearToasts, toast } from '../ui/toast';
@@ -67,7 +65,7 @@ export async function mountApp(root: HTMLElement): Promise<() => void> {
   const state = await getState();
   const off = new Disposer();
   let told = (): void => undefined;
-  store.init(state, { put: putState, id: CLIENT_ID, refused: (why) => {
+  store.init(state, { put: putState, id: CLIENT_ID, arrives, refused: (why) => {
     told();
     told = toast({ title: t('app.unsaved'), body: why, kind: 'error', timeout: 0 });
   } });
@@ -102,14 +100,6 @@ export async function mountApp(root: HTMLElement): Promise<() => void> {
   }
   off.add(
     onTheme(() => applyTheme(workspace.theme())),
-    prefs.on('lang', (v) => {
-      if (isLang(v) && v !== getLang()) void mayLeave().then(async (ok) => {
-        if (!ok) return;
-        // Built anew, the page has only what the server has. The language then comes with the next start.
-        if ((await Promise.all([settle(), store.saved()]))[0]) await session.remount();
-        else toast({ title: t('app.unsaved'), kind: 'error' });
-      });
-    }),
     socket.events.on('state', (m) => {
       if (m.clientId !== CLIENT_ID) store.receive(m.state);
     }),
@@ -117,12 +107,6 @@ export async function mountApp(root: HTMLElement): Promise<() => void> {
     socket.events.on('revoked', () => void session.lost()),
     socket.events.on('resumed', () => void getState().then((s) => store.receive(s), () => undefined)),
   );
-  /** Layouts, drawings and all other documents, before the workspace goes; false when some are not stored */
-  const settle = (): Promise<boolean> => {
-    workspace.flush();
-    return docs.saved();
-  };
-  off.add(unsent.register(settle));
   const flush = (): void => {
     workspace.flush();
     store.flush();
@@ -179,6 +163,6 @@ export async function mountApp(root: HTMLElement): Promise<() => void> {
     off.add(later?.mountLater());
     setComplete();
     // A handle for the browser tests and the console, once everything is there; it can do nothing the page cannot.
-    Object.assign(window, { __chartwick: { commands, workspace, store, panels, chart: () => workspace.active(), pine: () => later?.pine() } });
+    Object.assign(window, { __chartwick: { commands, workspace, store, panels, chart: () => workspace.active(), pine: () => later?.pine(), indicatorEdits: () => later?.indicatorEdits, layoutEdits: () => later?.layoutEdits } });
   }
 }

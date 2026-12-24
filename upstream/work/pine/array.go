@@ -354,6 +354,9 @@ func variance(a []float64, biased float64) float64 {
 
 func eqNa(a, b float64) bool { return a == b || math.IsNaN(a) && math.IsNaN(b) }
 
+// equals is eqNa for numbers as the operators compare them.
+func equals(a, b float64) bool { return sameNum(a, b) || math.IsNaN(a) && math.IsNaN(b) }
+
 var arrOps = map[string]arrOp{
 	"size": {gives: kFloat, typ: "int", run: func(_ *Machine, _ float64, a []float64, _ [3]float64) float64 { return float64(len(a)) }},
 	"get": {params: []string{"index"}, gives: kFloat, elem: true, run: func(m *Machine, _ float64, a []float64, v [3]float64) float64 {
@@ -410,18 +413,18 @@ var arrOps = map[string]arrOp{
 	"first": {gives: kFloat, elem: true, run: func(m *Machine, _ float64, a []float64, _ [3]float64) float64 { return a[m.index(0, len(a), len(a))] }},
 	"last":  {gives: kFloat, elem: true, run: func(m *Machine, _ float64, a []float64, _ [3]float64) float64 { return a[m.index(-1, len(a), len(a))] }},
 	"indexof": {params: []string{"value"}, gives: kFloat, typ: "int", run: func(_ *Machine, _ float64, a []float64, v [3]float64) float64 {
-		return float64(slices.IndexFunc(a, func(x float64) bool { return eqNa(x, v[0]) }))
+		return float64(slices.IndexFunc(a, func(x float64) bool { return equals(x, v[0]) }))
 	}},
 	"lastindexof": {params: []string{"value"}, gives: kFloat, typ: "int", run: func(_ *Machine, _ float64, a []float64, v [3]float64) float64 {
 		for k := len(a) - 1; k >= 0; k-- {
-			if eqNa(a[k], v[0]) {
+			if equals(a[k], v[0]) {
 				return float64(k)
 			}
 		}
 		return -1
 	}},
 	"includes": {params: []string{"value"}, gives: kFloat, typ: "bool", run: func(_ *Machine, _ float64, a []float64, v [3]float64) float64 {
-		return boolF(slices.ContainsFunc(a, func(x float64) bool { return eqNa(x, v[0]) }))
+		return boolF(slices.ContainsFunc(a, func(x float64) bool { return equals(x, v[0]) }))
 	}},
 	"min": {params: []string{"nth"}, gives: kFloat, typ: "elem", run: func(_ *Machine, _ float64, a []float64, v [3]float64) float64 {
 		k, s := int(nzOr(v[0], 0)), numbers(a)

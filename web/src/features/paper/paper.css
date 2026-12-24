@@ -18,7 +18,8 @@
 .paper-line {
   position: absolute;
   top: 0;
-  right: calc(100% - var(--plot, 100%) + 12px);
+  /* The "+" at the price axis would lie on the button that cancels. */
+  right: calc(100% - var(--plot, 100%) + 28px);
   display: flex;
   align-items: center;
   height: 22px;
@@ -28,6 +29,12 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .paper-line {
+    right: calc(100% - var(--plot, 100%) + 12px);
+  }
 }
 
 .paper-lines[data-align='left'] .paper-line {
@@ -48,6 +55,12 @@
 .paper-line.hover {
   z-index: 1;
   box-shadow: var(--shadow);
+}
+
+/* The order that is cancelled when the one under the pointer fills */
+.paper-line.pair {
+  outline: 2px solid var(--line);
+  outline-offset: 1px;
 }
 
 .paper-line-text {
@@ -201,7 +214,31 @@
 
 /* Ticket */
 .dialog.paper-ticket {
+  z-index: 1;
   width: 380px;
+}
+
+/* Its order on the chart */
+.paper-draft {
+  position: fixed;
+  height: 22px;
+  padding: 2px 8px;
+  border-radius: 3px;
+  background: var(--line);
+  box-shadow: var(--shadow);
+  color: #fff;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.paper-draft.fixed {
+  cursor: default;
+  opacity: 0.8;
 }
 
 .paper-badge,
@@ -277,6 +314,7 @@
 
 .paper-types {
   display: flex;
+  flex: none; /* or it is pressed flat where the form is higher than the window */
   margin-bottom: 6px;
   overflow-x: auto;
   border-bottom: 1px solid var(--border);
@@ -321,6 +359,10 @@
   margin: 6px 0;
   padding: 8px 0;
   border-block: 1px solid var(--border);
+}
+
+.paper-second {
+  margin-top: 4px;
 }
 
 .paper-level-head {
@@ -403,6 +445,34 @@
   .dialog.paper-ticket,
   .dialog.paper-result {
     width: 100%;
+  }
+
+  /* A step up or down is tapped again and again. */
+  .paper-row-field .icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .paper-row-field {
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .paper-row-field select {
+    min-width: 0;
+    max-width: 100px;
+  }
+
+  .paper-row-field > select:only-child {
+    max-width: 190px;
+  }
+
+  .segment-text {
+    min-height: 40px;
+  }
+
+  .paper-row-field .field.number {
+    width: 84px;
   }
 
   .paper-quick {

@@ -23,6 +23,9 @@ const webLine = (c: Ctx, label: string, url: string): HTMLElement => {
 const textBy = (by: string | undefined, url: string | undefined): HTMLElement | false =>
   by !== undefined && h('div', { class: 'dt-note' }, t('det.about.from'), ' ', url ? outside(url, 'dt-link', by) : by, url !== undefined && by === 'Wikipedia' && ', CC BY-SA 4.0');
 
+/** "1980-12-12 · NASDAQ · $22.00" */
+export const listedText = (x: Profile['listing']): string => (x ? [x.date, x.exchange, x.price && `$${x.price.toFixed(2)}`].filter(Boolean).join(' · ') : '');
+
 export function profileBlock(redraw: () => void): Block {
   let open = '';
   return {
@@ -54,6 +57,7 @@ export function profileBlock(redraw: () => void): Block {
             p.website ? webLine(c, t('det.website'), p.website) : null,
             text('det.employees', p.employees ? p.employees.toLocaleString('en-US') : ''),
             text('det.founded', p.founded),
+            text('det.listed', listedText(p.listing)),
             text('det.address', p.address),
             text('det.chair', p.chair),
             text('det.isin', p.isin),

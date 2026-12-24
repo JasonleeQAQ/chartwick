@@ -1,0 +1,21 @@
+//@id linreg_slope
+//@name.en Linear Regression Slope
+//@name.zh 线性回归斜率
+//@short LRS
+//@category momentum
+//@aliases LRS linear regression slope least squares trend 线性回归 斜率 趋势 动量
+//@desc.en By how much the straight line that best fits the last N values rises with each bar.
+//@desc.zh 对最近 N 个数值作线性回归，直线每根 K 线上升多少。
+//@formula b = sum((k - mean k)*(x - mean x))/sum((k - mean k)^2) over 14 values
+//@source S. B. Achelis, Technical Analysis from A to Z (2000), "Linear Regression Slope"; ordinary least squares
+//@version=6
+indicator("Linear Regression Slope", "LRS", format = format.price, precision = 4)
+len = input.int(14, "Length", minval = 2, maxval = 2000, step = 1)
+src = input.source(close, "Source")
+percent = input.bool(false, "In percent of the price", tooltip = "Makes symbols of different prices comparable.")
+slope = ta.linreg(src, len, 0) - ta.linreg(src, len, 1)
+shown = percent ? 100 * slope / src : slope
+hline(0, "Zero", color = #787b86, linestyle = hline.style_dashed)
+plot(shown, "Slope", color = #2962ff, linewidth = 2)
+alertcondition(ta.crossover(shown, 0), "Turns up", "The slope became positive")
+alertcondition(ta.crossunder(shown, 0), "Turns down", "The slope became negative")

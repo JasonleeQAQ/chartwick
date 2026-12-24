@@ -49,6 +49,33 @@
   height: 12px;
 }
 
+/* A head on its way to another place, and the line where it goes */
+.wl-cols {
+  position: relative;
+}
+
+.wl-head.moving {
+  z-index: 2;
+  border-radius: 3px;
+  background: var(--raised);
+  color: var(--text-strong);
+  cursor: grabbing;
+}
+
+.wl-head.moving .wl-grip {
+  display: none;
+}
+
+.wl-col-line {
+  position: absolute;
+  z-index: 3;
+  top: 2px;
+  bottom: 2px;
+  width: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
 /* Lies over the gap between two columns */
 .wl-grip {
   position: absolute;
@@ -182,6 +209,12 @@
   align-content: center;
   height: 52px;
   min-width: 0;
+  /* What has no number is not there: a gap between columns would stay, and the second line end before the first. */
+  column-gap: 0;
+}
+
+.wl-cards .wl-sym ~ span {
+  margin-left: 8px;
 }
 
 .wl-cards .wl-sym {
@@ -472,6 +505,57 @@
 .wl-list-acts {
   display: flex;
   flex: none;
+}
+
+/* --- The other lists, while rows are dragged */
+.wl-shelf {
+  position: fixed;
+  z-index: var(--z-overlay);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--raised);
+  box-shadow: var(--shadow);
+  font-size: 12px;
+}
+
+.wl-shelf-head,
+.wl-shelf-foot {
+  flex: none;
+  overflow: hidden;
+  padding: 6px 10px;
+  color: var(--text-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-shelf-lists {
+  flex: 1 1 auto;
+  overflow: auto;
+}
+
+.wl-shelf-list {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px;
+}
+
+.wl-shelf-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  color: var(--text-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wl-shelf-list.on {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 /* --- Import */

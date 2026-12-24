@@ -1,6 +1,7 @@
 import type { ChartController } from '../../chart/controller';
 import { shortSymbol } from '../../core/format';
 import { getLang, t } from '../../core/i18n';
+import { keptText } from '../../core/kept-text';
 import { menuTarget } from '../../ui/contextmenu';
 import { button, openDialog } from '../../ui/dialog';
 import { h } from '../../ui/dom';
@@ -9,7 +10,7 @@ import { toast } from '../../ui/toast';
 import './messages';
 import './notes.css';
 import type { PictureMenu } from './picture-menu';
-import { MOST_CHARS, MOST_PICTURES, notes, type NotePicture } from './service';
+import { MOST_CHARS, MOST_PICTURES, noteId, notes, type NotePicture } from './service';
 
 /** A picture in the dialog; without an id it is not stored yet. */
 interface Shot extends Omit<NotePicture, 'id'> {
@@ -35,7 +36,11 @@ export function openNote(symbol: string, price?: string, chart?: ChartController
   }
   const old = notes.get(symbol);
   const text = h('textarea', { class: 'field area', rows: 9, maxLength: MOST_CHARS, placeholder: t('note.hint'), 'aria-label': t('note.title', { symbol }) });
-  text.value = old?.text ?? '';
+  const [id, stored] = [noteId(symbol), old?.text ?? ''];
+  const kept = keptText.get(id);
+  // Written before the page was signed out or loaded again. When the note is another one by now, both are there.
+  text.value = !kept || kept.text === stored ? stored : kept.old === stored ? kept.text : `${stored}\n\n${kept.text}`.trim().slice(0, MOST_CHARS);
+  text.addEventListener('input', () => keptText.set(id, { text: text.value, old: stored }));
   let shots: Shot[] = (old?.pictures ?? []).map((p) => ({ ...p, url: null }));
   const strip = h('div', { class: 'note-shots', role: 'list' });
 
@@ -124,7 +129,7 @@ export function openNote(symbol: string, price?: string, chart?: ChartController
   const dlg = openDialog({
     title: t('note.title', { symbol: shortSymbol(symbol) }),
     className: 'note-dialog',
-    body: h('div', { class: 'dialog-body' }, text, strip, old && h('p', { class: 'muted' }, t('note.when', { time: time(old.updatedAt) }))),
+    body: h('div', { class: 'dialog-body' }, text, strip, text.value !== stored && h('p', { class: 'muted' }, t('note.kept')), old && h('p', { class: 'muted' }, t('note.when', { time: time(old.updatedAt) }))),
     footer: [
       button(t('note.date'), stamp),
       add,
@@ -132,6 +137,7 @@ export function openNote(symbol: string, price?: string, chart?: ChartController
       old && button(t('common.delete'), () => void save('', []), 'danger'),
       button(t('common.save'), () => void save(text.value, shots), 'primary'),
     ],
+    onClose: () => keptText.drop(id),
   });
   draw();
   dlg.el.addEventListener('keydown', (ev) => {

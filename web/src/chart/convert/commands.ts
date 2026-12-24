@@ -7,6 +7,7 @@ import { compactItems, commandItem, openMenu, type MenuItem } from '../../ui/men
 import { onChart } from '../commands';
 import type { ChartController } from '../controller';
 import { charts } from '../host';
+import { MAIN } from '../panes';
 import { onMainScale } from '../target';
 import './convert.css';
 import './icons';
@@ -97,7 +98,7 @@ export function registerConvert(): () => void {
   const off = [
     () => delete names.of,
     commands.register(list),
-    contextMenus.register('chart.priceAxis', (x) => [{ id: 'convert', order: 12, items: onMainScale(x) ? submenus(x) : [] }]),
+    contextMenus.register('chart.priceAxis', (x) => [{ id: 'convert', order: 12, items: (x.pane ?? MAIN) === MAIN && onMainScale(x) ? submenus(x) : [] }]),
     contextMenus.register(['chart.series', 'legend.symbol'], (x) => [{ id: 'symbol', order: 10, items: submenus(x) }]),
   ];
   return () => off.reverse().forEach((f) => f());

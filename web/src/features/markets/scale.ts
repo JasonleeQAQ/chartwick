@@ -39,6 +39,12 @@ const contrast = (a: number, b: number): number => (Math.max(a, b) + 0.05) / (Ma
 export const textOn = (c: Rgb): string => (contrast(luminance(c), 1) >= 3.6 || contrast(luminance(c), 1) >= contrast(luminance(c), luminance(DARK)) ? '#ffffff' : css(DARK));
 export const textContrast = (c: Rgb): number => contrast(luminance(c), textOn(c) === '#ffffff' ? 1 : luminance(DARK));
 
+/** The step of the legend a value belongs to, the nearest one; -1 for none */
+export function stepOf(v: number | undefined, steps: readonly number[]): number {
+  if (v === undefined || !Number.isFinite(v)) return -1;
+  return steps.reduce((best, s, i) => (Math.abs(v - s) < Math.abs(v - steps[best]) ? i : best), 0);
+}
+
 /** Values under the steps of the legend */
 export function legendSteps(span: number, by: HeatColor): number[] {
   if (isRise(by)) return [0, span / 2, span];

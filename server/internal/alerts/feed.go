@@ -3,6 +3,7 @@ package alerts
 import (
 	"context"
 	"log"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,7 +42,6 @@ func (m *Manager) OnAllDayChartPrice(symbol string, price float64) []LogEntry {
 }
 
 func (m *Manager) price(key string, price float64, standIn bool) []LogEntry {
-	symbol := strings.TrimSuffix(key, allDay)
 	if !finite(price) || price <= 0 {
 		return nil
 	}
@@ -55,24 +55,70 @@ func (m *Manager) price(key string, price float64, standIn bool) []LogEntry {
 		}
 	} else {
 		m.last[key] = lastPrice{price, time.Now(), now}
+		delete(m.outdated, key)
 	}
-	var fired []firing
-	opens := map[string]int64{}
+	p := waited{price, now, time.Now()}
+	if m.gapBefore(key, p) {
+		m.mu.Unlock()
+		return nil
+	}
+	return m.finish(m.judgePrice(key, p, now))
+}
+
+// OnKnownQuote has the alerts that have seen no price yet begin from the one
+// that was known at a time. It is news to no other: it may be older than what
+// those have seen, and would cross their levels on the way back.
+func (m *Manager) OnKnownQuote(symbol string, price float64, at time.Time) []LogEntry {
+	return m.begin(symbol, price, at)
+}
+
+// OnKnownAllDayQuote is to OnAllDayQuote what OnKnownQuote is to OnQuote.
+func (m *Manager) OnKnownAllDayQuote(symbol string, price float64, at time.Time) []LogEntry {
+	return m.begin(symbol+allDay, price, at)
+}
+
+func (m *Manager) begin(key string, price float64, at time.Time) []LogEntry {
+	if !finite(price) || price <= 0 {
+		return nil
+	}
+	now := m.now()
+	m.mu.Lock()
+	var fresh []*runner
 	for _, r := range m.quotes[key] {
-		if !r.a.on(now.Unix()) {
+		if r.st.At == 0 && !r.st.Seen {
+			fresh = append(fresh, r)
+		}
+	}
+	return m.finish(m.judgeOn(fresh, key, waited{price, now, at}, now))
+}
+
+// judgePrice judges the alerts of key on a price that may have waited until
+// now. The caller holds m.mu.
+func (m *Manager) judgePrice(key string, p waited, now time.Time) []firing {
+	return m.judgeOn(m.quotes[key], key, p, now)
+}
+
+func (m *Manager) judgeOn(list []*runner, key string, p waited, now time.Time) (fired []firing) {
+	symbol := strings.TrimSuffix(key, allDay)
+	opens := map[string]int64{}
+	for _, r := range list {
+		if !r.a.on(p.at.Unix()) || r.st.since.After(p.heard) { // made after it came
 			continue
 		}
 		bar, ok := opens[r.series.Interval]
 		if !ok {
-			bar = barOpen(symbol, r.series.Interval, now.UnixMilli())
+			bar = barOpen(symbol, r.series.Interval, p.at.UnixMilli())
 			opens[r.series.Interval] = bar
 		}
-		if h, ok := r.quote(price, bar, now.Unix()); ok {
+		if h, ok := r.quote(p.price, bar, p.at.Unix()); ok {
+			if now.Sub(p.at) > lateAfter*time.Second {
+				h.due = p.at.Unix()
+			}
 			fired = append(fired, m.fire(r, h, now))
 		}
 		m.dirtyStates = true
 	}
-	return m.finish(fired)
+	return fired
 }
 
 // OnBars judges the alerts on the bars of series as the store has them now.
@@ -87,7 +133,7 @@ func (m *Manager) OnBars(ctx context.Context, series provider.Series, closed int
 	lock := m.lockOf(series)
 	lock.Lock()
 	defer lock.Unlock()
-	for range 3 { // again if the alerts changed meanwhile
+	for range 4 { // again if the alerts changed meanwhile
 		m.mu.Lock()
 		g := m.groups[series]
 		m.mu.Unlock()
@@ -97,6 +143,9 @@ func (m *Manager) OnBars(ctx context.Context, series provider.Series, closed int
 		v := m.look(ctx, g, lock, closed)
 		if ctx.Err() != nil {
 			return nil
+		}
+		if m.divideBars(g, v) {
+			continue
 		}
 		if entries, ok := m.judge(g, v); ok {
 			return entries
@@ -124,29 +173,39 @@ func (m *Manager) look(ctx context.Context, g *group, lock *seriesLock, closed i
 		// Back to where the lines begin: they are straight in bars, not in time.
 		density := provider.Density(g.series.Symbol, g.series.Interval)
 		span := float64(m.now().UnixMilli() - g.anchor)
-		if want := min(int(span*density/float64(g.size()))+plainBars, maxDepth); want > depth {
+		most := maxDepth
+		if g.all {
+			density, most = min(density*1.3, 1), bars.MaxLimit
+		}
+		if want := min(int(span*density/float64(g.size()))+plainBars, most); want > depth {
 			depth = want
 			list = m.bars.Cached(g.series.Symbol, g.series.Interval, depth)
 		}
 	}
-	short := len(list) == 0 || g.anchor > 0 && list[0].T > g.anchor && len(list) < depth
+	untold := g.bought && slices.ContainsFunc(list, func(b provider.Bar) bool { return b.Buy < 0 })
+	short := len(list) == 0 || untold || g.anchor > 0 && list[0].T > g.anchor && len(list) < depth
 	if short && time.Since(lock.reloaded) > reloadGap {
 		lock.reloaded = time.Now()
 		res, err := m.bars.Fetch(ctx, bars.Query{Symbol: g.series.Symbol, Interval: g.series.Interval, Limit: depth})
 		if err != nil && ctx.Err() == nil {
 			log.Printf("alerts: bars %s %s: %v", g.series.Symbol, g.series.Interval, err)
 		} else if len(res.Bars) > 0 {
-			list = res.Bars
+			list, lock.whole = res.Bars, !res.More
 		}
 	}
-	v := &view{bars: list, size: g.size()}
+	v := &view{bars: list, size: g.size(), whole: lock.whole && len(list) < depth}
 	v.over(lock, g.series, closed, m.now().UnixMilli(), m.closes)
 	v.axis = newAxis(list, g.size())
+	if g.anchor > 0 {
+		v.axis.open = lock.openingsOf(g.series.Symbol, g.series.Interval)
+		v.axis.at(g.anchor) // counts the days here, and not where the lines are judged: prices wait there
+	}
 	if len(list) == 0 {
 		return v
 	}
 	m.runAll(ctx, g, v)
 	m.runLevels(ctx, g, v)
+	m.runPrints(ctx, g, v)
 	return v
 }
 
@@ -238,7 +297,7 @@ func (m *Manager) judge(g *group, v *view) (entries []LogEntry, ok bool) {
 	}
 	var fired []firing
 	for _, r := range g.runners {
-		if !r.a.on(now.Unix()) {
+		if !r.a.on(now.Unix()) || m.behind(r, v, now.Unix()) {
 			continue
 		}
 		for _, h := range r.judge(v, now.Unix()) {
@@ -249,6 +308,9 @@ func (m *Manager) judge(g *group, v *view) (entries []LogEntry, ok bool) {
 	g.due = 0
 	if g.closes && len(v.bars) > 0 && !v.closed {
 		g.due = v.due
+	}
+	if v.again > 0 && (g.due == 0 || v.again < g.due) {
+		g.due = v.again
 	}
 	m.dirtyStates = true
 	return m.finish(fired), true
@@ -282,9 +344,7 @@ func (m *Manager) finish(fired []firing) []LogEntry {
 		}
 	}
 	for _, f := range fired {
-		if m.push != nil && f.entry.Notify.Push {
-			m.push(f.entry)
-		}
+		m.sendOut(f)
 		if f.hook != nil {
 			m.enqueue(*f.hook)
 		}

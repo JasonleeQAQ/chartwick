@@ -49,6 +49,7 @@ func (p asOf) Klines(ctx context.Context, symbol, interval string, end int64, li
 func newMoments(t *testing.T, end time.Time) *moments {
 	t.Helper()
 	m := &moments{market: fixture.New(end, 0)}
+	m.market.ShortDays = true // the day after Thanksgiving is among the bars looked at
 	mapper, _ := provider.LoadMapper("")
 	m.Engine = NewEngine(nil, mapper, nil, Config{})
 	var list []events.Event

@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"chartwick/internal/auth"
+	"chartwick/internal/fsutil"
 )
 
 func init() { register((*Server).routesAuth) }
@@ -66,7 +67,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusForbidden, err.Error())
 		default:
 			log.Printf("setup error: %v", err)
-			writeError(w, http.StatusInternalServerError, "setup failed")
+			writeNotStored(w, err, "setup failed")
 		}
 		return
 	}
@@ -97,7 +98,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		case secondError(w, r, err):
 		default:
 			log.Printf("login error: %v", err)
-			writeError(w, http.StatusInternalServerError, "login failed")
+			writeNotStored(w, err, "login failed")
 		}
 		return
 	}
@@ -110,7 +111,11 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if c, err := r.Cookie(s.deps.Auth.SessionCookieName()); err == nil {
 		s.endPush(s.deps.Auth.SessionID(r))
-		if sessHash, _ := s.deps.Auth.Logout(c.Value); sessHash != "" && s.deps.Hub != nil {
+		sessHash, err := s.deps.Auth.Logout(c.Value)
+		if err != nil {
+			log.Printf("logout: the session is over, but not on disk yet: %v", err)
+		}
+		if sessHash != "" && s.deps.Hub != nil {
 			s.deps.Hub.CloseSession(sessHash)
 		}
 	}
@@ -120,17 +125,14 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleLogoutAll(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if err := s.deps.Auth.LogoutAll(); err != nil {
+	err := s.deps.Auth.LogoutAll()
+	s.everySessionOver("", "")
+	s.deps.Auth.ClearSessionCookie(w)
+	if err != nil { // they are over all the same, but a restart now would bring them back
 		log.Printf("logout-all error: %v", err)
-		writeError(w, http.StatusInternalServerError, "failed to revoke sessions")
+		writeNotStored(w, err, "failed to revoke sessions")
 		return
 	}
-	if s.deps.Hub != nil {
-		s.deps.Hub.CloseAllClients()
-	}
-	s.allLoggedOut()
-	s.keepPush("", "")
-	s.deps.Auth.ClearSessionCookie(w)
 	writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -144,7 +146,7 @@ func (s *Server) handleLogoutOthers(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		log.Printf("logout-others error: %v", err)
-		writeError(w, http.StatusInternalServerError, "failed to end the sessions")
+		writeNotStored(w, err, "failed to end the sessions")
 		return
 	}
 	for hash, id := range ended {
@@ -171,7 +173,7 @@ func (s *Server) handleEndSession(w http.ResponseWriter, r *http.Request) {
 	hash, err := s.deps.Auth.EndSession(r.PathValue("id"))
 	if err != nil {
 		log.Printf("end session error: %v", err)
-		writeError(w, http.StatusInternalServerError, "failed to end the session")
+		writeNotStored(w, err, "failed to end the session")
 		return
 	}
 	if hash == "" {
@@ -186,6 +188,16 @@ func (s *Server) handleEndSession(w http.ResponseWriter, r *http.Request) {
 		s.deps.Auth.ClearSessionCookie(w)
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})
+}
+
+// everySessionOver closes what the ended sessions had open. The push of the
+// session from, if there is one, goes on under the id to.
+func (s *Server) everySessionOver(from, to string) {
+	if s.deps.Hub != nil {
+		s.deps.Hub.CloseAllClients()
+	}
+	s.allLoggedOut()
+	s.keepPush(from, to)
 }
 
 func (s *Server) allLoggedOut() {
@@ -216,18 +228,19 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err.Error())
 		case errors.Is(err, auth.ErrNotSetup):
 			writeError(w, http.StatusConflict, err.Error())
+		case errors.Is(err, auth.ErrOnlyPassword):
+			log.Printf("change-password error: %v", err)
+			s.everySessionOver("", "")
+			s.deps.Auth.ClearSessionCookie(w)
+			writeJSON(w, r, http.StatusInternalServerError, map[string]any{"error": auth.ErrOnlyPassword.Error(), "changed": true, "disk": fsutil.Trouble(err)})
 		case secondError(w, r, err):
 		default:
 			log.Printf("change-password error: %v", err)
-			writeError(w, http.StatusInternalServerError, "password change failed")
+			writeNotStored(w, err, "password change failed")
 		}
 		return
 	}
-	if s.deps.Hub != nil {
-		s.deps.Hub.CloseAllClients()
-	}
-	s.allLoggedOut()
-	s.keepPush(session, s.deps.Auth.TokenSessionID(newToken))
+	s.everySessionOver(session, s.deps.Auth.TokenSessionID(newToken))
 	s.deps.Auth.SetSessionCookie(w, newToken)
 	s.deps.Auth.SetKnownDeviceCookie(w)
 	writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})

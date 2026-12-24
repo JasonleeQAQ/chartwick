@@ -43,8 +43,11 @@ class PaperService {
   get current(): PaperAccount | null {
     return this.accounts.get(prefs.get('paperAccount', '')) ?? this.list()[0] ?? null;
   }
+  /** Those of the last replays, the newest first. */
+  replays = (): PaperAccount[] => [...this.accounts.values()].filter((a) => a.kind === 'replay').sort((a, b) => b.resetAt - a.resetAt);
+  /** That of the replay in this tab: another tab or device has its own. */
   get replayAccount(): PaperAccount | null {
-    return [...this.accounts.values()].find((a) => a.kind === 'replay') ?? null;
+    return this.accounts.get(replay.account ?? '') ?? null;
   }
 
   /** The account a chart trades with: a replay has one of its own. */
@@ -117,9 +120,9 @@ class PaperService {
   /** The reply and the message of one change both say what happened; it is told once. */
   private tell(account: PaperAccount, events: PaperEvent[] | undefined): void {
     for (const event of events ?? []) {
-      const { kind, order, fill } = event;
+      const { kind, order, fill, payout } = event;
       if (kind !== 'modified' && kind !== 'protected') {
-        const key = `${account.id}:${kind}:${order?.id ?? ''}:${fill?.id ?? ''}`;
+        const key = `${account.id}:${kind}:${order?.id ?? ''}:${fill?.id ?? ''}${payout ? `:${payout.symbol}:${payout.ex}` : ''}`;
         if (this.told.has(key)) continue;
         this.told.add(key);
         if (this.told.size > 500) this.told.delete(this.told.values().next().value as string);
@@ -170,6 +173,7 @@ class PaperService {
       journal: h.journal ?? [],
       ledger: h.ledger ?? [],
       equity: h.equity ?? [],
+      payouts: h.payouts ?? [],
     }));
     this.histories.set(a.id, { key, data });
     data.catch(() => this.histories.delete(a.id));
@@ -210,7 +214,11 @@ class PaperService {
 
   /** The last price of a symbol as the account sees it. */
   price(a: PaperAccount | null, symbol: string): number | undefined {
-    if (a?.kind === 'replay') return this.replayChart(symbol)?.data.allSourceBars().at(-1)?.close ?? a.marks[symbol]?.price;
+    if (a?.kind === 'replay') {
+      const c = this.replayChart(symbol);
+      // For a moment a chart still has the bars of the symbol before.
+      return (c?.stale ? undefined : c?.data.allSourceBars().at(-1)?.close) ?? a.marks[symbol]?.price;
+    }
     return quotes.live(symbol)?.last ?? a?.marks[symbol]?.price;
   }
 

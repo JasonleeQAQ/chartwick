@@ -20,7 +20,9 @@ func happens(e Event) Condition {
 func (b *bench) told(d time.Duration) []LogEntry {
 	b.t.Helper()
 	before := len(b.Log(0))
+	b.clock.Lock()
 	b.at = b.at.Add(d)
+	b.clock.Unlock()
 	b.LookForEvents()
 	log := b.Log(0)
 	return log[:len(log)-before]
@@ -133,7 +135,7 @@ func TestDaysNeedAFirstLook(t *testing.T) {
 	// What joins the list does not bring its old stories.
 	b.lists["l"] = append(b.lists["l"], "US:NVDA")
 	b.WatchlistsChanged()
-	b.at = b.at.Add(time.Hour)
+	b.setClock(b.at.Add(time.Hour))
 	late := story("nvda", b.at.Add(-time.Minute))
 	late.Symbol = "US:NVDA"
 	found.List = append(found.List, late)
@@ -247,5 +249,41 @@ func TestADamagedEventsFileIsKept(t *testing.T) {
 	defer func() { b.Close() }()
 	if kept, _ := filepath.Glob(filepath.Join(dir, eventsName+".*.unread")); len(kept) != 1 {
 		t.Errorf("%v", kept)
+	}
+}
+
+// An alert on a saved screen is about no symbol of its own; each that comes in
+// is told of, and again only after a while.
+func TestComesIntoAScreen(t *testing.T) {
+	b := newBench(t)
+	b.bars = flat(5, 640)
+	at, sym := testStart.Add(-time.Hour), "US:OLD"
+	b.found = func(w happening.Watch) happening.Found {
+		if !w.OfScreen() || w.Flow != "s-1" || w.Words != "" || len(w.Symbols) != 0 {
+			t.Errorf("%+v", w)
+		}
+		return happening.Found{List: []Happening{{Symbol: sym, Names: []string{"in " + sym}, At: at.Unix(), Fresh: true, Title: "Cheap", Text: "SPY is now in Cheap"}}}
+	}
+	if _, err := b.Create(on("US:SPY", "", TriggerEvery, happens(Event{Kind: "enters"}))); err == nil {
+		t.Error("an alert on no screen")
+	}
+	a := b.create(on("US:SPY", "", TriggerEvery, happens(Event{Kind: "enters", Flow: "s-1", Words: "x"})))
+	if a.Symbol != "" || a.Watchlist != "" || a.Conditions[0].Left.Event.Words != "" {
+		t.Errorf("%+v", a)
+	}
+	if got := b.told(time.Minute); len(got) != 0 {
+		t.Errorf("what came in before: %+v", got)
+	}
+	at, sym = b.at.Add(time.Second), "US:SPY"
+	if got := b.told(time.Minute); len(got) != 1 || got[0].Symbol != "US:SPY" || got[0].Message != "SPY is now in Cheap" {
+		t.Errorf("%+v", got)
+	}
+	at = b.at.Add(time.Hour)
+	if got := b.told(2 * time.Hour); len(got) != 0 {
+		t.Errorf("to and fro: %+v", got)
+	}
+	at = b.at.Add(20 * time.Hour)
+	if got := b.told(21 * time.Hour); len(got) != 1 {
+		t.Errorf("the next day: %+v", got)
 	}
 }

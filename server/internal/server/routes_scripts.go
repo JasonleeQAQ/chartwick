@@ -73,7 +73,7 @@ func (s *Server) handleCreateScript(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, indicators.ErrTooManyScripts):
 			writeError(w, http.StatusConflict, err.Error())
 		default:
-			writeError(w, http.StatusInternalServerError, "failed to save script")
+			writeNotStored(w, err, "failed to save script")
 		}
 		return
 	}
@@ -115,7 +115,7 @@ func (s *Server) handleUpdateScript(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, indicators.ErrInvalidScript):
 			writeError(w, http.StatusBadRequest, err.Error())
 		default:
-			writeError(w, http.StatusInternalServerError, "failed to update script")
+			writeNotStored(w, err, "failed to update script")
 		}
 		return
 	}
@@ -133,7 +133,7 @@ func (s *Server) handleDeleteScript(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, err.Error())
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "failed to delete script")
+		writeNotStored(w, err, "failed to delete script")
 		return
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})

@@ -76,7 +76,7 @@ function load(el: HTMLElement, s: Shown): void {
       have.delete(url);
       if (s.imgs === imgs) {
         clear(el, s);
-        if (m.wait <= BY_ITSELF_MS) window.setTimeout(() => shown.get(el) === s && el.isConnected && paint(el, s.symbol), m.until - Date.now());
+        if (m.wait <= BY_ITSELF_MS) later(el, s, m.until - Date.now());
       }
       over();
     });
@@ -98,6 +98,15 @@ function load(el: HTMLElement, s: Shown): void {
   go();
   // Out of the browser's memory it is there at once, and no letter flashes up.
   if (imgs.every((img) => img.complete && img.naturalWidth > 0)) el.classList.add('painted');
+}
+
+/** Paints again after a while. The wait does not hold on to a row that is gone, nor to the whole list it stood in. */
+function later(el: HTMLElement, s: Shown, ms: number): void {
+  const row = new WeakRef(el);
+  window.setTimeout(() => {
+    const now = row.deref();
+    if (now?.isConnected && shown.get(now) === s) paint(now, s.symbol);
+  }, ms);
 }
 
 function clear(el: HTMLElement, s: Shown): void {

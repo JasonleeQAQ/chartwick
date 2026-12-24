@@ -952,7 +952,7 @@ func init() {
 	builtinVars["ta.obv"] = func(c *compiler) cx {
 		rec, b := c.record(c.barX("close"))
 		return c.cum(numX(func(m *Machine) float64 {
-			ch := rec(m) - past(m, b, 1)
+			ch := rec(m) - b.past(m, 1)
 			s := 0.0
 			if ch > 0 {
 				s = 1
@@ -1006,26 +1006,26 @@ ta.bbw(series, length, mult) =>
     ((basis + dev) - (basis - dev)) / basis * 100
 ta.kc(series, length, mult, useTrueRange = true) =>
     basis = ta.ema(series, length)
-    span = useTrueRange ? ta.tr(true) : high - low
+    span = useTrueRange ? ta.tr : high - low
     rangeEma = ta.ema(span, length)
     [basis, basis + rangeEma * mult, basis - rangeEma * mult]
 ta.kcw(series, length, mult, useTrueRange = true) =>
     basis = ta.ema(series, length)
-    span = useTrueRange ? ta.tr(true) : high - low
+    span = useTrueRange ? ta.tr : high - low
     rangeEma = ta.ema(span, length)
     (rangeEma * mult * 2) / basis
 ta.mfi(series, length) =>
     ch = ta.change(series)
     upper = math.sum(volume * (ch <= 0.0 ? 0.0 : series), length)
     lower = math.sum(volume * (ch >= 0.0 ? 0.0 : series), length)
-    lower == 0 and upper > 0 ? 100.0 : 100.0 - (100.0 / (1.0 + upper / lower))
+    lower == 0 ? 100.0 : 100.0 - (100.0 / (1.0 + upper / lower))
 ta.wpr(length) =>
     hi = ta.highest(length)
     lo = ta.lowest(length)
     100 * (close - hi) / (hi - lo)
 ta.cmo(series, length) =>
     mom = ta.change(series)
-    sm1 = math.sum(mom >= 0 ? mom : 0.0, length)
+    sm1 = math.sum(na(mom) ? na : mom >= 0 ? mom : 0.0, length)
     sm2 = math.sum(mom >= 0 ? 0.0 : -mom, length)
     100 * (sm1 - sm2) / (sm1 + sm2)
 ta.tsi(source, short_length, long_length) =>
@@ -1161,6 +1161,14 @@ func Names() []string {
 		out = append(out, "map."+n+"(")
 	}
 	for kind, methods := range objMethods {
+		for n := range methods {
+			out = append(out, kind+"."+n+"(")
+		}
+	}
+	for n := range tileFuncs() {
+		out = append(out, n+"(")
+	}
+	for kind, methods := range footprintMethods {
 		for n := range methods {
 			out = append(out, kind+"."+n+"(")
 		}

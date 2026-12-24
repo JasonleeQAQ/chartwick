@@ -1,0 +1,33 @@
+# symbol|English|Chinese|pinyin of some of the best known shares outside the US, typed in by hand.
+HKEX:00700|TENCENT|腾讯控股|teng xun kong gu
+HKEX:09988|ALIBABA|阿里巴巴|a li ba ba
+HKEX:00005|HSBC HOLDINGS|汇丰控股|hui feng kong gu
+HKEX:00941|CHINA MOBILE|中国移动|zhong guo yi dong
+HKEX:01299|AIA|友邦保险|you bang bao xian
+HKEX:03690|MEITUAN|美团|mei tuan
+HKEX:01810|XIAOMI|小米集团|xiao mi ji tuan
+HKEX:01211|BYD COMPANY|比亚迪股份|bi ya di gu fen
+HKEX:00388|HKEX|香港交易所|xiang gang jiao yi suo
+HKEX:09618|JD.COM|京东集团|jing dong ji tuan
+HKEX:01398|ICBC|工商银行|gong shang yin hang
+HKEX:00939|CCB|建设银行|jian she yin hang
+HKEX:03988|BANK OF CHINA|中国银行|zhong guo yin hang
+SSE:600519||贵州茅台|gui zhou mao tai
+SSE:601398||工商银行|gong shang yin hang
+SSE:600036||招商银行|zhao shang yin hang
+SSE:601318||中国平安|zhong guo ping an
+SSE:600900||长江电力|chang jiang dian li
+SZSE:300750||宁德时代|ning de shi dai
+SZSE:002594||比亚迪|bi ya di
+SZSE:000858||五粮液|wu liang ye
+SZSE:000333||美的集团|mei di ji tuan
+TSE:7203|Toyota Motor|丰田汽车|feng tian qi che
+TSE:6758|Sony Group|索尼集团|suo ni ji tuan
+TSE:8306|Mitsubishi UFJ Financial Group|三菱日联金融|san ling ri lian jin rong
+TSE:9984|SoftBank Group|软银集团|ruan yin ji tuan
+TSE:7974|Nintendo|任天堂|ren tian tang
+TSE:6861|Keyence|基恩士|ji en shi
+TSE:9983|Fast Retailing|迅销|xun xiao
+KRX:005930|Samsung Electronics|三星电子|san xing dian zi
+KRX:000660|SK hynix|SK海力士|SK hai li shi
+SZSE:000001||平安银行|ping an yin hang

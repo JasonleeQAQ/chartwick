@@ -76,9 +76,9 @@ export default async function newsSpec(t) {
     t.equal(got.map((r) => [r.id, r.title, r.paper]), want.stories.map((s) => [s.id, s.title, s.paper]), 'rows');
     t.equal(got.length, 60, 'the first sixty');
     t.ok(want.stories.every((s, i) => i === 0 || s.time <= want.stories[i - 1].time), 'not the newest first');
-    const zone = await page.evaluate(() => window.__chartwick.chart().zone());
+    const zone = await page.evaluate(() => window.__chartwick.chart().settings.get().symbol.timezone);
     const clockOf = (at) => page.evaluate(([x, z]) => new Date(x * 1000).toLocaleTimeString('en-GB', { timeZone: z === 'local' ? undefined : z, hour: '2-digit', minute: '2-digit' }), [at, zone]);
-    t.equal(got[0].time, await clockOf(want.stories[0].time), 'the time, in the zone of the chart');
+    t.equal(got[0].time, await clockOf(want.stories[0].time), 'the time, in the zone of the clock below the chart');
     t.ok(['Stocks', 'Crypto', 'Currencies', 'Commodities', 'Economy'].every((m) => got.some((r) => r.tags.includes(m))), 'a market is missing');
     const count = await page.locator('.mk-count').textContent();
     t.ok(count.startsWith(`as of ${await clockOf(NOW)} · `) && / \d+ stories$/.test(count), count);
@@ -513,7 +513,8 @@ export default async function newsSpec(t) {
           await t.shot(p, `bar-${lang}-${width}-menu`);
           await p.locator('.menu [data-item="page.portfolio"]').click();
           await p.waitForSelector('.mk-page .tab.active[data-tab="portfolio"]');
-          await p.waitForFunction(() => document.querySelector('.mk-page .mk-top .tabs').dataset.cut === 'start');
+          // This page has no line of state beside the names: they may all fit now.
+          await p.waitForFunction(() => { const el = document.querySelector('.mk-page .mk-top .tabs'); return (el.dataset.cut ?? '') === (el.scrollWidth - el.clientWidth > 1 ? 'start' : ''); });
           await t.shot(p, `bar-${lang}-${width}-end`);
         }
         await p.context().close();

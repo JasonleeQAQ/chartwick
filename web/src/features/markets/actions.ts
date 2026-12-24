@@ -4,6 +4,7 @@ import { deepEqual } from '../../core/equal';
 import { moversCountry } from './countries';
 import { shortSymbol } from '../../core/format';
 import { t } from '../../core/i18n';
+import { canGrow } from '../../layout/edits';
 import { workspace } from '../../layout/workspace';
 import { writeText } from '../../ui/clipboard';
 import { confirmDialog, promptDialog } from '../../ui/dialog';
@@ -20,9 +21,10 @@ import { colName, market, mt, type MarketId } from './market';
 import { amount, headName, rateNow } from './display';
 import { isParam } from './params';
 import { ofPeriod, type Period } from './fundamental';
-import { isNumber, presetScreen, unfiltered, withCondition, type ColumnId, type ColumnSet, type NumberId, type PresetId, type SortId } from './model';
+import { isNumber, MOST_THEN, presetScreen, unfiltered, withCondition, type ColumnId, type ColumnSet, type NumberId, type PresetId, type SortId } from './model';
 import type { View } from './page';
-import { picture } from './heatmap-picture';
+import { legendCommands } from './heat-legend';
+import { picture, pictureBlob } from './heatmap-picture';
 import { openedAs, recent, screens } from './screens';
 import { floor, groupBy, heat, screen, spanOf, venue, type Heat } from './state';
 import type { TabId } from './tabs';
@@ -35,6 +37,8 @@ interface Arg {
   to?: number;
   column?: ColumnId | 'symbol';
   up?: boolean;
+  /** Sorted by this too, among those equal in the others */
+  also?: boolean;
   by?: number;
   set?: ColumnSet;
   sector?: string;
@@ -70,7 +74,7 @@ async function exportCsv(): Promise<void> {
   for (let total = 1; rows.length < total && rows.length < MOST; ) {
     const r = await askPage(s, rows.length, undefined, 1000);
     total = r.total;
-    asOf = r.asOf;
+    asOf = r.priceAt ?? r.asOf;
     if (r.rows.length === 0) break;
     rows.push(...r.rows);
   }
@@ -79,8 +83,6 @@ async function exportCsv(): Promise<void> {
   const day = new Date((asOf || Date.now() / 1000) * 1000).toISOString().slice(0, 16).replace('T', '-');
   saveFile(`${{ stocks: 'stocks', hk: 'hong-kong', cn: 'china', jp: 'tokyo', funds: 'etfs', coins: 'crypto', pairs: 'crypto-pairs', pools: 'dex-pools' }[market.id]}-${day}.csv`, new Blob([toCsv(head, rows.map((r) => [rowCode(r), r.name, ...s.cols.map((c) => cell(c, r))]))], { type: 'text/csv;charset=utf-8' }));
 }
-
-const pictureBlob = (): Promise<Blob> => new Promise((ok, no) => (picture.canvas ? picture.canvas.toBlob((b) => (b ? ok(b) : no(new Error('no image'))), 'image/png') : no(new Error('no image'))));
 
 /** A part of the heatmap's settings with the value it would get; `span` belongs to the colour that is shown. */
 type HeatArg = Partial<Omit<Heat, 'spans'>> & { span?: number };
@@ -107,7 +109,7 @@ export const pageCommands = (view: () => View | null): Command[] => {
         if (!hasChart(symbol)) return void toast({ title: mt('mkt.noChart') });
         if (to === undefined) charts.host?.setSymbol(symbol);
         else commands.run('layout.openIn', { symbol, to });
-        close();
+        commands.run('markets.close', { back: to === undefined });
       },
     },
     {
@@ -115,7 +117,7 @@ export const pageCommands = (view: () => View | null): Command[] => {
       id: 'markets.newCell',
       title: 'layout.newCell',
       icon: 'layout',
-      when: () => workspace.canGrow,
+      when: () => canGrow(),
       run: (raw) => {
         commands.run('layout.openInNewCell', { symbol: read(raw).symbol });
         close();
@@ -176,14 +178,23 @@ export const pageCommands = (view: () => View | null): Command[] => {
       title: 'mkt.sort.down',
       icon: 'sort',
       checked: (raw) => {
-        const { column, up } = read(raw);
+        const { column, up, also } = read(raw);
         const s = screen.get();
+        if (also) return s.then.some((x) => x.col === column && x.up === up);
         return up !== undefined && s.sort === column && s.up === up;
       },
       run: (raw) => {
-        const { column, up } = read(raw);
+        const { column, up, also } = read(raw);
         const s = screen.get();
-        if (column) screen.set({ sort: column as SortId, up: up ?? (s.sort === column ? !s.up : !isNumber(column)) });
+        if (!column) return;
+        const col = column as SortId;
+        if (!also || s.sort === col) return screen.set({ sort: col, up: up ?? (s.sort === col ? !s.up : !isNumber(col)), then: also ? s.then : [] });
+        // One more to go by among equals: a second time turns it round, a third time takes it away.
+        const was = s.then.find((x) => x.col === col);
+        const first = !isNumber(col);
+        if (!was && s.then.length >= MOST_THEN) return void toast({ title: t('mkt.sort.full', { n: MOST_THEN + 1 }) });
+        const next = up !== undefined ? (was?.up === up ? null : { col, up }) : !was ? { col, up: first } : was.up === first ? { col, up: !first } : null;
+        screen.set({ then: was ? s.then.flatMap((x) => (x !== was ? [x] : next ? [next] : [])) : next ? [...s.then, next] : s.then });
       },
     },
     {
@@ -276,7 +287,7 @@ export const pageCommands = (view: () => View | null): Command[] => {
         const as = preset ? `preset:${preset}` : (id ?? '');
         screen.open({ ...market.now.empty, ...want }, as);
         recent.add(as);
-        commands.run('markets.view', { tab: 'screener' });
+        if (!view()?.side) commands.run('markets.view', { tab: 'screener' });
       },
     },
     {
@@ -285,7 +296,7 @@ export const pageCommands = (view: () => View | null): Command[] => {
       title: 'mkt.screen.save',
       icon: 'save',
       run: async () => {
-        const name = (await promptDialog({ title: t('mkt.screen.save').replace('…', ''), label: t('mkt.screen.name'), confirm: t('common.save') }))?.trim();
+        const name = (await promptDialog({ title: t('mkt.screen.save').replace('…', ''), label: t('mkt.screen.name'), value: openedAs().own?.data.name, confirm: t('common.save') }))?.trim();
         if (name) screen.named(await screens.save(name.slice(0, 60), screen.get()));
       },
     },
@@ -378,7 +389,7 @@ export const pageCommands = (view: () => View | null): Command[] => {
       run: (raw) => {
         const want = market.now.kinds.filter((s) => s === read(raw).sector);
         const { set } = heat.get();
-        const index = market.now.indices && read(raw).tab !== 'movers' && (set === '500' || set === 'ndx') ? [set] : [];
+        const index = read(raw).tab === 'movers' ? [] : market.now.indexIds.filter((i) => i === set);
         // The heatmap showed what the screener lists: its conditions stay.
         if (read(raw).tab !== 'movers' && set === 'screen') screen.set({ sectors: want.length > 0 ? want : screen.get().sectors });
         else {
@@ -401,6 +412,7 @@ export const pageCommands = (view: () => View | null): Command[] => {
       },
       run: (raw) => heat.set(heatPart((raw ?? {}) as HeatArg)),
     },
+    ...legendCommands(() => picture.canvas !== null),
     { ...hidden, id: 'markets.heatSave', title: 'heat.save', icon: 'camera', when: () => picture.canvas !== null, run: async () => saveFile(`heatmap-${new Date().toISOString().slice(0, 16)}.png`, await pictureBlob()) },
     {
       ...hidden,

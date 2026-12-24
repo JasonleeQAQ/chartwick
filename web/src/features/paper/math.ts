@@ -1,4 +1,4 @@
-import type { AssetClass, Facts, Level, OrderRequest, OrderType, PaperAccount, PaperOrder, Position, Side } from './types';
+import type { AssetClass, Facts, Level, OrderRequest, OrderType, PaperAccount, PaperOrder, Position, Side, Trail } from './types';
 
 export const signOf = (side: Side): 1 | -1 => (side === 'buy' ? 1 : -1);
 export const opposite = (side: Side): Side => (side === 'buy' ? 'sell' : 'buy');
@@ -24,6 +24,13 @@ export const DEFAULT_QTY: Record<AssetClass, number> = { stock: 1, future: 1, in
 
 /** An order to buy below the market waits as a limit, above it as a stop; selling is the mirror image. */
 export const autoType = (side: Side, price: number, last: number): 'limit' | 'stop' => ((last - price) * signOf(side) >= 0 ? 'limit' : 'stop');
+
+/** That much of a position in whole steps; 0 when it would be nothing or all of it. */
+export function partOf(size: number, percent: number, cls: AssetClass | undefined): number {
+  const step = cls === 'crypto' ? 1e-6 : 1;
+  const qty = clean(Math.floor((size * percent) / 100 / step + 1e-9) * step);
+  return qty < size ? qty : 0;
+}
 
 // --- Distances of a take-profit or stop-loss ----------------------------------------
 
@@ -78,6 +85,9 @@ export function unitsFor(unit: QtyUnit, value: number, b: { entry: number; stop?
   return loss > 0 ? down(risk / loss) : 0;
 }
 
+/** How far behind the price a trailing stop runs. */
+export const trailDistance = (l: Trail, price: number, tick: number): number => (l.unit === 'percent' ? (price * l.value) / 100 : l.unit === 'ticks' ? l.value * tick : l.value);
+
 export interface Preview {
   notional: number;
   margin: number;
@@ -104,7 +114,8 @@ export function preview(a: PaperAccount, f: Facts, o: { symbol: string; side: Si
   let reward: number | null = null;
   for (const l of o.levels ?? []) {
     const q = (o.qty * l.percent) / 100;
-    if (l.sl) risk = (risk ?? 0) - pnl(f, q * signOf(o.side), o.entry, l.sl);
+    const sl = l.trail ? o.entry - signOf(o.side) * trailDistance(l.trail, o.entry, f.tick) : l.sl;
+    if (sl) risk = (risk ?? 0) - pnl(f, q * signOf(o.side), o.entry, sl);
     if (l.tp) reward = (reward ?? 0) + pnl(f, q * signOf(o.side), o.entry, l.tp);
   }
   return {
@@ -179,6 +190,37 @@ export function tidyRequest(r: OrderRequest): OrderRequest {
   const levels = (r.levels ?? []).filter((l) => l.tp || l.sl || l.trail);
   if (levels.length > 0) out.levels = levels;
   return out;
+}
+
+// --- Two entries of which one cancels the other -------------------------------------
+
+/** The other working entry of a pair. */
+export const partnerOf = (a: Pick<PaperAccount, 'orders'>, o: PaperOrder): PaperOrder | undefined =>
+  o.role || !o.group || o.status !== 'working' ? undefined : a.orders.find((x) => x.id !== o.id && !x.role && x.group === o.group);
+
+/** The entries `o` could become a pair with. */
+export const pairable = (a: Pick<PaperAccount, 'orders'>, o: PaperOrder): PaperOrder[] =>
+  o.role || o.type === 'market' ? [] : a.orders.filter((x) => x.id !== o.id && x.symbol === o.symbol && !x.role && x.type !== 'market' && x.id !== partnerOf(a, o)?.id);
+
+export type PairKind = 'breakout' | 'range';
+
+/**
+ * Two orders as far above the last price as below it, one of them at `price`: to go with the price when it leaves
+ * (stops), or against it at the edges (limits). Null at the price itself, or where one would lie below zero.
+ */
+export function pairAround(kind: PairKind, price: number, last: number, tick: number): { buy: number; sell: number; type: 'stop' | 'limit' } | null {
+  const other = roundTo(2 * last - price, tick);
+  const at = roundTo(price, tick);
+  const [high, low] = [Math.max(at, other), Math.min(at, other)];
+  if (!(low > 0) || high <= last || low >= last) return null;
+  return kind === 'breakout' ? { buy: high, sell: low, type: 'stop' } : { buy: low, sell: high, type: 'limit' };
+}
+
+/** The exits of one entry as far from another, on its side of it. */
+export function sameExits(levels: readonly Level[], from: { side: Side; price: number }, to: { side: Side; price: number }, tick: number): Level[] {
+  const turn = signOf(from.side) * signOf(to.side);
+  const go = (p: number): number => roundTo(to.price + (p - from.price) * turn, tick);
+  return levels.map((l) => ({ ...l, ...(l.tp ? { tp: go(l.tp) } : {}), ...(l.sl ? { sl: go(l.sl) } : {}) }));
 }
 
 /** End of this week (Saturday 0:00) or month in the browser's zone, as a date an order is good till. */

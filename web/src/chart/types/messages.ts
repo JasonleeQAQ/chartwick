@@ -2,6 +2,11 @@ import { defineMessages } from '../../core/i18n';
 
 export default defineMessages({
   en: {
+    'type.baseline': 'Baseline',
+    'type.columns': 'Columns',
+    'type.highlow': 'High-low',
+    'type.hlc': 'HLC area',
+    'type.renko': 'Renko',
     'type.volcandles': 'Volume candles',
     'type.linebreak': 'Line break',
     'type.kagi': 'Kagi',
@@ -54,6 +59,11 @@ export default defineMessages({
     'footprint.opt.summary': 'Delta and volume below the bars',
   },
   zh: {
+    'type.baseline': '基准线',
+    'type.columns': '柱形图',
+    'type.highlow': '高低图',
+    'type.hlc': 'HLC 区域',
+    'type.renko': '砖形图',
     'type.volcandles': '成交量 K 线',
     'type.linebreak': '新价线',
     'type.kagi': '卡吉图',

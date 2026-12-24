@@ -172,6 +172,7 @@ func (e *Engine) longBars(ctx context.Context, series provider.Series, chart []p
 		}
 		*b = provider.Bar{T: b.T, O: inside[0].O, H: math.Inf(-1), L: math.Inf(1)}
 	}
+	b.Buy = provider.BuyUnknown
 	vol := 0.0
 	for _, c := range inside {
 		b.H, b.L, b.C = math.Max(b.H, c.H), math.Min(b.L, c.L), c.C

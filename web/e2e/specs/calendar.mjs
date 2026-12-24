@@ -110,6 +110,19 @@ export default async function calendars(t) {
     await page.waitForFunction(() => document.querySelector('.cal-week').textContent === 'Dec 14 – 20, 2026' && document.querySelector('.cal-row[data-id]'));
   });
 
+  await t.step('one day of the week, and the whole of it again', async () => {
+    const all = (await rows(page)).length;
+    const chip = page.locator('.cal-chip[data-id="day 2026-12-17"]');
+    const n = Number(await chip.locator('i').innerText());
+    await chip.click();
+    await page.waitForFunction((k) => document.querySelectorAll('.cal-row[data-id]').length === k, n);
+    t.ok(n > 0 && n < all, `${n} of ${all}`);
+    t.equal(await page.locator('.cal-day').evaluateAll((l) => l.map((x) => x.dataset.day)), ['2026-12-17'], 'one day');
+    await t.shot(page, 'economic-day');
+    await page.click('.cal-chip[data-id="day "]');
+    await page.waitForFunction((k) => document.querySelectorAll('.cal-row[data-id]').length === k, all);
+  });
+
   await t.step('details of a figure: what it is, who publishes it, how it went before', async () => {
     await page.click('[data-act="prev"]');
     const cpi = page.locator('.cal-row[data-id]', { hasText: 'Core CPI YoY' });
@@ -135,8 +148,9 @@ export default async function calendars(t) {
     const reply = await api(page, '/api/calendar/companies');
     const aapl = reply.companies.find((c) => c.symbol === 'US:AAPL');
     const next = page.locator('.cal-row[data-id="next US:AAPL"]');
-    t.equal([await next.locator('.epsForecast').textContent(), await next.locator('.cal-guess').count()], [aapl.next.forecast === undefined ? '—' : perShare(aapl.next.forecast), aapl.next.guessed ? 1 : 0], 'the next report');
-    t.equal(await page.locator('.cal-row[data-id="next US:MSFT"] .cal-guess').textContent(), 'estimated', 'a date nobody announced');
+    t.equal([await next.locator('.epsForecast').textContent(), await next.locator('.cal-guess:not(.filed)').count()], [aapl.next.forecast === undefined ? '—' : perShare(aapl.next.forecast), aapl.next.guessed ? 1 : 0], 'the next report');
+    t.equal(await page.locator('.cal-row[data-id="next US:MSFT"] .cal-guess:not(.filed)').textContent(), 'estimated', 'a date nobody announced');
+    t.equal(await page.locator('.cal-row[data-id="next US:MSFT"] .habit').textContent(), 'last ones: after the close', 'the hours of the reports before');
     await t.shot(page, 'earnings-next');
     await page.click('[data-side="past"]');
     await drawn(page);
@@ -180,6 +194,7 @@ export default async function calendars(t) {
 
   await t.step('splits that were', async () => {
     await part(page, 'splits');
+    await page.click('[data-side="past"]');
     await until(page, () => !/read so far/.test(document.querySelector('.mk-count').textContent), null, { timeout: 60_000 });
     t.ok(/^\d+:\d+$/.test(await page.locator('.cal-row[data-id] .ratio').first().textContent()), 'a ratio');
     await t.shot(page, 'splits');
@@ -327,6 +342,8 @@ export default async function calendars(t) {
     count.n = await page.locator('.cal-row[data-id]').count();
     await clickEvery(t, page, 'dividends', at('.cal-day'), companyChecks, seen, ['calendar.copyAll', 'calendar.export']);
     await part(page, 'earnings');
+    // It is where it was left: at those that were.
+    await page.click('[data-side="next"]');
     await clickEvery(t, page, 'report', at('.cal-row[data-id="next US:AAPL"]'), companyChecks, seen, ['calendar.copy']);
     count.n = await page.locator('.cal-row[data-id]').count();
     await clickEvery(t, page, 'reports', at('.cal-day'), companyChecks, seen, ['calendar.copyAll', 'calendar.export']);

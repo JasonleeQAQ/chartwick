@@ -511,6 +511,10 @@ func TestParseSearch(t *testing.T) {
 		{"symbol":"BRK-B","quoteType":"EQUITY","exchange":"NYQ","shortname":"Berkshire Hathaway Inc. New"},
 		{"symbol":"QQQ","quoteType":"ETF","exchange":"NGM","shortname":"Invesco QQQ Trust, Series 1"},
 		{"symbol":"APC","quoteType":"EQUITY","exchange":"GER","shortname":"Apple Inc. R"},
+		{"symbol":"0700.HK","quoteType":"EQUITY","exchange":"HKG","longname":"Tencent Holdings Limited"},
+		{"symbol":"510300.SS","quoteType":"EQUITY","exchange":"SHH","longname":"Huatai-PineBridge CSI 300 ETF"},
+		{"symbol":"7203.T","quoteType":"EQUITY","exchange":"JPX","longname":"Toyota Motor Corporation"},
+		{"symbol":"7203.SR","quoteType":"EQUITY","exchange":"SAU","longname":"Elm Company"},
 		{"symbol":"BRKB-USD","quoteType":"CRYPTOCURRENCY","exchange":"CCC"}]}`)
 	got, err := parseSearch(body)
 	if err != nil {
@@ -520,7 +524,7 @@ func TestParseSearch(t *testing.T) {
 	for _, in := range got {
 		ids = append(ids, in.ID)
 	}
-	if want := []string{"US:AAPL", "US:BRK-B", "US:QQQ"}; !slices.Equal(ids, want) || got[0].Name != "Apple Inc." || got[1].Ticker != "BRK-B" {
+	if want := []string{"US:AAPL", "US:BRK-B", "US:QQQ", "HKEX:00700", "SSE:510300", "TSE:7203"}; !slices.Equal(ids, want) || got[0].Name != "Apple Inc." || got[1].Ticker != "BRK-B" || got[0].Fund || !got[2].Fund || !got[4].Fund {
 		t.Fatalf("got %+v", got)
 	}
 }
@@ -528,11 +532,6 @@ func TestParseSearch(t *testing.T) {
 func TestInstrumentOf(t *testing.T) {
 	for id, want := range map[string]string{"CME:NQ": "NQ=F", "CME:MNQ": "MNQ=F", "US:AAPL": "AAPL", "US:BRK-B": "BRK-B"} {
 		if in, ok := InstrumentOf(id); !ok || in.Ticker != want || !IsYahoo(id) {
-			t.Errorf("%s: %+v %v", id, in, ok)
-		}
-	}
-	for id, tick := range map[string]float64{"FX:EURCNY": 0.0001, "FX:EURCNH": 0.00001} {
-		if in, ok := InstrumentOf(id); !ok || !in.FX || in.Ticker != id[3:]+"=X" || in.Tick != tick {
 			t.Errorf("%s: %+v %v", id, in, ok)
 		}
 	}

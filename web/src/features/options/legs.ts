@@ -1,11 +1,11 @@
 import { commands } from '../../core/commands';
 import { t } from '../../core/i18n';
 import { menuTarget } from '../../ui/contextmenu';
+import { dateField } from '../../ui/date-field';
 import { h, setText, setTip } from '../../ui/dom';
 import { icon } from '../../ui/icons';
-import { isDate } from '../calendar/week';
 import type { Leg, World } from './model';
-import { legVol } from './model';
+import { legVol, premiumText } from './model';
 
 /** One leg to be changed in place: a line that is made anew would take the focus with it. */
 export interface LegRow {
@@ -24,8 +24,6 @@ export function keepTyped(el: HTMLInputElement): HTMLInputElement {
 }
 export const isTyped = (el: Element): boolean => typing.has(el);
 
-const round = (v: number): string => String(Number(v.toFixed(v < 10 ? 4 : 2)));
-
 export function legRow(i: number, change: (i: number, patch: Partial<Leg>) => void): LegRow {
   let now: Leg | null = null;
   const number = (field: 'count' | 'strike' | 'premium', least: number, set: (v: number) => void): HTMLInputElement => {
@@ -39,7 +37,7 @@ export function legRow(i: number, change: (i: number, patch: Partial<Leg>) => vo
         change: () => {
           const v = Number(el.value.replaceAll(',', ''));
           if (el.value.trim() !== '' && Number.isFinite(v) && v >= least && v <= 1e9) set(v);
-          else if (now) el.value = field === 'premium' ? round(now.premium) : String(now[field]);
+          else if (now) el.value = field === 'premium' ? premiumText(now) : String(now[field]);
         },
       },
     });
@@ -49,7 +47,17 @@ export function legRow(i: number, change: (i: number, patch: Partial<Leg>) => vo
   const count = number('count', 0.001, (v) => change(i, { count: v }));
   const kind = h('select', { class: 'field', 'aria-label': t('opt.type'), data: { field: 'kind' }, on: { change: () => change(i, { kind: kind.value as Leg['kind'] }) } }, (['call', 'put', 'asset'] as const).map((k) => h('option', { value: k }, t(`opt.${k}`))));
   const strike = number('strike', 1e-9, (v) => change(i, { strike: v }));
-  const expiry = h('input', { type: 'date', class: 'field', 'aria-label': t('opt.expiry'), data: { field: 'expiry' }, on: { change: () => (isDate(expiry.value) ? change(i, { expiry: expiry.value }) : (expiry.value = now?.expiry ?? '')) } });
+  // An expiry is ahead: '15/3' typed in December is that of next year.
+  const until = dateField('', { time: false, today: new Date().toISOString().slice(0, 10), ahead: true });
+  const expiry = keepTyped(until.input);
+  expiry.setAttribute('aria-label', t('opt.expiry'));
+  expiry.dataset.field = 'expiry';
+  expiry.addEventListener('change', () => {
+    const day = until.value();
+    expiry.value = day ?? now?.expiry ?? '';
+    expiry.classList.remove('bad');
+    if (day && day !== now?.expiry) change(i, { expiry: day });
+  });
   const premium = number('premium', 0, (v) => change(i, { premium: v, from: 'typed' }));
   const from = h('small', { class: 'opt-from' });
   const vol = h('small', { class: 'opt-muted' });
@@ -61,7 +69,7 @@ export function legRow(i: number, change: (i: number, patch: Partial<Leg>) => vo
     count,
     kind,
     strike,
-    expiry,
+    h('div', { class: 'opt-until' }, until.el),
     h('div', { class: 'opt-premium' }, premium, again),
     h('div', { class: 'opt-leg-more' }, from, vol),
     h('button', { type: 'button', class: 'icon-btn sm', tip: t('opt.leg.remove'), data: { act: 'remove' }, on: { click: () => commands.run('options.leg.remove', { i }) } }, icon('x')),
@@ -83,7 +91,7 @@ export function legRow(i: number, change: (i: number, patch: Partial<Leg>) => vo
       put(strike, asset ? '' : String(l.strike));
       put(expiry, asset ? '' : l.expiry);
       strike.disabled = expiry.disabled = asset;
-      put(premium, round(l.premium));
+      put(premium, premiumText(l));
       again.hidden = l.from !== 'typed';
       const over = !asset && w.endOf(l.expiry) <= w.now;
       from.dataset.from = l.from;

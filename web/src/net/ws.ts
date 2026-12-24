@@ -51,11 +51,21 @@ interface ChartSub {
 const BURST = 24;
 const PER_SECOND = 8;
 const MAX_BACKOFF = 30_000;
+/** So long for a connection to come about: in a network that swallows everything the browser waits for minutes. */
+const OPEN_MS = 15_000;
+
+/** `none`: nobody answers; `late`: not yet, which a connection that is dead without saying so looks like as well */
+export type SessionAnswer = 'in' | 'out' | 'none' | 'late';
 
 /**
  * One WebSocket per tab for all charts (protocol v2). Reconnects with backoff and
  * then restores every subscription. Messages are paced, and a newer message of the
  * same kind for the same chart replaces one that is still waiting.
+ *
+ * A browser does not say why a connection broke or was refused, so after each time the server is asked whether the
+ * session goes on, instead of trying the socket blindly: a page that was signed out learns it, and a server that
+ * cannot be reached is asked no more often than before. That a connection is dead without saying so is noticed by
+ * pulse.ts.
  */
 export class MarketSocket {
   readonly events = new Emitter<SocketEvents>();
@@ -63,8 +73,13 @@ export class MarketSocket {
   private stopped = true;
   private backoffMs = 1000;
   private everConnected = false;
-  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-  private pingTimer: ReturnType<typeof setInterval> | null = null;
+  /** Counts the attempts to connect: an older one that is still waiting ends. */
+  private turn = 0;
+  /** Ends the pause before the next attempt */
+  private hurry: (() => void) | null = null;
+  private openTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Counts the messages of the server. */
+  heard = 0;
 
   private charts = new Map<string, ChartSub>();
   private quoteSyms: string[] = [];
@@ -80,6 +95,7 @@ export class MarketSocket {
   constructor(
     private readonly url = (): string =>
       `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws`,
+    private readonly ask = (): Promise<SessionAnswer> => Promise.resolve('late'),
   ) {}
 
   get status(): ConnectionState {
@@ -87,6 +103,7 @@ export class MarketSocket {
   }
 
   connect(): void {
+    if (!this.stopped) return this.wake();
     this.stopped = false;
     this.backoffMs = 1000;
     this.open();
@@ -94,15 +111,31 @@ export class MarketSocket {
 
   disconnect(): void {
     this.stopped = true;
+    this.turn++;
     this.clearTimers();
     this.queue.clear();
-    const ws = this.ws;
-    this.ws = null;
-    if (ws) {
-      ws.onclose = ws.onmessage = ws.onerror = ws.onopen = null;
-      ws.close(1000, 'logout');
-    }
+    this.letGo(1000, 'logout');
     this.setStatus('closed');
+  }
+
+  /** No waiting for the next attempt */
+  wake(): void {
+    this.backoffMs = 1000;
+    this.hurry?.();
+  }
+
+  /** The connection is dead, or will be: the next one, at once or after asking the server. */
+  renew(atOnce: boolean): void {
+    if (this.stopped) return;
+    if (atOnce) return this.open();
+    this.letGo();
+    this.clearTimers();
+    void this.again();
+  }
+
+  /** Asks for a sign of life, which counts in `heard`. */
+  ping(): void {
+    this.send('ping', { type: 'ping' });
   }
 
   subChart(chart: string, symbol: string, tf: string, session?: Session, adj?: Adj): void {
@@ -161,13 +194,16 @@ export class MarketSocket {
 
   private open(): void {
     if (this.stopped) return;
+    this.turn++;
     this.clearTimers();
+    this.letGo();
     this.setStatus(this.everConnected ? 'reconnecting' : 'connecting');
     const ws = new WebSocket(this.url());
     this.ws = ws;
+    this.openTimer = setTimeout(() => this.renew(false), OPEN_MS);
 
     ws.onopen = () => {
-      if (this.ws !== ws) return;
+      this.clearTimers();
       this.backoffMs = 1000;
       this.tokens = BURST;
       this.refilledAt = performance.now();
@@ -177,27 +213,60 @@ export class MarketSocket {
       if (this.quoteSyms.length > 0) this.subQuotes(this.quoteSyms);
       if (this.depth.symbol) this.subDepth(this.depth.symbol, this.depth.step);
       if (this.tops.length > 0) this.subTops(this.tops);
-      this.pingTimer = setInterval(() => this.send('ping', { type: 'ping' }), 25_000);
       if (this.everConnected) this.events.emit('resumed', undefined);
       this.everConnected = true;
     };
-    ws.onmessage = (ev) => this.receive(ev.data);
+    ws.onmessage = (ev) => {
+      this.heard++;
+      this.receive(ev.data);
+    };
     ws.onclose = (ev) => {
-      if (this.ws !== ws) return;
       this.ws = null;
       this.clearTimers();
       if (this.stopped) return;
-      if (ev.code === 1008) {
-        this.stopped = true;
-        this.setStatus('closed');
-        this.events.emit('revoked', undefined);
-        return;
-      }
-      this.setStatus('reconnecting');
-      const delay = this.backoffMs;
-      this.backoffMs = Math.min(this.backoffMs * 2, MAX_BACKOFF);
-      this.reconnectTimer = setTimeout(() => this.open(), delay);
+      if (ev.code === 1008) this.ended();
+      else void this.again();
     };
+  }
+
+  /** The server says that the session is over. */
+  private ended(): void {
+    this.stopped = true;
+    this.setStatus('closed');
+    this.events.emit('revoked', undefined);
+  }
+
+  /** The connection broke, or did not come about: asks, waits and opens the next one. */
+  private async again(): Promise<void> {
+    const turn = ++this.turn;
+    this.setStatus('reconnecting');
+    for (let waited = false; ; waited = true) {
+      const answer = await this.ask();
+      if (turn !== this.turn) return;
+      if (answer === 'out') return this.ended();
+      if (answer !== 'none' && waited) return this.open();
+      const delay = this.backoffMs;
+      this.backoffMs = Math.min(delay * 2, MAX_BACKOFF);
+      await new Promise<void>((go) => {
+        const timer = setTimeout(go, delay);
+        this.hurry = () => {
+          clearTimeout(timer);
+          go();
+        };
+      });
+      if (turn !== this.turn) return;
+      this.hurry = null;
+      if (answer !== 'none') return this.open();
+    }
+  }
+
+  /** Has nothing to do with the present connection any more. */
+  private letGo(code?: number, reason?: string): void {
+    const { ws } = this;
+    this.ws = null;
+    if (!ws) return;
+    ws.onclose = ws.onmessage = ws.onerror = ws.onopen = null;
+    ws.close(code, reason);
   }
 
   private receive(data: unknown): void {
@@ -272,9 +341,10 @@ export class MarketSocket {
   }
 
   private clearTimers(): void {
-    if (this.reconnectTimer !== null) clearTimeout(this.reconnectTimer);
-    if (this.pingTimer !== null) clearInterval(this.pingTimer);
+    this.hurry?.();
+    this.hurry = null;
+    if (this.openTimer !== null) clearTimeout(this.openTimer);
     if (this.drainTimer !== null) clearTimeout(this.drainTimer);
-    this.reconnectTimer = this.pingTimer = this.drainTimer = null;
+    this.openTimer = this.drainTimer = null;
   }
 }

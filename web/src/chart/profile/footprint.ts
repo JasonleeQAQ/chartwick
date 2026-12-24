@@ -3,7 +3,12 @@
  *
  * Choices: rows begin at whole multiples of the row size. An imbalance compares diagonally:
  * what was bought in a row against what was sold in the row below, and the other way round;
- * a side without any counterpart counts as an imbalance. A stack is that many in a row or more.
+ * it is more than the percentage of it, so a side without any counterpart counts as one. A
+ * stack is that many in a row or more. Where the source does not tell what was bought of a
+ * small bar, see `directions`.
+ *
+ * `request.footprint` in scripts and the alerts on footprints count the same way; what all
+ * three must give is in upstream/work/pine/testdata/footprint.json.
  */
 import { Accumulator, fullestRow, gridOf, priceRange, valueArea, type ProfileBar } from './engine';
 
@@ -40,13 +45,39 @@ export interface Footprint {
   vahRow: number;
 }
 
-export function computeFootprint(bars: readonly ProfileBar[], o: FootprintOptions): Footprint | null {
+/**
+ * Whether each small bar counts as bought: it closed above its open, not below it; where both
+ * are the same, above the close before; where that is the same too, as the bar before did.
+ */
+export function directions(bars: readonly ProfileBar[]): boolean[] {
+  let up = true;
+  let last = NaN;
+  return bars.map((b) => {
+    if (b.close !== b.open) up = b.close > b.open;
+    else if (b.close > last || b.close < last) up = b.close > last;
+    last = b.close;
+    return up;
+  });
+}
+
+/**
+ * The bars a footprint is made of, from fine to coarse: minutes for bars up to days, hours for
+ * longer ones and where the minutes end. Nothing said for bars of an hour and less, without hours
+ * inside: any size does there.
+ */
+export function insideSizes(seconds: number): readonly string[] | undefined {
+  if (seconds <= 3600) return undefined;
+  return seconds < 7 * 86400 ? ['1m', '1h', '4h', '1D'] : ['1h', '4h', '1D'];
+}
+
+/** `up`: the directions of the bars, where some before them were seen. */
+export function computeFootprint(bars: readonly ProfileBar[], o: FootprintOptions, up: readonly boolean[] = directions(bars)): Footprint | null {
   if (bars.length === 0) return null;
   const range = priceRange(bars);
   const grid = gridOf(range.low, range.high, { rowSize: o.rowSize });
   if (!grid) return null;
   const acc = new Accumulator(grid);
-  for (const b of bars) acc.add(b);
+  bars.forEach((b, i) => acc.add(b, up[i]));
   if (acc.total === 0) return null;
   return finishFootprint(
     Array.from({ length: grid.count }, (_, i) => ({
@@ -66,7 +97,7 @@ export function finishFootprint(
   o: Omit<FootprintOptions, 'rowSize'>,
 ): Footprint {
   const ratio = (o.imbalance ?? 300) / 100;
-  const over = (a: number, b: number): boolean => a > 0 && a >= b * ratio;
+  const over = (a: number, b: number): boolean => a > b * ratio;
   const rows: FootprintRow[] = counted.map((r, i) => ({
     ...r,
     buyImbalance: i > 0 && over(r.bought, counted[i - 1].sold),

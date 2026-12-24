@@ -17,7 +17,7 @@ func windowed(params []string, f func(w []float64, k float64) float64) *bfn {
 		if err := need(x, a, params, params...); err != nil {
 			return cx{}, err
 		}
-		last, second := c.window(a[0], a[1]), konstX(nan)
+		last, second := c.lastBars(a[0], a[1]), konstX(nan)
 		if len(a) > 2 {
 			second = a[2]
 		}
@@ -35,7 +35,7 @@ func windowed(params []string, f func(w []float64, k float64) float64) *bfn {
 
 // centerOfGravity is Ehlers's: how far back the window's weight lies, the
 // newest value at 1, negative.
-func centerOfGravity(w []float64, _ float64) float64 {
+func centerOfGravity(w []float64) float64 {
 	num, sum := 0.0, 0.0
 	for i, v := range w {
 		num += v * float64(len(w)-i)
@@ -49,7 +49,8 @@ func centerOfGravity(w []float64, _ float64) float64 {
 
 // rci is Spearman's rank correlation between the last values and their
 // order in time, times 100: 1 - 6 Σd² / (n (n² - 1)), d how far a value's
-// rank is from its place. Equal values share the mean of their ranks.
+// rank is from its place. Equal values share the mean of their ranks, and then
+// it is the covariance of rank and place over the root of both variances.
 //
 // Σd² = Σrank² + Σplace² - 2 Σrank·place needs no ranks. Without equal values
 // both squares sum to n (n+1) (2n+1) / 6, each group of t equal ones taking
@@ -65,22 +66,23 @@ func (c *compiler) rci(a []cx, x *callX) (cx, error) {
 	if err := need(x, a, params, params...); err != nil {
 		return cx{}, err
 	}
-	src, bars, b := c.operand(a[0]), c.span(a[1]), c.slot(seriesBuffer, false)
+	src, bars, t := c.operand(a[0]), c.span(a[1]), c.track()
 	// What the pairs gave on the bar before, a third of t³ - t of the groups,
 	// and of how many values they are.
 	pairsOf, tiesOf, countOf := c.previousSlot(), c.previousSlot(), c.previousSlot()
 	return numX(func(m *Machine) float64 {
 		v := src.get(m)
-		m.buf[b][m.i] = v
+		t.put(m, v)
 		n := bars.get(m)
-		w := win(m, b, n)
+		w := t.win(m, n)
+		m.regs[countOf] = nan
 		if w == nil || n < 2 || v != v {
 			return nan
 		}
 		pairs, ties := 0, 0
-		if m.i >= n && m.history(countOf, 1) == float64(n) {
+		if t.at(m) >= n && m.history(countOf, 1) == float64(n) {
 			pairs, ties = int(m.history(pairsOf, 1)), int(m.history(tiesOf, 1))
-			gone := m.buf[b][m.i-n]
+			gone := t.past(m, n)
 			apart, same := rankPairs(w[:n-1], gone, 1, 1)
 			pairs, ties = pairs+apart, ties-same*(same+1)
 			apart, same = rankPairs(w[:n-1], v, n-1, -1)
@@ -95,7 +97,10 @@ func (c *compiler) rci(a []cx, x *callX) (cx, error) {
 		}
 		m.regs[pairsOf], m.regs[tiesOf], m.regs[countOf] = float64(pairs), float64(ties), float64(n)
 		full := n * (n*n - 1)
-		d2 := float64(2*full/3-ties-4*pairs) / 4
+		if ties > 0 { // the formula is for ranks that all differ
+			return 600 * float64(pairs) / math.Sqrt(float64(full)*float64(full-3*ties)) // na where all are equal
+		}
+		d2 := float64(2*full/3-4*pairs) / 4
 		return 100 * (1 - 6*d2/float64(full))
 	}), nil
 }
@@ -243,9 +248,9 @@ func compilePivotLevels(c *compiler, a []cx, x *callX) (cx, error) {
 
 func init() {
 	src := []string{"source", "length"}
-	builtinFuncs["ta.cog"] = windowed(src, centerOfGravity)
+	builtinFuncs["ta.cog"] = standing(centerOfGravity)
 	builtinFuncs["ta.rci"] = &bfn{params: src, compile: (*compiler).rci}
-	builtinFuncs["ta.mode"] = windowed(src, func(w []float64, _ float64) float64 { return modeOf(w) })
+	builtinFuncs["ta.mode"] = standing(modeOf)
 	builtinFuncs["ta.percentile_linear_interpolation"] = windowed([]string{"source", "length", "percentage"}, percentile)
 	builtinFuncs["ta.percentile_nearest_rank"] = windowed([]string{"source", "length", "percentage"}, nearestRank)
 	builtinFuncs["ta.pivot_point_levels"] = &bfn{params: []string{"type", "anchor", "developing"}, compile: compilePivotLevels}

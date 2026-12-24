@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import '../core/messages';
-import { contrastText, parseColor, toCss, withAlpha } from './color';
+import { parseColor, toCss, withAlpha } from './color';
+import { contrastText } from './contrast';
 import { PALETTE } from './palette';
 import { confirmDialog, promptDialog } from './dialog';
 import { openSettingsDialog } from './settings-dialog';
@@ -9,7 +10,7 @@ import { h, setText } from './dom';
 import { buildForm } from './form';
 import { compactItems, openMenu } from './menu';
 import type { OptionSpec, Values } from './options';
-import { closeAllOverlays, isOverlayOpen } from './overlay';
+import { closeAllOverlays, isOverlayOpen, overlayDepth, stepUp } from './overlay';
 import { createTable } from './table';
 
 const click = (sel: string, root: ParentNode = document): void => {
@@ -134,6 +135,19 @@ describe('forms', () => {
     expect(form.values()).toEqual({ a: true, b: 10, c: '#fff', d: 2, keep: 'x' });
     expect(changes).toHaveLength(3);
   });
+
+  it('tells of a line with several fields by the last of its tooltips', () => {
+    const field = (key: string, more: object): OptionSpec => ({ kind: 'int', key, label: key, ...more });
+    const form = buildForm(
+      [field('a', { tooltip: 'first' }), field('b', { inline: true, tooltip: 'second' }), field('c', { inline: true, named: true, tooltip: 'own' }), field('d', {}), field('e', { inline: true, tooltip: 'only' })],
+      {},
+      () => undefined,
+    );
+    expect(Array.from(form.el.querySelectorAll<HTMLElement>('.form-label-wrap'), (e) => [e.textContent, e.dataset.tip])).toEqual([['a', 'second'], ['d', 'only']]);
+    expect(form.el.querySelector<HTMLElement>('.form-inline-label')?.dataset.tip).toBe('own');
+    // The name and its field stay together, and go together.
+    expect(form.el.querySelector('.form-inline > .form-inline-label + input')).not.toBeNull();
+  });
 });
 
 describe('menus', () => {
@@ -187,6 +201,38 @@ describe('menus', () => {
       vi.unstubAllGlobals();
       vi.useRealTimers();
     }
+  });
+
+  it('in a sheet Back and Escape go one submenu up before they close it', () => {
+    vi.stubGlobal('innerWidth', 390);
+    try {
+      openMenu({ x: 1, y: 1 }, [{ label: 'more', submenu: [{ label: 'deep', submenu: [{ label: 'end' }] }] }], { sheet: true });
+      const text = (): string => document.querySelector('.menu')?.textContent ?? '';
+      click('.menu-item');
+      click('.menu-item:not(.menu-back)');
+      expect(text()).toContain('end');
+      expect(overlayDepth()).toBe(3);
+      expect(stepUp()).toBe(true);
+      // The row at the top names the menu one is in.
+      expect(text()).toBe('moredeep');
+      key('Escape');
+      expect(text()).toBe('more');
+      expect(overlayDepth()).toBe(1);
+      expect(stepUp()).toBe(false);
+      key('Escape');
+      expect(isOverlayOpen()).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('has entries side by side that are chosen like the others', () => {
+    const run = vi.fn();
+    openMenu({ x: 1, y: 1 }, [{ tiles: [{ id: 'a', label: '1m', checked: true }, { id: 'b', label: '5m', run }] }]);
+    expect(document.querySelector('.menu-tile[data-item="a"]')?.getAttribute('aria-checked')).toBe('true');
+    click('.menu-tile[data-item="b"]');
+    expect(run).toHaveBeenCalledOnce();
+    expect(isOverlayOpen()).toBe(false);
   });
 
   it('goes away as a whole, whichever level is used or closed', () => {

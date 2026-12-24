@@ -82,8 +82,15 @@ export default async function (t) {
     };
     await sync('interval');
     await page.waitForFunction(() => window.__chartwick.workspace.all().every((c) => c.tf === '1h'));
+    const before = (await shown(page)).map(([s]) => s);
+    t.ok(new Set(before).size > 1, 'different symbols before');
     await sync('symbol');
     await page.waitForFunction(() => window.__chartwick.workspace.all().every((c) => c.symbol === 'US:AAPL'));
+    await run(page, 'edit.undo');
+    await page.waitForFunction((l) => window.__chartwick.workspace.all().every((c, i) => c.symbol === l[i]), before);
+    t.ok(!(await page.evaluate(() => window.__chartwick.workspace.sync.symbol)), 'undone with the switch, or the next symbol would go everywhere again');
+    await run(page, 'edit.redo');
+    await page.waitForFunction(() => window.__chartwick.workspace.sync.symbol && window.__chartwick.workspace.all().every((c) => c.symbol === 'US:AAPL'));
     await page.evaluate(() => window.__chartwick.workspace.setSymbol('US:TEST'));
     await page.waitForFunction(() => window.__chartwick.workspace.all().every((c) => c.symbol === 'US:TEST'));
     await run(page, 'edit.undo');
@@ -189,6 +196,14 @@ export default async function (t) {
     await allReady(other, 4);
     await page.evaluate(() => window.__chartwick.workspace.setSymbol('US:MSFT'));
     await other.waitForFunction(() => window.__chartwick.chart().symbol === 'US:MSFT', undefined, { timeout: 15_000 });
+    // An undo here takes back the interval of here, not the symbol chosen there since.
+    await page.evaluate(() => window.__chartwick.workspace.setInterval('4h'));
+    await other.waitForFunction(() => window.__chartwick.chart().tf === '4h', undefined, { timeout: 15_000 });
+    await other.evaluate(() => window.__chartwick.workspace.setSymbol('US:NVDA'));
+    await page.waitForFunction(() => window.__chartwick.chart().symbol === 'US:NVDA', undefined, { timeout: 15_000 });
+    await run(page, 'edit.undo');
+    await page.waitForFunction(() => window.__chartwick.chart().tf !== '4h');
+    t.equal(await page.evaluate(() => window.__chartwick.chart().symbol), 'US:NVDA', 'the symbol after the undo');
     await run(other, 'chart.type.line');
     await page.waitForFunction(() => window.__chartwick.chart().type === 'line', undefined, { timeout: 15_000 });
     await other.close();
@@ -212,5 +227,13 @@ export default async function (t) {
     await tab.waitForTimeout(500);
     await t.shot(tab, 'tablet-light');
     t.ok(DESKTOP.width > TABLET.width);
+    // The steps before it are still about a chart that is there: it comes back first.
+    await tab.evaluate(() => window.__chartwick.workspace.setSymbol('US:TEST'));
+    t.ok(await tab.evaluate(() => window.__chartwick.workspace.undo.canUndo), 'a step to take back');
+    await run(tab, 'layout.closeCell');
+    await allReady(tab, 3);
+    await run(tab, 'edit.undo');
+    await allReady(tab, 4);
+    t.ok(await tab.evaluate(() => window.__chartwick.workspace.undo.canUndo), 'the step before the chart was closed');
   });
 }

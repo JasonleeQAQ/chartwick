@@ -111,6 +111,31 @@ export default async function (t) {
     t.equal(a.marks[SYM].price, close, 'the last price of the account');
   });
 
+  await t.step('a jump forward fills orders by the bars it goes over, at the first that reaches them', async () => {
+    const from = await cut(page);
+    const real = await page.evaluate(async ([s, x]) => (await fetch(`/api/bars?symbol=${s}&tf=5m&from=${x}&limit=500`)).json(), [SYM, from]);
+    // The jump ends some 40 bars before the last one.
+    const over = real.t.length - 40;
+    const now = await page.evaluate(() => window.__chartwick.chart().data.allSourceBars().at(-1).close);
+    const i = real.l.findIndex((l, k) => k >= 3 && k < over && l < Math.min(now, ...real.l.slice(0, k)) - 0.02);
+    t.ok(i > 0, 'the fixture has no fall to buy into');
+    const limit = Number((real.l[i] + 0.01).toFixed(2));
+    const a = await account(page, 'replay');
+    const id = await page.evaluate(async ([acc, symbol, p]) => {
+      const r = await fetch(`/api/paper/accounts/${acc}/orders`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ symbol, side: 'buy', type: 'limit', qty: 2, limit: p }) });
+      return (await r.json()).order.id;
+    }, [a.id, SYM, limit]);
+    await until(page, (x) => x.orders.some((o) => o.id === id), 'the order');
+    // By the time: the chart holds no bars after the present.
+    await run(page, 'replay.fromHere', { time: real.t[over] });
+    await page.waitForFunction((x) => window.__chartwick.chart().replay.time > x, from);
+    await until(page, (x) => !x.orders.some((o) => o.id === id), 'the fill on the way');
+    const { fills } = await page.evaluate(async (x) => (await fetch(`/api/paper/accounts/${x}/history`)).json(), a.id);
+    const f = fills.find((x) => x.orderId === id);
+    const hit = real.l.findIndex((l) => l <= limit);
+    t.equal([f.t, f.price], [real.t[hit], Math.min(limit, real.o[hit])], 'time and price of the fill');
+  });
+
   await t.step('going back starts the account over, the end shows the result', async () => {
     const back = () => begin(page, 25);
     await back();

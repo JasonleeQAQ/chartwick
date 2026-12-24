@@ -27,6 +27,8 @@ export function openLarge(symbol: string, first: BlockId): void {
   const rooms = makeBlocks((id) => () => id === room.block.id && draw())
     .filter((b) => b.id !== 'price')
     .map((b) => new Room(b, { symbol: () => symbol, width: () => width, large: true }));
+  const { order } = detailSettings.get();
+  rooms.sort((a, b) => order.indexOf(a.block.id as BlockId) - order.indexOf(b.block.id as BlockId));
   let room = rooms.find((r) => r.block.id === first) ?? rooms[0];
   const none = h('div', { class: 'empty', hidden: true }, t('det.nothing'));
   body.append(none);

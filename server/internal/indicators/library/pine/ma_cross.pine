@@ -3,7 +3,7 @@
 //@name.zh 均线交叉
 //@short MA Cross
 //@category moving averages
-//@aliases MA cross golden cross death cross 均线交叉 金叉 死叉
+//@aliases MA cross golden cross death cross EMA cross SMA cross 均线交叉 金叉 死叉
 //@desc.en Two moving averages with a mark wherever they cross.
 //@desc.zh 快慢两条均线，交叉处打标记。
 //@formula cross where MA(x, short) - MA(x, long) changes sign; SMA 9 and 21

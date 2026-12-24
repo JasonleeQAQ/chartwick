@@ -34,6 +34,15 @@ type Profile struct {
 	// Receipt is set for a depositary receipt: one is not one share.
 	Receipt bool     `json:"receipt,omitempty"`
 	Sources []string `json:"sources"`
+	// Listing is put in where the answer is made, from the list of all shares.
+	Listing *Listing `json:"listing,omitempty"`
+}
+
+// Listing is a share's first day at the exchange it is at now.
+type Listing struct {
+	Date     string  `json:"date"`
+	Exchange string  `json:"exchange,omitempty"`
+	Price    float64 `json:"price,omitempty"` // it was sold at then
 }
 
 // Period is a quarter or a year of a company's reports. Amounts are in the

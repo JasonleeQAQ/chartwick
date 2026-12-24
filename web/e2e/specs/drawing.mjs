@@ -1,5 +1,7 @@
 /** Drawings with a real mouse: every tool, moving, undo, reload, menus. */
 
+import { until } from '../lib.mjs';
+
 /** The price pane on the screen. */
 export async function plot(page, pane = 'main') {
   return page.evaluate((id) => {
@@ -76,8 +78,14 @@ export const picture = async (page) => {
   return { name: 'chart.png', mimeType: 'image/png', buffer: Buffer.from(url.split(',')[1], 'base64') };
 };
 
+/** Takes a tool in hand; the code of some comes only then. */
+export async function pick(page, id) {
+  await run(page, `drawing.tool.${id}`);
+  await until(page, (i) => window.__chartwick.commands.get(`drawing.tool.${i}`).checked(), id);
+}
+
 async function startTool(page, id) {
-  if (id !== 'image') return run(page, `drawing.tool.${id}`);
+  if (id !== 'image') return pick(page, id);
   const file = await picture(page);
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), run(page, 'drawing.tool.image')]);
   await chooser.setFiles(file);
@@ -124,6 +132,19 @@ export default async function (t) {
   const page = await t.open();
   const r = await plot(page);
 
+  await t.step('letters typed before the editor of a text has the focus stand in the text', async () => {
+    await page.evaluate(() => {
+      const real = window.setTimeout;
+      window.__restoreTimeout = () => (window.setTimeout = real);
+      window.setTimeout = (f, ms, ...rest) => real(f, ms || 400, ...rest);
+    });
+    await draw(page, r, 'text', [0.35, 0.35, 0.55, 0.6], 'Hello');
+    await page.evaluate(() => window.__restoreTimeout());
+    t.equal((await drawings(page)).map((d) => d.text), ['Hello'], 'the whole word');
+    t.equal(await page.locator('.dialog').count(), 0, 'no search has opened');
+    await wipe(page);
+  });
+
   await t.step('a trend line with two clicks', async () => {
     await page.keyboard.press('Alt+t');
     await click(page, r, 0.2, 0.6);
@@ -151,7 +172,7 @@ export default async function (t) {
         await draw(page, r, id, [x, y, x + 0.15, y + 0.17], id);
         const list = await drawings(page);
         t.equal(list.length, before + 1, `${id} is drawn`);
-        t.ok(list.some((d) => d.tool === id), `${id} is there`);
+        t.ok(list.some((d) => d.tool === (/^option-/.test(id) ? 'option' : id)), `${id} is there`);
         t.equal(await page.evaluate(() => window.__chartwick.commands.get('drawing.cursor').checked()), true, `${id} gives the cursor back`);
       }
       await page.keyboard.press('Escape');

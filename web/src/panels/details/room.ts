@@ -9,13 +9,15 @@ import type { Kinds } from './api';
 import { blockTitle, itemMenu, type Block, type BlockMenu, type Ctx, type Drawn, type Item } from './block';
 import { book } from './book';
 import { showPrice } from './price';
-import { detailSettings } from './settings';
+import { detailSettings, type BlockId } from './settings';
 
 export interface Place {
   symbol(): string;
   width(): number;
   /** The block is alone and shows all it has. */
   large?: boolean;
+  /** The block shown before or after one */
+  beside?(id: Block['id'], by: -1 | 1): BlockId | undefined;
 }
 
 /** One block on screen. */
@@ -23,6 +25,8 @@ export class Room {
   readonly el: HTMLElement;
   /** What of the book it has looked at */
   readonly kinds = new Set<keyof Kinds>();
+  /** The same questions, to be put again */
+  private readonly asked = new Map<string, () => unknown>();
   tick: Drawn['tick'];
   private items: Array<() => Item> = [];
 
@@ -39,7 +43,7 @@ export class Room {
   }
 
   private menu(): Omit<BlockMenu, 'item'> {
-    return { symbol: this.at.symbol(), block: this.block.id, large: this.at.large, all: () => this.items.map((f) => f()).filter((it) => it.value !== '') };
+    return { symbol: this.at.symbol(), block: this.block.id, large: this.at.large, above: this.at.beside?.(this.block.id, -1), below: this.at.beside?.(this.block.id, 1), all: () => this.items.map((f) => f()).filter((it) => it.value !== '') };
   }
 
   openMenu(from: HTMLElement): void {
@@ -51,6 +55,7 @@ export class Room {
     const symbol = this.at.symbol();
     const look: Ctx['get'] = (kind, arg) => {
       this.kinds.add(kind);
+      this.asked.set(`${kind} ${arg ?? ''}`, () => book.get(kind, symbol, arg));
       return book.get(kind, symbol, arg);
     };
     const info = look('info') ?? null;
@@ -64,7 +69,7 @@ export class Room {
       price: (v) => showPrice(v, info?.decimals),
       item: (el, of) => {
         this.items.push(of);
-        itemMenu(el, this.menu(), of);
+        itemMenu(el, () => this.menu(), of);
         return el;
       },
     };
@@ -84,11 +89,17 @@ export class Room {
     );
   }
 
+  /** Has the book ask again for what has grown old; what is new then draws the block. */
+  renew(): void {
+    for (const ask of this.asked.values()) ask();
+  }
+
   /** Draws it anew; false when there is nothing of the kind for the symbol. */
   draw(): boolean {
     const { block, el } = this;
     this.items = [];
     this.kinds.clear();
+    this.asked.clear();
     this.tick = undefined;
     const off = !this.at.large && block.id !== 'price' && detailSettings.get().hidden.includes(block.id);
     const got = off ? null : block.draw(this.context());

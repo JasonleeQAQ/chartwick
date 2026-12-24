@@ -1,25 +1,59 @@
 package alerts
 
-// One alert on the three prices of a position: whichever is crossed is told
-// of, and the trigger counts for each price by itself.
+import "slices"
+
+// One alert on the three prices of a position, or on the levels of a Fibonacci
+// drawing: whichever is crossed is told of, and the trigger counts for each
+// price by itself.
 
 // planParts are the points of a position's drawing, in their order.
 var planParts = []string{"entry", "target", "stop"}
 
-func partNames(list []int) []string {
+// partNames says which of the prices r waits at list is of: the points of a
+// position, or the ratios of levels.
+func (r *runner) partNames(list []int) []string {
 	var out []string
 	for _, k := range list {
-		out = append(out, planParts[k])
+		if ratios := r.conds[0].ratios; ratios != nil {
+			out = append(out, formatNumber(ratios[k]))
+		} else {
+			out = append(out, planParts[k])
+		}
 	}
 	return out
 }
 
-// plan is the prices of the position c watches, nil for everything else.
+// prices are those of d an alert waits at, each by itself; nil for a drawing
+// that is one line or area.
+func (d *Drawing) prices() []Anchor {
+	switch {
+	case d.Shape == ShapePlan && len(d.Points) >= len(planParts):
+		return d.Points[:len(planParts)]
+	case d.Shape == ShapeLevels && len(d.Levels) > 0 && len(d.Points) >= d.needPoints():
+		out := make([]Anchor, len(d.Levels))
+		for i, v := range d.Levels {
+			out[i].P = d.levelPrice(v)
+		}
+		return out
+	}
+	return nil
+}
+
+// plan is the prices of the position or the levels c watches, nil for
+// everything else.
 func (c *Condition) plan() []Anchor {
-	if c.Right == nil || c.Right.Drawing == nil || c.Right.Drawing.Shape != ShapePlan || len(c.Right.Drawing.Points) < len(planParts) {
+	if c.Right == nil || c.Right.Drawing == nil {
 		return nil
 	}
-	return c.Right.Drawing.Points[:len(planParts)]
+	return c.Right.Drawing.prices()
+}
+
+// ratios are those of the levels plan is the prices of, nil for a position.
+func (c *Condition) ratios() []float64 {
+	if c.plan() == nil || c.Right.Drawing.Shape != ShapeLevels {
+		return nil
+	}
+	return c.Right.Drawing.Levels
 }
 
 // cross judges each price by itself and is whether any was crossed.
@@ -38,14 +72,21 @@ func (st *condState) cross(s sample, plan []Anchor) bool {
 }
 
 // keep takes over what is known of the prices that stayed when others of the
-// position were moved.
-func (st *condState) keep(old []condState, plan []Anchor) {
-	if len(old) != 1 || len(old[0].Each) != len(plan) {
+// position were moved, or other levels are shown.
+func (st *condState) keep(old []condState, c *condPlan) {
+	if len(old) != 1 || c.ratios == nil && len(old[0].Each) != len(c.plan) {
 		return
 	}
-	st.Each = make([]condState, len(plan))
-	for i, p := range plan {
-		if was := old[0].Each[i]; was.Init && was.R == p.P {
+	st.Each = make([]condState, len(c.plan))
+	for i, p := range c.plan {
+		k := i
+		if c.ratios != nil {
+			k = slices.IndexFunc(old[0].Each, func(was condState) bool { return was.R == p.P })
+		}
+		if k < 0 {
+			continue
+		}
+		if was := old[0].Each[k]; was.Init && was.R == p.P {
 			st.Each[i] = was
 			st.Told |= old[0].Told & (1 << i)
 		}
@@ -63,21 +104,26 @@ func beyond(plan []Anchor, price float64) bool {
 	return false
 }
 
-// letsPlan is lets for a position. "Once" is once for each price, and all of
+// letsPlan is lets for several prices. Of a position "once" is once for each, and all of
 // them count anew from the entry on: the target or the stop after it is the
-// end of the alert.
+// end of the alert. Of levels "once" is over with the first one.
 func (r *runner) letsPlan(bar, now int64) bool {
 	const entry = 1
 	st, c := r.st, &r.st.Conds[0]
-	told, began := uint8(0), c.Told&entry != 0
+	told, began, levels := uint32(0), c.Told&entry != 0, r.conds[0].ratios != nil
+	unheard := r.unheard()
+	if unheard && st.Unheard {
+		c.now = 0
+		return false
+	}
 	for i := range c.Each {
-		e, bit := &c.Each[i], uint8(1)<<i
+		e, bit := &c.Each[i], uint32(1)<<i
 		if c.now&bit == 0 {
 			continue
 		}
 		switch r.a.Trigger {
 		case TriggerOnce:
-			if c.Told&bit != 0 {
+			if !levels && uint32(c.Told)&bit != 0 {
 				continue
 			}
 		case TriggerPerBar:
@@ -100,8 +146,12 @@ func (r *runner) letsPlan(bar, now int64) bool {
 	if told == 0 {
 		return false
 	}
-	c.Told |= told
 	st.FiredAt, st.FiredBar = now, bar
+	if levels {
+		st.Done, st.Unheard = r.a.Trigger == TriggerOnce && !unheard, unheard
+		return true
+	}
+	c.Told |= uint8(told)
 	if r.a.Trigger != TriggerOnce {
 		return true
 	}

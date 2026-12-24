@@ -93,7 +93,7 @@ export class ComparePlugin implements ChartPlugin {
           .map((e) => ({ pane: e.state.pane, series: e.view.series, axis: e.state.scale === 'none' ? e.state.axis : '', name: shortSymbol(e.state.symbol) })),
       ),
       this.api.onBar((m) => this.entries.forEach((e) => e.feed.onBar(m))),
-      this.api.onResumed(() => this.span((from, to) => this.entries.forEach((e) => void e.feed.extend(Math.max(from, e.feed.bars.last?.time ?? 0), to)))),
+      this.api.onResumed(() => this.span((from, to) => this.entries.forEach((e) => void e.feed.resume(from, to)))),
       c.events.on('bars', (ch) => {
         for (const e of this.entries) e.view.follow(ch);
         if (ch.reason === 'load' || ch.reason === 'older' || ch.reason === 'newer') this.span((from, to) => this.entries.forEach((e) => e.feed.cover(from, to)));
@@ -281,6 +281,7 @@ export class ComparePlugin implements ChartPlugin {
         if (what === 'bars') {
           e.view.restyle();
           e.view.setData();
+          c.scales.fit();
           this.events.emit('changed', undefined);
         }
         e.row.refresh();

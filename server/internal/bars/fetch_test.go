@@ -162,11 +162,11 @@ func TestMergeLiveAndCatchingUpLeaveNoHole(t *testing.T) {
 	next := all[n]
 	now = now.Add(time.Minute)
 	see()
-	if !st.MergeLive("X", "1m", next, false) {
+	if !st.MergeLive("X", "1m", next) {
 		t.Fatal("the next bar was refused")
 	}
 	next.C = 7
-	st.MergeLive("X", "1m", next, false)
+	st.MergeLive("X", "1m", next)
 	if got := st.Cached("X", "1m", 1); got[0].C != 7 {
 		t.Fatalf("not updated: %+v", got)
 	}
@@ -175,7 +175,7 @@ func TestMergeLiveAndCatchingUpLeaveNoHole(t *testing.T) {
 		now = now.Add(gap)
 		see()
 		newest := fp.data["X|1m"][len(fp.data["X|1m"])-1]
-		if st.MergeLive("X", "1m", newest, false) {
+		if st.MergeLive("X", "1m", newest) {
 			t.Fatal("a bar after a hole was taken")
 		}
 		check(500)

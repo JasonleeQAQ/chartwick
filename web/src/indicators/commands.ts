@@ -1,6 +1,7 @@
 import { comparesOf } from '../chart/compare/manager';
 import type { ChartController } from '../chart/controller';
 import { argOf, chartOf, charts, type ChartArg } from '../chart/host';
+import { INDICATOR, INDICATOR_TOUCH, shaped } from '../chart/menu-shape';
 import { MAIN } from '../chart/panes';
 import type { IndicatorInstance, IndicatorScale } from '../chart/state';
 import { commands, type Command } from '../core/commands';
@@ -8,17 +9,21 @@ import { contextMenus, type ContextEntry, type MenuContext, type MenuSection } f
 import { deepEqual } from '../core/equal';
 import { shortSymbol } from '../core/format';
 import { t } from '../core/i18n';
+import { isTouch } from '../ui/dom';
 import { toast } from '../ui/toast';
-import { catalog, favorites, isUserScript, recent } from './catalog';
+import { catalog } from './catalog';
+import { favorites, isUserScript, recent } from './chosen';
 import { SETTINGS_PANEL } from './docked-panel';
+import * as edits from './edits';
 import { indicatorsOf, MOST_INDICATORS, type IndicatorManager } from './manager';
 import './later-messages';
 import './messages';
 import { BARS, type OrderStep } from './order';
 import './native/defs';
 import { axisChoices, axisName } from '../chart/axes/menu';
+import { selectedTarget } from '../chart/target';
 import { isNative } from './native/registry';
-import { readVariant } from './option-names';
+import { readVariant } from './variants';
 import { isPoint, ON_MAIN, symbolKey, symbolOf } from './sources';
 import { templateEntries } from './templates';
 
@@ -65,6 +70,8 @@ const about = (
     id,
     title,
     category: 'indicator',
+    // The keys are for the one that is selected, and for a selected drawing before it.
+    keysFor: (raw) => ((o) => o !== null && o.keys.length === 1 && o.m.selection === o.key && !commands.enabled('drawing.remove'))(get(raw)),
     ...rest,
     when: (raw) => {
       const o = get(raw);
@@ -96,7 +103,7 @@ function spread({ c, m }: On, keys: string[]): void {
       const inst = m.get(key);
       if (!inst?.id || to.list().some((i) => i.id === inst.id && deepEqual(i.inputs, inst.inputs))) continue;
       const { key: _key, pane: _pane, ...rest } = inst;
-      added = to.add({ id: inst.id, name: m.title(key) }, rest) !== null || added;
+      added = edits.add(to, { id: inst.id, name: m.title(key) }, rest) !== null || added;
     }
     if (added) n++;
   };
@@ -151,6 +158,8 @@ const all: Command[] = [
     category: 'indicator',
     icon: 'indicators',
     keys: ['/'],
+    // The key opens the list for the chart, not one certain indicator or one on another line.
+    keysFor: (raw) => ((a) => !a.id && !a.category && (a.on === undefined || a.on === ON_MAIN))(argOf<IndArg>(raw)),
     when: (raw) => on(raw) !== null,
     run: async (raw) => {
       const o = on(raw);
@@ -177,7 +186,7 @@ const all: Command[] = [
           if (theirs && theirs.scale !== 'same') over.scale = theirs.scale;
         }
       }
-      const key = o.m.add({ id, name: name ?? catalog.get(id)?.name ?? id }, over);
+      const key = edits.add(o.m, { id, name: name ?? catalog.get(id)?.name ?? id }, over);
       if (!key) {
         toast({ title: t('ind.full', { n: MOST_INDICATORS }), kind: 'error' });
         return;
@@ -189,18 +198,18 @@ const all: Command[] = [
     },
   },
   about('indicator.settings', 'ind.settings', async ({ c, key }) => (await import('./settings')).openIndicatorSettings(c, key), { icon: 'settings' }),
-  about('indicator.visible', 'ind.hide', ({ m, keys, key }) => m.setVisible(keys, !m.get(key)?.visible), { icon: 'eye-off' }),
-  about('indicator.remove', 'ind.remove', ({ m, keys }) => m.remove(keys), { icon: 'trash', keys: ['Delete', 'Backspace'] }),
+  about('indicator.visible', 'ind.hide', ({ m, keys, key }) => edits.setVisible(m, keys, !m.get(key)?.visible), { icon: 'eye-off' }),
+  about('indicator.remove', 'ind.remove', ({ m, keys }) => edits.remove(m, keys), { icon: 'trash', keys: ['Delete', 'Backspace'] }),
   about('indicator.unselect', 'ind.unselect', ({ m }) => m.select(null), { keys: ['Escape'], hidden: true, need: ({ m, key }) => m.selection === key }),
-  about('indicator.move', 'ind.move', ({ m, key, arg }) => m.moveTo(key, arg.to ?? ''), {
+  about('indicator.move', 'ind.move', ({ m, key, arg }) => edits.moveTo(m, key, arg.to ?? ''), {
     hidden: true,
-    need: ({ m, key, arg }) => m.canMove(key, arg.to ?? ''),
+    need: ({ m, key, arg }) => edits.canMove(m, key, arg.to ?? ''),
   }),
-  about('indicator.order', 'ind.order', ({ m, key, arg }) => m.reorder(key, arg.dir ?? 'front'), {
+  about('indicator.order', 'ind.order', ({ m, key, arg }) => edits.reorder(m, key, arg.dir ?? 'front'), {
     hidden: true,
-    need: ({ m, key, arg }) => m.canReorder(key, arg.dir ?? 'front'),
+    need: ({ m, key, arg }) => edits.canReorder(m, key, arg.dir ?? 'front'),
   }),
-  about('indicator.intervals', 'ind.intervals', ({ c, m, key, arg }) => m.setIntervals(key, spanOf(arg.span, c.tf)), {
+  about('indicator.intervals', 'ind.intervals', ({ c, m, key, arg }) => edits.setIntervals(m, key, spanOf(arg.span, c.tf)), {
     hidden: true,
     on: ({ c, m, key, arg }) => deepEqual(m.get(key)?.intervals, spanOf(arg.span, c.tf)),
   }),
@@ -233,10 +242,13 @@ const all: Command[] = [
     title: 'ind.order',
     category: 'chart',
     hidden: true,
-    when: (raw) => on(raw)?.m.canReorder(BARS, on(raw)?.arg.dir ?? 'front') ?? false,
+    when: (raw) => {
+      const o = on(raw);
+      return o !== null && edits.canReorder(o.m, BARS, o.arg.dir ?? 'front');
+    },
     run: (raw) => {
       const o = on(raw);
-      o?.m.reorder(BARS, o.arg.dir ?? 'front');
+      if (o) edits.reorder(o.m, BARS, o.arg.dir ?? 'front');
     },
   },
   ...([-1, 1] as const).map(
@@ -247,15 +259,15 @@ const all: Command[] = [
       icon: 'panes',
       when: (raw) => {
         const o = on(raw);
-        return o !== null && (o.arg.pane ?? MAIN) !== MAIN && o.m.neighbour(o.arg.pane as string, dir) !== undefined;
+        return o !== null && (o.arg.pane ?? MAIN) !== MAIN && edits.neighbour(o.m, o.arg.pane as string, dir) !== undefined;
       },
       run: (raw) => {
         const o = on(raw);
-        o?.m.mergePane(o.arg.pane ?? MAIN, dir);
+        if (o) edits.mergePane(o.m, o.arg.pane ?? MAIN, dir);
       },
     }),
   ),
-  about('indicator.scale', 'ind.pinScale', ({ m, key, arg }) => m.setScale(key, arg.scale ?? 'pane', arg.axis), {
+  about('indicator.scale', 'ind.pinScale', ({ m, key, arg }) => edits.setScale(m, key, arg.scale ?? 'pane', arg.axis), {
     hidden: true,
     on: ({ m, key, arg }) => m.scaleOf(key) === arg.scale && (m.get(key)?.axis ?? '') === (arg.axis ?? ''),
   }),
@@ -263,7 +275,7 @@ const all: Command[] = [
     icon: 'crosshair',
     need: ({ m, key }) => (m.raw(key)?.inputs ?? []).some(isPoint),
   }),
-  about('indicator.reset', 'ind.reset', ({ m, key }) => m.resetSettings(key), {
+  about('indicator.reset', 'ind.reset', ({ m, key }) => edits.resetSettings(m, key), {
     icon: 'refresh',
     need: ({ m, key }) => {
       const i = m.get(key);
@@ -288,7 +300,7 @@ const all: Command[] = [
   ),
   about('indicator.clone', 'ind.clone', ({ m, key }) => {
     const inst = m.get(key);
-    if (inst) m.add({ id: inst.id, name: m.title(key) }, copyOf(inst));
+    if (inst) edits.add(m, { id: inst.id, name: m.title(key) }, copyOf(inst));
   }, { icon: 'copy', need: ({ m, key }) => Boolean(m.get(key)?.id) }),
   about('indicator.addOn', 'ind.addOn', async ({ c, key }) => (await import('./picker')).openIndicatorPicker(c, { on: key }), {
     icon: 'indicators',
@@ -309,7 +321,7 @@ const all: Command[] = [
       const from = readClip();
       if (!o || !from) return;
       const here = Object.values(from.inst.sources ?? {}).every((s) => symbolOf(s.key) !== null || o.m.get(s.key));
-      o.m.add({ id: from.inst.id, name: from.name }, { ...copyOf(from.inst), ...(here ? {} : { sources: undefined }) });
+      edits.add(o.m, { id: from.inst.id, name: from.name }, { ...copyOf(from.inst), ...(here ? {} : { sources: undefined }) });
     },
   },
   {
@@ -320,7 +332,7 @@ const all: Command[] = [
     when: (raw) => (on(raw)?.m.list().length ?? 0) > 0,
     run: (raw) => {
       const m = on(raw)?.m;
-      m?.setVisible(m.list().map((i) => i.key), !m.list().some((i) => i.visible));
+      if (m) edits.setVisible(m, m.list().map((i) => i.key), !m.list().some((i) => i.visible));
     },
   },
   {
@@ -331,7 +343,7 @@ const all: Command[] = [
     when: (raw) => (on(raw)?.m.list().length ?? 0) > 0,
     run: (raw) => {
       const m = on(raw)?.m;
-      m?.remove(m.list().map((i) => i.key));
+      if (m) edits.remove(m, m.list().map((i) => i.key));
     },
   },
   {
@@ -345,7 +357,7 @@ const all: Command[] = [
     },
     run: (raw) => {
       const o = on(raw);
-      if (o) o.m.remove(inPane(o));
+      if (o) edits.remove(o.m, inPane(o));
     },
   },
 ];
@@ -378,7 +390,11 @@ export function indicatorSections(x: MenuContext): ReturnType<Parameters<typeof 
   const key = x.ids?.[0] ?? '';
   const inst = m?.get(key);
   if (!c || !m || !inst) return [];
+  // The menu is about what it was opened on; that is selected, as a click would do.
+  if (x.origin !== undefined && m.selection !== key) m.select(key);
   const a = { chart: c, ids: x.ids };
+  // A script that is being written has no name yet by which it could be copied, looked up or built on.
+  const kept = Boolean(inst.id);
   return [
     {
       id: 'look',
@@ -412,7 +428,7 @@ export function indicatorSections(x: MenuContext): ReturnType<Parameters<typeof 
       id: 'on',
       order: 55,
       items: [
-        cmd('indicator.addOn', a),
+        kept && cmd('indicator.addOn', a),
         { label: 'ind.tpl', icon: 'template', submenu: templateEntries(c) },
       ],
     },
@@ -420,16 +436,16 @@ export function indicatorSections(x: MenuContext): ReturnType<Parameters<typeof 
       id: 'copy',
       order: 75,
       items: [
-        cmd('indicator.copy', a),
-        cmd('indicator.clone', a, { icon: 'plus' }),
-        charts.all().length > 1 && cmd('indicator.toLayout', a),
-        !isNative(inst.id) && cmd('indicator.favorite', a, favorites.has(inst.id) ? { label: 'ind.favorite.drop' } : {}),
+        kept && cmd('indicator.copy', a),
+        kept && cmd('indicator.clone', a, { icon: 'plus' }),
+        kept && charts.all().length > 1 && cmd('indicator.toLayout', a),
+        kept && !isNative(inst.id) && cmd('indicator.favorite', a, favorites.has(inst.id) ? { label: 'ind.favorite.drop' } : {}),
       ],
     },
     {
       id: 'about',
       order: 80,
-      items: isNative(inst.id) ? [] : [cmd('indicator.about', a), cmd('indicator.source', a, { label: isUserScript(inst.id) ? 'ind.edit' : 'ind.source' })],
+      items: isNative(inst.id) ? [] : [kept && cmd('indicator.about', a), cmd('indicator.source', a, { label: isUserScript(inst.id) ? 'ind.edit' : 'ind.source' })],
     },
     {
       id: 'remove',
@@ -449,6 +465,12 @@ export function registerIndicators(): () => void {
   const off = [
     commands.register(all),
     contextMenus.register(['indicator', 'legend.indicator'], indicatorSections),
+    ...(['indicator', 'legend.indicator'] as const).map((target) => contextMenus.shape(target, (l) => shaped(isTouch() ? INDICATOR_TOUCH : INDICATOR, l))),
+    selectedTarget((c) => {
+      const m = indicatorsOf(c);
+      const key = m?.selection;
+      return m && key ? { target: 'indicator', chart: c, pane: m.paneOf(key), ids: [key], title: m.label(key) } : null;
+    }),
     contextMenus.register('chart.empty', (x) => {
       const a = { chart: x.chart };
       const list = indicatorsOf(x.chart)?.list() ?? [];

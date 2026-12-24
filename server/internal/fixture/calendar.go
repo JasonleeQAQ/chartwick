@@ -98,6 +98,53 @@ func (s CalendarSource) Dividends(_ context.Context, from string, _ func([]annou
 	return out, nil
 }
 
+// Listings are a few that are new, a shell company among them, and old ones of
+// companies the tests have in their lists.
+func (s CalendarSource) Listings(context.Context, bool) ([]announced.Listing, error) {
+	day := func(n int) string { return s.P.Now().UTC().AddDate(0, 0, n).Format(time.DateOnly) }
+	return []announced.Listing{
+		{Symbol: "US:NEWCO", Name: "New Company Inc", Date: day(-1), Exchange: "NASDAQ", Price: 18, Shares: 12_500_000, First: 23.6},
+		{Symbol: "US:NACQ-U", Name: "Northern Acquisition Corp Unit", Date: day(-1), Exchange: "NYSE", Kind: "unit", Price: 10, Shares: 20_000_000, First: 0.1, Shell: true},
+		{Symbol: "US:SPUN", Name: "Spun Off Holdings Inc", Date: day(-8), Exchange: "NYSE"},
+		{Symbol: "US:DOWN", Name: "Down On Its First Day Ltd ADR", Date: day(-20), Exchange: "NASDAQ", Kind: "receipt", Price: 6, Shares: 3_100_000, First: -17.2},
+		{Symbol: "US:OLDER", Name: "Older Listing Corp", Date: day(-75), Exchange: "NASDAQ", Price: 31, Shares: 34_000_000, First: 168.5},
+		{Symbol: "US:META", Name: "Meta Platforms Inc", Date: "2012-05-18", Exchange: "NASDAQ", Price: 38, Shares: 421_233_615, First: 0.6},
+		{Symbol: "US:NVDA", Name: "NVIDIA Corp", Date: "1999-01-22", Exchange: "NASDAQ", Price: 12, Shares: 3_500_000, First: 64.1},
+		{Symbol: "US:MSFT", Name: "Microsoft Corp", Date: "1986-03-13", Exchange: "NASDAQ", Price: 21},
+		{Symbol: "US:AAPL", Name: "Apple Inc", Date: "1980-12-12", Exchange: "NASDAQ", Price: 22, Shares: 4_600_000, First: 31.8},
+	}, nil
+}
+
+func (s CalendarSource) Notices(context.Context) ([]announced.Notice, error) {
+	return []announced.Notice{{ID: "ECA2026-901", Title: "one"}, {ID: "ECA2026-900", Title: "two funds"}}, nil
+}
+
+func (s CalendarSource) Announced(_ context.Context, n announced.Notice) ([]announced.Announced, error) {
+	day := func(d int) string { return s.P.Now().UTC().AddDate(0, 0, d).Format(time.DateOnly) }
+	link := "https://www.nasdaqtrader.com/TraderNews.aspx?id=" + n.ID
+	if n.Title == "one" {
+		return []announced.Announced{{Symbol: "US:PULM", Name: "Pulmatrix, Inc.", Date: day(12), Ratio: "1:8", To: "US:MTXL", Notice: n.ID, Link: link}}, nil
+	}
+	return []announced.Announced{
+		{Symbol: "US:NVDA", Name: "NVIDIA Corporation", Date: day(5), Ratio: "2:1", Notice: n.ID, Link: link},
+		{Symbol: "US:SMCZ", Name: "Defiance Daily Target 2X Short SMCI ETF", Date: day(-6), Notice: n.ID, Link: link},
+	}, nil
+}
+
+// Outlook is around the price of today, with a second reading once the clock
+// went on.
+func (s CalendarSource) Outlook(_ context.Context, symbol string) (*announced.Outlook, error) {
+	x, ok := map[string]announced.Outlook{
+		"US:AAPL": {Low: 215, Mean: 296.4, High: 350, Rating: 3.66}, "US:MSFT": {Low: 450, Mean: 610.2, High: 730, Rating: 4.41},
+		"US:NVDA": {Low: 140, Mean: 235.1, High: 360, Rating: 4.06}, "US:TSLA": {Low: 120, Mean: 391.3, High: 600, Rating: 2.9},
+	}[symbol]
+	if !ok {
+		return nil, nil
+	}
+	x.Date, x.Currency = s.P.Now().UTC().AddDate(0, 0, -2).Format(time.DateOnly), "USD"
+	return &x, nil
+}
+
 // Yields are the curves of a country.
 func (s CalendarSource) Yields(m yields.Market) yields.Source { return curves{s, m} }
 

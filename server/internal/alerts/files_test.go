@@ -239,6 +239,42 @@ func TestAnAlertIsNeverInNoneOfTheFiles(t *testing.T) {
 	}
 }
 
+// An edit that failed at its second write leaves the alert as it was to be in
+// the other file. The next edit of it is not finished when that file is not
+// written again, whatever lies there under its id.
+func TestWhatAFailedEditLeftIsNotTheAlert(t *testing.T) {
+	b := newBench(t)
+	b.bars = flat(5, 640)
+	price := Condition{Left: Operand{Type: SrcPrice}, Op: OpCrossing, Right: number(700)}
+	a := b.create(on("US:SPY", "5m", TriggerOnce, price))
+	if err := b.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	was := plainly(b.List())
+	first := true // guarded by ioMu
+	b.ioMu.Lock()
+	b.writeFile = func(path string, data []byte) error {
+		switch name := filepath.Base(path); {
+		case first && name == figuresName && bytes.Contains(data, []byte(a.ID)), !first && name == alertsName:
+			return fsutil.WriteFileAtomic(path, data)
+		}
+		return errDisk // also for the saver, which would put it right
+	}
+	b.ioMu.Unlock()
+	for _, level := range []float64{40, 50} {
+		b.setClock(b.at.Add(time.Minute))
+		if _, err := b.Update(a.ID, on("US:SPY", "5m", TriggerOnce, figure("pe", OpCrossing, level))); !errors.Is(err, errDisk) {
+			t.Fatal(err)
+		}
+		b.ioMu.Lock()
+		first = false
+		b.ioMu.Unlock()
+	}
+	if got := plainly(b.stopped(b.Manager)); !slices.Equal(got, was) {
+		t.Errorf("killed after an edit that failed, there is %v, not %v", got, was)
+	}
+}
+
 // A deletion that failed is none, and judging goes on where it was.
 func TestADeletionThatFailed(t *testing.T) {
 	b := newBench(t)
@@ -276,7 +312,7 @@ func TestTheVersionBeforeFindsItsAlerts(t *testing.T) {
 	defer func() { b.Close() }()
 	a := b.create(on("US:SPY", "5m", TriggerOnce, happens(Event{Kind: "story"})))
 	for _, c := range []Condition{figure("pe", OpCrossing, 40), happens(Event{Kind: "story"}), {Left: Operand{Type: SrcPrice}, Op: OpCrossing, Right: number(700)}, figure("pe", OpCrossing, 41)} {
-		b.at = b.at.Add(time.Minute)
+		b.setClock(b.at.Add(time.Minute))
 		if _, err := b.Update(a.ID, on("US:SPY", "5m", TriggerOnce, c)); err != nil {
 			t.Fatal(err)
 		}

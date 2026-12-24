@@ -11,6 +11,14 @@
   gap: 2px;
 }
 
+/* On a line of its own, below the name of the panel */
+.hot-bar {
+  flex: none;
+  flex-wrap: wrap;
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+}
+
 .hot-market {
   height: 24px;
   padding: 0 7px;
@@ -89,6 +97,12 @@
   color: var(--text-strong);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.hot-name {
+  margin-left: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
 }
 
 .hot-pct {

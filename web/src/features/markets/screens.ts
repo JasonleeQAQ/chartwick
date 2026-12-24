@@ -3,7 +3,7 @@ import { deepEqual } from '../../core/equal';
 import { Emitter } from '../../core/events';
 import type { Doc } from '../../net/types';
 import { market, MARKETS, MARKET_IDS, type MarketId } from './market';
-import { presetIds, presetScreen, readScreen, type PresetId, type Screen } from './model';
+import { presetIds, presetScreen, queryOf, readScreen, type PresetId, type Screen } from './model';
 import { recentIds, screen as shown } from './state';
 
 export interface SavedScreen {
@@ -11,6 +11,15 @@ export interface SavedScreen {
   screen: Screen;
   /** Left out for stocks, as it was before there were others */
   market?: MarketId;
+  /** What it asks the server, for the alerts on it; an earlier version leaves it out */
+  ask?: string;
+}
+
+export function askOf(s: Screen): string {
+  const p = new URLSearchParams(queryOf(s, { offset: 0, limit: 1 }));
+  p.delete('offset');
+  p.delete('limit');
+  return p.toString();
 }
 
 /** Screens the user has given a name, on the server. */
@@ -38,7 +47,7 @@ class Screens {
       .filter((d) => typeof d.data?.name === 'string' && d.data.name !== '')
       .map((d) => {
         const of = MARKET_IDS.find((m) => m !== 'stocks' && m === d.data?.market);
-        return { ...d, data: { name: String(d.data?.name), screen: readScreen(d.data?.screen, MARKETS[of ?? 'stocks']), ...(of ? { market: of } : {}) } };
+        return { ...d, data: { name: String(d.data?.name), screen: readScreen(d.data?.screen, MARKETS[of ?? 'stocks']), ...(of ? { market: of } : {}), ...(typeof d.data?.ask === 'string' ? { ask: d.data.ask } : {}) } };
       })
       .sort((a, b) => a.data.name.localeCompare(b.data.name));
     this.events.emit('changed', undefined);
@@ -48,7 +57,7 @@ class Screens {
   async save(name: string, screen: Screen): Promise<string> {
     await this.load();
     const id = this.list().find((d) => d.data.name === name)?.id ?? `s-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    await docs.put<SavedScreen>('screener', id, { name, screen, ...(market.id === 'stocks' ? {} : { market: market.id }) });
+    await docs.put<SavedScreen>('screener', id, { name, screen, ask: askOf(screen), ...(market.id === 'stocks' ? {} : { market: market.id }) });
     await this.load();
     return id;
   }
@@ -57,7 +66,7 @@ class Screens {
   async replace(id: string, screen: Screen): Promise<void> {
     const d = this.get(id);
     if (!d) return;
-    await docs.put<SavedScreen>('screener', id, { ...d.data, screen });
+    await docs.put<SavedScreen>('screener', id, { ...d.data, screen, ask: askOf(screen) });
     await this.load();
   }
 
@@ -66,6 +75,12 @@ class Screens {
     if (!d) return;
     await docs.put<SavedScreen>('screener', id, { ...d.data, name });
     await this.load();
+  }
+
+  /** The server can look at it by itself: one that an earlier version saved says now what it asks. */
+  async ready(id: string): Promise<void> {
+    const d = this.get(id);
+    if (d && d.data.ask !== askOf(d.data.screen)) await this.replace(id, d.data.screen);
   }
 
   async remove(id: string): Promise<void> {

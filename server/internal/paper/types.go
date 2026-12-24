@@ -75,6 +75,8 @@ const (
 	ReasonLiquidation  = "margin_call"
 	ReasonTimeInForce  = "time_in_force"
 	ReasonNoPosition   = "no_position"
+	ReasonPairNow      = "pair_fills_at_once" // one of two that cancel each other is at the market already
+	ReasonSplit        = "split"              // the price jumped as by a split, and nobody has told of one yet
 	ReasonAccountReset = "account_reset"
 )
 
@@ -127,6 +129,8 @@ type Settings struct {
 	Slippage   float64            `json:"slippage"` // ticks against you on market and stop fills
 	Extended   bool               `json:"extended"` // also fill outside the regular hours
 	Goal       *Goal              `json:"goal,omitempty"`
+	// DividendTax is the part of a dividend that is kept back, in percent.
+	DividendTax float64 `json:"dividendTax,omitempty"`
 }
 
 func DefaultSettings() Settings {
@@ -191,9 +195,10 @@ type Position struct {
 	Qty      float64 `json:"qty"` // negative: short
 	Avg      float64 `json:"avg"`
 	OpenedAt int64   `json:"openedAt"`
-	Since    int64   `json:"since"`    // last change
-	Fees     float64 `json:"fees"`     // paid to open what is still open
-	Realized float64 `json:"realized"` // of the parts closed so far
+	Since    int64   `json:"since"`           // last change
+	Fees     float64 `json:"fees"`            // paid to open what is still open
+	Realized float64 `json:"realized"`        // of the parts closed so far
+	Split    int64   `json:"split,omitempty"` // the day of the last split it was converted for
 
 	born int // as an order's
 }
@@ -242,7 +247,7 @@ type Entry struct {
 // LedgerRow is a change of the balance.
 type LedgerRow struct {
 	T      int64   `json:"t"`
-	Kind   string  `json:"kind"` // start, trade, fee
+	Kind   string  `json:"kind"` // start, trade, fee, dividend
 	Symbol string  `json:"symbol,omitempty"`
 	Amount float64 `json:"amount"`
 	Before float64 `json:"before"`
@@ -281,12 +286,16 @@ type Account struct {
 	MaxDDPct  float64  `json:"maxDDPct"`
 	Fees      float64  `json:"fees"`
 	Realized  float64  `json:"realized"`
+	Earned    float64  `json:"earned,omitempty"`   // by dividends, less what short positions paid
+	PaysFrom  int64    `json:"paysFrom,omitempty"` // dividends paid before this are not booked
+	Due       []Payout `json:"due,omitempty"`      // dividends that are earned and not paid yet
 
 	Positions map[string]*Position `json:"positions"`
 	Orders    []*Order             `json:"orders"`
 	Marks     map[string]Mark      `json:"marks"`
 	Facts     map[string]Facts     `json:"facts"`
 	Checked   map[string]int64     `json:"checked"` // bars before this are done
+	Moves     map[string]*Moves    `json:"moves,omitempty"`
 
 	Lists
 }
@@ -299,11 +308,14 @@ type Lists struct {
 	Journal []Entry       `json:"journal,omitempty"`
 	Ledger  []LedgerRow   `json:"ledger,omitempty"`
 	Equity  []EquityPoint `json:"equity,omitempty"`
+	Payouts []Payout      `json:"payouts,omitempty"`
 }
 
 // Event is something that happened, for the messages in the browser.
 type Event struct {
-	Kind  string `json:"kind"` // filled, placed, modified, cancelled, rejected, expired, protected, margin_call
+	Kind  string `json:"kind"` // filled, placed, modified, cancelled, rejected, expired, protected, margin_call, dividend
 	Order *Order `json:"order,omitempty"`
 	Fill  *Fill  `json:"fill,omitempty"`
+
+	Payout *Payout `json:"payout,omitempty"`
 }

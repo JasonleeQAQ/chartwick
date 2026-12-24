@@ -6,13 +6,11 @@ import { pushSection } from '../../features/push/section';
 import { h } from '../../ui/dom';
 import type { Values } from '../../ui/options';
 import { toast } from '../../ui/toast';
-import { alertPrefs, DEFAULTS, type AlertSettings } from './prefs';
+import { alertPrefs, DEFAULTS, popupChoices, type AlertSettings } from './prefs';
 import './messages';
 import { QUIET, timesOf } from './quiet';
 import { spansField } from './quiet-fields';
 import { alerts } from './service';
-
-const SECONDS = [5, 10, 20, 30, 60];
 
 /** How alerts make themselves known: volume, popups, system notifications, and devices without an open page. */
 export function openAlertSettings(tab?: 'quiet'): void {
@@ -33,7 +31,7 @@ export function openAlertSettings(tab?: 'quiet'): void {
             kind: 'select',
             key: 'popupSeconds',
             label: 'alert.settings.popup',
-            choices: [...SECONDS.map((n) => ({ value: n, label: t('alert.span.s', { n }) })), { value: 0, label: 'alert.settings.popup.never' }],
+            choices: popupChoices,
           },
           { kind: 'bool', key: 'system', label: 'alert.settings.system', tooltip: 'alert.notify.tip' },
         ],

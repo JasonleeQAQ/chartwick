@@ -4,6 +4,36 @@
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  container-type: inline-size;
+}
+
+/* Beside an open side panel all six figures still have to be seen: what is left to trade with is the last. */
+@container (max-width: 960px) {
+  .paper-head > .paper-tag {
+    display: none;
+  }
+
+  .paper-head > .paper-figures {
+    gap: 12px;
+  }
+}
+
+@container (max-width: 780px) {
+  .paper-head,
+  .paper-head > .paper-figures {
+    gap: 9px;
+  }
+
+  /* All are in the currency of the first. */
+  .paper-figure + .paper-figure b > span {
+    display: none;
+  }
+
+  /* The plus is enough. */
+  .paper-head > .btn.sm {
+    gap: 0;
+    font-size: 0;
+  }
 }
 
 .paper-head,
@@ -36,6 +66,7 @@
 }
 
 .paper-account {
+  flex: none;
   color: var(--text-strong);
   font-weight: 600;
 }
@@ -107,6 +138,19 @@
   gap: 2px;
 }
 
+/* In sight also where the columns are wider than the panel: closing a position must not ask for scrolling. */
+@media (min-width: 701px) {
+  .paper-body td:has(> .paper-row-actions) {
+    position: sticky;
+    right: 0;
+    background: var(--panel);
+  }
+
+  .paper-body tr:hover > td:has(> .paper-row-actions) {
+    background: linear-gradient(var(--hover), var(--hover)), var(--panel);
+  }
+}
+
 .paper-status.working {
   color: var(--accent-text);
 }
@@ -140,6 +184,10 @@
 }
 
 .paper-stats .table th[scope='row'] {
+  /* The line of the cells beside it, not one of its own a pixel higher */
+  position: static;
+  border-bottom: 1px solid var(--border);
+  box-shadow: none;
   background: none;
   color: var(--text-muted);
   font-weight: 400;
@@ -184,6 +232,47 @@
   font-size: 11px;
 }
 
+.paper-curve-at {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--text-muted);
+  pointer-events: none;
+}
+
+/* A dividend was booked */
+.paper-curve-paid {
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  margin: -3.5px 0 0 -3.5px;
+  border: 1.5px solid var(--panel);
+  border-radius: 50%;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.paper-coming,
+.paper-open {
+  margin: 10px 0;
+}
+
+.paper-coming h3,
+.paper-open h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+
+.paper-curve .paper-curve-read {
+  left: 50%;
+  right: auto;
+  top: 2px;
+  transform: translateX(-50%);
+  max-width: 100%;
+  white-space: nowrap;
+}
+
 .paper-curve-hi {
   top: 3px;
 }
@@ -204,7 +293,19 @@
 
   .paper-head {
     flex-wrap: wrap;
-    gap: 4px 8px;
+    gap: 4px 6px;
+  }
+
+  .paper-head > .spacer {
+    display: none;
+  }
+
+  .paper-account {
+    flex: 1 1 60px;
+    justify-content: flex-start;
+    overflow: hidden;
+    min-width: 0;
+    text-overflow: ellipsis;
   }
 
   .paper-figures {
@@ -219,5 +320,20 @@
   .paper-row-actions .icon-btn {
     width: 36px;
     height: 32px;
+  }
+}
+
+@media (max-width: 380px) {
+  .paper-tabs {
+    gap: 0;
+  }
+
+  .paper-tabs .tab {
+    padding: 0 4px;
+  }
+
+  .paper-bar {
+    gap: 2px;
+    padding-inline: 6px;
   }
 }

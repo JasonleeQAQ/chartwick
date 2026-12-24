@@ -9,6 +9,8 @@ import { alertPrefs } from './prefs';
 import { unlockSound } from './sound';
 
 const RECENT = 200;
+/** Out of sight for so long, in ms, is having been away */
+const AWAY = 30 * 60_000;
 
 export interface LogChange {
   /** New at the top, or changed; missing when everything was read again */
@@ -16,18 +18,29 @@ export interface LogChange {
   fresh?: boolean;
 }
 
+function watchVisible(fn: (visible: boolean) => void): () => void {
+  const on = (): void => fn(document.visibilityState !== 'hidden');
+  document.addEventListener('visibilitychange', on);
+  return () => document.removeEventListener('visibilitychange', on);
+}
+
 /** The alerts on the server, as this tab knows them. */
 class Alerts {
-  readonly events = new Emitter<{ changed: void; log: LogChange; unread: number; reveal: string; showLog: void; quiet: void }>();
+  readonly events = new Emitter<{ changed: void; log: LogChange; unread: number; reveal: string; showLog: void; quiet: void; now: void }>();
   list: readonly AlertItem[] = [];
   /** The newest entries of the log, for the count of unread ones */
   recent: readonly AlertLogEntry[] = [];
   logTotal = 0;
+  /** The server has a mail server set */
+  email = false;
   unread = 0;
   /** When alerts may make noise, and whether they may now; null until it is known */
   quiet: AlertQuietNow | null = null;
   /** What the clock of the server is ahead of ours, seconds */
   private ahead = 0;
+  /** What fired in a quiet time is to be summed up at the next look at the log */
+  private lookBack = true;
+  private hiddenAt = 0;
   /** An alert the list should show as soon as it is there */
   reveal: string | null = null;
   /** The panel should begin with its log */
@@ -63,7 +76,15 @@ class Alerts {
       alertPrefs.onSeen(() => this.count()),
       unlockSound(),
       () => soon.cancel(),
+      watchVisible((visible) => {
+        if (!visible) this.hiddenAt = Date.now();
+        else if (this.lookBack || Date.now() - this.hiddenAt >= AWAY) {
+          this.lookBack = true;
+          soon();
+        }
+      }),
     ];
+    this.lookBack = true;
     return () => {
       off.forEach((f) => f());
       this.events.clear();
@@ -78,16 +99,29 @@ class Alerts {
     try {
       const [list, log, quiet] = await Promise.all([listAlerts(), getAlertsLog({ limit: RECENT }), getQuiet().catch(() => null)]);
       if (quiet) this.setQuietNow(quiet);
-      this.set(list);
+      this.email = list.email;
+      this.set(list.alerts);
       this.recent = log.entries;
       this.logTotal = log.total;
       // What fired before this was ever looked at is history, not news.
       if (alertPrefs.seen() === 0) alertPrefs.setSeen(log.entries[0]?.firedAt ?? 1);
+      if (alertPrefs.told() === 0) alertPrefs.setTold(Math.max(alertPrefs.seen(), this.now() - 86_400));
       this.events.emit('log', {});
       this.count();
+      this.sumUp();
     } catch {
       // The next change or reconnect asks again.
     }
+  }
+
+  /** Asks only where the conditions stand: a line moves on with each bar, and nobody tells. */
+  async refreshNow(): Promise<void> {
+    const { alerts: list } = await listAlerts().catch(() => ({ alerts: null }));
+    if (!list) return;
+    const same = (a: AlertItem, b: AlertItem | undefined): boolean => a.id === b?.id && a.updatedAt === b.updatedAt && a.status === b.status && a.triggerCount === b.triggerCount;
+    if (list.length !== this.list.length || !list.every((a, i) => same(a, this.list[i]))) return this.set(list);
+    this.list = list;
+    this.events.emit('now', undefined);
   }
 
   get = (id: string): AlertItem | undefined => this.list.find((a) => a.id === id);
@@ -104,6 +138,7 @@ class Alerts {
   // --- Quiet times --------------------------------------------------------------
 
   private setQuietNow(q: AlertQuietNow): void {
+    if (this.quiet?.quiet && !q.quiet) this.lookBack = true;
     this.quiet = q;
     this.ahead = q.now - Date.now() / 1000;
     this.events.emit('quiet', undefined);
@@ -121,6 +156,15 @@ class Alerts {
     this.setQuietNow(await loudUntil(until));
   }
 
+  /** One notice of what fired in a quiet time: when that is over, or when somebody comes back to the page. */
+  private sumUp(): void {
+    if (!this.lookBack || document.visibilityState === 'hidden') return;
+    this.lookBack = false;
+    const told = alertPrefs.told();
+    const list = this.recent.filter((e) => e.quiet && !e.problem && e.firedAt > told);
+    if (list.length > 0) void import('./summary').then((m) => m.showSummary(list, this.now));
+  }
+
   // --- The log --------------------------------------------------------------
 
   private count(): void {
@@ -132,7 +176,11 @@ class Alerts {
   }
 
   /** Everything up to now, or up to an entry, has been looked at. */
-  markSeen(until = this.recent[0]?.firedAt ?? 0): void {
+  markSeen(until?: number): void {
+    if (until === undefined) {
+      until = this.recent[0]?.firedAt ?? 0;
+      if (until > alertPrefs.told() && this.recent.some((e) => e.quiet)) alertPrefs.setTold(until); // the log itself has been read
+    }
     if (until > alertPrefs.seen()) alertPrefs.setSeen(until);
   }
 
@@ -178,7 +226,9 @@ class Alerts {
     const now = Date.now() / 1000;
     for (const a of gone) {
       const over = a.expiresAt !== undefined && a.expiresAt > 0 && a.expiresAt <= now;
-      back.push(await this.save({ ...toInput(a), enabled: a.enabled && !over && !isPast(a) }));
+      // It has the prices it had: a split it has not met yet is still to be carried out, one it has met is not.
+      const pricedAt = Math.max(a.pricedAt ?? a.updatedAt, a.split?.at ?? 0);
+      back.push(await this.save({ ...toInput(a), pricedAt, enabled: a.enabled && !over && !isPast(a) }));
     }
     return back;
   }

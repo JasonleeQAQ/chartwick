@@ -8,6 +8,8 @@ it('goes on only with a whole replay', () => {
   writeTab(whole);
   expect(readTab()).toEqual(whole);
   expect(vetReplay({ ...whole, all: 'yes', grain: '5m' })).toEqual({ ...whole, all: false, grain: '5m' });
+  expect(vetReplay({ ...whole, account: 'a1', since: 5 })).toEqual({ ...whole, account: 'a1', since: 5 });
+  expect(vetReplay({ ...whole, account: 7, since: 5 })).toEqual(whole);
   const bad = { layout: 5, leader: '', symbol: null, tf: '1 lightyear', time: 1e30, start: -4, grain: 'x' };
   for (const [k, v] of Object.entries(bad)) expect(vetReplay({ ...whole, [k]: v }), k).toBeNull();
   for (const v of [null, undefined, 5, 'text', [], {}]) expect(vetReplay(v)).toBeNull();

@@ -39,6 +39,8 @@ type facts struct {
 	parts    []string // the prices of a position that were crossed
 	event    *Happening
 	figure   *toldFigure
+	words    string // written at the level of a Fibonacci drawing that was reached
+	onLevel  bool   // it is on such a level
 }
 
 // value is what key stands for, and whether it is text that somebody wrote.
@@ -107,6 +109,9 @@ func (f *facts) value(key string) (v string, text, ok bool) {
 	}
 	if key == "position.level" && len(f.parts) > 0 {
 		return strings.Join(f.parts, ", "), false, true
+	}
+	if key == "level.text" && f.onLevel {
+		return f.words, true, true
 	}
 	if strings.HasPrefix(key, "strategy.") && f.order != nil {
 		return orderValue(key, f.order)

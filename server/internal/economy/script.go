@@ -37,10 +37,35 @@ func (f Figures) Figure(ctx context.Context, country, name string) ([]macro.Poin
 
 // scriptNames are the names scripts have for what is here. Those that mean
 // something else are left out: GDG is the debt of all of the state, not of the
-// central government alone.
+// central government alone, GDPPC is at constant prices.
 var scriptNames = map[string]string{
 	"GDP": "gdp", "GDPYY": "growth-q", "IRYY": "inflation-m", "UR": "unemployment-m", "INTR": "policy", "POP": "population", "IPYY": "industry-m",
-	"RSYY": "retail-m", "CAG": "account",
+	"RSYY": "retail-m", "CAG": "account", "FYGDPG": "growth", "INBR": "rate-3m", "LFPR": "participation",
+}
+
+// named is the area and the indicator a script means.
+func named(country, name string) (area, id string) {
+	area, id = strings.ToUpper(strings.TrimSpace(country)), strings.TrimSpace(name)
+	if own, ok := scriptNames[strings.ToUpper(id)]; ok {
+		id = own
+		if area == "EU" { // to scripts that is the euro area
+			area = "EA"
+		}
+	}
+	return area, id
+}
+
+// BankOf is whose central bank a figure for a script is from, as the area it is
+// the bank of: EA for a country with the euro. "" for figures of other offices.
+func BankOf(country, name string) string {
+	area, id := named(country, name)
+	switch x := byID[id]; {
+	case x == nil || x.Source != CentralBanks:
+		return ""
+	case euro[area] != "":
+		return "EA"
+	}
+	return area
 }
 
 var errReading = errors.New("economy: the figures are being read")
@@ -50,14 +75,7 @@ var errReading = errors.New("economy: the figures are being read")
 // countries, or from when it was read, if that was earlier. It is the value as
 // revised since.
 func (s *Store) Figure(ctx context.Context, country, name string) ([]macro.Point, error) {
-	country, name = strings.ToUpper(strings.TrimSpace(country)), strings.TrimSpace(name)
-	id := name
-	if own, ok := scriptNames[strings.ToUpper(name)]; ok {
-		id = own
-		if country == "EU" { // to scripts that is the euro area
-			country = "EA"
-		}
-	}
+	country, id := named(country, name)
 	x := byID[id]
 	if x == nil || !IsArea(country) {
 		return nil, macro.ErrNone

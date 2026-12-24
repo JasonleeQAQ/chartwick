@@ -13,7 +13,7 @@ import { menuTarget } from '../../ui/contextmenu';
 import { h } from '../../ui/dom';
 import { icon } from '../../ui/icons';
 import { subjectOf } from './event';
-import { deliveryText, firedNote, firedTitle } from './format';
+import { deliveryText, mailText, firedNote, firedTitle } from './format';
 import type { PanelTab } from './list-tab';
 import { alertPrefs } from './prefs';
 import './quiet-messages';
@@ -68,6 +68,7 @@ export function createLogTab(): PanelTab {
         ? null
         : h('div', { class: 'alert-meta' }, t('alert.log.values', { value: formatPrice(e.value ?? e.price), level: formatPrice(e.level) })),
       hook && !logHide.includes('webhook') ? h('div', { class: hook.status === 'failed' ? 'alert-bad' : 'alert-meta' }, icon('link', 'alert-hook-icon'), deliveryText(hook)) : null,
+      e.email && !logHide.includes('webhook') ? h('div', { class: e.email.status === 'failed' ? 'alert-bad' : 'alert-meta', data: { mail: e.id } }, icon('send', 'alert-hook-icon'), mailText(e.email)) : null,
     );
     menuTarget(card, () => {
       const ids = new Set(sel.about(e.id));

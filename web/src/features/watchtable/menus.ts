@@ -5,6 +5,7 @@ import { t } from '../../core/i18n';
 import { workspace } from '../../layout/workspace';
 import { quotes } from '../../net/market';
 import type { BlockId } from '../../panels/details/settings';
+import { GROUPS, type Group } from '../../panels/watchlist/arrange';
 import { addToMenu, flagMenu } from '../../panels/watchlist/menus';
 import { watchlists } from '../../panels/watchlist/service';
 import { writeText } from '../../ui/clipboard';
@@ -16,6 +17,7 @@ import { tableSettings } from './settings';
 import type { Part } from './view';
 
 interface Arg {
+  group?: Group;
   tab?: TableTab;
   col?: string;
   up?: boolean;
@@ -53,6 +55,16 @@ const tableCommands = (part: () => Part | null): Command[] => {
         const now = sorted();
         const first = col === 'symbol';
         order(now?.col !== col ? { col, up: first } : now.up === first ? { col, up: !first } : undefined);
+      },
+    },
+    {
+      ...hidden,
+      id: 'watchTable.group',
+      title: 'watch.group',
+      checked: (raw) => tableSettings.get().group === read(raw).group,
+      run: (raw) => {
+        const { group } = read(raw);
+        if (group) tableSettings.set({ group });
       },
     },
     { ...hidden, id: 'watchTable.order', title: 'wt.order', icon: 'list', when: () => sorted() !== undefined, run: () => order(undefined) },
@@ -100,6 +112,9 @@ const chartsMenu = (symbol: string): ContextEntry | false => {
 };
 const tabsMenu = (): ContextEntry => ({ label: 'wt.show', icon: 'eye', submenu: TABS.map((tab) => cmd('watchTable.tab', { tab }, { label: `wt.tab.${tab}` })) });
 
+/** Under what the rows stand; apart from the panel, which is seen beside it */
+const groupMenu = (): ContextEntry => ({ label: 'watch.group', icon: 'list', submenu: GROUPS.map((group) => cmd('watchTable.group', { group }, { label: `watch.group.${group}` })) });
+
 const rowMenu: MenuProvider = (x) => {
   const { symbol, tab, value, row } = x.data as { symbol: string; tab: TableTab; value?: string; row: string };
   const a = { symbol };
@@ -109,10 +124,10 @@ const rowMenu: MenuProvider = (x) => {
   return [
     { id: 'flag', order: 5, items: [cmd('watchlist.flag', a), flagMenu([symbol])] },
     { id: 'open', order: 10, items: [cmd('markets.chart', a), chartsMenu(symbol), cmd('markets.newCell', a), more && cmd('details.enlarge', { symbol, block }, { label: 'wt.more', vars: { name: t(`det.${block}`) } }), cmd('symbol.openTab', a), cmd('symbol.info', a)] },
-    { id: 'alert', order: 30, items: [cmd('alert.create', { symbol, price: quotes.get(symbol)?.last }), cmd('markets.compare', a)] },
+    { id: 'alert', order: 30, items: [cmd('alert.create', { symbol, price: quotes.get(symbol)?.last }, { label: 'alert.new.on', vars: { symbol: shortSymbol(symbol) } }), cmd('markets.compare', a)] },
     { id: 'place', order: 40, items: [addToMenu([symbol])] },
     { id: 'edit', order: 50, items: [cmd('note.edit', a), value !== undefined && cmd('details.copy', { text: value }), cmd('details.copy', { text: row }, { label: 'mkt.copyRow' }), cmd('symbol.copy', a)] },
-    { id: 'look', order: 60, items: [tabsMenu(), cmd('watchTable.dollars')] },
+    { id: 'look', order: 60, items: [tabsMenu(), groupMenu(), cmd('watchTable.dollars')] },
     { id: 'remove', order: 90, items: [cmd('watchlist.remove', a, { danger: true })] },
   ];
 };
@@ -130,7 +145,7 @@ const headerMenu: MenuProvider = (x) => {
         hasColumns(tab) && tableSettings.get().sort[tab] !== undefined && cmd('watchTable.order'),
       ],
     },
-    { id: 'look', order: 60, items: [tabsMenu(), hasColumns(tab) && cmd('watchTable.dollars')] },
+    { id: 'look', order: 60, items: [tabsMenu(), hasColumns(tab) && groupMenu(), hasColumns(tab) && cmd('watchTable.dollars')] },
     { id: 'file', order: 80, items: hasColumns(tab) && TABLES[tab].length > 0 ? [cmd('watchTable.copy'), cmd('watchTable.export')] : [] },
   ];
 };

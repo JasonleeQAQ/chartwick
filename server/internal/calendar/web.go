@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -21,14 +22,32 @@ import (
 // Web asks Wallstreetcn for the figures, ForexFactory's file of the week when
 // that fails, and Eastmoney for the dividends. None of them has terms for it
 // that we found; see docs/DATA-SOURCES.md.
-type Web struct{ economic, week, dividends *fetch.Host }
+type Web struct {
+	economic, week, dividends *fetch.Host
+	// see web_lists.go
+	securities, notices, names, expected *fetch.Host
+
+	mu    sync.Mutex
+	codes map[string]string // of the shares at expected, "" for none
+}
 
 // NewWeb is the real source.
 func NewWeb() *Web {
+	// These rest longer with every refusal in a row.
+	at := func(base string, pause time.Duration) *fetch.Host {
+		h := fetch.New(base, pause, time.Hour)
+		h.Most = 12 * time.Hour
+		return h
+	}
 	return &Web{
 		economic:  fetch.New("https://api-one-wscn.awtmt.com", 4*time.Second, time.Hour),
 		week:      fetch.New("https://nfs.faireconomy.media", 5*time.Minute, 3*time.Hour),
 		dividends: fetch.New("https://datacenter-web.eastmoney.com", 3*time.Second, time.Hour),
+
+		securities: at("https://datacenter.eastmoney.com", 3*time.Second),
+		notices:    at("https://www.nasdaqtrader.com", 5*time.Second),
+		names:      at("https://ac.stock.naver.com", 3*time.Second),
+		expected:   at("https://api.stock.naver.com", 3*time.Second),
 	}
 }
 
@@ -228,26 +247,9 @@ type plan struct {
 }
 
 func parseDividends(body []byte) (list []Dividend, pages int, err error) {
-	var r struct {
-		Code   int    `json:"code"`
-		Text   string `json:"message"`
-		Result *struct {
-			Pages int             `json:"pages"`
-			Data  json.RawMessage `json:"data"`
-		} `json:"result"`
-	}
-	if err := json.Unmarshal(body, &r); err != nil {
-		return nil, 0, errUnknown
-	}
-	if r.Result == nil {
-		if r.Code == 9201 { // nothing found
-			return nil, 0, nil
-		}
-		return nil, 0, fmt.Errorf("answered %d %.60q", r.Code, r.Text)
-	}
-	plans, err := fetch.List[plan](r.Result.Data, 2*pageRows)
+	plans, pages, err := reportRows[plan](body)
 	if err != nil {
-		return nil, 0, fmt.Errorf("%w: %w", errUnknown, err)
+		return nil, 0, err
 	}
 	for _, x := range plans {
 		code := listing.FindStringSubmatch(x.Code)
@@ -274,7 +276,7 @@ func parseDividends(body []byte) (list []Dividend, pages int, err error) {
 			list = append(list, d)
 		}
 	}
-	return list, r.Result.Pages, nil
+	return list, pages, nil
 }
 
 func day(s string) string {

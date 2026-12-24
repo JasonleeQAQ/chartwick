@@ -3,7 +3,7 @@ import { commands } from '../../core/commands';
 import { contextMenus, type ContextEntry, type MenuContext, type MenuSection } from '../../core/contextmenu';
 import { t } from '../../core/i18n';
 import { indicatorsOf } from '../../indicators/manager';
-import { isUserScript } from '../../indicators/catalog';
+import { isUserScript } from '../../indicators/chosen';
 import { isPlain } from '../../panels/alerts/draft';
 import { replay } from '../replay/service';
 import { HIDEABLE, TRADE_COLUMNS } from './columns';

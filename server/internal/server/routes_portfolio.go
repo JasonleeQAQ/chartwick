@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"time"
 
 	"chartwick/internal/docs"
 	"chartwick/internal/portfolio"
@@ -15,6 +16,7 @@ func init() { register((*Server).routesPortfolio) }
 // Portfolios are documents; these routes only work out what they say.
 func (s *Server) routesPortfolio() {
 	s.handle("GET /api/portfolios/{id}/report", s.withPortfolios(s.handlePortfolioReport))
+	s.handle("GET /api/portfolios/close", s.withPortfolios(s.handlePortfolioClose))
 	s.handle("POST /api/portfolios/check", s.withPortfolios(s.handlePortfolioCheck))
 }
 
@@ -60,4 +62,24 @@ func (s *Server) handlePortfolioCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"problems": problems, "more": more})
+}
+
+// handlePortfolioClose tells what a symbol closed at on a day, for the form of
+// a transaction.
+func (s *Server) handlePortfolioClose(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	symbol, date := q.Get("symbol"), q.Get("date")
+	if len(symbol) > 100 || len(date) != len(time.DateOnly) {
+		writeError(w, http.StatusBadRequest, portfolio.ErrQuestion.Error())
+		return
+	}
+	out, err := s.deps.Portfolios.CloseOn(r.Context(), symbol, date)
+	switch {
+	case err == nil:
+		writeJSON(w, r, http.StatusOK, out)
+	case errors.Is(err, portfolio.ErrQuestion):
+		writeError(w, http.StatusBadRequest, err.Error())
+	default:
+		writeError(w, http.StatusServiceUnavailable, "no answer in time")
+	}
 }

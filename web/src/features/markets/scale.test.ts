@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { colorOf, legendSteps, textContrast } from './scale';
+import { colorOf, legendSteps, stepOf, textContrast } from './scale';
 import { HEAT_COLORS, HEAT_PALETTES, readHeat, spanOf, SPANS } from './state';
 
 it('a colour gets stronger up to the end of the scale and no further', () => {
@@ -11,6 +11,12 @@ it('a colour gets stronger up to the end of the scale and no further', () => {
   // Not known is not the same as unchanged.
   expect(at(undefined)).toBeNull();
   expect(at(NaN)).toBeNull();
+});
+
+it('a value belongs to the nearest step of the legend, the ends to those beyond them', () => {
+  const steps = legendSteps(3, 'pct');
+  expect([-40, -3, -0.4, 0.4, 0.6, 2.4, 2.6, 99].map((v) => stepOf(v, steps))).toEqual([0, 0, 3, 3, 4, 5, 6, 6]);
+  expect([stepOf(undefined, steps), stepOf(NaN, steps)]).toEqual([-1, -1]);
 });
 
 it('text can be read on every colour', () => {

@@ -17,6 +17,7 @@ import (
 type tradingHours struct {
 	spec     string
 	loc      *time.Location
+	calendar market.Calendar
 	from, to int
 	on       bool
 	// The last answer of nextClose holds from since up to till.
@@ -34,8 +35,8 @@ func hoursOf(env *Env) string {
 	}
 }
 
-func readHours(spec string, loc *time.Location) tradingHours {
-	none := tradingHours{spec: spec, loc: loc}
+func readHours(spec string, loc *time.Location, calendar market.Calendar) tradingHours {
+	none := tradingHours{spec: spec, loc: loc, calendar: calendar}
 	z := none
 	hours, _, _ := strings.Cut(spec, ":")
 	for k, part := range strings.Split(hours, ",") {
@@ -53,13 +54,39 @@ func readHours(spec string, loc *time.Location) tradingHours {
 
 // trades is when m's symbol does.
 func (m *Machine) trades() *tradingHours {
-	if spec := hoursOf(&m.env); m.traded.spec != spec || m.traded.loc != m.env.Loc {
-		m.traded = readHours(spec, m.env.Loc)
+	spec, calendar := hoursOf(&m.env), m.info().Calendar
+	if m.traded.spec != spec || m.traded.loc != m.env.Loc || m.traded.calendar != calendar {
+		m.traded = readHours(spec, m.env.Loc, calendar)
 	}
 	return &m.traded
 }
 
 func (z *tradingHours) overnight() bool { return z.on && z.from > z.to }
+
+// closing is when trading ends on the day of d, false on a holiday without any.
+// Where the minute is not known it is the last it can be.
+func (z *tradingHours) closing(d time.Time) (int64, bool) {
+	from := z.from
+	if z.overnight() {
+		from -= 24 * 60
+	}
+	to, ok := cutHours(z.calendar, z.loc, d, from, z.to)
+	return time.Date(d.Year(), d.Month(), d.Day(), 0, to, 0, 0, z.loc).UnixMilli(), ok
+}
+
+// cutHours is when hours of the day of d in minutes, told in the time of loc, end
+// by a calendar, which is told in New York's: Chicago is an hour behind.
+func cutHours(c market.Calendar, loc *time.Location, d time.Time, from, to int) (int, bool) {
+	if c == "" {
+		return to, true
+	}
+	ahead := 0
+	if loc.String() == "America/Chicago" {
+		ahead = 60
+	}
+	_, to, _, ok := c.Cut(d, from+ahead, to+ahead)
+	return to - ahead, ok
+}
 
 // nextClose is the first end of trading after t.
 func (z *tradingHours) nextClose(t int64) int64 {
@@ -68,7 +95,7 @@ func (z *tradingHours) nextClose(t int64) int64 {
 	}
 	d := time.UnixMilli(t).In(z.loc)
 	for day := d.Day(); ; day++ {
-		if c := time.Date(d.Year(), d.Month(), day, z.to/60, z.to%60, 0, 0, z.loc).UnixMilli(); c > t {
+		if c, ok := z.closing(time.Date(d.Year(), d.Month(), day, 0, 0, 0, 0, z.loc)); ok && c > t {
 			z.since, z.till = t, c
 			return c
 		}
@@ -77,11 +104,15 @@ func (z *tradingHours) nextClose(t int64) int64 {
 
 // closeBefore is the end of the last day of trading before the day d.
 func (z *tradingHours) closeBefore(d time.Time) int64 {
-	d = d.AddDate(0, 0, -1)
-	for d.Weekday() == time.Saturday || d.Weekday() == time.Sunday {
+	for {
 		d = d.AddDate(0, 0, -1)
+		if d.Weekday() == time.Saturday || d.Weekday() == time.Sunday {
+			continue
+		}
+		if c, ok := z.closing(d); ok {
+			return c
+		}
 	}
-	return time.Date(d.Year(), d.Month(), d.Day(), z.to/60, z.to%60, 0, 0, z.loc).UnixMilli()
 }
 
 // dayStart is a DayOf by z: days begin as trading does, else at midnight.
@@ -98,7 +129,7 @@ func (z tradingHours) dayStart(t int64) int64 {
 }
 
 // BarEnd is when the bar of env's chart opening at t is complete, by the
-// clock and the hours of its symbol. It knows no holidays and no short days.
+// clock, the hours of its symbol and the holidays of its calendar.
 func BarEnd(env Env, t int64) int64 {
 	if env.Loc == nil {
 		env.Loc = time.UTC

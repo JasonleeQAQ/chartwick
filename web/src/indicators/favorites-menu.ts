@@ -1,7 +1,8 @@
 import { charts } from '../chart/host';
 import { t } from '../core/i18n';
 import { commandItem, compactItems, openMenu } from '../ui/menu';
-import { catalog, favorites } from './catalog';
+import { catalog } from './catalog';
+import { favorites } from './chosen';
 import { titleOf } from './catalog-groups';
 import './later-messages';
 import './messages';

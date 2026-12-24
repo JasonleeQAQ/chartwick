@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 
@@ -58,7 +59,25 @@ func answers(market string, q markets.Query) bool {
 	if markets.IsAbroad(market) {
 		return q.Abroad() && len(q.Index) == 0 // whose members are not known
 	}
-	return !q.Reported() && !q.Daily() && !q.AbroadOnly() && (market == "funds" || !q.Extended())
+	return !q.Reported() && !q.Placed() && !q.AbroadOnly() && (market == "funds" || !q.Extended() && q.Bare())
+}
+
+// ScreenRows answers a saved screen, for the alerts on it.
+func (s *Server) ScreenRows(ctx context.Context, market string, ask url.Values) (markets.Reply, error) {
+	table, ok := s.marketTable(market)
+	if !ok {
+		return markets.Reply{}, errors.New("unknown market")
+	}
+	q, err := s.stockQuery(ask)
+	us := market == "" || market == "stocks" || market == "us"
+	if err == nil && (us && q.AbroadOnly() || !us && !answers(market, q)) {
+		err = errors.New("unknown column")
+	}
+	if err != nil {
+		return markets.Reply{}, err
+	}
+	q.Judged = true
+	return table.rows(ctx, q), nil
 }
 
 func (s *Server) answerRows(w http.ResponseWriter, r *http.Request, market string) {
@@ -95,7 +114,7 @@ func (s *Server) handleLists(w http.ResponseWriter, r *http.Request) {
 	case markets.IsAbroad(name):
 		bad = !answers(name, q)
 	default:
-		bad = q.Daily() || q.AbroadOnly() || name != "funds" && q.Extended()
+		bad = q.Placed() || q.AbroadOnly() || name != "funds" && (q.Extended() || !q.Bare())
 	}
 	if err == nil && bad {
 		err = errors.New("unknown column")

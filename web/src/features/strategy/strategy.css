@@ -540,6 +540,22 @@
   color: var(--down);
 }
 
+/* What the rows come to stays in sight. */
+.st-foot {
+  position: sticky;
+  right: auto;
+  bottom: 0;
+  z-index: 2;
+  border-top: 1px solid var(--border);
+  background: var(--panel-alt);
+  cursor: default;
+  font-weight: 600;
+}
+
+.st-foot:hover {
+  background: var(--panel-alt);
+}
+
 /* The arrow of the sorted column stands before a title at the right, so that titles end where the numbers do. */
 .st-cell.right .th-btn {
   flex-direction: row-reverse;

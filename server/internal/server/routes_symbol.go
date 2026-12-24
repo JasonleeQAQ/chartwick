@@ -69,5 +69,11 @@ func (s *Server) symbolInfo(ctx context.Context, name, tf string, lookup bool) (
 		}
 		tf = series.Interval
 	}
-	return provider.Describe(ctx, s.deps.Prov, sym, tf, lookup)
+	info, err := provider.Describe(ctx, s.deps.Prov, sym, tf, lookup)
+	if info.TradesFrom > 0 && s.deps.Bars != nil { // the minutes kept here reach back further than the source's
+		if from := s.deps.Bars.MinutesFrom(sym); from > 0 {
+			info.TradesFrom = min(info.TradesFrom, from)
+		}
+	}
+	return info, err
 }

@@ -1,5 +1,5 @@
 """Strategies: the signals from their rules, and the trades a broker makes of them."""
-from refcore import (NA, REFS, Ev, Obj, atr, crosses, diff, each, ema, highest, isna, lag, lowest, ma, pivots, ref, sma,
+from refcore import (NA, REFS, Ev, Obj, above, atr, crosses, diff, each, ema, highest, isna, lag, lowest, ma, pivots, ref, sma,
                      stdev, true_range)
 from ref_levels import rsi_of
 from ref_oscillators import stoch
@@ -269,8 +269,8 @@ def _(b, i):
     x = b.src(i("Source", "close"))
     m = diff(x, i("Length", 12))
     p = lag(m)
-    return {"Momentum": m, "trades": broker(b, lambda j, _: [("go", 1, b.h[j] + TICK) if m[j] > 0 and m[j] > p[j] else ("drop", 1),
-                                                             ("go", -1, b.l[j] - TICK) if m[j] < 0 and m[j] < p[j] else ("drop", -1)])}
+    return {"Momentum": m, "trades": broker(b, lambda j, _: [("go", 1, b.h[j] + TICK) if above(m[j], 0) and above(m[j], p[j]) else ("drop", 1),
+                                                             ("go", -1, b.l[j] - TICK) if above(0, m[j]) and above(p[j], m[j]) else ("drop", -1)])}
 
 
 @ref("strat_psar", {"Start": 0.01, "Increment": 0.01, "Max value": 0.1, **LONG}, SHORT)

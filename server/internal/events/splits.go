@@ -59,7 +59,33 @@ func divisions(list []Event) []Division {
 			out = append(out, d)
 		}
 	}
-	return newest(out, mostSplits, func(d Division) string { return d.Date })
+	return newest(once(out), mostSplits, func(d Division) string { return d.Date })
+}
+
+// once leaves out a split that is told a second time for a day close by, as
+// when its day was corrected or another source has it a day later. The first
+// day stays, so that what was worked out with it is not worked out again.
+// list is put into the order of days.
+func once(list []Division) []Division {
+	slices.SortStableFunc(list, func(a, b Division) int { return cmp.Compare(a.Date, b.Date) })
+	var out []Division
+	for _, d := range list {
+		again := false
+		for i := len(out) - 1; i >= 0 && !again && daysBetween(out[i].Date, d.Date) <= sameDay; i-- {
+			again = d.again(out[i])
+		}
+		if !again {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// again is whether d and o are one split: the same ratio on the same day, or
+// where companies split by it, on a day close by.
+func (d Division) again(o Division) bool {
+	n := daysBetween(o.Date, d.Date)
+	return apart(o.Factor(), d.Factor()) < 1e-9 && (n == 0 || d.Plain() && max(n, -n) <= sameDay)
 }
 
 // newest are the last of list by their days, in its order when it has no more
@@ -162,10 +188,16 @@ func perShare(list []Event, yahoo []Event, counted Counted) {
 }
 
 // divided are the events of r in the shares after the splits that list has
-// and that came since r was asked for: the sources no longer tell of most.
+// and that came since r was asked for: the sources no longer tell of most. One
+// that r has already, perhaps for a day close by, is not counted again.
 func (r Reply) divided(list []Event, counted Counted) []Event {
-	asked := time.Unix(r.AsOf, 0).UTC().Format(time.DateOnly)
-	f, _, ok := counted.since(divisions(list), asked)
+	asked := time.Unix(r.AsOf, 0).UTC()
+	if _, told := r.Divisions(); told {
+		asked = asked.AddDate(0, 0, -1) // one of that very day was not told yet, or r has it
+	}
+	had := divisions(r.Events)
+	fresh := slices.DeleteFunc(divisions(list), func(d Division) bool { return slices.ContainsFunc(had, d.again) })
+	f, _, ok := counted.since(fresh, asked.Format(time.DateOnly))
 	if f == 1 || !ok {
 		return r.Events
 	}

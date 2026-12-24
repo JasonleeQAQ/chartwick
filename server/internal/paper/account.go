@@ -2,6 +2,7 @@ package paper
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 )
@@ -51,6 +52,7 @@ func newAccount(id, name, kind, currency string, start float64, s Settings, now 
 func (a *Account) clear(currency string, start float64, now int64) {
 	a.Currency, a.Start, a.Balance, a.ResetAt = currency, start, start, now
 	a.Peak, a.MaxDD, a.MaxDDPct, a.Fees, a.Realized, a.Clock = start, 0, 0, 0, 0, 0
+	a.Earned, a.PaysFrom, a.Due, a.Payouts = 0, now, nil, nil
 	a.Positions, a.Orders = map[string]*Position{}, nil
 	a.Marks, a.Facts, a.Checked = map[string]Mark{}, map[string]Facts{}, map[string]int64{}
 	a.History, a.Fills, a.Trades, a.Journal = nil, nil, nil, nil
@@ -78,8 +80,16 @@ func (a *Account) fix() {
 			delete(a.Positions, sym)
 		}
 	}
+	maps.DeleteFunc(a.Moves, func(_ string, w *Moves) bool { return w == nil })
 	none := func(o *Order) bool { return o == nil }
 	a.Orders, a.History = slices.DeleteFunc(a.Orders, none), slices.DeleteFunc(a.History, none)
+	if a.Earned == 0 { // a version that knows no dividends keeps only the balance and its history
+		for _, r := range a.Ledger {
+			if r.Kind == "dividend" {
+				a.Earned = clean(a.Earned + r.Amount)
+			}
+		}
+	}
 	def := DefaultSettings()
 	if a.Settings.Leverage == nil {
 		a.Settings.Leverage = def.Leverage
@@ -132,7 +142,11 @@ func (a *Account) totals() (equity, used float64) {
 func (a *Account) orderMargin() float64 {
 	sum := 0.0
 	for _, o := range a.Orders {
-		sum += a.marginOf(o)
+		need := a.marginOf(o)
+		if p := a.partner(o); p != nil { // only one of the two will fill
+			need = max(need, a.marginOf(p)) / 2
+		}
+		sum += need
 	}
 	return sum
 }
@@ -230,6 +244,7 @@ type step struct {
 	source string // where its prices come from
 	phase  int    // of the bar being worked through, see match.go
 	barT   int64  // its time
+	opens  bool   // a quote that is the first after a pause: an opening price
 	events []Event
 	dirty  bool
 }
@@ -270,6 +285,9 @@ func orderArgs(o *Order) map[string]any {
 	if o.Role != "" {
 		args["role"] = o.Role
 	}
+	if o.Role == "" && o.Group != "" {
+		args["oco"] = o.Group
+	}
 	if o.Limit > 0 {
 		args["limit"] = o.Limit
 	}
@@ -291,6 +309,9 @@ func (s *step) finish(o *Order, status, reason string) {
 	s.dirty = true
 	if status == Filled {
 		return // the fill tells it
+	}
+	if p := a.partner(o); p != nil { // it goes on by itself
+		p.Group = ""
 	}
 	s.journal(status, orderArgs(o))
 	s.event(status, o, nil)
@@ -522,14 +543,7 @@ func (s *step) sample(t int64) {
 		a.Equity = append(a.Equity, pt)
 	}
 	if len(a.Equity) > maxEquity {
-		// Every other of the older half: the curve keeps its beginning.
-		thin := a.Equity[:0:0]
-		for i, p := range a.Equity {
-			if i > maxEquity/2 || i%2 == 0 {
-				thin = append(thin, p)
-			}
-		}
-		a.Equity = thin
+		a.Equity = thinned(a.Equity)
 	}
 	s.dirty = true
 }
@@ -541,4 +555,28 @@ func (s *step) watch(equity float64) {
 	if a.Peak > 0 {
 		a.MaxDDPct = max(a.MaxDDPct, (a.Peak-equity)/a.Peak*100)
 	}
+}
+
+// thinned is a curve with fewer points: of each day but the newest ones its
+// last, which is what the ratios are made of, and the very first. Where that is
+// not enough, every other of the older half goes too.
+func thinned(list []EquityPoint) []EquityPoint {
+	const day = 86_400
+	recent := list[len(list)-1].T/day - 1
+	out := make([]EquityPoint, 0, len(list))
+	for i, p := range list {
+		if i == 0 || p.T/day >= recent || list[i+1].T/day != p.T/day {
+			out = append(out, p)
+		}
+	}
+	if len(out) <= maxEquity*3/4 {
+		return out
+	}
+	half := out[:0]
+	for i, p := range out {
+		if i > maxEquity/2 || i%2 == 0 {
+			half = append(half, p)
+		}
+	}
+	return half
 }

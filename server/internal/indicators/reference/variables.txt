@@ -1,3 +1,4 @@
+aggressor_side|int|Who took the last trade, aggressor.buy or aggressor.sell; known of single trades only, na on every bar here.|最新一笔是谁主动成交的：aggressor.buy 或 aggressor.sell；只有逐笔数据才知道，这里的 K 线上总是 na。
 ask|float|Lowest price asked now; known in real time only.|当前卖一价，只有实时才有。
 bid|float|Highest price bid now; known in real time only.|当前买一价，只有实时才有。
 bar_index|int|Number of the bar, the first one is 0.|K 线序号，第一根为 0。

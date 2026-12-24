@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"strings"
+	"time"
 
 	"candle/market"
 )
@@ -38,6 +39,9 @@ func (f StockSource) AbroadQuotes(_ context.Context, symbols []string) ([]market
 			name = ""
 		}
 		q := market.AbroadQuote{Symbol: sym, Name: name, NameZh: zh, Prev: prev, Price: cents(prev * (1 + pct)), Open: cents(prev * (1 + pct*r.Float64())), At: now.UnixMilli()}
+		if ex == "TSE" { // as the real source
+			q.At -= (20 * time.Minute).Milliseconds()
+		}
 		q.High, q.Low = cents(max(q.Price, q.Open)*(1+0.01*r.Float64())), cents(min(q.Price, q.Open)*(1-0.01*r.Float64()))
 		q.Cap = math.Round(4e10 * math.Exp(1.3*r.NormFloat64()))
 		q.Volume = math.Round(q.Cap / prev * 0.004 * r.ExpFloat64())

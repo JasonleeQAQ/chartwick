@@ -10,11 +10,11 @@ import type { ChartController } from '../chart/controller';
 import { FONT } from '../chart/theme';
 import { withAlpha } from '../ui/color';
 import { axisLabel, fadeBeside, labelWidth, spread } from './axis-labels';
-import type { GeoCtx, VolumeSource } from './context';
+import type { GeoCtx, OlderBars, VolumeSource } from './context';
 import { handlesOf, offScreen, spanOfPoints } from './edit';
 import type { Pt } from './geometry';
 import { hitShapes, TOLERANCE, TOUCH_TOLERANCE, touchesRect, type ShapeHit } from './hittest';
-import type { Drawing } from './model';
+import type { Anchor, Drawing } from './model';
 import { axisPrice, paneContext, paneView, sameView, type ViewState } from './pane-context';
 import { tool, type Handle } from './registry';
 import { drawHandles, drawShapes, type Surface } from './render';
@@ -27,10 +27,13 @@ export interface LayerSource {
   /** Grows with every change of the bars */
   readonly version: number;
   readonly volume?: VolumeSource;
+  readonly older?: OlderBars;
   /** Visible drawings of the pane, lowest first */
   drawings(pane: string): readonly Drawing[];
   isActive(id: string): boolean;
   isSelected(id: string): boolean;
+  /** Where a finger aims with a tool, as the point would be set there */
+  aimed?(pane: string): Anchor | null;
   /** A drawing threw and is not on the chart */
   fail?(d: Drawing, err: unknown): void;
   /** Passing things above everything: the drawing being made, the ruler, the lasso */
@@ -52,6 +55,8 @@ const HANDLE = 5;
 const TOUCH_HANDLE = 8;
 /** Half the height of a label on an axis */
 const LABEL = 10;
+/** Colour of the labels of a point that is being aimed at: not that of one that is set */
+const AIM = '#5d606b';
 
 /** Draws the drawings of one pane and finds the one under the pointer from the same shapes. */
 export class PaneLayer implements ISeriesPrimitive<Time> {
@@ -113,7 +118,7 @@ export class PaneLayer implements ISeriesPrimitive<Time> {
     }
     if (!this.view || !this.ctx || !sameView(this.view, view)) {
       this.view = view;
-      this.ctx = paneContext(this.src.c, this.pane, view, this.src.volume);
+      this.ctx = paneContext(this.src.c, this.pane, view, this.src.volume, this.src.older);
       this.activeCtx = { ...this.ctx, active: true };
       this.cache.clear();
     }
@@ -226,6 +231,8 @@ export class PaneLayer implements ISeriesPrimitive<Time> {
         if (y > -LABEL && y < ctx.h + LABEL) all.set(`${m.price} ${m.color}`, m);
       }
     }
+    const aim = this.src.aimed?.(this.pane);
+    if (aim) all.set(`${aim.p} ${AIM}`, { price: aim.p, color: AIM });
     const key = Array.from(all.keys()).join('|');
     if (key !== this.prices.key) {
       const list = Array.from(all.values(), (m) => axisLabel(() => this.ctx?.y(m.price) ?? NaN, () => axisPrice(this.src.c, this.pane, m.price) ?? this.ctx?.price(m.price) ?? '', m.color));
@@ -242,6 +249,14 @@ export class PaneLayer implements ISeriesPrimitive<Time> {
     if (!ctx) return [];
     const { fontSize } = this.src.c.settings.get().canvas;
     const all = new Map<string, { x: number; w: number; text: string; color: string }>();
+    const add = (time: number, color: string): void => {
+      const x = ctx.x(time);
+      if (!(x >= 0 && x <= ctx.w)) return;
+      const text = this.src.c.formatTime(time);
+      all.set(`${text} ${color}`, { x, w: labelWidth(ctx.measure(text, `${fontSize}px ${FONT}`), fontSize), text, color });
+    };
+    const aim = this.src.aimed?.(this.pane);
+    if (aim) add(aim.t, AIM);
     for (const d of this.src.drawings(this.pane)) {
       if (d.pane !== this.pane) continue;
       const def = tool(d.tool);
@@ -250,12 +265,7 @@ export class PaneLayer implements ISeriesPrimitive<Time> {
       if (this.src.isSelected(d.id) && !def?.screen && d.points.length <= 8) {
         for (const { t } of d.points) if (!own.has(t)) marks.push({ time: t, color: BLUE });
       }
-      for (const m of marks) {
-        const x = ctx.x(m.time);
-        if (!(x >= 0 && x <= ctx.w)) continue;
-        const text = this.src.c.formatTime(m.time);
-        all.set(`${text} ${m.color}`, { x, w: labelWidth(ctx.measure(text, `${fontSize}px ${FONT}`), fontSize), text, color: m.color });
-      }
+      for (const m of marks) add(m.time, m.color);
     }
     const list = Array.from(all.values());
     const at = spread(list.map((l) => l.x), list.map((l) => l.w), ctx.w);

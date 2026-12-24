@@ -21,6 +21,7 @@ import (
 	"chartwick/internal/hub"
 	"chartwick/internal/indicators"
 	"chartwick/internal/logos"
+	"chartwick/internal/mail"
 	"chartwick/internal/markets"
 	"chartwick/internal/news"
 	"chartwick/internal/options"
@@ -78,7 +79,8 @@ type Dependencies struct {
 	Abroad     *markets.Abroad
 	Backup     *backup.Keeper
 	Push       *push.Manager
-	WebFS      fs.FS // optional embedded static assets (web/dist)
+	Mail       *mail.Manager // nil where no mail server is set
+	WebFS      fs.FS         // optional embedded static assets (web/dist)
 }
 
 // Server is the Chartwick HTTP + WebSocket handler.

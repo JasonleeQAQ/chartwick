@@ -83,6 +83,8 @@ export interface Profile {
   isin?: string;
   receipt?: boolean;
   sources: string[];
+  /** Its first day at the exchange it is at now */
+  listing?: { date: string; exchange?: string; price?: number };
 }
 
 export interface Period {

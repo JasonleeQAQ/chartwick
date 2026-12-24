@@ -4,9 +4,10 @@ import { t } from '../core/i18n';
 import { menuTarget, type MenuTargetFn } from './contextmenu';
 import { h, isPhone } from './dom';
 import { icon } from './icons';
-import { pushOverlay } from './overlay';
+import { changed } from './overlay';
+import { pushOverlay } from './overlay-open';
 import { openPopover, type Anchor, type PopoverHandle } from './popover';
-import './messages';
+import './form-messages';
 import './ui.css';
 
 export interface MenuAction {
@@ -45,7 +46,12 @@ export interface MenuEntry {
   run?(): unknown;
 }
 
-export type MenuItem = MenuEntry | 'separator' | { header: string } | { swatches: MenuEntry[] };
+/** Entries side by side, for a sheet: with an icon above the name, or short names alone. */
+export interface MenuTiles {
+  tiles: MenuEntry[];
+}
+
+export type MenuItem = MenuEntry | 'separator' | { header: string } | { swatches: MenuEntry[] } | MenuTiles;
 
 export interface MenuOptions {
   align?: 'start' | 'end';
@@ -113,6 +119,8 @@ export function openMenu(
   const list = h('div', { class: 'menu', role: 'menu', tabIndex: -1 });
   const previous = document.activeElement as HTMLElement | null;
   let root: MenuList | null = null;
+  /** Back and Escape go from a submenu, which has the place of its menu, to that first. */
+  const steps: SheetSteps = { of: () => null };
   const onClose = (): void => {
     if (host) openMenus.delete(host);
     root?.dispose();
@@ -121,7 +129,7 @@ export function openMenu(
   };
   const host: PopoverHandle | null =
     opts.sheet && isPhone()
-      ? openSheet(list, opts.title, onClose)
+      ? openSheet(list, opts.title, onClose, steps)
       : openPopover(anchor, list, {
           ...opts,
           transient: true,
@@ -131,6 +139,7 @@ export function openMenu(
   if (!host) return null;
   openMenus.add(host);
   // What was chosen may have changed the menu below.
+  steps.of = () => root;
   root = new MenuList(list, host, () => [...openMenus].reverse().forEach((m) => m.close()));
   root.show(items);
   host.reposition();
@@ -139,7 +148,11 @@ export function openMenu(
   return host;
 }
 
-function openSheet(list: HTMLElement, title: string | undefined, onClose: () => void): PopoverHandle {
+interface SheetSteps {
+  of(): MenuList | null;
+}
+
+function openSheet(list: HTMLElement, title: string | undefined, onClose: () => void, steps: SheetSteps): PopoverHandle {
   const panel = h(
     'div',
     { class: 'menu-sheet' },
@@ -157,7 +170,7 @@ function openSheet(list: HTMLElement, title: string | undefined, onClose: () => 
     el.remove();
     onClose();
   };
-  const pop = pushOverlay({ el, dismiss: close, modal: true });
+  const pop = pushOverlay({ el, dismiss: close, modal: true, levels: () => steps.of()?.levels ?? 0, up: () => steps.of()?.goUp() });
   window.addEventListener('resize', close);
   el.addEventListener('click', (ev) => {
     if (ev.target === el) close();
@@ -211,7 +224,17 @@ class MenuList {
     this.closeChild();
   }
 
-  show(items: MenuItem[], back?: () => void): void {
+  /** How deep in submenus that have taken the place of their menu, in a sheet */
+  levels = 0;
+  private up: (() => void) | undefined;
+  private title: string | undefined;
+  goUp(): void {
+    this.up?.();
+  }
+
+  show(items: MenuItem[], back?: () => void, title?: string): void {
+    this.up = back;
+    this.title = title;
     this.closeChild();
     this.rows = [];
     this.list.replaceChildren();
@@ -219,9 +242,9 @@ class MenuList {
     if (back) {
       const el = h(
         'button',
-        { type: 'button', class: 'menu-item menu-back', on: { click: back } },
+        { type: 'button', class: 'menu-item menu-back', 'aria-label': t('ui.menu.back'), on: { click: back } },
         h('span', { class: 'menu-gutter' }, icon('chevron-left')),
-        h('span', { class: 'menu-label' }, t('ui.menu.back')),
+        h('span', { class: 'menu-label' }, title ?? t('ui.menu.back')),
       );
       this.list.append(el);
       this.rows.push({ el, text: '' });
@@ -231,7 +254,7 @@ class MenuList {
 
   private render(item: MenuItem, items: MenuItem[], gutter: boolean, back?: () => void): HTMLElement {
     if (item === 'separator') return h('div', { class: 'menu-sep', role: 'separator' });
-    if (!isEntry(item)) return 'header' in item ? h('div', { class: 'menu-header' }, t(item.header)) : this.renderSwatches(item.swatches);
+    if (!isEntry(item)) return 'header' in item ? h('div', { class: 'menu-header' }, t(item.header)) : 'tiles' in item ? this.renderTiles(item.tiles) : this.renderSwatches(item.swatches);
     const checkable = item.checked !== undefined;
     const label = t(item.label);
     const el = h(
@@ -323,6 +346,37 @@ class MenuList {
     if (done instanceof Promise) void done.catch(() => undefined).then(mark);
   }
 
+  private renderTiles(items: MenuEntry[]): HTMLElement {
+    const icons = items.some((i) => i.icon);
+    return h(
+      'div',
+      { class: `menu-tiles${icons ? ' with-icons' : ''}`, role: 'group' },
+      items.map((item) => {
+        const label = t(item.label).replace('…', '');
+        const checkable = item.checked !== undefined;
+        const el = h(
+          'button',
+          {
+            type: 'button',
+            class: `menu-item menu-tile${item.checked ? ' checked' : ''}`,
+            role: checkable ? 'menuitemcheckbox' : 'menuitem',
+            'aria-checked': checkable ? String(item.checked) : undefined,
+            'aria-label': item.hint ?? undefined,
+            disabled: item.disabled ?? false,
+            tabIndex: -1,
+            data: item.id ? { item: item.id } : {},
+            on: { click: (ev) => (ev.stopPropagation(), this.choose(item)) },
+          },
+          item.icon ? icon(item.icon) : null,
+          h('span', { class: 'menu-label' }, label),
+        );
+        if (item.about) menuTarget(el, item.about);
+        this.rows.push({ el, text: label.toLowerCase() });
+        return el;
+      }),
+    );
+  }
+
   private renderSwatches(items: MenuEntry[]): HTMLElement {
     return h(
       'div',
@@ -384,10 +438,17 @@ class MenuList {
     }
     const sub = typeof item.submenu === 'function' ? item.submenu() : (item.submenu ?? []);
     if (isPhone()) {
+      const at = this.list.scrollTop;
+      const { title } = this;
       this.show(sub, () => {
-        this.show(siblings, back);
+        this.levels--;
+        this.show(siblings, back, title);
+        this.list.scrollTop = at;
         this.host.reposition();
-      });
+        changed();
+      }, t(item.label));
+      this.levels++;
+      changed();
       this.list.scrollTop = 0;
       this.host.reposition();
       return;

@@ -197,9 +197,16 @@ func TestSplitOnItsDay(t *testing.T) {
 	if math.Abs(days[3].C-10.515) > 1e-9 || days[4].C != 10.4 {
 		t.Fatalf("a fall of three quarters that never happened: %+v", days[3:])
 	}
+	shares := bars(t, (&sources{t: t, now: recorded}).backup(), "US:DIA", "1d")[3].V
+	if days[3].V != 4*shares || shares == 0 {
+		t.Fatalf("volume before the split %g, it was %g shares of then", days[3].V, shares)
+	}
 	s.over["DIA_qfq.js"] = `var DIA_qfq= {"data":[{"d":"2026-12-22","f":"1","c":"0"},{"d":"1900-01-01","f":"0.25","c":"0"}]}`
 	if days = bars(t, s.backup(), "US:DIA", "1d"); math.Abs(days[3].C-10.515) > 1e-9 || days[4].C != 10.4 {
 		t.Fatalf("with the factor: %+v", days[3:])
+	}
+	if days[3].V != 4*shares {
+		t.Fatalf("with the factor, volume before the split %g, it was %g shares of then", days[3].V, shares)
 	}
 	// A real fall leaves the close before where it was.
 	s.over = map[string]string{"hq.sinajs.cn": usQuote(10.4, 42.06, 12, 12.5, 10.3, "Dec 22 11:00AM EST")}
@@ -235,7 +242,7 @@ func TestTheClosingPrintIsNoBar(t *testing.T) {
 		`{"localDateTime":"20261224125900","currentPrice":7002,"accumulatedTradingVolume":20},{"localDateTime":"20261224130000","currentPrice":7003.5,"accumulatedTradingVolume":50}]}`
 	s := &sources{t: t, now: time.Date(2026, 12, 24, 14, 0, 0, 0, newYork), over: map[string]string{"periodType=day": body}}
 	got := bars(t, s.backup(), "TVC:SPX", "1m") // Christmas Eve ends at 13:00
-	if n := len(got); n != 2 || stamp(got[1].T) != "2026-12-24 12:59" || got[1].C != 7003.5 || got[1].V != 40 {
+	if n := len(got); n != 2 || stamp(got[1].T) != "2026-12-24 12:59" || got[1].C != 7003.5 || got[1].V != 40000 {
 		t.Fatalf("%+v", got)
 	}
 }

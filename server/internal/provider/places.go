@@ -26,10 +26,19 @@ func (q SearchQuery) fits(kind, exchange, source string) bool {
 	return (q.Kind == "" || q.Kind == kind) && (q.Exchange == "" || q.Exchange == exchange) && (q.Source == "" || q.Source == source)
 }
 
-// usStocks is whether stocks listed in the US are among what q asks for.
-func (q SearchQuery) usStocks() bool {
-	listed := slices.Contains(slices.Collect(maps.Values(usVenueNames)), q.Exchange)
-	return (q.Kind == "" || q.Kind == "stock") && (q.Exchange == "" || listed) && (q.Source == "" || q.Source == "Yahoo Finance")
+// stocks is whether stocks or funds of the lists and of Yahoo's search are among what q asks for.
+func (q SearchQuery) stocks() bool {
+	listed := slices.Contains(slices.Collect(maps.Values(usVenueNames)), q.Exchange) || slices.Contains(abroadVenues(), q.Exchange)
+	return (q.Kind == "" || q.Kind == "stock" || q.Kind == "fund") && (q.Exchange == "" || listed) && (q.Source == "" || q.Source == "Yahoo Finance" || q.Source == "Eastmoney")
+}
+
+// abroadVenues are the exchanges outside the US whose stocks there are.
+func abroadVenues() []string {
+	var out []string
+	for _, prefix := range []string{"HKEX", "SSE", "SZSE", "TSE", "KRX", "NSE", "BMFBOVESPA"} {
+		out = append(out, venues[prefix].exchange)
+	}
+	return out
 }
 
 // Limited is whether q asks for some markets only.
@@ -69,6 +78,9 @@ func Places() (exchanges, sources []Place) {
 	}
 	for _, code := range []string{"Q", "N", "A", "P", "Z", "V"} {
 		exchanges = put(exchanges, usVenueNames[code], "stock")
+	}
+	for _, name := range abroadVenues() {
+		exchanges = put(exchanges, name, "stock")
 	}
 	sources = put(sources, "Yahoo Finance", "stock")
 	for _, in := range localInstruments() {
@@ -211,7 +223,9 @@ func (s *searcher) cryptoFor(ctx context.Context, q SearchQuery) []market.Ticker
 		wg.Wait()
 		return slices.Concat(out, perps)
 	}
-	// The first search after a start waits for the lists, all at once.
+	// Only who asks for coins alone waits for lists that are not there yet: a
+	// share is found without them, and an exchange may not answer at all.
+	wait := q.Kind == "crypto"
 	type ask struct {
 		ex   market.Exchange
 		perp bool
@@ -231,7 +245,7 @@ func (s *searcher) cryptoFor(ctx context.Context, q SearchQuery) []market.Ticker
 	}
 	lists := make([][]market.Ticker, len(asks))
 	for i, a := range asks {
-		wg.Go(func() { lists[i] = s.pairs(ctx, a.ex, a.perp, true) })
+		wg.Go(func() { lists[i] = s.pairs(ctx, a.ex, a.perp, wait) })
 	}
 	wg.Wait()
 	for _, l := range lists {

@@ -26,7 +26,8 @@ func TestManySplits(t *testing.T) {
 		!ok || len(got) > 200 {
 		t.Errorf("%v for %d splits", took, len(got))
 	}
-	if last := at.AddDate(0, 0, 39_999).Format(time.DateOnly); got[len(got)-1].Date != last {
+	// The same ratio within a few days counts once, for the first of them.
+	if last := at.AddDate(0, 0, 39_999).Format(time.DateOnly); daysBetween(got[len(got)-1].Date, last) > sameDay {
 		t.Errorf("the newest are not there: %s", got[len(got)-1].Date)
 	}
 	if _, err := json.Marshal(list); err != nil {

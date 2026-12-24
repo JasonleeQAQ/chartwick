@@ -3,7 +3,9 @@ import { commands, type Command } from '../../core/commands';
 import { formatChord } from '../../core/chord-text';
 import { t } from '../../core/i18n';
 import { said } from '../../core/said';
-import { catalog, isUserScript } from '../../indicators/catalog';
+import { catalog } from '../../indicators/catalog';
+import { isUserScript } from '../../indicators/chosen';
+import { scriptDeleted } from '../../indicators/edits';
 import { indicatorsOf } from '../../indicators/manager';
 import { deleteScript, getIndicatorSource, getScript, updateScript } from '../../net/api';
 import type { Diagnostic, LogLine } from '../../net/types';
@@ -197,7 +199,10 @@ const list: Command[] = [
         return failed(err);
       }
       catalog.invalidate();
-      for (const c of charts.all()) indicatorsOf(c)?.scriptDeleted(id);
+      for (const c of charts.all()) {
+        const m = indicatorsOf(c);
+        if (m) scriptDeleted(m, id);
+      }
       if (e?.script.id === id) e.reset();
       toast({ title: t('pine.deleted') });
     },

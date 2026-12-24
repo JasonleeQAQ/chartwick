@@ -1,9 +1,12 @@
 import { indicatorsOf } from '../indicators/manager';
 import { MAIN } from '../chart/panes';
-import { onMainScale } from '../chart/target';
+import { DRAWING, DRAWING_TOUCH, shaped } from '../chart/menu-shape';
+import { onMainScale, selectedTarget } from '../chart/target';
 import { contextMenus, type ContextEntry, type MenuContext, type MenuSection } from '../core/contextmenu';
+import { commands } from '../core/commands';
 import type { Unsub } from '../core/events';
 import { t } from '../core/i18n';
+import { isTouch } from '../ui/dom';
 import { readClip } from './clipboard';
 import { panelEntry } from '../panels/registry';
 import { canPin, type DrawArg } from './commands';
@@ -74,9 +77,10 @@ function special(m: DrawingManager, d: Drawing, a: Args, part?: string): Array<C
   const s = styleOf<Record<string, unknown>>(d);
   const ctx = m.context(d.pane);
   const levels = (ctx && d.pane === MAIN && def?.levels?.(d, ctx)) || [];
+  const own = def?.editPart?.(d, part);
   const level = def?.points === 1 && def.axisPrices?.(d).length === 1;
   return [
-    def?.editPart !== undefined && cmd('text', { ...a, part }, { label: 'dr.table.edit' }),
+    own ? cmd('text', { ...a, part }, { label: own.label ?? 'dr.table.edit' }) : null,
     Boolean(def?.text) && cmd('text', a, { label: def?.text === 'body' || d.text ? 'dr.text.edit' : 'dr.text.add' }),
     def?.group === 'icons' && cmd('symbol', a),
     ...(def?.menu?.(d, part) ?? []).map((x) => action(x, part ? { ...a, part } : a)),
@@ -91,11 +95,23 @@ function special(m: DrawingManager, d: Drawing, a: Args, part?: string): Array<C
     def?.points === 'path' && a.at !== undefined && cmd('removePoint', a),
     'extendL' in s && cmd('extendL', a),
     'extendR' in s && cmd('extendR', a),
+    'extendT' in s && cmd('extendT', a),
+    'extendB' in s && cmd('extendB', a),
     canPin(d.tool) && cmd('pin', a),
     Boolean(def?.reanchor) && cmd('anchorAgain', a),
     d.tool === 'avwap' && cmd('asScript', a),
+    // Only while it has not expired
+    commands.enabled('drawing.payoff', a) && cmd('payoff', a),
     d.tool === 'image' && cmd('replaceImage', a),
   ];
+}
+
+/** Of more than three only the first and the prices stay in sight, so that the menu fits into a low window. */
+function folded(items: Array<ContextEntry | null | false>): ContextEntry[] {
+  const all = items.filter((i): i is ContextEntry => Boolean(i));
+  if (all.length < 4) return all;
+  const seen = all.filter((i, k) => k === 0 || ('submenu' in i && i.label === 'dr.copyLevel') || ('command' in i && i.command === 'drawing.payoff'));
+  return [...seen, { label: 'dr.own', icon: 'pencil', submenu: all.filter((i) => !seen.includes(i)) }];
 }
 
 /** What was copied last, with how much it is */
@@ -110,8 +126,15 @@ function single(m: DrawingManager, d: Drawing, x: MenuContext): MenuSection[] {
   const a: Args = { chart: m.c, ids: [d.id], ...(at.x !== undefined && at.y !== undefined ? { at: { x: at.x, y: at.y } } : {}) };
   const s = styleOf<Record<string, unknown>>(d);
   const panes = m.c.panes.ids();
+  const toPanes = panes.some((p) => p !== d.pane) &&
+    !tool(d.tool)?.screen &&
+    !tool(d.tool)?.mainOnly && { label: 'dr.movePane', icon: 'panes', submenu: panes.filter((p) => p !== d.pane).map((toPane) => cmd('movePane', { ...a, toPane }, { label: paneName(m, toPane) })) };
+  /** Its indicator has been taken away: it is seen nowhere until it is moved. */
+  const lost = !panes.includes(d.pane);
   return [
-    { id: 'tool', order: 35, items: special(m, d, a, at.part) },
+    // A name of its own: the other one has its place under More.
+    { id: 'lost', order: 5, items: [lost && toPanes && { ...toPanes, label: 'dr.movePane.lost' }] },
+    { id: 'tool', order: 35, items: folded(special(m, d, a, at.part)) },
     {
       id: 'look',
       order: 60,
@@ -121,9 +144,7 @@ function single(m: DrawingManager, d: Drawing, x: MenuContext): MenuSection[] {
         tool(d.tool)?.text === 'body' && { label: 'dr.fontSizes', submenu: FONT_SIZES.map((size) => cmd('fontSize', { ...a, size }, { label: String(size) })) },
         orderMenu(a),
         intervalMenu(a),
-        panes.length > 1 &&
-          !tool(d.tool)?.screen &&
-          !tool(d.tool)?.mainOnly && { label: 'dr.movePane', icon: 'panes', submenu: panes.filter((p) => p !== d.pane).map((toPane) => cmd('movePane', { ...a, toPane }, { label: paneName(m, toPane) })) },
+        !lost && toPanes,
       ],
     },
     { id: 'objects', order: 65, items: [!x.fromTree && panelEntry('objects'), x.fromTree && cmd('goTo', a), cmd('group', a), d.group !== undefined && cmd('leaveGroup', a)] },
@@ -181,6 +202,14 @@ export function drawingSections(x: MenuContext): MenuSection[] {
   return x.target === 'drawings' || list.length > 1 ? multi(m, list, x) : single(m, list[0], x);
 }
 
+/** The menu of what is selected on a chart */
+export function selectionTarget(m: DrawingManager | undefined): Omit<MenuContext, 'x' | 'y' | 'origin'> | null {
+  const list = m?.many(m.selected) ?? [];
+  if (!m || list.length === 0) return null;
+  const many = list.length > 1;
+  return { target: many ? 'drawings' : 'drawing', chart: m.c, pane: list[0].pane, ids: list.map((d) => d.id), title: many ? t('dr.selected', { n: list.length }) : m.nameOf(list[0]) };
+}
+
 /** The value as the pane writes it */
 const written = (x: MenuContext, price: number): string => (x.pane === undefined || x.pane === MAIN ? x.chart?.formatPrice(price) : drawingsOf(x.chart)?.context(x.pane)?.price(price)) ?? String(price);
 
@@ -205,6 +234,13 @@ const removeLabel = (n: number): Look => ({ label: n === 1 ? 'dr.removeOne' : 'd
 export function registerDrawingMenus(): Unsub {
   const off = [
     contextMenus.register(['drawing', 'drawings'], drawingSections),
+    ...(['drawing', 'drawings'] as const).map((target) => contextMenus.shape(target, (l) => shaped(isTouch() ? DRAWING_TOUCH : DRAWING, l))),
+    selectedTarget((c) => selectionTarget(drawingsOf(c)), true),
+    // The menu of an indicator selects it; as with a click, no drawing stays selected beside it, which Delete would take.
+    contextMenus.register(['indicator', 'legend.indicator'], (x) => {
+      if (x.origin !== undefined && session.selection.ids.length > 0) session.select(null, []);
+      return [];
+    }),
     contextMenus.register(['chart.empty', 'chart.pane', 'chart.series'], (x) => {
       const m = drawingsOf(x.chart);
       if (!m) return [];

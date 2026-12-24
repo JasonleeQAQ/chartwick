@@ -5,11 +5,14 @@ import type { AlertCondition, AlertEvent, AlertItem, AlertLogEntry, AlertOperand
 import { h } from '../../ui/dom';
 import { numberField, plain, select, textField } from './controls';
 import './event-messages';
+import { screenNames } from './screen-names';
 import type { Source } from './sources';
 
 /** Alerts on what is told: a story, a report, a filing. */
 
-export const EVENT_KINDS = ['story', 'earnings', 'results', 'filing'] as const;
+export const EVENT_KINDS = ['story', 'earnings', 'results', 'filing', 'enters', 'leaves'] as const;
+/** About a saved screen: one more symbol meets its conditions, or one no longer does */
+export const ofScreen = (e: Pick<AlertEvent, 'kind'> | null | undefined): boolean => e?.kind === 'enters' || e?.kind === 'leaves';
 const FORMS = [[], ['8-K'], ['10-Q', '10-K', '20-F', '40-F', '6-K'], ['DEF 14A', 'DEFA14A', 'PRE 14A'], ['S-1', 'S-3', 'S-4', 'F-1', 'F-3', '424B4']] as const;
 const MOST_WORDS = 90;
 
@@ -18,13 +21,15 @@ export const eventOf = (a: Pick<AlertItem, 'conditions'>): AlertEvent | null => 
 /** Why an alert was not taken, in the language of the page where that is known. */
 export const sayRefused = (err: Error): string => (err.message.startsWith('no room for this alert') ? t('alert.event.noRoom') : err.message);
 
-export const freshEvent = (kind: AlertEvent['kind']): AlertEvent => (kind === 'earnings' ? { kind, days: 1 } : { kind });
+export const freshEvent = (kind: AlertEvent['kind']): AlertEvent => (kind === 'earnings' ? { kind, days: 1 } : ofScreen({ kind }) ? { kind, flow: screenNames.list()[0]?.id } : { kind });
 export const eventSourcesOf = (): Source[] => EVENT_KINDS.map((kind) => ({ key: `event:${kind}`, label: t(`alert.event.${kind}`), make: (): AlertOperand => ({ type: 'event', event: freshEvent(kind) }) }));
 
-/** Name of the flow an alert is about, null for one on a symbol or a list */
+/** Name of the news flow or the screen an alert is about, null for one on a symbol or a list */
 export function flowNameOf(a: Pick<AlertItem, 'conditions'>): string | null {
-  const id = eventOf(a)?.flow;
+  const event = eventOf(a);
+  const id = event?.flow;
   if (!id) return null;
+  if (ofScreen(event)) return screenNames.get(id) ?? t(screenNames.known ? 'alert.event.screenGone' : 'alert.event.screens');
   return flows.get(id)?.data.name ?? t(flows.known ? 'alert.event.flowGone' : 'news.title');
 }
 
@@ -76,6 +81,9 @@ export function eventLines(c: AlertCondition, name: string, change: (c: AlertCon
       if (!items.some((x) => x.value === forms)) items.push({ value: forms, label: forms });
       return [line(t('alert.event.forms'), select(`${name}.forms`, t('alert.event.forms'), plain(items), forms, (v) => put({ forms: v ? v.split(',') : undefined }), 'grow')), hint('alert.event.about.filing')];
     }
+    case 'enters':
+    case 'leaves':
+      return [hint('alert.event.about.screen')];
     default:
       return [hint('alert.event.about.results')];
   }

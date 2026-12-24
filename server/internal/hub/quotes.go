@@ -43,11 +43,11 @@ func (h *Hub) subQuotes(c *client, symbols []string) {
 	c.mu.Unlock()
 
 	h.reconcileQuoteFeedsLocked()
-	h.mu.Unlock()
-
+	// Before the lock is given back: a newer price must not get there first.
 	if len(snapshot) > 0 {
 		c.enqueueJSON(QuotesMsg{Type: "quotes", Quotes: snapshot})
 	}
+	h.mu.Unlock()
 }
 
 func (h *Hub) reconcileQuoteFeedsLocked() {
@@ -143,6 +143,9 @@ func (h *Hub) runQuoteFeed(ctx context.Context, group string, symbols []string) 
 				h.alerts.OnAllDayQuote(t.Symbol, p)
 			}
 			if provider.Outdated(t.Symbol, t.At, now) {
+				if h.alerts != nil {
+					h.alerts.OnOutdatedQuote(t.Symbol)
+				}
 				return // to be shown, but nothing happens at the price of a day before
 			}
 			if h.alerts != nil && t.Last > 0 {
@@ -192,12 +195,13 @@ func extItem(t provider.Ticker, now time.Time) ExtItem {
 // slower says is not a price that came back.
 func (h *Hub) newerLocked(symbol string, at int64, now time.Time) bool {
 	if at <= 0 || at > now.Add(2*time.Minute).UnixMilli() {
+		h.heardAt[symbol], h.knownAt[symbol] = now.UnixMilli(), 0
 		return true // the source does not say, or its clock is wrong
 	}
 	if at < h.quoteAt[symbol] {
 		return false
 	}
-	h.quoteAt[symbol] = at
+	h.quoteAt[symbol], h.knownAt[symbol] = at, at
 	return true
 }
 

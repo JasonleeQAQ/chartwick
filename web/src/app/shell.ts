@@ -2,7 +2,7 @@ import { Disposer } from '../core/events';
 import { t } from '../core/i18n';
 import { workspace } from '../layout/workspace';
 import { panels } from '../panels/registry';
-import { h, isPhone, TABLET_MAX } from '../ui/dom';
+import { h, isLow, isPhone, TABLET_MAX } from '../ui/dom';
 import { icon } from '../ui/icons';
 import { menu } from './complete';
 import { Dock, panelButtons, type Rooms } from './dock';
@@ -22,9 +22,9 @@ export class Shell {
 
   constructor(root: HTMLElement) {
     // On phones and tablets a panel covers the chart, so none is open at the start.
-    if (narrow()) panels.close('right');
-    else panels.preset('right', 'watchlist');
-    if (isPhone()) panels.close('bottom');
+    if (narrow() && !panels.beside) panels.close('right');
+    else if (!narrow()) panels.preset('right', 'watchlist');
+    if (isPhone() || isLow()) panels.close('bottom');
 
     const top = createTopBar();
     const status = createStatusBar();
@@ -60,6 +60,7 @@ export class Shell {
     const mark = (): void => {
       frame.classList.toggle('right-open', panels.current('right') !== null);
       frame.classList.toggle('bottom-open', panels.current('bottom') !== null);
+      frame.classList.toggle('beside', panels.beside && panels.current('right') !== null);
     };
     mark();
     const full = (): void => void frame.classList.toggle('full', document.fullscreenElement === document.documentElement);

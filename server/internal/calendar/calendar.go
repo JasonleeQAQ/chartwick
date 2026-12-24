@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"chartwick/internal/events"
+	"chartwick/internal/fetch"
 	"chartwick/internal/fsutil"
 )
 
@@ -35,6 +36,7 @@ type Config struct {
 	Dir     string
 	Now     func() time.Time // nil for the real clock
 	Reports *events.Store    // of single companies
+	Lists   Lists            // nil for the source, if it has them
 }
 
 const (
@@ -66,6 +68,15 @@ type Service struct {
 	grown  chan struct{}        // closed when part has grown
 	retry  map[string]time.Time // when a source that failed may be asked again
 	filled fill
+
+	lists    Lists // may be nil
+	listed   *listed
+	since    map[string]int // where a symbol is in listed
+	splits   *notices
+	outlooks map[string]*outlook
+	expected fill
+	loaded   map[string]bool // whether the file of a list was read, or is not there
+	loading  sync.Mutex      // held while one is read, never with mu
 }
 
 // Open keeps its files in c.Dir.
@@ -76,12 +87,19 @@ func Open(c Config) (*Service, error) {
 	if err := os.MkdirAll(c.Dir, 0o700); err != nil {
 		return nil, err
 	}
+	if c.Lists == nil {
+		c.Lists, _ = c.Source.(Lists)
+	}
 	ctx, stop := context.WithCancel(context.Background())
-	return &Service{
+	s := &Service{
 		src: c.Source, dir: c.Dir, now: c.Now, reports: c.Reports, ctx: ctx, stop: stop,
 		busy: map[string]chan struct{}{}, months: map[string]*month{}, retry: map[string]time.Time{},
-		grown: make(chan struct{}),
-	}, nil
+		grown: make(chan struct{}), lists: c.Lists, loaded: map[string]bool{}, outlooks: map[string]*outlook{},
+	}
+	if s.lists != nil {
+		s.wg.Go(s.keepUp)
+	}
+	return s, nil
 }
 
 // Close ends what is running.
@@ -127,6 +145,18 @@ func (s *Service) begin(what, source string, read func(context.Context) error) c
 		s.mu.Unlock()
 	})
 	return done
+}
+
+func (s *Service) logFailed(what string, err error) {
+	if s.ctx.Err() == nil {
+		log.Printf("calendar %s err=%v", what, err)
+	}
+}
+
+// errorOfForm is whether a source answered, but with what cannot be read, or
+// that there is no such page.
+func errorOfForm(err error) bool {
+	return errors.Is(err, errUnknown) || errors.Is(err, fetch.ErrForm) || errors.Is(err, fetch.ErrNotFound)
 }
 
 // state is that of a source. The caller holds s.mu.

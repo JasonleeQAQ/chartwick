@@ -113,8 +113,11 @@
   min-height: 0;
 }
 
-.ec-source {
+.ec-source,
+.ec-words {
   flex: none;
+  max-height: 240px;
+  overflow-y: auto;
   padding: 5px 12px;
   border-top: 1px solid var(--border);
   color: var(--text-muted);
@@ -122,8 +125,21 @@
   line-height: 1.5;
 }
 
-.ec-source a {
+.ec-source p,
+.ec-words p {
+  margin: 2px 0 0;
+}
+
+.ec-source a,
+.ec-words a {
   color: var(--accent-text);
+}
+
+@media (max-width: 600px) {
+  .ec-source,
+  .ec-words {
+    max-height: 140px;
+  }
 }
 
 /* The map, and the list beside it */
@@ -445,7 +461,8 @@
 
 @media (max-width: 760px) {
   /* What the page shows comes before the choices of it, though the movers have it the other way. */
-  .ec .mk-markets {
+  .ec .mk-markets,
+  .wd .mk-markets {
     order: 0;
   }
 
@@ -536,5 +553,21 @@
 
   .ec-table thead th:nth-child(2) {
     background: var(--panel-alt);
+  }
+}
+
+/* A phone held sideways: the map keeps a height at which it can be read, and the part is pushed. */
+@media (min-width: 761px) and (max-height: 500px) {
+  .ec-map-part {
+    overflow: auto;
+  }
+
+  .ec-map-side {
+    min-height: 240px;
+  }
+
+  .ec-list-side {
+    height: 0;
+    min-height: 100%;
   }
 }

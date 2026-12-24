@@ -264,9 +264,14 @@
 
 /* Narrow cells: prices take their own line, then lose the volume; a long name gives way to its values. */
 @container (max-width: 560px) {
-  .legend-row:not(.legend-main) .legend-title {
+  .legend-title.long {
     flex: 0 100 auto;
     min-width: 72px;
+  }
+
+  /* Short ones keep only the room a finger needs. */
+  .legend-row:not(.legend-main) .legend-title.short {
+    min-width: 40px;
   }
 
   .legend-layer:not(.one-line) .legend-main {
@@ -280,8 +285,49 @@
   }
 }
 
+/* What changed always begins the second line: broken where it happens to fit, all below would jump with every bar the crosshair passes. */
+@container (min-width: 380px) and (max-width: 560px) {
+  .legend-layer:not(.one-line) .legend-values.with-prices::before {
+    flex-basis: 100%;
+    order: 1;
+    content: '';
+  }
+
+  .legend-layer:not(.one-line) .legend-values.with-prices > .legend-value:nth-child(n + 5) {
+    order: 2;
+  }
+}
+
+/* In a small chart the buttons would leave the values of a study one number per line: under the pointer they lie over the row, chosen they have a line of their own. */
+@container (max-width: 380px) {
+  .legend-row:not(.legend-main, .off) {
+    position: relative;
+  }
+
+  .legend-row:not(.legend-main, .off, .selected):hover .legend-actions,
+  .legend-row:not(.legend-main, .off, .selected):focus-within .legend-actions {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    align-items: center;
+    background: var(--bg);
+  }
+
+  .legend-row.selected:not(.legend-main, .off) {
+    padding-bottom: 26px;
+  }
+
+  .legend-row.selected:not(.legend-main, .off) .legend-actions {
+    position: absolute;
+    bottom: 1px;
+    left: 0;
+    margin-left: 0;
+  }
+}
+
 @container (max-width: 300px) {
-  .legend-main .legend-meta,
+  .legend-row .legend-meta,
   .legend-main .legend-value:nth-child(-n + 3) {
     display: none;
   }
@@ -301,6 +347,10 @@
     display: none;
   }
 
+  .legend-actions .icon-btn.sm {
+    width: 36px;
+  }
+
   .legend-main {
     min-height: 24px;
   }
@@ -308,6 +358,13 @@
   /* As high as its row */
   .legend-title {
     line-height: 26px;
+  }
+}
+
+@media (max-width: 700px) {
+  /* Reading a script is nothing for a phone: it is in the menu, and the others get the room. */
+  .legend-row .legend-actions > [data-action='source'] {
+    display: none;
   }
 }
 
@@ -482,4 +539,9 @@
 
 .market-dot[data-phase='post'] {
   background: #2962ff;
+}
+
+/* The hours of a future are longer words than other choices. */
+.form-row[data-key='series.session'] select {
+  max-width: 250px;
 }

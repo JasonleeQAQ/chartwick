@@ -2,6 +2,8 @@ import { formatPrice, formatVolume, shortSymbol } from '../../core/format';
 import { t } from '../../core/i18n';
 import { showPrice } from '../../panels/details/price';
 import { gradeOf } from '../../panels/details/rating';
+import { feed } from './feed';
+import './messages';
 import type { Cell, Unit } from './model';
 
 const small = (v: number): string => formatPrice(v, Math.abs(v) >= 1 || v === 0 ? 2 : 4);
@@ -32,3 +34,9 @@ export function cellText({ v, currency, guess, turned }: Cell, unit: Unit, o: { 
 }
 
 export const codeOf = shortSymbol;
+
+/** For the line of the page: what is missing, or stands there from before, and why */
+export const refusedText = (): string => {
+  const n = feed.refused;
+  return n > 0 ? t(n === 1 ? 'wt.refused.one' : 'wt.refused', { n }) : '';
+};

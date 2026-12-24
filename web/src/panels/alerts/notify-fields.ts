@@ -1,12 +1,12 @@
 import { commands } from '../../core/commands';
 import { t } from '../../core/i18n';
 import { push } from '../../features/push/service';
-import { testWebhook } from '../../net/api';
+import { testAlertEmail, testWebhook } from '../../net/api';
 import type { AlertDelivery, AlertNotify } from '../../net/types';
 import { h } from '../../ui/dom';
 import { icon } from '../../ui/icons';
 import { check, field, plain, select, textField } from './controls';
-import { deliveryText } from './format';
+import { deliveryText, mailText } from './format';
 import './quiet-messages';
 import { alerts } from './service';
 import { playSound, SOUNDS } from './sound';
@@ -18,6 +18,7 @@ export function notifyFields(o: { value(): AlertNotify; change(v: AlertNotify, q
   let result: AlertDelivery | { error: string } | 'busy' | null = null;
   /** Kept while the box is unticked, so that ticking it again brings the address back. */
   let address = '';
+  let mailed = '';
 
   const sound = (): HTMLElement => {
     const n = o.value();
@@ -49,6 +50,24 @@ export function notifyFields(o: { value(): AlertNotify; change(v: AlertNotify, q
     if (!n.push || !push.key || push.devices.length > 0) return h('div', { class: 'alert-line' }, box);
     const setUp = h('button', { type: 'button', class: 'btn sm', data: { f: 'push.setup' }, on: { click: () => commands.run('alert.settings') } }, t('alert.n.pushSetUp'));
     return h('div', { class: 'alert-line' }, box, h('span', { class: 'muted' }, t('push.none')), setUp);
+  };
+
+  /** Only where the server can send any. */
+  const email = (): HTMLElement | null => {
+    if (!alerts.email) return null;
+    const n = o.value();
+    const box = check('email', t('alert.n.email'), n.email === true, (on) => o.change({ ...o.value(), email: on || undefined }));
+    if (!n.email) return h('div', { class: 'alert-line' }, box);
+    const note = h('span', { class: 'muted', role: 'status', data: { f: 'email.note' } }, mailed || t('alert.n.emailHint'));
+    const run = async (): Promise<void> => {
+      test.disabled = true;
+      note.textContent = t('alert.mail.pending');
+      mailed = await testAlertEmail().then(mailText, (err: Error) => err.message);
+      note.textContent = mailed;
+      test.disabled = false;
+    };
+    const test = h('button', { type: 'button', class: 'btn sm', data: { f: 'email.test' }, on: { click: () => void run() } }, t('alert.n.test'));
+    return h('div', { class: 'alert-line' }, box, note, test);
   };
 
   const webhook = (): HTMLElement => {
@@ -91,6 +110,6 @@ export function notifyFields(o: { value(): AlertNotify; change(v: AlertNotify, q
   };
 
   return {
-    el: () => field(t('alert.f.notify'), h('div', { class: 'alert-line' }, check('popup', t('alert.n.popup'), o.value().popup, (popup) => o.change({ ...o.value(), popup }))), devices(), sound(), webhook(), loud()),
+    el: () => field(t('alert.f.notify'), h('div', { class: 'alert-line' }, check('popup', t('alert.n.popup'), o.value().popup, (popup) => o.change({ ...o.value(), popup }))), devices(), email(), sound(), webhook(), loud()),
   };
 }

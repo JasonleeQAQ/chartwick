@@ -46,7 +46,7 @@ func secondFailed(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusServiceUnavailable, err.Error())
 	default:
 		log.Printf("second factor error: %v", err)
-		writeError(w, http.StatusInternalServerError, "two-step sign-in failed")
+		writeNotStored(w, err, "two-step sign-in failed")
 	}
 }
 

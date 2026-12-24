@@ -46,7 +46,7 @@ func (b Binance) ws() string {
 	return binanceWS
 }
 
-// Klines returns up to limit (at most 1000) bars opening at or before end, oldest
+// Klines returns up to limit bars opening at or before end, oldest
 // first. end is Unix ms, 0 for now. To page back, pass the first bar's T-1.
 func (b Binance) Klines(ctx context.Context, symbol, interval string, end int64, limit int) ([]Bar, error) {
 	if g, ok, err := groupingOf(interval, binanceSpotLengths, time.UTC); err != nil || ok {
@@ -55,15 +55,17 @@ func (b Binance) Klines(ctx context.Context, symbol, interval string, end int64,
 		}
 		return g.klines(ctx, b, symbol, end, limit, 1000)
 	}
-	q := url.Values{"symbol": {symbol}, "interval": {interval}, "limit": {strconv.Itoa(limit)}}
-	if end > 0 {
-		q.Set("endTime", strconv.FormatInt(end, 10))
-	}
-	body, err := get(ctx, b.HTTP, b.rest()+"/api/v3/klines?"+q.Encode())
-	if err != nil {
-		return nil, fmt.Errorf("binance klines: %w", err)
-	}
-	return parseKlines(body)
+	return inPages(end, limit, klinesPage, func(end int64, limit int) ([]Bar, error) {
+		q := url.Values{"symbol": {symbol}, "interval": {interval}, "limit": {strconv.Itoa(limit)}}
+		if end > 0 {
+			q.Set("endTime", strconv.FormatInt(end, 10))
+		}
+		body, err := get(ctx, b.HTTP, b.rest()+"/api/v3/klines?"+q.Encode())
+		if err != nil {
+			return nil, fmt.Errorf("binance klines: %w", err)
+		}
+		return parseKlines(body)
+	})
 }
 
 // ServerTime is Binance's clock in Unix ms, for lining a bar-close countdown up

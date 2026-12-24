@@ -10,6 +10,9 @@ export interface KeyLike {
   shiftKey?: boolean;
 }
 
+/** How the character of a key is read. `registerTyping` puts the one in that knows other layouts; it is not in the first load. */
+export const keyReader = { read: (ev: KeyLike): string => ev.key };
+
 export const isMac =
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform ?? '');
 
@@ -61,7 +64,7 @@ export function chordMatches(text: string, ev: KeyLike, mac = isMac): boolean {
   const wantMeta = c.mod && mac;
   if (Boolean(ev.ctrlKey) !== wantCtrl || Boolean(ev.metaKey) !== wantMeta) return false;
   if (Boolean(ev.altKey) !== c.alt) return false;
-  const key = ev.key.toLowerCase();
+  const key = keyReader.read(ev).toLowerCase();
   const isLetterOrNamed = c.key.length > 1 || /[a-z0-9 ]/.test(c.key);
   // Shift is part of how symbols such as '?' are typed, so it only counts for letters, digits and named keys.
   if (isLetterOrNamed && Boolean(ev.shiftKey) !== c.shift) return false;
@@ -128,15 +131,16 @@ export class HotkeyDispatcher {
       this.registry.run(cmd.id, cmd.keysArg?.());
       return true;
     }
-    const plain = !ev.ctrlKey && !ev.metaKey && !ev.altKey && ev.key.length === 1 && ev.key !== ' ';
-    const ahead = plain ? this.typeAheads.find((t) => t.match(ev.key)) : undefined;
+    const key = keyReader.read(ev);
+    const plain = !ev.ctrlKey && !ev.metaKey && !ev.altKey && key.length === 1 && key !== ' ';
+    const ahead = plain ? this.typeAheads.find((t) => t.match(key)) : undefined;
     if (!ahead) {
       // Its command may still be on its way.
       void this.registry.more?.then(() => this.handle(ev));
       return false;
     }
     ev.preventDefault();
-    ahead.start(ev.key);
+    ahead.start(key);
     return true;
   }
 

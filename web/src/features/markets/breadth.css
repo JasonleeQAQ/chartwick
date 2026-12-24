@@ -169,7 +169,7 @@
 }
 
 .br-tr {
-  grid-template-columns: minmax(130px, 1.5fr) repeat(3, minmax(98px, 1fr)) minmax(106px, 1fr) repeat(3, minmax(64px, 0.6fr));
+  grid-template-columns: minmax(130px, 1.5fr) repeat(3, minmax(98px, 1fr)) minmax(106px, 1fr) repeat(2, minmax(76px, 0.7fr)) minmax(56px, 0.5fr);
   min-width: 720px;
   height: 28px;
 }

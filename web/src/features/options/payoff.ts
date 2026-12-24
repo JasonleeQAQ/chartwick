@@ -16,9 +16,9 @@ import { basisOf, endOf, firstExpiry, priced, strikesOf, volHint, worldOf, type 
 import { expiryText, greekText } from './chain';
 import { chains } from './data';
 import { isTyped, keepTyped, legRow, type LegRow } from './legs';
-import { outcome, planned, PLANS, position, stepOf, type Leg, type PlanId, type Position, type World } from './model';
+import { chanceOf, MOST_LEGS, outcome, planned, PLANS, position, stepOf, type Leg, type PlanId, type Position, type World } from './model';
 import type { Part } from './part';
-import { emptyDraft, look, MOST_LEGS } from './state';
+import { emptyDraft, look } from './state';
 
 const STEPS = 240;
 const DAY = 86_400_000;
@@ -64,10 +64,15 @@ export function createPayoff(): Part {
   };
   const [vol, rate, paid, size] = (['vol', 'rate', 'paid', 'size'] as const).map(setting);
 
+  // On a phone they are one line, so that the picture is in sight.
+  const settings = h('div', { class: 'opt-settings' }, vol.el, rate.el, paid.el, size.el);
+  const fold = h('button', { type: 'button', class: 'opt-fold', 'aria-expanded': 'false', data: { act: 'settings' }, on: { click: () => fold.setAttribute('aria-expanded', String(settings.classList.toggle('open'))) } }, h('span'), icon('chevron-down'));
+
   const warn = h('p', { class: 'opt-warn', role: 'note', hidden: true }, h('b', null, t('opt.from.estimate')), ' ', t('opt.flat'));
   const heads = h('div', { class: 'opt-leg opt-leg-head', 'aria-hidden': 'true' }, ['side', 'count', 'type', 'strike', 'expiry', 'premium'].map((k) => h('span', null, t(k === 'type' ? 'opt.type' : k === 'strike' ? 'opt.strike' : k === 'expiry' ? 'opt.expiry' : `opt.leg.${k}`))));
   const lines = h('div', { class: 'opt-legs' });
   const add = (['call', 'put', 'asset'] as const).map((k) => h('button', { type: 'button', class: 'btn sm', data: { add: k }, on: { click: () => commands.run('options.leg.add', k) } }, icon('plus'), t(`opt.${k}`)));
+  const show = h('button', { type: 'button', class: 'btn sm', data: { act: 'chart' }, tip: t('opt.chart.tip'), on: { click: () => commands.run('options.chart') } }, icon('draw-option'), t('dr.opt.show'));
   const clear = h('button', { type: 'button', class: 'btn sm', data: { act: 'clear' }, on: { click: () => commands.run('options.leg.clear') } }, t('opt.legs.clear'));
   const facts = h('div', { class: 'opt-tiles' });
   const greeks = h('div', { class: 'opt-greeks' });
@@ -161,15 +166,17 @@ export function createPayoff(): Part {
     const { b, w, p, legs } = s;
     const unit = b.info.currency ?? '';
     const o = outcome(legs, p, w);
+    const chance = chanceOf(p, o, w);
     const digits = w.spot < 10 ? 3 : w.spot < 5000 ? 2 : 0;
     const est = (): HTMLElement | null => (guessed(s) ? h('small', { class: 'opt-from', data: { from: 'estimate' } }, t('opt.from.estimate')) : null);
     const later = legs.some((l) => l.kind !== 'asset' && w.endOf(l.expiry) > p.end);
-    const tile = (id: string, value: string, cls = '', note: string = ''): HTMLElement => h('div', { class: 'opt-tile', data: { fact: id } }, h('span', null, t(`opt.fact.${id}`)), h('b', { class: cls }, value), note ? h('small', { class: 'opt-muted' }, note) : null, est());
+    const tile = (id: string, value: string, cls = '', note: string = '', guess = est()): HTMLElement => h('div', { class: 'opt-tile', data: { fact: id } }, h('span', null, t(`opt.fact.${id}`)), h('b', { class: cls }, value), note ? h('small', { class: 'opt-muted' }, note) : null, guess);
     const share = (v: number): string => (p.cost > 0 ? t('opt.ofCost', { n: `${v < 0 ? '−' : ''}${Math.abs(Math.round((100 * v) / p.cost))}%` }) : '');
     facts.replaceChildren(
       tile('most', o.most === null ? t('opt.unlimited') : `${money(o.most, true)} ${unit}`, 'up', o.most === null ? '' : share(o.most)),
       tile('least', o.least === null ? t('opt.unlimited') : `${money(o.least, true)} ${unit}`, 'down', o.least === null ? '' : share(o.least)),
       tile('even', o.even.length ? o.even.map((x) => formatPrice(x, digits)).join(' · ') : '—', '', o.even.length ? o.even.map((x) => `${money(100 * (x / w.spot - 1), true)}%`).join(' · ') : ''),
+      ...(chance === null ? [] : [tile('chance', `${Math.round(chance * 100)}%`, '', t('opt.chance.how', { vol: `${Number((w.vol * 100).toFixed(1))}%` }), h('small', { class: 'opt-from', data: { from: 'estimate' } }, t('opt.from.estimate')))]),
       tile(p.cost >= 0 ? 'cost' : 'credit', `${money(Math.abs(p.cost))} ${unit}`),
     );
 
@@ -253,6 +260,7 @@ export function createPayoff(): Part {
     setText(rate.note, d.rate !== null ? t('opt.set.own') : b?.rate ? t('opt.rate.bills', { date: dateText(b.rate.day) }) : '');
     text(paid.input, d.paid ? say(d.paid) : '', '0');
     text(size.input, d.size ? String(d.size) : '', s ? String(s.w.size) : '');
+    setText(fold.firstElementChild as HTMLElement, [vol, rate, paid, size].map((x) => `${x.input.getAttribute('aria-label')} ${x.input.value || x.input.placeholder}`).join(' · '));
     const delay = b?.info.delay;
     const traded = b?.coin && chains.get(b.coin);
     setText(price, s ? `${formatPrice(s.w.spot)} ${s.b.info.currency ?? ''} · ${traded ? t('opt.price.chain') : t('opt.price.day', { date: dateText(s.b.day) })}${typeof delay === 'number' && delay > 0 && !traded ? ` · ${t('opt.price.delay', { n: delay })}` : ''}` : failed ? '' : b ? '' : t('opt.loading'));
@@ -265,6 +273,7 @@ export function createPayoff(): Part {
     if (s) legs.forEach((l, i) => rows[i].set(l, s.w));
     warn.hidden = !s || !guessed(s);
     heads.hidden = clear.hidden = legs.length === 0;
+    show.hidden = !commands.enabled('options.chart');
     empty.hidden = !s || legs.length > 0;
     for (const x of [...add, ...plans.children]) (x as HTMLButtonElement).disabled = !s;
     for (const x of add) x.disabled ||= legs.length >= MOST_LEGS;
@@ -284,6 +293,11 @@ export function createPayoff(): Part {
       part = 0;
       time.input.value = '0';
       keep(planned(id satisfies PlanId, s.w.spot, near, far === near ? firstExpiry(s.b, s.w.now, 90) : far, strikesOf(s.b)));
+    } },
+    { ...hidden, id: 'options.chart', title: 'dr.opt.show', icon: 'draw-option', when: () => scene()?.legs.some((l) => l.kind !== 'asset') ?? false, run: () => {
+      const s = scene();
+      // The volatility goes along as it counts here, whoever suggested it: the chart would take another.
+      if (s) commands.run('drawing.option.legs', { draft: { ...draft(), legs: s.legs, vol: Number((s.w.vol * 100).toFixed(2)) } });
     } },
     { ...hidden, id: 'options.leg.add', title: 'opt.leg.add', icon: 'plus', run: (raw) => {
       const s = scene();
@@ -336,9 +350,10 @@ export function createPayoff(): Part {
       h('div', { class: 'opt-bar' }, pick, price),
       trouble,
       h('div', { class: 'opt-bar' }, plans),
-      h('div', { class: 'opt-settings' }, vol.el, rate.el, paid.el, size.el),
+      fold,
+      settings,
       warn,
-      h('div', { class: 'opt-legs-box' }, heads, lines, empty, h('div', { class: 'opt-bar' }, add, clear)),
+      h('div', { class: 'opt-legs-box' }, heads, lines, empty, h('div', { class: 'opt-bar' }, add, clear, show)),
       result,
       h('p', { class: 'opt-muted' }, t('opt.paper')),
     ),

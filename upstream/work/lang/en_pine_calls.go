@@ -16,7 +16,6 @@ func init() {
 		"map.new 的类型要写成 map.new<键的类型, 值的类型>()":               "write the types of map.new as map.new<key type, value type>()",
 		"脚本同时留着的数组、矩阵、映射、点和对象太多：最多 %d 个，一共最多 %d MB": "the script holds too many arrays, matrices, maps, points and objects at a time: at most %d of them, and %d MB in all",
 		"百分数 %v 要在 0 到 100 之间":                               "a percentage is from 0 to 100, not %v",
-		"Chartwick 还没有磁贴（tile.*）；表格可以用 table.new 画在图上":         "Chartwick has no tiles (tile.*) yet: table.new draws a table on the chart",
 		"没有叫 %s 的方法":                                         "there is no method named %s",
 		"%s：这里放的是 %s，给的是 %s":                                 "%s: %s goes in here, not %s",
 		"%s 的参数 %s 不能是 \"%s\"，可以是 %s":                        "%s's argument %s cannot be \"%s\", but one of %s",
@@ -45,5 +44,45 @@ func init() {
 		"行末不用分号；一行写几句时用逗号隔开":        "Lines end without a semicolon; statements on one line are parted by commas",
 		"%s 是排版用的引号，代码里要用 \" 或 '":   "%s is a quote for print: write \" or '",
 		"%s 是全角符号，要换成半角的":           "%s is a full-width character: write the plain one",
+	})
+}
+
+// Of tiles, what a script shows beside the chart.
+func init() {
+	maps.Copy(en, map[string]string{
+		"%s 不能用在 request.*() 要算的表达式里：先取数据，再放进磁贴": "%s cannot be part of what request.*() works out: request the data first, then put it into the tile",
+		"%s 的参数 %s 不能是这个":                                                                         "%s's argument %s cannot be this",
+		"%s 的参数 title 不能是 na":                                                                     "%s's argument title cannot be na",
+		"%s 的参数 display 只能是 display.all 或 display.none":                                           "%s's argument display must be display.all or display.none",
+		"%s 的参数 y_precision 要是 0 到 16 的整数":                                                        "%s's argument y_precision must be a whole number from 0 to 16",
+		"一个脚本最多 %d 个磁贴":                                                                           "a script can have %d tiles at most",
+		"一个磁贴表格最多 %d 列":                                                                           "the table of a tile can have %d columns at most",
+		"headers 要直接写成 [h1, h2]，每个都是 tile.table.header_cell() 给出的":                                "write headers as [h1, h2] right there, each of them what tile.table.header_cell() gives",
+		"这个 tile.chart 没有绘图：至少要用它调用一次 tile.chart.plot()":                                          "this tile.chart has no plot: call tile.chart.plot() with it once at least",
+		"tile.table.cell 的参数 text 要是文字或数值":                                                        "tile.table.cell's argument text must be text or a number",
+		"磁贴的文字颜色不能透明，会按不透明显示":                                                                     "text on a tile cannot be transparent: it is shown in the full color",
+		"磁贴单元格的背景至少一半透明，会按一半透明显示":                                                                 "the background of a tile's cell is half transparent at least, and is shown so",
+		"磁贴表格有 %d 列、%d 行的位置，没有第 %v 列第 %v 行的格子（从 0 数起）":                                            "the tile's table has room for %d columns and %d rows: there is no cell in column %v, row %v (counted from 0)",
+		"tile.table.clear 的起点 %v 不能大于终点 %v":                                                       "tile.table.clear cannot begin at %v and end at %v, before it",
+		"不要用 %s 和 na 比较，要写 na(x)：这里按 na(x) 算，别处永远是 false":                                         "Do not compare with na by %s, write na(x): here it is taken for na(x), elsewhere it is always false",
+		"%s = na 看不出是哪一类，别处不能编译：前面写上类型，如 float %s = na":                                           "%s = na does not say of which type it is, and does not compile elsewhere: write the type before it, as float %s = na",
+		"enum %s 里有两个成员都叫 %q，别处不能编译":                                                              "Two members of the enum %s are called %q, which does not compile elsewhere",
+		"设置里 inline 为 %q 的这一行有几个输入各有标题，和其他行对不齐：标题只给第一个，其余写 title = \"\"":                          "Several inputs with inline %q have a title of their own, so that line of the settings does not line up with the others: give only the first one a title, the others title = \"\"",
+		"%s 声明成了 const，别处不能再改它的值":                                                                 "%s is declared const: elsewhere its value cannot be changed",
+		"函数 %s 改了自己的参数 %s，别处不能编译：先放进另一个变量":                                                        "The function %s changes its parameter %s, which does not compile elsewhere: put it into another variable first",
+		"函数 %s 改了外面的变量 %s，别处不能编译：让函数返回新值，或放进数组、对象的字段":                                             "The function %s changes the variable %s outside of it, which does not compile elsewhere: return the new value, or keep it in an array or a field of an object",
+		"%s 要用之前 K 线上的值，这里不是每根 K 线都恰好算一次，它只看得到算过的那些：放到最外层算好再用":                                    "%s works on values of bars before, and here it does not run once on every bar: it sees only the bars it ran on. Work it out at the top level and use the result here",
+		"版本 6 的条件要是 bool，这里是 %s，别处不能编译：写成 x != 0 或 bool(x)":                                       "In version 6 a condition is a bool, and this is %s, which does not compile elsewhere: write x != 0 or bool(x)",
+		"request.footprint 的 ticks_per_row 要是 1 以上的整数":                                            "request.footprint's ticks_per_row has to be a whole number of 1 or more",
+		"request.footprint：这根 K 线要分 %v 行，最多 %d 行，把 ticks_per_row 调大":                              "request.footprint: this bar has %v rows, the most is %d; raise ticks_per_row",
+		"tile.chart.push_x 的 x 不能是 na":                                                            "tile.chart.push_x's x cannot be na",
+		"tile.chart.push_x 的 x 要比前一个大：前一个是 %v，这个是 %v":                                             "tile.chart.push_x's x must be greater than the one before: that was %v, this is %v",
+		"%s 的参数 %s 要写常量，如 %s":                                                                     "%s's argument %s must be a constant, as %s",
+		"%s 的 style 只能是 plot.style_line、plot.style_stepline、plot.style_columns 或 plot.style_area": "%s's style must be plot.style_line, plot.style_stepline, plot.style_columns or plot.style_area",
+		"%s 的参数 %s 要大于 0":                                                                         "%s's argument %s must be greater than 0",
+		"一个 tile.chart 最多 %d 条绘图；用 var 声明，或给 plot_id，就不会每根 K 线都新建":                                "a tile.chart can have %d plots at most: declare them with var, or give them a plot_id, so that not every bar makes new ones",
+		"tile.chart.plot.set_y 没有位置 %v：图上还没有 x 值":                                                 "tile.chart.plot.set_y: there is no position %v, as the chart has no x values yet",
+		"tile.chart.plot.set_y 没有位置 %v，现在有的是 %d 到 %d":                                             "tile.chart.plot.set_y: there is no position %v, only %d to %d now",
+		"%s 是磁贴的表头，不能用 := 改":                                                                      "%s is the head of a tile's column and cannot be changed with :=",
 	})
 }

@@ -35,12 +35,13 @@ interface Curve {
   dash?: readonly number[];
 }
 
+/** What was chosen, as long as the page is loaded: one comes back to it from a chart. */
+let left = { pair: 0, years: 0, own: '' };
+
 /** What a state pays for loans of each length, and how far long and short ones are apart; two states beside each other. */
 export function createYields(status: Status): View {
   let facts = new Map<MarketCode, Market>();
-  let pair = 0;
-  let years: number = 0;
-  let own = '';
+  let { pair, years, own } = left;
   const drawn = { curve: () => drawCurve(), spread: () => drawSpread() };
   let first = new Feed(yieldsOf.get().country, drawn);
   let second: Feed | null = null;
@@ -309,6 +310,8 @@ export function createYields(status: Status): View {
 
   const start = yieldsOf.get();
   if (hasYields(start.with)) second = new Feed(start.with, drawn);
+  if (!possible().includes(pair)) pair = 0;
+  field.input.value = own;
   drawChoice();
   drawCurve();
   drawSpread();
@@ -316,7 +319,10 @@ export function createYields(status: Status): View {
     f.loadCurves();
     f.loadSpread();
   });
-  load();
+  both().forEach((f) => {
+    f.setDay(own);
+    f.setPair(asked());
+  });
   // From which year on, and where it is written: the page works without knowing it.
   request<{ countries: Market[] }>('/api/yields/countries').then(
     (r) => {
@@ -332,6 +338,7 @@ export function createYields(status: Status): View {
     el,
     refresh: load,
     destroy: () => {
+      left = { pair, years, own };
       off.forEach((f) => f());
       both().forEach((f) => f.destroy());
       curvePlot.destroy();

@@ -182,3 +182,35 @@ func TestConcurrentWritersLoseNothing(t *testing.T) {
 		t.Fatalf("%s rev %d", d.Data, d.Rev)
 	}
 }
+
+// Whoever follows a document by its revisions takes a lower one for an older
+// document: one that is made again must not begin below, whatever was deleted
+// since.
+func TestADocumentMadeAgainGoesOnWithItsRevisions(t *testing.T) {
+	s := openTest(t, t.TempDir(), 0)
+	for rev := range int64(5) {
+		if _, err := s.Put("drawings", "a", rev, json.RawMessage(`{}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	last, err := s.Delete("drawings", "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range mostGone {
+		s.gone[key{"drawings", fmt.Sprint("other", i)}] = 1
+	}
+	if _, err := s.Put("drawings", "b", 0, json.RawMessage(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Delete("drawings", "b"); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.gone) > 1 {
+		t.Fatalf("%d are remembered", len(s.gone))
+	}
+	d, err := s.Put("drawings", "a", 0, json.RawMessage(`{}`))
+	if err != nil || d.Rev <= last {
+		t.Fatalf("revision %d after %d: %v", d.Rev, last, err)
+	}
+}

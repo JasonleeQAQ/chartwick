@@ -1,5 +1,5 @@
 import type { OptionSpec, Values } from '../../ui/options';
-import { contrastText } from '../../ui/color';
+import { contrastText } from '../../ui/contrast';
 import { toPt, type GeoCtx } from '../context';
 import { clipLine, dist, type Pt } from '../geometry';
 import type { Drawing } from '../model';

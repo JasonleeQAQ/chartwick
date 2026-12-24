@@ -7,6 +7,27 @@ import { h } from '../ui/dom';
 import { createTabs } from '../ui/tabs';
 import { toast } from '../ui/toast';
 import type { ChartController } from './controller';
+import { charts } from './host';
+import { furtherOn } from './nav/first-bar';
+
+/** The date lies before the bars there are: the oldest are shown, and a longer interval that has it is offered. */
+async function outside(c: ChartController, want: number): Promise<void> {
+  const { symbol, tf } = c;
+  const longer = isIntraday(tf) && !c.replay ? await furtherOn(c, want + 86_400) : null;
+  if (c.gone || c.symbol !== symbol || c.tf !== tf) return;
+  if (!longer) return void toast({ title: t('goto.outside') });
+  const go = async (): Promise<void> => {
+    const view = c.visibleTimeRange();
+    c.undo.push({ label: longer, undo: () => void c.switchTo({ tf }).then(() => view && c.setVisibleTimeRange(view.from, view.to)), redo: () => void show() });
+    await show();
+    charts.host?.followInterval?.(c);
+  };
+  const show = async (): Promise<void> => {
+    await c.switchTo({ tf: longer });
+    if (c.tf === longer) await c.goTo(want);
+  };
+  toast({ title: t('goto.outside.tf', { tf }), timeout: 10_000, action: { label: t('goto.outside.show', { tf: longer }), run: () => void go() } });
+}
 
 /** Asks for a date, or a range, and scrolls there. */
 export function openGoTo(c: ChartController): void {
@@ -62,7 +83,7 @@ export function openGoTo(c: ChartController): void {
     if (mode === 'date') await c.goTo(want);
     else await c.setVisibleTimeRange(want, b as number);
     const first = c.data.bars[0]?.time;
-    if (first !== undefined && want < first && !c.data.more) toast({ title: t('goto.outside') });
+    if (first !== undefined && want < first && !c.data.more) void outside(c, want);
   };
   const dlg = openDialog({
     title: t('goto.title'),

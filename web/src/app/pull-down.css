@@ -6,6 +6,13 @@
     touch-action: none;
   }
 
+  /* Its buttons stand clear of the bar over them. */
+  .dock-right .panel-head,
+  .dock-right .panel-head.bare {
+    height: 46px;
+    padding-top: 8px;
+  }
+
   /* The bar that says: this can be pulled */
   .menu-sheet,
   .dialog {

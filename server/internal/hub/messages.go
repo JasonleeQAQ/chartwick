@@ -58,7 +58,9 @@ type BarMsg struct {
 	L       float64 `json:"l"`
 	C       float64 `json:"c"`
 	V       float64 `json:"v"`
-	Closed  bool    `json:"closed"`
+	// B is how much of V was bought at the ask, where the source says.
+	B      *float64 `json:"b,omitempty"`
+	Closed bool     `json:"closed"`
 }
 
 // QuoteItem is one symbol's quote inside a QuotesMsg batch.

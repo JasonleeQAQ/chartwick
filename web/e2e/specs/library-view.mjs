@@ -64,10 +64,11 @@ export default async function (t) {
       const v = i && m.result(i.key)?.plots?.[0]?.values;
       if (!v || v.at(-1) === null) return null;
       const bars = c.data.bars.slice(-v.length);
-      return bars.filter((_, k) => k > 0 && v[k] !== v[k - 1]).map((b) => new Date(b.srcFrom * 1000).getUTCDate());
+      return bars.filter((_, k) => k > 0 && v[k] !== v[k - 1]).map((b) => new Date(b.srcFrom * 1000).toISOString().slice(0, 10));
     });
-    // The 11th, or the first day of trading after it; the 21st and the 17th after the government had shut in autumn 2025
-    t.ok(days.length > 10 && days.every((d) => (d >= 11 && d <= 15) || d === 17 || d === 21), `new values on the days ${days}`);
+    // The days the Bureau of Labor Statistics published it in 2025; in October the government was shut.
+    const out = ['01-10', '02-07', '03-07', '04-04', '05-02', '06-06', '07-03', '08-01', '09-05', '11-20', '12-16'];
+    t.equal(days.filter((d) => d.startsWith('2025')).join(), out.map((d) => `2025-${d}`).join(), 'days with a new value');
     await t.shot(page, 'economy');
   });
 }

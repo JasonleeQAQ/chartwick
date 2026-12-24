@@ -1,4 +1,5 @@
 import type { ChartController } from '../chart/controller';
+import type { LegendValue } from '../chart/legend';
 import { MAIN } from '../chart/panes';
 import { HIT, type ChartPlugin } from '../chart/plugins';
 import type { PointerInfo } from '../chart/pointer';
@@ -11,13 +12,10 @@ import { shortSymbol } from '../core/format';
 import { said } from '../core/said';
 import { debounce, whenIdle } from '../core/scheduler';
 import { ApiError, isAbort } from '../net/api-first';
-import type { IndicatorRunRequest, IndicatorRunResult, InputSpec, ScriptError, WSIndicatorUpdateMsg } from '../net/types';
+import type { IndicatorRunRequest, IndicatorRunResult, ScriptError, WSIndicatorUpdateMsg } from '../net/types';
 import type { AnySeries } from '../chart/types/registry';
 import type { Values } from '../ui/options';
-import { pointerTip } from '../ui/pointer-tip';
 import { catalog } from './catalog';
-import { barColors } from './bar-colors';
-import { mergeIndicatorUpdate, plotValues } from './data';
 import { legendRow, nativeText } from './legend-row';
 import './messages';
 import { indicatorPane, IndicatorEdits } from './manager-edits';
@@ -26,8 +24,8 @@ import { fullName, shortName } from './names';
 import { FINANCIALS } from './option-names';
 import { BARS, shownAt } from './order';
 import { isNative, nativeDef, nativeValues, type NativeView } from './native/registry';
+import { plotNames } from './plot-names';
 import { dependents, renamed, sourceRefs, symbolOf } from './sources';
-import { styled } from './styles';
 
 export type { IndicatorApi } from './manager-parts';
 export { indicatorPane, MOST_INDICATORS, type MoveTarget, type TablePlace } from './manager-edits';
@@ -35,10 +33,9 @@ export { indicatorPane, MOST_INDICATORS, type MoveTarget, type TablePlace } from
 /** Key of the editor's unsaved script on the chart; it is not stored. */
 export const PREVIEW = 'pine-preview';
 
-/** What draws them and tells their inputs; fetched with the first values, as the bars do not wait for it. */
-let View: typeof import('./render').IndicatorView | undefined;
-let textOf: typeof import('./render').inputText | undefined;
-const drawing = async (): Promise<void> => void ({ IndicatorView: View, inputText: textOf } = await import('./render'));
+/** What draws them, reads their values and tells their inputs; fetched with the first values, as the bars do not wait for it: whoever has a `raw` has it too. */
+let kit: typeof import('./render') | undefined;
+const drawing = async (): Promise<void> => void (kit ??= await import('./render'));
 /** Needed only when one more of a kind is added; without it that one keeps the colour of its script. */
 let tint: typeof import('./tint') | undefined;
 const colours = async (): Promise<void> => void (tint ??= await import('./tint').catch(() => undefined));
@@ -82,6 +79,10 @@ export class IndicatorManager extends IndicatorEdits implements ChartPlugin {
         e.row.refresh();
         this.events.emit('changed', undefined);
       }),
+      this.api.onResumed(() => {
+        const lost = this.entries.filter((e) => e.lost);
+        if (lost.length > 0 && c.data.length > 0) void Promise.all(lost.map((e) => this.run(e, true))).then(() => this.subscribe());
+      }),
       c.events.on('status', (s) => {
         if (s.state === 'loading') this.clearResults();
         if (s.state === 'ready') void this.runAll(false);
@@ -111,6 +112,9 @@ export class IndicatorManager extends IndicatorEdits implements ChartPlugin {
         this.restack();
       }),
       c.events.on('info', () => {
+        for (const e of this.entries) e.view?.applyOptions();
+      }),
+      plotNames.on('loaded', () => {
         for (const e of this.entries) e.view?.applyOptions();
       }),
       // Scripts may choose colours by the chart's background.
@@ -143,7 +147,7 @@ export class IndicatorManager extends IndicatorEdits implements ChartPlugin {
     return () => {
       this.rerunSoon.cancel();
       this.rangeSoon.cancel();
-      pointerTip(null);
+      kit?.pointerTip(null);
       this.c.barColor = null;
       for (const e of this.entries) this.drop(e);
       this.entries = [];
@@ -171,7 +175,7 @@ export class IndicatorManager extends IndicatorEdits implements ChartPlugin {
   private hoverTip(p: PointerInfo | null): null {
     let text: string | null = null;
     if (p?.area === 'pane') for (let i = this.entries.length - 1; i >= 0 && text === null; i--) text = this.entries[i].view?.tipAt(p) ?? null;
-    pointerTip(text ? { text, x: p?.clientX ?? 0, y: p?.clientY ?? 0 } : null);
+    kit?.pointerTip(text ? { text, x: p?.clientX ?? 0, y: p?.clientY ?? 0 } : null);
     return null;
   }
 
@@ -191,7 +195,7 @@ export class IndicatorManager extends IndicatorEdits implements ChartPlugin {
   /** On the second scale or a further one, whose axis has to be there */
   private offMain = (i: IndicatorInstance): boolean => this.scaleOf(i.key) === 'second' || (i.scale === 'none' && Boolean(i.axis));
 
-  protected declaredScale(key: string): IndicatorScale {
+  declaredScale(key: string): IndicatorScale {
     const e = this.find(key);
     return e ? declaredScale(e.pane, e.result, this.c.scales.side()) : 'pane';
   }
@@ -203,7 +207,7 @@ export class IndicatorManager extends IndicatorEdits implements ChartPlugin {
   valuesIn = (pane: string, time: number): number[] =>
     this.entries
       .filter((e) => e.pane === pane && shownAt(e.inst, this.c.tf))
-      .flatMap((e) => (e.result ? plotValues(e.result, time) : []))
+      .flatMap((e) => (e.result ? (kit?.plotValues(e.result, time) ?? []) : []))
       .flatMap((v) => (v.value === null ? [] : [v.value]));
 
   title(key: string): string {
@@ -217,24 +221,22 @@ export class IndicatorManager extends IndicatorEdits implements ChartPlugin {
     return e ? [shortName(e), this.inputText(key)].filter(Boolean).join(' ') : key;
   }
 
+  /** What the legend shows of an indicator at a display bar, or its latest values */
+  values(key: string, index: number | null): LegendValue[] {
+    const e = this.find(key);
+    if (e?.native) return e.native.legend(index);
+    return (e?.result && kit?.legendValues(this.c, e.result, index)) ?? [];
+  }
+
   inputText(key: string): string {
     const e = this.find(key);
     if (!e) return '';
     if (isNative(e.inst.id)) return nativeText(e.inst, e.native);
     // The inputs come with the first values.
-    return !textOf ? '' : textOf(e.inst, e.raw?.inputs ?? [], (k) => {
+    return !kit ? '' : kit.inputText(e.inst, e.raw?.inputs ?? [], (k) => {
       const from = this.find(k);
       return from ? shortName(from) : shortSymbol(symbolOf(k) ?? k);
     });
-  }
-
-  /** Input values as they are used now: the script's defaults with the user's on top. */
-  inputValues(key: string): { specs: InputSpec[]; values: Record<string, unknown>; defaults: Record<string, unknown> } {
-    const e = this.find(key);
-    const specs = e?.raw?.inputs ?? [];
-    const defaults = Object.fromEntries(specs.map((s) => [s.id, s.default]));
-    const now = Object.fromEntries(specs.map((s) => [s.id, e?.inst.inputs?.[s.id] ?? s.value ?? s.default]));
-    return { specs, values: now, defaults };
   }
 
   // --- The editor's unsaved script --------------------------------------------------
@@ -243,7 +245,7 @@ export class IndicatorManager extends IndicatorEdits implements ChartPlugin {
   async preview(source: string, scriptId: string | null, name: string, profile = false): Promise<IndicatorRunResult> {
     const there = this.find(scriptId ? (this.entries.find((e) => e.inst.id === scriptId)?.inst.key ?? '') : PREVIEW);
     const req = { ...this.request(), ...(there && this.partsOf(there)), id: scriptId ?? undefined, source, profile };
-    const result = (await this.api.run(req)) as IndicatorRunResult;
+    const [result] = (await Promise.all([this.api.run(req), drawing()])) as [IndicatorRunResult, void];
     const key = scriptId ? (this.entries.find((e) => e.inst.id === scriptId)?.inst.key ?? this.newKey()) : PREVIEW;
     if (!this.find(key)) {
       this.pendingNames.set(key, result.title || name);
@@ -281,13 +283,6 @@ export class IndicatorManager extends IndicatorEdits implements ChartPlugin {
       e.source = undefined;
       void this.run(e, true).then(() => this.subscribe());
     }
-  }
-
-  scriptDeleted(id: string): void {
-    const rest = this.list().filter((i) => i.id !== id);
-    if (rest.length === this.entries.length) return;
-    this.apply(rest);
-    this.c.changed();
   }
 
   // --- Order on the chart ----------------------------------------------------------------
@@ -386,7 +381,7 @@ export class IndicatorManager extends IndicatorEdits implements ChartPlugin {
       visible: () => shownAt(e.inst, this.c.tf),
       order: (): 'top' | 'bottom' => (e.inst.layer === 1 ? 'top' : 'bottom'),
       changed: () => e.row.refresh(),
-      change: (patch: Values) => this.setOptions(e.inst.key, patch),
+      change: (patch: Values) => void import('./edits').then((x) => x.setOptions(this, e.inst.key, patch)),
     };
     if (isNative(inst.id)) {
       e.native = new LazyView(async () => {
@@ -469,7 +464,7 @@ export class IndicatorManager extends IndicatorEdits implements ChartPlugin {
       e.result = undefined;
       e.range = undefined;
       e.loading = true;
-      e.error = e.failure = undefined;
+      e.error = e.failure = e.lost = undefined;
     }
     this.syncAnchors();
     this.refreshRows();
@@ -487,14 +482,14 @@ export class IndicatorManager extends IndicatorEdits implements ChartPlugin {
     e.abort?.abort();
     const abort = (e.abort = new AbortController());
     e.loading = !quiet || !e.result;
-    e.error = e.failure = undefined;
+    e.error = e.failure = e.lost = undefined;
     e.row.refresh();
     try {
       const before = this.c.replay && quiet ? e.raw : undefined;
       const req = { ...this.requestOf(e), rev: before?.rev };
       const [result] = await Promise.all([this.api.run(req, abort.signal), drawing()]);
       // Only now: `add` starts the run before it knows its step.
-      if (this.fresh.has(e.inst.key) && this.entries.some((x) => x !== e && x.inst.id === e.inst.id)) await colours();
+      if (this.fresh.has(e.inst.key) && this.entries.length > 1) await colours();
       if (abort.signal.aborted || !this.entries.includes(e)) return;
       if (before && 'delta' in result) this.merge(e, before, result);
       else this.show(e, result as IndicatorRunResult);
@@ -503,6 +498,8 @@ export class IndicatorManager extends IndicatorEdits implements ChartPlugin {
       e.loading = false;
       e.error = (err as Error).message;
       e.failure = err instanceof ApiError ? err.scriptError : undefined;
+      // A proxy in front of a server that starts again says so with a number.
+      e.lost = !(err instanceof ApiError) || err.status >= 500;
       e.row.refresh();
       this.events.emit('changed', undefined);
     }
@@ -557,8 +554,9 @@ export class IndicatorManager extends IndicatorEdits implements ChartPlugin {
     const step = this.fresh.get(key);
     this.fresh.delete(key);
     if (!step || !tint) return;
+    const pane = e.inst.pane ?? (raw.pane === 'separate' ? indicatorPane(key) : MAIN);
     const drawn = (f: (x: Entry) => boolean): IndicatorRunResult[] => this.entries.flatMap((x) => (x !== e && x.result && f(x) ? [x.result] : []));
-    const styles = tint.apart(raw, was, drawn((x) => x.inst.id === id), drawn((x) => x.pane === (raw.pane === 'separate' ? e.pane : MAIN)));
+    const styles = tint.apart(raw, was, drawn((x) => x.inst.id === id), drawn((x) => x.pane === pane), !id.startsWith('lib:'));
     if (styles === was) return;
     e.inst = { ...e.inst, styles };
     step.after = step.after.map((i) => (i.key === key ? { ...i, styles } : i));
@@ -567,9 +565,9 @@ export class IndicatorManager extends IndicatorEdits implements ChartPlugin {
 
   /** Puts the user's look on the values there are. */
   private restyle(e: Entry): void {
-    if (!e.raw) return;
+    if (!e.raw || !kit) return;
     const was = e.result;
-    const result = (e.result = styled(e.raw, e.inst.styles));
+    const result = (e.result = kit.styled(e.raw, e.inst.styles));
     if (e.view && was && deepEqual(shapeOf(was), shapeOf(result))) {
       e.view.update(result);
       e.view.setInstance(e.inst);
@@ -582,7 +580,7 @@ export class IndicatorManager extends IndicatorEdits implements ChartPlugin {
   /** Gives the bars the colours of barcolor(); `since`: only from this source time on. */
   private paintBars(since?: number): void {
     const { c } = this;
-    const by = barColors(this.entries.filter((e) => e.result && shownAt(e.inst, c.tf)).map((e) => e.result as IndicatorRunResult));
+    const by = kit?.barColors(this.entries.filter((e) => e.result && shownAt(e.inst, c.tf)).map((e) => e.result as IndicatorRunResult)) ?? null;
     if (!by && !this.painted) return;
     this.painted = by !== null;
     c.barColor = by && ((i) => by(c.data.bars[i].srcTo));
@@ -590,22 +588,18 @@ export class IndicatorManager extends IndicatorEdits implements ChartPlugin {
   }
 
   private render(e: Entry): void {
-    if (!e.result) return;
-    if (!View) {
-      // Values that came with the indicator, as from the editor, before any were asked for.
-      void drawing().then(() => !e.view && this.entries.includes(e) && this.render(e), () => undefined);
-      return;
-    }
+    if (!e.result || !kit) return;
     const pane = e.inst.pane ?? (e.result.pane === 'separate' ? indicatorPane(e.inst.key) : MAIN);
     const moved = pane !== e.pane;
     if (pane !== MAIN) this.c.panes.ensure(pane);
     e.pane = pane;
     e.view?.destroy();
-    e.view = new View(this.c, e.inst.key, pane, e.result, e.inst);
+    e.view = new kit.IndicatorView(this.c, e.inst.key, pane, e.result, e.inst);
     if (e.inst.key === this.selected) e.view.select(true);
     this.syncAnchors();
     this.prunePanes();
     if (this.offMain(e.inst)) this.c.scales.apply();
+    this.c.scales.fit();
     this.restack();
     if (moved) {
       e.row.remove();
@@ -628,10 +622,11 @@ export class IndicatorManager extends IndicatorEdits implements ChartPlugin {
   }
 
   private merge(e: Entry, base: IndicatorRunResult, m: WSIndicatorUpdateMsg): void {
+    if (!kit) return;
     e.loading = false;
     e.error = e.failure = undefined;
-    e.raw = { ...mergeIndicatorUpdate(base, m), rev: m.rev };
-    e.result = styled(e.raw, e.inst.styles);
+    e.raw = { ...kit.mergeIndicatorUpdate(base, m), rev: m.rev };
+    e.result = kit.styled(e.raw, e.inst.styles);
     const since = m.delta ? m.t[0] : undefined;
     e.view?.update(e.result, since);
     if (e.result.barcolors) this.paintBars(since);

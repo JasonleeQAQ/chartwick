@@ -28,6 +28,7 @@ import { fill } from './fill';
 import { part } from './text';
 import { createTransactions } from './transactions';
 import type { Portfolio, Report } from './types';
+import { createUpcoming } from './upcoming';
 
 /** All that a tab draws */
 export interface Scene {
@@ -44,7 +45,7 @@ export interface TabView {
   shown: Shown;
   destroy(): void;
 }
-const TAB_VIEWS: Record<Tab, () => TabView> = { holdings: createHoldings, performance: createPerformance, breakdown: createBreakdown, transactions: createTransactions };
+const TAB_VIEWS: Record<Tab, () => TabView> = { holdings: createHoldings, performance: createPerformance, breakdown: createBreakdown, upcoming: createUpcoming, transactions: createTransactions };
 
 /** The owner's portfolios: what is held, what it has earned, and every transaction. */
 export function createPortfolio(status: Status): View {
@@ -64,11 +65,12 @@ export function createPortfolio(status: Status): View {
 
   const chips = h('div', { class: 'gr-chips pf-chips', role: 'group', 'aria-label': t('mkt.portfolio') });
   const figures = h('div', { class: 'pf-figures', role: 'group', 'aria-label': t('pf.figures') });
+  // Below everything: it comes when answers come, and must not push what is about to be clicked.
   const notices = h('div', { class: 'pf-notices', role: 'status' });
   const tabs = h('div', { class: 'pf-tabs' });
   const body = h('div', { class: 'pf-body' });
   const empty = h('div', { class: 'pf-empty', hidden: true });
-  const el = h('div', { class: 'mk-view pf' }, h('div', { class: 'pf-top' }, chips, figures), notices, tabs, body, empty);
+  const el = h('div', { class: 'mk-view pf' }, h('div', { class: 'pf-top' }, chips, figures), tabs, body, empty, notices);
   // Without a portfolio the menu of the page is there, which names the ways to one.
   menuTarget(el, () => (d.id ? { target: 'portfolio.item', title: d.data?.name, data: { portfolio: d.id } } : null));
 
@@ -106,7 +108,8 @@ export function createPortfolio(status: Status): View {
       figure('realised', money(x.realised, true), '', tone(x.realised), t('pf.head.realised.tip')),
       figure('income', money(x.income, true), '', tone(x.income), t('pf.head.income.tip')),
       figure('gain', money(x.gain, true), part(r.spans.find((y) => y.id === 'All')?.return), tone(x.gain), t('pf.head.gain.tip')),
-      ...(r.cash ? [figure('free', money(x.free), '', x.free < 0 ? 'down' : '', t('pf.head.free.tip'))] : []),
+      ...(r.cash ? [figure('free', money(x.free), x.free < 0 ? t('pf.head.free.debt') : '', x.free < 0 ? 'down' : '', t(x.free < 0 ? 'pf.head.free.debt.tip' : 'pf.head.free.tip'))] : []),
+      ...(x.aside > 0 ? [figure('aside', money(x.aside), '', '', t('pf.head.aside.tip'))] : []),
     );
   };
 
@@ -186,7 +189,7 @@ export function createPortfolio(status: Status): View {
     tab.view.draw(s);
     el.dataset.state = d.fresh && report?.pending.length === 0 ? 'ready' : 'busy';
     const names = report?.sources.join(', ') ?? '';
-    status.plain([portfolios.waiting() ? t('pf.saving') : d.busy && !d.fresh ? t('pf.working') : '', report && report.pending.length > 0 ? t('pf.pending', { n: report.pending.length }) : '', names && t('pf.source', { names })].filter(Boolean).join(' · '));
+    status.plain([portfolios.waiting() ? t('pf.saving') : d.busy && !d.fresh ? t('pf.working') : '', report && report.pending.length > 0 ? t('pf.pending', { n: report.pending.length }) : '', names && t('pf.source', { names })].filter(Boolean).join(' · ') || t(report ? 'pf.txs.none' : 'pf.reading'));
   };
   /** Prices come one after the other; one picture for all of them is enough. */
   function soon(): void {

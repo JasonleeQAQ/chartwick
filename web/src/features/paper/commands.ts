@@ -1,4 +1,5 @@
-import { argOf, chartOf, charts, editSettings, type ChartArg } from '../../chart/host';
+import { argOf, chartOf, charts, type ChartArg } from '../../chart/host';
+import { editSettings } from '../../chart/edit';
 import { MAIN } from '../../chart/panes';
 import { commands, type Command } from '../../core/commands';
 import { isTypingTarget } from '../../core/hotkeys';
@@ -7,12 +8,12 @@ import { prefs } from '../../core/store';
 import { promptDialog } from '../../ui/dialog';
 import { toast } from '../../ui/toast';
 import { replay } from '../replay/service';
-import { ask, attempt, classOf, failed, lastOf, lastPrice, marketOrder, noRate, orderAt, quick } from './actions';
+import { ask, attempt, classOf, failed, lastOf, lastPrice, marketOrder, noRate, orderAt, pairAt, quick } from './actions';
 import { formatQty, positionText } from './format';
 import './icons';
 import { ALIGN, type PaperLineData } from './items';
 import { marketOf, toMarket } from './market';
-import { levelsOf } from './math';
+import { levelsOf, partnerOf, partOf, type PairKind } from './math';
 import './messages';
 import { options, type PaperFlag, type PnlUnit } from './options';
 import { paper } from './service';
@@ -42,11 +43,12 @@ export function subject(raw: unknown): { a: PaperAccount; symbol: string; order?
 }
 
 const hasPosition = (raw: unknown): boolean => Boolean(subject(raw)?.position);
+const hasPartner = (raw: unknown): boolean => ((x) => Boolean(x?.order && partnerOf(x.a, x.order)))(subject(raw));
 const hasOrder = (raw: unknown): boolean => Boolean(subject(raw)?.order);
 const trade = (id: string, title: string, icon: string | undefined, run: Command['run'], more: Partial<Command> = {}): Command => ({ id, title, icon, category: 'trade', run, ...more });
 
 async function ticket(raw: unknown): Promise<void> {
-  const { price, side, type, symbol, limit, stop, qty, levels } = argOf<OrderRequest & { price: number }>(raw);
+  const { price, side, type, symbol, limit, stop, qty, levels, pair } = argOf<OrderRequest & { price: number; pair: boolean }>(raw);
   const c = chartOf(raw);
   const of = symbol ?? (c ? marketOf(c).symbol : undefined);
   const at = price && c && of ? toMarket(c, of, price) : undefined;
@@ -56,7 +58,7 @@ async function ticket(raw: unknown): Promise<void> {
   // A price without a type: the side that waits there as a limit, as most orders do.
   const s = side ?? (price && last && price > last ? 'sell' : 'buy');
   const auto = price && c ? orderAt(c, s, price, of) : null;
-  await openTicket(c, { symbol: of, side: s, type: type ?? auto?.type, limit: limit ?? at, stop: stop ?? at, qty, levels });
+  await openTicket(c, { symbol: of, side: s, type: type ?? auto?.type, limit: limit ?? at, stop: stop ?? at, qty, levels, oco: pair });
 }
 
 async function closeSome(raw: unknown): Promise<void> {
@@ -64,10 +66,9 @@ async function closeSome(raw: unknown): Promise<void> {
   if (!x?.position) return;
   const size = Math.abs(x.position.qty);
   const { percent } = argOf<{ percent: number }>(raw);
-  let qty = percent ? (size * percent) / 100 : 0;
+  let qty = percent ? partOf(size, percent, x.a.facts[x.symbol]?.class) : 0;
   if (percent) {
-    const step = x.a.facts[x.symbol]?.class === 'crypto' ? 1e-6 : 1;
-    qty = Math.max(Math.min(step, size), Math.floor(qty / step) * step);
+    if (qty === 0) return;
   } else {
     const text = await promptDialog({
       title: t('paper.closePart').replace('…', ''),
@@ -165,7 +166,12 @@ const onAccount = (id: string, title: string, icon: string, run: (a: PaperAccoun
   );
 
 export const list: Command[] = [
-  trade('paper.order', 'paper.order.new', 'trade', ticket, { keys: ['Shift+T'], when: (raw) => Boolean(argOf(raw).symbol ?? chartOf(raw)) }),
+  trade('paper.order', 'paper.order.new', 'trade', ticket, {
+    keys: ['Shift+T'],
+    // The key asks for no price and no other symbol.
+    keysFor: (raw) => ((a) => a.price === undefined && a.side === undefined && [undefined, charts.active()?.symbol].includes(a.symbol))(argOf<{ side: Side }>(raw)),
+    when: (raw) => Boolean(argOf(raw).symbol ?? chartOf(raw)),
+  }),
   trade(
     'paper.at',
     'paper.menu',
@@ -174,6 +180,18 @@ export const list: Command[] = [
       const { side, price } = argOf<{ side: Side }>(raw);
       const c = chartOf(raw);
       const r = c && side && price ? orderAt(c, side, price) : null;
+      if (c && r) await quick(c, r);
+    },
+    { hidden: true, when: (raw) => ((c) => c !== null && lastPrice(c) !== undefined)(chartOf(raw)) },
+  ),
+  trade(
+    'paper.pair',
+    'paper.oco.menu',
+    'trade',
+    async (raw) => {
+      const { kind, price } = argOf<{ kind: PairKind }>(raw);
+      const c = chartOf(raw);
+      const r = c && kind && price ? pairAt(c, kind, price) : null;
       if (c && r) await quick(c, r);
     },
     { hidden: true, when: (raw) => ((c) => c !== null && lastPrice(c) !== undefined)(chartOf(raw)) },
@@ -224,7 +242,7 @@ export const list: Command[] = [
     'protect',
     async (raw) => {
       const x = subject(raw);
-      if (x?.position) (await import('./ticket')).openProtect(x.a, x.symbol, levelsOf(x.a, x.position));
+      if (x?.position) (await import('./protect')).openProtect(x.a, x.symbol, levelsOf(x.a, x.position));
     },
     { when: hasPosition },
   ),
@@ -252,6 +270,38 @@ export const list: Command[] = [
     { hidden: true, when: hasOrder },
   ),
   trade('paper.cancel', 'paper.cancel', 'x', cancel, { hidden: true, when: hasOrder }),
+  trade(
+    'paper.link',
+    'paper.oco.link',
+    'link',
+    async (raw) => {
+      const x = subject(raw);
+      const { other } = argOf<{ other: string }>(raw);
+      if (x?.order && other) await attempt(paper.modify(x.a, x.order.id, { oco: other }));
+    },
+    { hidden: true, when: hasOrder },
+  ),
+  trade(
+    'paper.unlink',
+    'paper.oco.unlink',
+    'link',
+    async (raw) => {
+      const x = subject(raw);
+      if (x?.order) await attempt(paper.modify(x.a, x.order.id, { oco: '' }));
+    },
+    { hidden: true, when: hasPartner },
+  ),
+  trade(
+    'paper.cancelPair',
+    'paper.oco.cancel',
+    'x',
+    async (raw) => {
+      const x = subject(raw);
+      const other = x?.order && partnerOf(x.a, x.order);
+      if (x?.order && other) for (const o of [x.order, other]) await attempt(paper.cancel(x.a, o.id));
+    },
+    { hidden: true, when: hasPartner },
+  ),
   trade(
     'paper.trailing',
     'paper.toTrailing',

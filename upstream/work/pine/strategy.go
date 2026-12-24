@@ -68,8 +68,9 @@ type StrategyTrade struct {
 	MarginCall   bool
 	CumPnL       float64 // of this and the trades before
 	CumPct       float64 // of the initial capital
-	// How far the price went for the trade and against it, before fees:
-	// amounts, 0 or more, and percent of its worth at the entry.
+	// How far the trade was ahead and behind at most, less the fee of its
+	// entry: amounts, 0 or more. Percentages, ReturnPct too, are of what the
+	// entry cost with that fee.
 	RunUp, RunUpPct       float64
 	Drawdown, DrawdownPct float64
 }
@@ -128,6 +129,7 @@ type StrategyResult struct {
 	MaxDrawdownIntrabar, MaxDrawdownIntrabarPct float64 // along the price's path within bars
 	MaxRunupIntrabar, MaxRunupIntrabarPct       float64
 	Sharpe, Sortino                             float64         // see monthly
+	Months                                      int             // they are of
 	BuyHold, BuyHoldPct                         float64         // the profit of buying at the first bar's open and holding
 	Open                                        []StrategyTrade // the open ones as they stand, the oldest first
 	Fills                                       []OrderFill

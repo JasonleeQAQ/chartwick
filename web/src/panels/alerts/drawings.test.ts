@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AlertDrawing } from '../../net/types';
-import { endOf } from './drawings';
+import '../../drawing/tools/fib';
+import { drawingSource, endOf } from './drawings';
 
 const line = (more: Partial<AlertDrawing> = {}): AlertDrawing => ({ shape: 'line', tool: 'trendline', points: [{ t: 100, p: 1 }, { t: 200, p: 2 }], ...more });
 
@@ -26,5 +27,15 @@ describe('endOf', () => {
     const back = { tool: 'ray', points: [{ t: 200, p: 1 }, { t: 100, p: 2 }], extendRight: true };
     expect(endOf(line(back), 300)).toBe(200);
     expect(endOf(line({ ...back, extendLeft: true }), 300)).toBeNull();
+  });
+});
+
+describe('the words at the levels of a Fibonacci drawing', () => {
+  const fib = (data?: Record<string, unknown>, tool = 'fib') => drawingSource({ id: 'f', tool, pane: 'main', points: [{ t: 1, p: 90 }, { t: 2, p: 100 }], style: { levels: { l2: { on: false, v: 0.382, c: '' } } }, data });
+  it('go with an alert on it, those of the levels that are shown', () => {
+    expect(fib({ texts: { l3: ' half ', l2: 'hidden', l0: ' ', l6: 7 } })?.texts).toEqual([{ v: 0.5, text: 'half' }]);
+    expect(fib()).not.toHaveProperty('texts');
+    expect(fib({ texts: 'x' })).not.toHaveProperty('texts');
+    expect(fib({ texts: { l3: 'half' } }, 'trendline')).not.toHaveProperty('texts');
   });
 });

@@ -186,7 +186,7 @@ func (r *jobRun) optimize(ctx context.Context, req RunRequest) (*StrategyOptimiz
 			trial.MaxDrawdown, trial.MaxDrawdownPct, trial.NetToDrawdown, trial.Sharpe, trial.Sortino = nan, nan, nan, nan, nan
 		} else {
 			s := m.Strategy
-			sharpe, sortino, _, _ := ratios(times, s.EquityCurve[first:], s.InitialCapital, r.env.Broker.Config.RiskFreeRate, r.env.Loc)
+			sharpe, sortino, _, _ := ratios(s, times, s.EquityCurve[first:], r.env.Broker.Config.RiskFreeRate, r.env.Loc)
 			trial.NetProfit, trial.NetProfitPct, trial.Trades = num(s.All.NetProfit), num(s.All.NetProfitPct), s.All.Trades
 			trial.WinRate, trial.ProfitFactor, trial.AvgTrade = num(s.All.WinRate), num(s.All.ProfitFactor), num(s.All.AvgTrade)
 			trial.MaxDrawdown, trial.MaxDrawdownPct = num(s.MaxDrawdownIntrabar), num(s.MaxDrawdownIntrabarPct)

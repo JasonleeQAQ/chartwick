@@ -14,8 +14,7 @@ import (
 )
 
 // spxMinutes are the minutes of the S&P 500 or another index of New York's of
-// the newest session, volumes in shares: Naver's, or Tencent's, which has the
-// same closes.
+// the newest session: Naver's, or Tencent's, which has the same closes.
 func (b Backup) spxMinutes(ctx context.Context, m backupMarket) ([]Bar, string, error) {
 	var mins []Bar
 	var err error
@@ -23,11 +22,7 @@ func (b Backup) spxMinutes(ctx context.Context, m backupMarket) ([]Bar, string, 
 		mins, err = b.naverMinutes(ctx, m)
 	}
 	if err == nil && len(mins) > 0 {
-		mins = slices.Clone(mins)
-		for i := range mins {
-			mins[i].V *= 1000
-		}
-		return mins, "Naver", nil
+		return slices.Clone(mins), "Naver", nil
 	}
 	got, terr := kept(b, "tencent minutes "+m.id, minutesAge, func() ([]Bar, error) { return b.tencentUSMinutes(ctx, m) })
 	if terr != nil || len(got) == 0 {

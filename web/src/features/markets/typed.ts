@@ -32,7 +32,7 @@ const isUsual = (id: string): boolean => {
 export function columnsTyped(text: string, m: Market, most = 4): NumberId[] {
   const q = norm(text);
   if (!q) return [];
-  const own = m.indices ? lengthTyped(q) : null;
+  const own = m.daily ? lengthTyped(q) : null;
   if (own) return [own];
   const ids = m.numbers.filter(isUsual);
   const exact = ids.filter((id) => isNamed(q, id)).sort((a, b) => placeOfName(q, a) - placeOfName(q, b));
@@ -115,7 +115,7 @@ export function conditionsTyped(text: string, m: Market): Condition[] {
   const right = s.slice(at.index + at[0].length).trim();
   const out: Condition[] = [];
   // 'ema50 > 5%': how far the price is from it.
-  const far = m.indices && /%$/.test(right) ? /^(sma|ema)[ (]?(20|50|200)\)?$/.exec(left) : null;
+  const far = m.daily && /%$/.test(right) ? /^(sma|ema)[ (]?(20|50|200)\)?$/.exec(left) : null;
   const cols = far ? [`${far[1]}${far[2]}` as NumberId] : columnsTyped(left, m);
   for (const col of cols) {
     if (kindOf(col) === 'candles') continue;
@@ -125,7 +125,7 @@ export function conditionsTyped(text: string, m: Market): Condition[] {
       if (a === null || b === null) continue;
       if (sign === 'between') out.push(range(col, a, b));
       else {
-        const c = readComparison(col, { op: 'out', right: (Number(a) < Number(b) ? [a, b] : [b, a]).join() }, m.indices);
+        const c = readComparison(col, { op: 'out', right: (Number(a) < Number(b) ? [a, b] : [b, a]).join() }, m);
         if (c && !onlyRange(col)) out.push({ col, ...c });
       }
       continue;
@@ -143,10 +143,10 @@ export function conditionsTyped(text: string, m: Market): Condition[] {
       else if (sign === 'eq') out.push({ col, from: Number(n), to: Number(n) });
       continue;
     }
-    const { ids } = rightSides(col, cross);
+    const { ids } = rightSides(col, cross, m);
     const sides = n !== null ? [n] : columnsTyped(side, m, 8).filter((c) => ids.includes(c) || lengthTyped(side) === c);
     for (const x of sides.slice(0, 2)) {
-      const c = readComparison(col, { op: sign, right: x, ...(cross ? { bars } : {}) }, m.indices);
+      const c = readComparison(col, { op: sign, right: x, ...(cross ? { bars } : {}) }, m);
       if (c) out.push({ col, ...c });
     }
   }

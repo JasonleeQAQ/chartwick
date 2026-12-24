@@ -5,8 +5,10 @@ import { commands, type Command } from '../core/commands';
 import { docs } from '../core/docs';
 import { contextMenus, type ContextEntry, type MenuContext } from '../core/contextmenu';
 import { t } from '../core/i18n';
+import { store } from '../core/store';
 import { confirmDialog, promptDialog } from '../ui/dialog';
 import { toast } from '../ui/toast';
+import { canGrow, closeCell, copyCell, copyOf, evenSizes, moveCell, openInNewCell, removeLayout, renameLayout, setArrangement, setGroup, setSync } from './edits';
 import { favorites } from './favorites';
 import { GROUPS, isGroup, type GroupId } from './groups';
 import { SYNC_KEYS, defaultLayout } from './model';
@@ -81,7 +83,11 @@ const list: Command[] = [
     run: async () => {
       const now = workspace.loose ? shortSymbol(workspace.active()?.symbol ?? '') : t('layout.copyName', { name: workspace.name });
       const name = await askName('layout.saveAs', now);
-      if (name) await workspace.create(workspace.copyOf(workspace.id, name));
+      if (!name) return;
+      // A chart that belongs to no layout shows the drawings its symbol has in the layout that was open.
+      const arg = workspace.loose ? { from: store.get().activeLayout, symbol: workspace.active()?.symbol } : { from: workspace.id };
+      const to = await workspace.create(copyOf(workspace.id, name));
+      commands.run('drawing.copyLayout', { ...arg, to });
     },
   },
   {
@@ -95,7 +101,9 @@ const list: Command[] = [
       const id = idOf(arg);
       const name = await askName('layout.clone', t('layout.copyName', { name: workspace.nameOf(id) }));
       // A copy of the open one takes the changes along.
-      if (name && (id === workspace.id || (await mayLeave()))) await workspace.create(workspace.copyOf(id, name));
+      if (!name || (id !== workspace.id && !(await mayLeave()))) return;
+      const to = await workspace.create(copyOf(id, name));
+      commands.run('drawing.copyLayout', { from: id, to });
     },
   },
   {
@@ -107,7 +115,7 @@ const list: Command[] = [
     run: async (arg) => {
       const id = idOf(arg);
       const name = await askName('layout.rename', workspace.nameOf(id));
-      if (name) await workspace.rename(id, name);
+      if (name) await renameLayout(id, name);
     },
   },
   {
@@ -124,7 +132,7 @@ const list: Command[] = [
         confirm: t('common.delete'),
         danger: true,
       });
-      if (ok) await workspace.remove(id);
+      if (ok) await removeLayout(id);
     },
   },
   {
@@ -163,7 +171,7 @@ const list: Command[] = [
     category: 'layout',
     hidden: true,
     checked: (arg) => idOf(arg) === workspace.arrangement,
-    run: (arg) => workspace.setArrangement(idOf(arg)),
+    run: (arg) => setArrangement(idOf(arg)),
   },
   {
     id: 'layout.maximise',
@@ -183,8 +191,8 @@ const list: Command[] = [
     category: 'layout',
     icon: 'layout',
     hidden: true,
-    when: () => workspace.canGrow,
-    run: (arg) => workspace.openInNewCell(argOf(arg).symbol ?? workspace.active()?.symbol ?? ''),
+    when: () => canGrow(),
+    run: (arg) => openInNewCell(argOf(arg).symbol ?? workspace.active()?.symbol ?? ''),
   },
   {
     id: 'layout.openIn',
@@ -205,7 +213,7 @@ const list: Command[] = [
     when: () => workspace.count > 1,
     run: (arg) => {
       const c = chartOf(arg);
-      if (c) workspace.closeCell(c);
+      if (c) closeCell(c);
     },
   },
   {
@@ -220,7 +228,7 @@ const list: Command[] = [
     },
     run: (raw) => {
       const c = chartOf(raw);
-      if (c) workspace.moveCell(c, argOf<LayoutArg>(raw).dir ?? 1);
+      if (c) moveCell(c, argOf<LayoutArg>(raw).dir ?? 1);
     },
   },
   {
@@ -230,7 +238,8 @@ const list: Command[] = [
     hidden: true,
     run: (raw) => {
       const c = chartOf(raw);
-      if (c) workspace.copyCell(c, argOf<LayoutArg>(raw).to ?? -1);
+      const to = c && copyCell(c, argOf<LayoutArg>(raw).to ?? -1);
+      if (to) commands.run('drawing.copyCell', { layout: workspace.id, from: c.id, to });
     },
   },
   {
@@ -242,7 +251,7 @@ const list: Command[] = [
     run: (raw) => {
       const c = chartOf(raw);
       if (c) workspace.setActive(workspace.indexOf(c));
-      workspace.setArrangement('1');
+      setArrangement('1');
     },
   },
   {
@@ -251,7 +260,7 @@ const list: Command[] = [
     category: 'layout',
     icon: 'layout',
     when: () => workspace.uneven,
-    run: () => workspace.evenSizes(),
+    run: () => evenSizes(),
   },
   {
     id: 'layout.divider',
@@ -259,8 +268,8 @@ const list: Command[] = [
     category: 'layout',
     icon: 'refresh',
     hidden: true,
-    when: (raw) => workspace.dividerMoved((raw as { i?: number } | undefined)?.i ?? -1),
-    run: (raw) => workspace.resetDivider((raw as { i: number }).i),
+    when: (raw) => workspace.grid.moved((raw as { i?: number } | undefined)?.i ?? -1),
+    run: (raw) => workspace.grid.reset((raw as { i: number }).i),
   },
   { id: 'layout.copyLink', title: 'layout.copyLink', category: 'layout', icon: 'link', when: stored, run: (raw) => copyText(layoutLink(idOf(raw))) },
   {
@@ -298,7 +307,7 @@ const list: Command[] = [
     run: (raw) => {
       const c = chartOf(raw);
       const { group = null } = argOf<LayoutArg>(raw);
-      if (c && (group === null || isGroup(group))) workspace.setGroup(c, group);
+      if (c && (group === null || isGroup(group))) setGroup(c, group);
     },
   },
   {
@@ -316,7 +325,7 @@ const list: Command[] = [
       category: 'layout',
       when: () => workspace.count > 1,
       checked: () => workspace.sync[k],
-      run: () => workspace.setSync(k, !workspace.sync[k]),
+      run: () => setSync(k, !workspace.sync[k]),
     }),
   ),
 ];

@@ -13,11 +13,15 @@ import { WheelPlugin } from '../chart/nav/wheel';
 import { ZoomAreaPlugin } from '../chart/nav/zoom-area';
 import { charts } from '../chart/host';
 import { registerChartMenus } from '../chart/menus';
+import { MendPlugin } from '../chart/mend';
 import { registerChartPlugin } from '../chart/plugins';
 import { BaselineDragPlugin } from '../chart/plugins/baseline-drag';
 import { CurrencyPlugin } from '../chart/plugins/currency';
+import { PaneUndoPlugin } from '../chart/plugins/pane-undo';
 import { PlusPlugin } from '../chart/plugins/plus';
 import { PriceLabelsPlugin } from '../chart/plugins/price-labels';
+import { SeriesHitPlugin } from '../chart/plugins/series-hit';
+import { SessionBreaksPlugin } from '../chart/plugins/session-breaks';
 import '../chart/profile/type-options';
 import '../chart/later-messages';
 import { registerReadout } from '../chart/readout/commands';
@@ -28,6 +32,8 @@ import '../ui/logos/painter';
 import { commands } from '../core/commands';
 import { mergeState } from '../core/merge';
 import { store } from '../core/store';
+import { takeUnsaved } from '../core/unsaved-left';
+import { registerTyping } from '../core/typing';
 import { DrawingManager, mountDrawingBars, registerDrawings } from '../drawing';
 import { registerCalendar } from '../features/calendar/commands';
 import { registerDepth } from '../features/depth/commands';
@@ -44,15 +50,17 @@ import { registerOutput } from '../features/output/commands';
 import { registerPush } from '../features/push/commands';
 import { registerReplay } from '../features/replay/commands';
 import { replay } from '../features/replay/service';
-import { ReplayPlugin } from '../features/replay/session';
+import { ReplayPlugin } from '../features/replay/plugin';
 import { registerSessions } from '../features/sessions/commands';
 import { registerTwoStep } from '../features/twostep/commands';
 import { addStrategyPlugins, registerStrategy } from '../features/strategy';
+import { BankWordsPlugin } from '../features/economy/chart-words';
 import { registerEconomy } from '../features/economy/commands';
 import { registerGraphs } from '../features/graphs/commands';
 import { registerOptions } from '../features/options/commands';
 import { addPortfolioPlugins, registerPortfolio } from '../features/portfolio/commands';
 import { registerYields } from '../features/yields/commands';
+import { IndicatorDragPlugin } from '../indicators/drag';
 import { registerIndicators } from '../indicators/commands';
 import { registerProfileMenus } from '../indicators/native/menus';
 import '../indicators/settings-messages';
@@ -72,20 +80,30 @@ import { registerAddKey } from '../panels/watchlist/add-key';
 import { registerWatchlist } from '../panels/watchlist/commands';
 import { showContextMenus } from '../ui/context-view';
 import '../ui/more-icons';
+import { giveUpWithEscape } from '../ui/escape';
 import { setTitleCount } from '../ui/title';
 import { keepClear } from '../ui/toast-place';
 import { toastPlace } from '../ui/toast';
 import { installTooltips } from '../ui/tooltip';
 import { registerBack } from './back';
 import { registerBarMenus } from './bar-menus';
+import { watchBreaks } from './breaks';
+import { watchVersion } from './newer';
+import { watchLanguage } from './language';
 import { watchLinks } from './links';
 import './menus';
+import './panel-views';
 import { registerMoreAppCommands } from './more-commands';
 import { registerPanelMenu } from './panel-menu';
 import { registerPointerFocus } from './pointer-focus';
+import { registerBeside } from './beside';
 import { registerPullDown } from './pull-down';
+import { watchKeyboard } from '../ui/keyboard';
+import { watchTyped } from './typed';
 import { registerRest } from './rest';
 import { registerTab } from './tab';
+import { registerUndoNames } from './undo-names';
+import { watchWish } from './wish-watch';
 
 /** From an alert to its chart, and to the moment it fired. */
 alerts.onJump = (symbol, tf, time) => {
@@ -95,6 +113,7 @@ alerts.onJump = (symbol, tf, time) => {
   if (!c) return;
   charts.host?.setSymbol(symbol, c);
   if (tf) charts.host?.setInterval(tf, c);
+  panels.uncover();
   if (time === undefined) return;
   const stop = c.events.on('status', (s) => {
     if (s.state === 'loading') return;
@@ -109,12 +128,17 @@ alerts.onJump = (symbol, tf, time) => {
  * A new one gets a line in `registerLater` (commands, menus, panels) or a chart plugin in `addPlugins`.
  */
 export function registerLater(): () => void {
-  store.useMerge(mergeState);
+  store.useMerge(mergeState, takeUnsaved);
   const unread = (n: number): void => {
     setTitleCount(n);
     panels.setBadge('alerts', n > 99 ? '99+' : String(n || ''));
   };
   const off = [
+    // First: its listener comes before those of dialogs and lists.
+    registerTyping,
+    watchBreaks,
+    watchVersion,
+    watchWish,
     showContextMenus,
     registerMoreAppCommands,
     registerChartCommands,
@@ -129,11 +153,16 @@ export function registerLater(): () => void {
     registerAddKey,
     registerNotes,
     registerDetails,
+    watchLanguage,
     watchLinks,
     registerTab,
+    registerUndoNames,
     registerRest,
     registerPointerFocus,
     registerPullDown,
+    registerBeside,
+    watchKeyboard,
+    watchTyped,
     registerBack,
     registerCompare,
     registerConvert,
@@ -182,15 +211,19 @@ export function addPlugins(): void {
   added = true;
   installTooltips();
   toastPlace.keepClear = keepClear;
+  registerChartPlugin(() => new MendPlugin());
   // First: whether a chart is in a replay decides what the others show.
   registerChartPlugin(() => new ReplayPlugin(replay));
   addPaperPlugins();
   addStrategyPlugins();
   addPortfolioPlugins();
+  registerChartPlugin(() => new BankWordsPlugin());
+  registerChartPlugin(() => new SessionBreaksPlugin());
   registerChartPlugin(() => new DrawingManager());
   registerChartPlugin(() => new ComparePlugin(marketApi));
   registerChartPlugin(() => new PriceLabelsPlugin(marketApi));
   registerChartPlugin(() => new PlusPlugin());
+  registerChartPlugin(() => new SeriesHitPlugin());
   registerChartPlugin(() => new CursorPlugin());
   registerChartPlugin(() => new NavButtonsPlugin());
   registerChartPlugin(() => new FirstBarPlugin());
@@ -200,7 +233,10 @@ export function addPlugins(): void {
   registerChartPlugin(() => new EventMarksPlugin());
   registerChartPlugin(() => new CurrencyPlugin());
   registerChartPlugin(() => new AxesPlugin());
+  giveUpWithEscape();
   registerChartPlugin(() => new BaselineDragPlugin());
+  registerChartPlugin(() => new PaneUndoPlugin());
+  registerChartPlugin(() => new IndicatorDragPlugin());
   registerChartPlugin(() => new AlertLinesPlugin());
   registerChartPlugin(() => new AlertTimesPlugin());
   registerChartPlugin(() => new DrawingBellsPlugin());
@@ -211,3 +247,6 @@ export const mountLater = (): (() => void) | void => startPart(mountDrawingBars)
 
 /** The editor that is open, for the browser tests. */
 export const pine = () => pineHost.get();
+/** For the browser tests, see app/boot.ts */
+export * as indicatorEdits from '../indicators/edits';
+export * as layoutEdits from '../layout/edits';

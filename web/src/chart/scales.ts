@@ -1,4 +1,4 @@
-import { PriceScaleMode, type IPriceScaleApi } from 'lightweight-charts';
+import { MismatchDirection, PriceScaleMode, type IPriceScaleApi } from 'lightweight-charts';
 import type { Unsub } from '../core/events';
 import type { ChartController } from './controller';
 import { MAIN } from './panes';
@@ -15,8 +15,6 @@ const MODES: Record<ScaleMode, PriceScaleMode> = {
 export type Side = 'left' | 'right';
 const SECOND = '@2';
 const FURTHER = /@(2|(?:left|right)\d)$/;
-/** Further axes at one edge, `right2` to `right4` */
-const MOST = 4;
 
 /** A series that is not on its pane's main scale: on the second one, or on a further one with an axis of ours. */
 export interface ScaleUser {
@@ -48,6 +46,9 @@ export interface Further {
  */
 export class ScaleControl {
   private states = new Map<string, ScaleState>();
+  /** Set by hand, but to no prices yet: the library fits them to the values first (see `fit`). */
+  private readonly unfitted = new Set<string>();
+  private frame = 0;
   private spacing = 0;
   private place = '';
   private readonly users = new Map<string, () => Iterable<ScaleUser>>();
@@ -67,6 +68,14 @@ export class ScaleControl {
     c.events.on('range', () => {
       this.keepRatio();
       this.watchPlace();
+    });
+    c.events.on('bars', () => this.fit());
+    c.events.on('symbol', () => {
+      for (const s of this.names()) {
+        if (this.get(s).auto !== false) continue;
+        this.unfitted.add(s);
+        this.applyOne(s);
+      }
     });
   }
 
@@ -126,13 +135,6 @@ export class ScaleControl {
     return [...out.values()].sort((a, b) => a.axis.localeCompare(b.axis));
   }
 
-  /** An axis nothing is on yet at one edge of a pane; null when there is no room for more. */
-  newAxis(pane: string, side: Side): string | null {
-    const used = this.furthers().filter((f) => f.pane === pane).map((f) => f.axis);
-    for (let n = 2; n <= MOST; n++) if (!used.includes(side + n)) return side + n;
-    return null;
-  }
-
   /** The library's name of the scale for one series; `own` tells hidden ones apart. */
   idOf(scale: 'pane' | 'same' | 'second' | 'none', axis: string | undefined, own: string): string {
     if (scale === 'second') return this.secondSide();
@@ -179,13 +181,17 @@ export class ScaleControl {
     return this.states.get(scale) ?? {};
   }
 
+  private libraryId(scale: string): string {
+    const axis = this.axisOf(scale);
+    return axis ? this.idOf('none', axis, '') : this.isSecond(scale) ? this.secondSide() : this.side();
+  }
+
   /** Null while the pane is not there. */
   api(scale = MAIN): IPriceScaleApi | null {
     const pane = this.paneOf(scale);
-    const axis = this.axisOf(scale);
-    if (!this.c.panes.has(pane) || (axis && !this.furthers().some((f) => f.scale === scale))) return null;
+    if (!this.c.panes.has(pane) || (this.axisOf(scale) && !this.furthers().some((f) => f.scale === scale))) return null;
     try {
-      return this.c.lwc.priceScale(axis ? this.idOf('none', axis, '') : this.isSecond(scale) ? this.secondSide() : this.side(), this.c.panes.index(pane));
+      return this.c.lwc.priceScale(this.libraryId(scale), this.c.panes.index(pane));
     } catch {
       return null;
     }
@@ -250,6 +256,7 @@ export class ScaleControl {
 
   private keepRatio(): void {
     const { ratio } = this.get();
+    if (this.unfitted.has(MAIN)) return;
     const spacing = this.c.lwc.timeScale().options().barSpacing;
     if (!ratio || Math.abs(spacing - this.spacing) < 1e-6) return;
     const api = this.api();
@@ -274,36 +281,56 @@ export class ScaleControl {
     });
     for (const s of this.names()) this.applyOne(s);
     this.settle();
+    this.fit();
   }
 
-  private fitting = 0;
-
   /**
-   * A manual scale has no prices of its own when a chart is opened, and those of another symbol after a change: the
-   * bars would be out of sight. It is fitted to them once, and is manual again as soon as that is drawn.
+   * A scale that is set by hand has no prices of its own when a chart is opened, a pane comes back or the scale changes
+   * sides, and those of another symbol after a change: what is on it would be out of sight. The library fits it to the
+   * values, and once they are drawn it stands still again. To be called when values have come.
    */
-  fitOnce(): void {
-    const manual = this.names().filter((s) => this.get(s).auto === false);
-    if (manual.length === 0) return;
-    const turn = ++this.fitting;
-    for (const s of manual) this.applyOne(s);
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        if (turn !== this.fitting) return;
-        this.fitting = 0;
-        if (this.c.gone) return;
-        for (const s of this.names()) this.applyOne(s);
-        this.spacing = 0;
-        this.keepRatio();
-      }),
-    );
+  fit(): void {
+    if (this.unfitted.size === 0) return;
+    // The library has asked for its frame when it was given the values, so it draws before this runs.
+    cancelAnimationFrame(this.frame);
+    this.frame = requestAnimationFrame(() => {
+      if (this.c.gone || this.c.loading || this.c.moving) return;
+      for (const s of Array.from(this.unfitted)) {
+        if (!this.hasValues(s)) continue;
+        this.unfitted.delete(s);
+        this.applyOne(s);
+      }
+      if (this.unfitted.has(MAIN)) return;
+      this.spacing = 0;
+      this.keepRatio();
+    });
+  }
+
+  private hasValues(scale: string): boolean {
+    const pane = this.paneOf(scale);
+    if (!this.c.panes.has(pane)) return false;
+    const id = this.libraryId(scale);
+    return (this.c.lwc.panes()[this.c.panes.index(pane)]?.getSeries() ?? []).some((s) => {
+      const { priceScaleId = this.side(), visible } = s.options();
+      return visible && priceScaleId === id && s.dataByIndex(Number.MAX_SAFE_INTEGER, MismatchDirection.NearestLeft) !== null;
+    });
+  }
+
+  private hasPrices(scale: string): boolean {
+    try {
+      return Boolean(this.api(scale)?.getVisibleRange());
+    } catch {
+      return false; // Nothing was on it yet.
+    }
   }
 
   private applyOne(scale: string): void {
     const s = this.get(scale);
     const { marginTop, marginBottom } = this.c.settings.get().canvas;
+    if (s.auto !== false) this.unfitted.delete(scale);
+    else if (!this.hasPrices(scale)) this.unfitted.add(scale);
     this.api(scale)?.applyOptions({
-      autoScale: this.fitting > 0 || s.auto !== false,
+      autoScale: s.auto !== false || this.unfitted.has(scale),
       mode: MODES[s.mode ?? 'normal'],
       invertScale: s.invert ?? false,
       scaleMargins:
@@ -315,8 +342,8 @@ export class ScaleControl {
 
   /** Dragging or double-clicking the axis switches the automatic scale; take note of it. */
   readBack(): void {
-    if (this.fitting > 0) return;
     for (const scale of this.names()) {
+      if (this.unfitted.has(scale)) continue;
       const auto = this.api(scale)?.options().autoScale;
       if (auto === undefined || auto === (this.get(scale).auto !== false)) continue;
       const next: ScaleState = { ...this.get(scale), auto };

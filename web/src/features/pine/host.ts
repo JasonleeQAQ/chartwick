@@ -56,8 +56,8 @@ export interface PineEditor {
   text(what: TextCommand): boolean;
   /** The name at the cursor */
   word(): string | null;
-  /** Whether the reference has an entry for word. */
-  known(word: string): boolean;
+  /** The name at the cursor that the reference has an entry for, all of `ta.sma` also at its `ta` */
+  term(): string | null;
   /** Can the name at the cursor be followed to where the script defines it? */
   canGoToDefinition(): boolean;
   goToDefinition(): void;

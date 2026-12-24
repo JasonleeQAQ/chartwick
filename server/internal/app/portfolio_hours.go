@@ -5,8 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"candle/market"
-
 	"chartwick/internal/provider"
 )
 
@@ -34,9 +32,13 @@ func tradedBetween(info provider.Info, from, to time.Time) bool {
 	}
 	local := from.In(loc)
 	for back := -1; ; back++ {
+		// The day of trading, which may begin on the evening before.
 		day := time.Date(local.Year(), local.Month(), local.Day()+back, 0, 0, 0, 0, loc)
-		if day.After(to) {
+		if day.AddDate(0, 0, -1).After(to) {
 			return false
+		}
+		if w := day.Weekday(); (w == time.Saturday || w == time.Sunday) && !info.Hours.Weekend {
+			continue
 		}
 		for _, s := range spans {
 			a, ok := clock(s[0])
@@ -47,23 +49,14 @@ func tradedBetween(info provider.Info, from, to time.Time) bool {
 			if !known {
 				b = 24 * 60
 			}
-			of := day // the day of trading this one belongs to
 			if b <= a {
-				b += 24 * 60
-				of = day.AddDate(0, 0, 1)
+				a -= 24 * 60
 			}
-			if w := of.Weekday(); (w == time.Saturday || w == time.Sunday) && !info.Hours.Weekend {
-				continue
-			}
-			if market.IsUSStock(info.Symbol) {
-				if _, _, ok := market.USSessionOf(of.Add(12 * time.Hour).UnixMilli()); !ok {
-					continue
-				}
-			}
+			a, b, _, trades := info.Hours.Calendar.Cut(day, a, b)
 			at := func(minutes int) time.Time {
 				return time.Date(day.Year(), day.Month(), day.Day(), 0, minutes, 0, 0, loc)
 			}
-			if at(a).Before(to) && from.Before(at(b).Add(settles)) {
+			if trades && at(a).Before(to) && from.Before(at(b).Add(settles)) {
 				return true
 			}
 		}

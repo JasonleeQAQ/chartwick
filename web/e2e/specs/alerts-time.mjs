@@ -198,12 +198,14 @@ export default async function alertsByTime(t) {
     await page.keyboard.press('Escape');
     await gone(page);
     const from = await spotOf();
-    const to = await place(page, bar + 7 * HOUR, 0.3);
+    // The last bar of the day's trading: what is after it has no place on the chart until the next day begins.
+    const next = bar + 5 * HOUR;
+    const to = await place(page, next, 0.3);
     await page.mouse.move(...from);
     await page.mouse.down();
     await page.mouse.move(to[0], to[1], { steps: 8 });
     await page.mouse.up();
-    await until(page, 'moved', async () => (await list(page))[0].conditions[0].right.at === bar + 7 * HOUR);
+    await until(page, 'moved', async () => (await list(page))[0].conditions[0].right.at === next);
     await run(page, 'edit.undo');
     await until(page, 'back', async () => (await list(page))[0].conditions[0].right.at === bar + 4 * HOUR);
     // Not into the past.
@@ -231,6 +233,7 @@ export default async function alertsByTime(t) {
     t.equal([a.status, a.triggerCount], ['triggered', 1], JSON.stringify(a));
     const { entries } = await send(page, 'GET', '/api/alerts/log?limit=1');
     t.equal([entries[0].type, entries[0].dueAt, entries[0].firedAt - due < 5], ['time', due, true], JSON.stringify(entries[0]));
+    await setClock(page, due + 10); // its label is lit for eight seconds
     await until(page, 'the line is gone', async () => (await marks(page)).length === 0);
     await run(page, 'panel.alerts');
     const row = page.locator(`[data-alert="${a.id}"]`);
@@ -247,6 +250,8 @@ export default async function alertsByTime(t) {
   await t.step('a vertical line: from its menu, followed when it is moved, fires where it is now', async () => {
     await start(page);
     const now = await lastBar(page);
+    // The last bar of a day: the second and the fifth of the next one
+    const [there, later] = [now + 19 * HOUR, now + 22 * HOUR];
     const before = await page.evaluate(() => window.__chartwick.chart().data.bars.at(-6).time);
     const past = await add(page, 'vline', [{ t: before, p: 100 }]);
     await still(page);
@@ -256,25 +261,25 @@ export default async function alertsByTime(t) {
     await page.keyboard.press('Escape');
     await run(page, 'drawing.remove', { ids: [past] });
 
-    const id = await add(page, 'vline', [{ t: now + 6 * HOUR, p: 100 }]);
+    const id = await add(page, 'vline', [{ t: there, p: 100 }]);
     await still(page);
-    await page.mouse.click(...(await place(page, now + 6 * HOUR, 0.3)), { button: 'right' });
+    await page.mouse.click(...(await place(page, there, 0.3)), { button: 'right' });
     await item(page, 'alert.create').click();
     await page.waitForSelector('.alert-dialog');
     await t.shot(page, 'vline-dialog');
     const a = await save(page);
     const d = a.conditions[0].right.drawing;
-    t.equal([a.type, d.shape, d.id, Boolean(d.docId), d.points[0].t], ['time', 'time', id, true, now + 6 * HOUR], JSON.stringify(a));
-    const [from, to] = [await place(page, now + 6 * HOUR, 0.3), await place(page, now + 9 * HOUR, 0.3)];
+    t.equal([a.type, d.shape, d.id, Boolean(d.docId), d.points[0].t], ['time', 'time', id, true, there], JSON.stringify(a));
+    const [from, to] = [await place(page, there, 0.3), await place(page, later, 0.3)];
     await page.mouse.move(...from);
     await page.mouse.down();
     await page.mouse.move(to[0], to[1], { steps: 8 });
     await page.mouse.up();
     const moved = await page.evaluate((i) => window.__chartwick.chart().plugin('drawings').get(i).points[0].t, id);
-    t.ok(moved > now + 8 * HOUR, `moved to ${moved}`);
+    t.ok(moved === later, `moved to ${moved}`);
     await until(page, 'the alert follows', async () => (await list(page))[0].conditions[0].right.drawing.points[0].t === moved);
     const clock = (await fixture('clock', { advance: 0 })).now;
-    await forward(page, now + 6 * HOUR + 60 - clock);
+    await forward(page, there + 60 - clock);
     await page.waitForTimeout(1500);
     t.equal((await list(page))[0].status, 'active', 'not where the line was');
     await forward(page, 3 * HOUR);

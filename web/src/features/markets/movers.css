@@ -131,6 +131,34 @@
   grid-template-columns: 18px 58px minmax(0, 1fr) auto 58px 62px;
 }
 
+/* A third figure leaves no room for a name beside the code: below it then. */
+.mv-card.more {
+  container: mv-more / inline-size;
+}
+
+@container mv-more (max-width: 460px) {
+  .mv-card.more .mv-row {
+    grid-template-columns: 18px minmax(0, 1fr) auto 58px 62px;
+    gap: 0 8px;
+    height: 38px;
+  }
+
+  .mv-card.more .mv-row > * {
+    grid-row: 1 / 3;
+  }
+
+  .mv-card.more .mv-row > .mk-code {
+    grid-area: 1 / 2;
+    align-self: end;
+  }
+
+  .mv-card.more .mv-row > .mk-name {
+    grid-area: 2 / 2;
+    align-self: start;
+    font-size: 11px;
+  }
+}
+
 .mv-row .mk-code {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -292,6 +320,11 @@
 @media (max-width: 700px) {
   .mk-markets {
     order: 4;
+  }
+
+  /* The bar scrolls as a whole: squeezed, a switch shows the half of a word. */
+  .mk-bar > .mk-markets {
+    flex: none;
   }
 
   .mk-market {

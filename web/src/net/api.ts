@@ -1,4 +1,4 @@
-import { ApiError, enc, json, request } from './api-first';
+import { ApiError, enc, inOwnLanguage, json, request } from './api-first';
 import type {
   AlertBulkAction,
   AlertDelivery,
@@ -34,13 +34,13 @@ export function laterMs(err: unknown): number | null {
 /** What is known of many symbols without asking a source, in the order asked for; null for what is no symbol. 200 at most. */
 export async function getSymbolInfos(symbols: readonly string[]): Promise<Array<SymbolInfo | null>> {
   const res = await request<{ symbols: Array<SymbolInfo & { error?: string }> }>(`/api/symbol?symbols=${enc(symbols.join(','))}`);
-  return res.symbols.map((x) => (x.error ? null : x));
+  return res.symbols.map((x) => (x.error ? null : inOwnLanguage(x)));
 }
 
 export async function searchSymbols(query: string, signal?: AbortSignal, limits: SearchLimits = {}): Promise<SearchResult[]> {
   const more = Object.entries(limits).map(([k, v]) => (v ? `&${k}=${enc(v)}` : ''));
   const res = await request<{ results: SearchResult[] }>(`/api/search?q=${enc(query)}${more.join('')}`, { signal });
-  return res.results ?? [];
+  return (res.results ?? []).map(inOwnLanguage);
 }
 
 export const searchPlaces = (): Promise<SearchPlaces> => request<SearchPlaces>('/api/search/places');
@@ -79,8 +79,10 @@ const query = (q: object): string => {
   return text ? `?${text}` : '';
 };
 
-export async function listAlerts(): Promise<AlertItem[]> {
-  return (await request<{ alerts: AlertItem[] }>('/api/alerts')).alerts ?? [];
+/** `email` is whether the server can send any. */
+export async function listAlerts(): Promise<{ alerts: AlertItem[]; email: boolean }> {
+  const r = await request<{ alerts: AlertItem[] | null; email?: boolean }>('/api/alerts');
+  return { alerts: r.alerts ?? [], email: r.email === true };
 }
 export const createAlert = (input: AlertUpsertInput): Promise<AlertItem> => request('/api/alerts', json('POST', input));
 export const updateAlert = (id: string, input: AlertUpsertInput): Promise<AlertItem> =>
@@ -96,6 +98,7 @@ export const setQuiet = (q: AlertQuiet): Promise<AlertQuietNow> => request('/api
 export const loudUntil = (until: number): Promise<AlertQuietNow> => request('/api/alerts/quiet/loud', json('POST', { until }));
 export const testWebhook = (url: string, message: string): Promise<AlertDelivery> =>
   request('/api/alerts/webhook-test', json('POST', { url, message }));
+export const testAlertEmail = (): Promise<AlertDelivery> => request('/api/alerts/email-test', { method: 'POST' });
 export const getAlertLevels = (of: { symbol: string; session?: string; adj?: string; inputs: Record<string, unknown> }): Promise<AlertLevels> =>
   request('/api/alerts/levels', json('POST', of));
 export async function getAlertsLog(q: AlertLogQuery = {}): Promise<{ entries: AlertLogEntry[]; total: number }> {

@@ -1,10 +1,10 @@
 import type { IPriceLine, ISeriesPrimitive, Time } from 'lightweight-charts';
 import type { ChartController } from '../../chart/controller';
 import { MAIN } from '../../chart/panes';
-import { HIT, type ChartPlugin } from '../../chart/plugins';
+import { HIT, type ChartPlugin, type InPicture } from '../../chart/plugins';
 import type { PointerInfo } from '../../chart/pointer';
-import { addChartOptions, sharedOptions } from '../../chart/settings';
-import { lineStyle } from '../../chart/theme';
+import { addChartOptions, sharedOptions } from '../../chart/settings-tabs';
+import { FONT, lineStyle } from '../../chart/theme';
 import type { AnySeries } from '../../chart/types/registry';
 import { commands } from '../../core/commands';
 import { Disposer } from '../../core/events';
@@ -12,17 +12,20 @@ import { perFrame } from '../../core/scheduler';
 import { t } from '../../core/i18n';
 import { session } from '../../drawing/session';
 import { h, isPhone, setText } from '../../ui/dom';
+import { onEscape } from '../../ui/escape';
 import { icon } from '../../ui/icons';
 import { attempt } from './actions';
 import { formatQty, pnlText, tone, typeText } from './format';
-import { ALIGN, GREEN, labelPlaces, lineItems, RED, type LineItem, type PaperLineData } from './items';
+import { ALIGN, clearOf, GREEN, labelPlaces, lineItems, RED, type LineItem, type PaperLineData } from './items';
 import { followRate, ownText, rateOf, symbolsOn, toMarket } from './market';
-import { exitKind, levelsOf, orderPrice, pnl, shiftOrder, sideOf, withExit } from './math';
+import { exitKind, levelsOf, orderPrice, partnerOf, pnl, shiftOrder, sideOf, withExit } from './math';
 import { options } from './options';
 import { paper } from './service';
 import type { Level, PaperAccount } from './types';
 
 sharedOptions.set('paperButtons', { dflt: !isPhone(), get: () => options.flag('buttons'), set: (on) => options.setFlag('buttons', on) });
+sharedOptions.set('paperUnit', { get: options.unit, set: options.setUnit });
+for (const [name, flag] of [['paperToast', 'toast'], ['paperSound', 'sound'], ['paperSpread', 'spread']] as const) sharedOptions.set(name, { get: () => options.flag(flag), set: (on) => options.setFlag(flag, on) });
 addChartOptions('trading', [
   { kind: 'bool', key: 'shared.paperButtons', label: 'paper.buttons' },
   { kind: 'bool', key: 'trading.orders', label: 'paper.lines.orders' },
@@ -30,6 +33,11 @@ addChartOptions('trading', [
   { kind: 'bool', key: 'trading.executions', label: 'paper.marks' },
   { kind: 'bool', key: 'trading.reverse', label: 'paper.reverseButton' },
   { kind: 'select', key: 'trading.align', label: 'paper.align', choices: ALIGN.map((value) => ({ value, label: `paper.align.${value}` })) },
+  { kind: 'bool', key: 'trading.pictures', label: 'paper.pictures' },
+  { kind: 'bool', key: 'shared.paperSpread', label: 'paper.spread' },
+  { kind: 'select', key: 'shared.paperUnit', label: 'paper.unit', choices: (['money', 'ticks', 'percent'] as const).map((value) => ({ value, label: `paper.unit.as${value.charAt(0).toUpperCase()}${value.slice(1)}` })) },
+  { kind: 'bool', key: 'shared.paperToast', label: 'paper.toast', group: 'paper.set.told' },
+  { kind: 'bool', key: 'shared.paperSound', label: 'paper.sound' },
 ]);
 
 interface Line {
@@ -57,6 +65,8 @@ interface Drag {
 }
 
 const HEIGHT = 22;
+/** On a chart as narrow as a phone the labels reach into the legend, which could then be read as little as they. */
+const NARROW = 560;
 
 /** Orders, positions and their exits as lines with buttons; dragging a line changes the order. */
 export class PaperLinesPlugin implements ChartPlugin {
@@ -72,6 +82,33 @@ export class PaperLinesPlugin implements ChartPlugin {
 
   /** For tests and other features. */
   items = (): readonly LineItem[] => this.lines.map((l) => l.item);
+
+  /** With what is written on the lines, or without the lines. */
+  picture(): InPicture {
+    if (!this.c.settings.get().trading.pictures) {
+      for (const l of this.lines) l.line.applyOptions({ lineVisible: false, axisLabelVisible: false });
+      return { done: () => this.lines.forEach((l) => this.put(l, l.price)) };
+    }
+    return {
+      paint: (ctx) => {
+        const root = this.c.root.getBoundingClientRect();
+        ctx.font = `12px ${FONT}`;
+        ctx.textBaseline = 'middle';
+        for (const l of this.lines) {
+          if (l.el.hidden) continue;
+          const style = getComputedStyle(l.el);
+          for (const [el, back] of [[l.text, l.item.color], [l.value, style.backgroundColor]] as const) {
+            const r = el.getBoundingClientRect();
+            if (!el.textContent || r.width === 0) continue;
+            ctx.fillStyle = back;
+            ctx.fillRect(r.left - root.left, r.top - root.top, r.width, r.height);
+            ctx.fillStyle = getComputedStyle(el).color;
+            ctx.fillText(el.textContent, r.left - root.left + 7, r.top - root.top + r.height / 2);
+          }
+        }
+      },
+    };
+  }
 
   attach(c: ChartController): () => void {
     this.c = c;
@@ -121,7 +158,11 @@ export class PaperLinesPlugin implements ChartPlugin {
           down: (p) => this.press(p),
           hover: (p) => {
             const l = p && this.find(p);
-            for (const x of this.lines) x.el.classList.toggle('hover', x === l);
+            const group = l?.item.order && !l.item.order.role ? l.item.order.group : undefined;
+            for (const x of this.lines) {
+              x.el.classList.toggle('hover', x === l);
+              x.el.classList.toggle('pair', x !== l && Boolean(group) && x.item.order?.group === group && x.item.order?.id !== l?.item.order?.id);
+            }
             return l ? 'ns-resize' : null;
           },
         },
@@ -136,6 +177,7 @@ export class PaperLinesPlugin implements ChartPlugin {
   }
 
   private readonly dragging = {
+    escape: true,
     move: (p: PointerInfo): void => this.move(p.paneY, p.shift),
     up: (): void => this.end(),
     cancel: (): void => this.cancel(),
@@ -244,11 +286,18 @@ export class PaperLinesPlugin implements ChartPlugin {
   private pullable(b: HTMLElement, item: LineItem, kind: 'tp' | 'sl'): void {
     const y = (ev: PointerEvent): number => this.c.pointer.locate(ev.clientX, ev.clientY, ev).paneY;
     let on = false;
+    let deaf: (() => void) | null = null;
+    const give = (): void => {
+      deaf?.();
+      if (on) this.cancel();
+      on = false;
+    };
     b.addEventListener('pointerdown', (ev) => {
       if (ev.button !== 0) return;
       on = true;
       this.pulled = false;
       this.begin(item, y(ev), true, kind);
+      deaf = onEscape(give);
       b.setPointerCapture(ev.pointerId);
     });
     b.addEventListener('pointermove', (ev) => {
@@ -257,13 +306,11 @@ export class PaperLinesPlugin implements ChartPlugin {
       this.pulled = this.drag?.moved ?? false;
     });
     b.addEventListener('pointerup', () => {
+      deaf?.();
       if (on) this.end();
       on = false;
     });
-    b.addEventListener('pointercancel', () => {
-      if (on) this.cancel();
-      on = false;
-    });
+    b.addEventListener('pointercancel', give);
   }
 
   private begin(item: LineItem, y: number, pull: boolean, kind?: 'tp' | 'sl'): void {
@@ -417,10 +464,21 @@ export class PaperLinesPlugin implements ChartPlugin {
         l.value.className = `paper-line-value ${f && from ? tone(pnl(f, signed, from, price)) : ''}`;
       } else if (o) {
         const limitPart = item.key.endsWith(':limit');
-        setText(l.text, (limitPart ? t('paper.type.limit') : `${t(`paper.${o.side}`)} ${typeText(o).toLowerCase()} ${formatQty(o.qty)}`) + own);
+        setText(l.text, (limitPart ? t('paper.type.limit') : `${t(`paper.${o.side}`)} ${typeText(o).toLowerCase()} ${formatQty(o.qty)}${partnerOf(a, o) ? ' · OCO' : ''}`) + own);
         setText(l.value, this.drag?.moved && !own ? this.c.formatPrice(price) : '');
       }
     }
+  }
+
+  /** What lies over the chart where the labels are, as heights in the pane: the legend, and Sell and Buy. */
+  private blocks(top: number): Array<[number, number]> {
+    const boxes = this.lines.flatMap(({ el }) => (el.hidden ? [] : [el.getBoundingClientRect()]));
+    const from = Math.min(...boxes.map((r) => r.left));
+    const to = Math.max(...boxes.map((r) => r.right));
+    const root = this.c.root.getBoundingClientRect().top + top;
+    return Array.from(this.c.root.querySelectorAll('.legend-row, .legend-summary, .paper-quick-box'), (x) => x.getBoundingClientRect())
+      .filter((r) => r.height > 0 && r.right > from && r.left < to)
+      .map((r) => [r.top - root, r.bottom - root]);
   }
 
   /** Puts the labels on their lines, and apart where they would cover each other. */
@@ -430,7 +488,8 @@ export class PaperLinesPlugin implements ChartPlugin {
     if (!pane) return;
     const spread = options.flag('spread');
     const list = this.lines.map((l) => ({ l, y: this.yOf(l.item, l.price) })).sort((a, b) => (a.y ?? 0) - (b.y ?? 0));
-    const at = labelPlaces(list.map((x) => x.y), pane.height, HEIGHT, spread ? 2 : null);
+    const free = labelPlaces(list.map((x) => x.y), pane.height, HEIGHT, spread ? 2 : null);
+    const at = this.c.root.clientWidth <= NARROW ? clearOf(free, pane.height, HEIGHT, this.blocks(pane.top)) : free;
     list.forEach(({ l }, i) => {
       const y = at[i];
       l.y = y;

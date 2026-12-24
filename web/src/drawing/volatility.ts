@@ -1,5 +1,5 @@
 import { pastVol } from '../features/options/model';
-import type { GeoCtx } from './context';
+import { lacking, type GeoCtx } from './context';
 import { marketOf, type TradingDays } from './trading-days';
 
 /** The volatility a drawing reckons with, and where it is from */
@@ -36,6 +36,7 @@ export function daysPerBar(ctx: GeoCtx, upTo = ctx.bars.length - 1): number {
 /** Of the closes of the last `n` changes up to a bar, a year; null when there are too few. */
 export function realised(ctx: GeoCtx, at: number, n: number): Vol | null {
   const last = Math.min(at, ctx.bars.length - 1);
+  if (last < n) lacking(ctx, ctx.timeAt(last - n));
   if (last < 1) return null;
   const closes = ctx.bars.slice(Math.max(0, last - n), last + 1).map((b) => b.close);
   const value = pastVol(closes, n, daysOf(ctx).aYear / daysPerBar(ctx, last));

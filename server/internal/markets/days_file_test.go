@@ -95,20 +95,20 @@ func TestPricesAreThoseOfTheSource(t *testing.T) {
 
 func TestParseDays(t *testing.T) {
 	const row = `["2025-08-29","20.60","19.80","20.80","19.70","1000.00"]`
-	got, err := parseDays([]byte(`{"code":0,"data":{"usLCID.OQ":{"qfqday":[`+row+`,["2025-09-02","18.93","17.66","19.41","17.36","500.00",{"FHcontent":"","hgcgContent":"每10股合成1股","cqr":"2025-09-02"}]]}}}`), "usLCID.OQ")
+	got, err := parseDays([]byte(`{"code":0,"data":{"usLCID.OQ":{"qfqday":[`+row+`,["2025-09-02","18.93","17.66","19.41","17.36","500.00",{"FHcontent":"","hgcgContent":"每10股合成1股","cqr":"2025-09-02"}]]}}}`), "usLCID.OQ", longestRest)
 	if err != nil || len(got) != 2 || got[0] != (DayBar{Day: 20_329, O: 20.6, H: 20.8, L: 19.7, C: 19.8, V: 100}) || got[1].V != 500 {
 		t.Errorf("%v %+v", err, got)
 	}
-	got, err = parseDays([]byte(`{"data":{"usAVGO.OQ":{"qfqday":[`+row+`,["2025-09-02","18.93","17.66","19.41","17.36","500.00",{"hgcgContent":"每1股拆分成10股"}]]}}}`), "usAVGO.OQ")
+	got, err = parseDays([]byte(`{"data":{"usAVGO.OQ":{"qfqday":[`+row+`,["2025-09-02","18.93","17.66","19.41","17.36","500.00",{"hgcgContent":"每1股拆分成10股"}]]}}}`), "usAVGO.OQ", longestRest)
 	if err != nil || got[0].V != 10_000 {
 		t.Errorf("%v %+v", err, got)
 	}
-	got, err = parseDays([]byte(`{"data":{"usX.N":{"qfqday":[`+row+`,["2025-09-02","18.93","17.66","19.41","17.36","500.00",{"hgcgContent":"每0股拆分成10股"}]]}}}`), "usX.N")
+	got, err = parseDays([]byte(`{"data":{"usX.N":{"qfqday":[`+row+`,["2025-09-02","18.93","17.66","19.41","17.36","500.00",{"hgcgContent":"每0股拆分成10股"}]]}}}`), "usX.N", longestRest)
 	if err != nil || got[0].V != 1000 {
 		t.Errorf("a split of no share: %v %+v", err, got)
 	}
 	// Days of before a hole of a year
-	got, err = parseDays([]byte(`{"data":{"usX.N":{"qfqday":[`+row+`,["2026-08-31","30","31","32","29","1"],["2026-09-01","31","32","33","30","2"]]}}}`), "usX.N")
+	got, err = parseDays([]byte(`{"data":{"usX.N":{"qfqday":[`+row+`,["2026-08-31","30","31","32","29","1"],["2026-09-01","31","32","33","30","2"]]}}}`), "usX.N", longestRest)
 	if err != nil || len(got) != 2 || got[0].C != 31 {
 		t.Errorf("a hole: %v %+v", err, got)
 	}
@@ -121,7 +121,7 @@ func TestParseDays(t *testing.T) {
 		`<html>who are you?</html>`:                                                                     errRefused,
 		`{"data":{"usX.N":{"day":[` + row + `,["2025-09-02","x","17.66","19.41","17.36","1"]]}}}`:       ErrNoDays,
 	} {
-		if _, err := parseDays([]byte(body), "usX.N"); !errors.Is(err, want) {
+		if _, err := parseDays([]byte(body), "usX.N", longestRest); !errors.Is(err, want) {
 			t.Errorf("%s: %v", body, err)
 		}
 	}

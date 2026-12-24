@@ -144,10 +144,11 @@ export class Accumulator {
     this.sum = new Float64Array(grid.count);
   }
 
-  add(b: ProfileBar): void {
+  /** `up`: what all of it counts as where the source does not tell what was bought. */
+  add(b: ProfileBar, up = b.close >= b.open): void {
     if (!(b.volume > 0)) return;
     const { low, step, count } = this.grid;
-    const buy = b.buy === undefined ? (b.close >= b.open ? 1 : 0) : Math.max(0, Math.min(1, b.buy / b.volume));
+    const buy = b.buy === undefined ? (up ? 1 : 0) : Math.max(0, Math.min(1, b.buy / b.volume));
     const put = (i: number, v: number): void => {
       this.up[i] += v * buy;
       this.down[i] += v * (1 - buy);

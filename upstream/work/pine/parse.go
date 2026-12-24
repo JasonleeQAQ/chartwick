@@ -105,12 +105,13 @@ type stmt interface{}
 
 type (
 	declS struct {
-		t    token
-		mode string // "", "var" or "varip"
-		typ  string
-		name string
-		x    expr
-		exp  bool // export const
+		t     token
+		mode  string // "", "var" or "varip"
+		typ   string
+		name  string
+		x     expr
+		exp   bool // export const
+		fixed bool // const
 	}
 	tupleDeclS struct {
 		t     token
@@ -618,6 +619,7 @@ func (p *parser) stmt(level int) (stmt, error) {
 	if (p.isWord("var") || p.isWord("varip")) && p.peekAt(1).kind == tkIdent {
 		mode = p.next().text
 	}
+	fixed := p.isWord("const")
 	typ, typed := p.declType()
 	if p.peek().kind == tkIdent && p.peekAt(1).kind == tkOp && p.peekAt(1).text == "=" {
 		name := p.next()
@@ -629,7 +631,7 @@ func (p *parser) stmt(level int) (stmt, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &declS{t: name, mode: mode, typ: typ, name: name.text, x: x}, nil
+		return &declS{t: name, mode: mode, typ: typ, name: name.text, x: x, fixed: fixed && typed}, nil
 	}
 	if mode != "" || typed {
 		return nil, errAt(p.peek(), "声明变量要写成 名字 = 值")

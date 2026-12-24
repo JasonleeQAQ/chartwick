@@ -49,8 +49,8 @@ export const paramCommands = (): Command[] => {
         const want = now && (days ?? (await askDays(now.family, now.days)));
         const next = now && want ? withDays(now.family, want) : null;
         if (!next) return;
-        const { cols, sort } = screen.get();
-        put({ cols: [...new Set(cols.map((c): ColumnId => (c === column ? next : c)))], sort: sort === column ? next : sort });
+        const { cols, sort, then } = screen.get();
+        put({ cols: [...new Set(cols.map((c): ColumnId => (c === column ? next : c)))], sort: sort === column ? next : sort, then: then.map((x) => (x.col === column ? { ...x, col: next } : x)) });
       },
     },
     {
@@ -58,7 +58,7 @@ export const paramCommands = (): Command[] => {
       id: 'markets.columnOwn',
       title: 'mkt.param.own',
       icon: 'plus',
-      when: () => market.now.indices,
+      when: () => market.now.daily,
       run: async (raw) => {
         const { family } = read(raw);
         const days = family && (await askDays(family, PARAMS[family].start));
@@ -72,7 +72,7 @@ export const paramCommands = (): Command[] => {
 
 /** The length of a column that can have others, for the menu of its head */
 export const lengthMenu = (column: string): ContextEntry | false => {
-  const now = market.now.indices ? lengthOf(column) : null;
+  const now = market.now.daily ? lengthOf(column) : null;
   return (
     now !== null && {
       label: 'mkt.param',
@@ -83,7 +83,7 @@ export const lengthMenu = (column: string): ContextEntry | false => {
 };
 /** For the menus of the columns: those that are there, to take them away, and new ones */
 export const ownEntries = (entry: (column: string) => ContextEntry): ContextEntry[] =>
-  market.now.indices ? [{ label: 'mkt.param.own', icon: '', submenu: [...screen.get().cols.filter((c) => c !== 'rsi' && lengthOf(c)).map(entry), ...PARAM_FAMILIES.map((family) => ({ command: 'markets.columnOwn', arg: { family }, label: `mkt.param.${family}`, icon: '' }))] }] : [];
+  market.now.daily ? [{ label: 'mkt.param.own', icon: '', submenu: [...screen.get().cols.filter((c) => c !== 'rsi' && lengthOf(c)).map(entry), ...PARAM_FAMILIES.map((family) => ({ command: 'markets.columnOwn', arg: { family }, label: `mkt.param.${family}`, icon: '' }))] }] : [];
 export const lengthAbout = (column: string): string => {
   const p = lengthOf(column);
   return p ? t(`mkt.about.param.${p.family}`, { n: p.days }) : colName(column);

@@ -46,7 +46,7 @@ export default async function (t) {
     say('four charts');
     const other = await t.open();
     await t.step('a second device with a layout of its own and four others', async () => {
-      await other.evaluate(async () => { const w = window.__chartwick.workspace; await w.create(w.copyOf(w.id, 'Second')); }); // with its indicators
+      await other.evaluate(async () => { const w = window.__chartwick.workspace; await w.create(window.__chartwick.layoutEdits().copyOf(w.id, 'Second')); }); // with its indicators
       await allReady(other, 4);
       await four(other, ['US:MSFT', 'US:TSLA', 'US:META', 'US:SPY'], ['15m', '1D', '1h', '5m'], []);
       t.ok((await page.evaluate(() => window.__chartwick.workspace.all().map((c) => c.symbol))).includes('BITSTAMP:BTCUSD'), 'the first device keeps its layout');

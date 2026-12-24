@@ -549,8 +549,11 @@ r = ticker.renko(syminfo.tickerid, "Traditional", 10)
 plot(request.security(r, timeframe.period, close))
 h = ticker.heikinashi(syminfo.tickerid)
 plot(request.security(h, timeframe.period, open))
+p = ticker.renko(syminfo.tickerid, "PercentageLTP", 1000.0 / 99)
+plot(request.security(p, timeframe.period, close))
 `, bars, hourly(), data)
 	checkPlot(t, m, 0, na, na, 110, 120, 120, 120, 100)
+	checkPlot(t, m, 2, na, na, 110, 120, 120, 120, 100)
 	if got := m.Plots[1][1]; !near(got, 100) {
 		t.Errorf("heikin ashi open %v", got)
 	}

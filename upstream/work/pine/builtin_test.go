@@ -110,21 +110,24 @@ func checkIncremental(t *testing.T, name, src string) {
 	}
 }
 
-// ta.highest and the other windows, called only on some bars, see the bars
-// before as the source has them, not just those they were called on.
+// ta.highest and the other windows, called only on some bars, are of what they
+// were called with there. One at the top level is of the bars before.
 func TestWindowCalledSometimes(t *testing.T) {
 	_, m := run(t, `//@version=6
 indicator("x")
 float hi = na
 float avg = na
-if bar_index == 4
-    hi := ta.highest(3)
+all = ta.sma(close, 3)
+if bar_index % 2 == 0
+    hi := ta.highest(2)
     avg := ta.sma(close, 3)
 plot(hi)
 plot(avg)
-`, closes(5, 1, 9, 2, 3))
-	checkPlot(t, m, 0, na, na, na, na, 10) // high: 6 2 10 3 4
-	checkPlot(t, m, 1, na, na, na, na, 14.0/3)
+plot(bar_index % 2 == 0 ? all : na)
+`, closes(5, 1, 9, 2, 3, 7, 4))
+	checkPlot(t, m, 0, na, na, 10, na, 10, na, 5) // high: 6 2 10 3 4 8 5
+	checkPlot(t, m, 1, na, na, na, na, 17.0/3, na, 16.0/3)
+	checkPlot(t, m, 2, na, na, 5, na, 14.0/3, na, 14.0/3)
 }
 
 // bar_index and time a few bars back, read in an if that did not run on

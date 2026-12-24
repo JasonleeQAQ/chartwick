@@ -18,14 +18,17 @@ const DEFAULTS: Values = {
   commission: { type: 'percent', value: 0 },
   slippage: 0,
   extended: false,
+  dividendTax: 0,
   goal: { on: false, profit: 10, loss: 5 },
 };
 
-const ruleSpecs = (): OptionSpec[] => [
+/** A replay has no dividends: its bars are gone through in an hour. */
+const ruleSpecs = (replay = false): OptionSpec[] => [
   { kind: 'number', key: 'commission.value', label: 'paper.commission', group: 'paper.account.rules', min: 0, max: 1_000_000 },
   { kind: 'select', key: 'commission.type', label: 'paper.commission', inline: true, choices: (['percent', 'unit', 'order'] as const).map((value) => ({ value, label: `paper.commission.${value}` })) },
   { kind: 'number', key: 'slippage', label: 'paper.slippage', tooltip: 'paper.slippage.tip', min: 0, max: 1000 },
   { kind: 'bool', key: 'extended', label: 'paper.extended' },
+  ...(replay ? [] : [{ kind: 'number', key: 'dividendTax', label: 'paper.dividendTax', tooltip: 'paper.dividendTax.tip', min: 0, max: 100 } satisfies OptionSpec]),
   ...CLASSES.map((c): OptionSpec => ({ kind: 'number', key: `leverage.${c}`, label: `paper.class.${c}`, group: 'paper.account.leverage', min: 1, max: 500, unit: ': 1' })),
   { kind: 'bool', key: 'goal.on', label: 'paper.goal.on', group: 'paper.goal' },
   { kind: 'number', key: 'goal.profit', label: 'paper.goal.profit', min: 0.1, max: 1000, disabled: (v) => !(v.goal as { on?: boolean }).on },
@@ -44,6 +47,7 @@ const settingsOf = (v: Values): AccountSettings => {
     commission: v.commission as AccountSettings['commission'],
     slippage: Number(v.slippage) || 0,
     extended: Boolean(v.extended),
+    ...(Number(v.dividendTax) > 0 ? { dividendTax: Number(v.dividendTax) } : {}),
     ...(on ? { goal } : {}),
   };
 };
@@ -74,7 +78,7 @@ export function editAccount(a: PaperAccount): void {
   openSettingsDialog({
     title: `${t('paper.account.edit').replace('…', '')} · ${accountName(a)}`,
     className: 'paper-account-dialog',
-    tabs: [{ id: 'account', title: 'paper.tab.account', specs: [nameSpec, ...ruleSpecs()] }],
+    tabs: [{ id: 'account', title: 'paper.tab.account', specs: [nameSpec, ...ruleSpecs(a.kind === 'replay')] }],
     values: valuesOf(a),
     defaults: { ...DEFAULTS, name: accountName(a) },
     onOk: (v) => void attempt(paper.patch(a.id, { name: nameOf(v, a), settings: settingsOf(v) })),

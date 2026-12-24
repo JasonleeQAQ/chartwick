@@ -1,9 +1,9 @@
 import { closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
-import { bracketMatching, codeFolding, foldGutter, foldService, indentService, indentUnit, StreamLanguage } from '@codemirror/language';
+import { bracketMatching, codeFolding, foldGutter, foldService, indentService, indentUnit, StreamLanguage, syntaxTree } from '@codemirror/language';
 import { lintGutter, setDiagnostics, type Diagnostic as Mark } from '@codemirror/lint';
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
-import { Compartment, EditorState, StateEffect, StateField, type Extension } from '@codemirror/state';
+import { Compartment, EditorState, Prec, StateEffect, StateField, type Extension } from '@codemirror/state';
 import {
   crosshairCursor,
   drawSelection,
@@ -21,29 +21,59 @@ import {
 } from '@codemirror/view';
 import { t } from '../../core/i18n';
 import { said } from '../../core/said';
-import type { Diagnostic, LineCost } from '../../net/types';
+import type { Diagnostic, LineCost, OwnName } from '../../net/types';
 import { h } from '../../ui/dom';
 import { assist } from './assist';
 import { columnBlock } from './columns';
 import type { EditorLook } from './host';
-import { wordAt } from './lang/scan';
-import { opensBlock, pineParser } from './lang/tokens';
+import { chainAt, wordAt } from './lang/scan';
+import { pineParser } from './lang/tokens';
+import { indentAfter, indentOf, LOOK, STEP, wrapAt } from './lang/wrap';
 import { look } from './look';
 import { minimap } from './minimap';
+import { tellTypes } from './own-types';
 import { TEXT, textKeys, type TextCommand } from './text-commands';
 
 const language = StreamLanguage.define(pineParser);
-const STEP = 4;
 
-const indentOf = (text: string): number => /^\s*/.exec(text.replace(/\t/g, '    '))?.[0].length ?? 0;
+/** The lines above one, as many as matter to it */
+const linesAbove = ({ doc }: EditorState, line: number): string[] => (line > 1 ? doc.sliceString(doc.line(Math.max(1, line - LOOK)).from, doc.line(line - 1).to).split('\n') : []);
 
-/** A new line stands as deep as the one before, or a step deeper when that opened a block. */
+/** A new line stands as deep as the one before, or a step deeper when that opened a block or a bracket. */
 const indentation = indentService.of((ctx, pos) => {
-  const line = ctx.lineAt(pos, -1);
-  if (pos > line.from && ctx.simulatedBreak === null) return indentOf(line.text);
-  const before = ctx.simulatedBreak !== null ? { text: line.text.slice(0, pos - line.from) } : ctx.state.doc.lineAt(Math.max(0, line.from - 1));
-  return indentOf(before.text) + (opensBlock(before.text) ? STEP : 0);
+  const line = ctx.state.doc.lineAt(pos);
+  const above = linesAbove(ctx.state, line.number);
+  if (ctx.simulatedBreak !== null) return indentAfter([...above, line.text.slice(0, pos - line.from)]);
+  return pos > line.from ? indentOf(line.text) : indentAfter(above);
 });
+
+/** Enter within `x = a + b` puts brackets around the expression, in which it may go on in the next line as it likes. */
+const wrapExpression = ({ state, dispatch }: EditorView): boolean => {
+  const { main, ranges } = state.selection;
+  if (state.readOnly || ranges.length > 1 || !main.empty) return false;
+  const { doc } = state;
+  const line = doc.lineAt(main.head);
+  const w = wrapAt(linesAbove(state, line.number), line.text, main.head - line.from, line.number < doc.lines ? doc.line(line.number + 1).text : undefined);
+  if (!w) return false;
+  const changes = state.changes([
+    { from: line.from + w.open, insert: '(' },
+    { from: line.from + w.from, to: line.from + w.to, insert: `${state.lineBreak}${' '.repeat(w.indent)}` },
+    { from: line.from + w.close, insert: ')' },
+  ]);
+  dispatch({ changes, selection: { anchor: changes.mapPos(line.from + w.to, 1) }, scrollIntoView: true, userEvent: 'input' });
+  return true;
+};
+
+/** In a comment nothing closes by itself, and in a text only the quotes; what is selected goes into brackets anywhere. */
+const pairs = Prec.high(
+  EditorState.languageData.of((state, pos) => {
+    const { name, from, to } = syntaxTree(state).resolveInner(pos, -1);
+    if (!state.selection.main.empty) return [];
+    if (/comment|meta/.test(name)) return [{ closeBrackets: { brackets: [] } }];
+    const inside = name.includes('string') && (pos < to || !/["']$/.test(state.sliceDoc(from, to)));
+    return inside ? [{ closeBrackets: { brackets: ['"', "'", '"""', "'''"] } }] : [];
+  }),
+);
 
 /** Blocks are what stands further in below a line; `//#region` marks its own. */
 const folding = foldService.of((state, start, end) => {
@@ -160,6 +190,7 @@ export class PineText {
       folding,
       language,
       bracketMatching(),
+      pairs,
       closeBrackets(),
       assist(),
       columnBlock,
@@ -193,7 +224,7 @@ export class PineText {
           host.onCursor(at.line, at.col, u.state.selection.ranges.reduce((n, r) => n + r.to - r.from, 0));
         }
       }),
-      keymap.of([...closeBracketsKeymap, ...completionKeymap, ...searchKeymap, ...historyKeymap, ...defaultKeymap]),
+      keymap.of([{ key: 'Enter', run: wrapExpression }, ...closeBracketsKeymap, ...completionKeymap, ...searchKeymap, ...historyKeymap, ...defaultKeymap]),
     ];
     this.view = new EditorView({ parent, state: this.stateOf('', false) });
   }
@@ -264,6 +295,13 @@ export class PineText {
     return wordAt(line.text, head - line.from)?.word ?? null;
   }
 
+  /** The whole name around the cursor, also behind it: `ta.sma` at its `ta` */
+  chain(): string | null {
+    const { head } = this.view.state.selection.main;
+    const line = this.view.state.doc.lineAt(head);
+    return chainAt(line.text, head - line.from)?.word ?? null;
+  }
+
   /** Moves the cursor to a place on the screen, unless it is inside the selection. */
   pointTo(x: number, y: number): void {
     const pos = this.view.posAtCoords({ x, y });
@@ -299,6 +337,11 @@ export class PineText {
     // Those of an imported library have no place here.
     const marks = [...errors.filter((d) => !d.file && d.line > 0).map((d) => one(d, 'error')), ...warnings.filter((d) => !d.file && d.line > 0).map((d) => one(d, 'warning'))];
     this.view.dispatch(setDiagnostics(this.view.state, marks.sort((a, b) => a.from - b.from)));
+  }
+
+  /** What the check found out of the script's own names */
+  know(names: readonly OwnName[]): void {
+    this.view.dispatch({ effects: tellTypes(names) });
   }
 
   showCosts(list: readonly LineCost[] | null): void {

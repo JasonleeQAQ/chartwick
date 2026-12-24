@@ -1,19 +1,21 @@
-import { isIntraday, readInterval, zoneOffset, type Zone } from '../core/time';
-import type { Bar, Session, SymbolInfo } from '../net/types';
+import { isIntraday, zoneOffset, type Zone } from '../core/time';
+import type { Bar, Calendar, SymbolInfo } from '../net/types';
 
 export type Phase = 'regular' | 'pre' | 'post' | 'closed';
 
 export interface Window {
   from: number;
   to: number;
+  /** Until when it is sure that there is trading; before `to` on short days whose last minute is not known */
+  sure: number;
   /** Days since 1970 of the trading day it belongs to */
   day: number;
 }
 
 type Hours = Pick<SymbolInfo, 'hours' | 'kind' | 'timezone' | 'symbol'>;
 
-const DAY = 86_400;
-const weekday = (day: number): number => (((day + 4) % 7) + 7) % 7;
+export const DAY = 86_400;
+export const weekday = (day: number): number => (((day + 4) % 7) + 7) % 7;
 const dayOf = (y: number, month: number, d: number): number => Date.UTC(y, month - 1, d) / 1000 / DAY;
 /** The n-th (or, from the end, last) given weekday of a month */
 const nth = (y: number, month: number, wd: number, n: number): number => {
@@ -38,10 +40,10 @@ function easter(y: number): number {
   return dayOf(y, month, (h + l - 7 * m + 33 * month + 19) % 32);
 }
 
-const calendars = new Map<number, { closed: Set<number>; early: Set<number> }>();
+const calendars = new Map<number, { closed: Set<number>; early: Set<number>; shut: Set<number> }>();
 
 /** Full holidays and 13:00 closes of the US stock exchanges by their standing rules; one-off closures are not in it. */
-export function usCalendar(y: number): { closed: Set<number>; early: Set<number> } {
+export function usCalendar(y: number): { closed: Set<number>; early: Set<number>; shut: Set<number> } {
   let cal = calendars.get(y);
   if (cal) return cal;
   // A holiday on a Saturday is kept on Friday, one on a Sunday on Monday.
@@ -50,47 +52,78 @@ export function usCalendar(y: number): { closed: Set<number>; early: Set<number>
   const thanksgiving = nth(y, 11, 4, 4);
   const july4 = dayOf(y, 7, 4);
   const christmas = dayOf(y, 12, 25);
-  const closed = new Set([
+  /** Those on which nothing at all trades, futures neither */
+  const shut = new Set([
     // On a Saturday it is not made up for: the Friday is the last day of the year.
     ...(weekday(newYear) === 6 ? [] : [observed(newYear)]),
+    easter(y) - 2,
+    observed(christmas),
+  ]);
+  const closed = new Set([
+    ...shut,
     nth(y, 1, 1, 3),
     nth(y, 2, 1, 3),
-    easter(y) - 2,
     last(y, 5, 1),
     ...(y >= 2022 ? [observed(dayOf(y, 6, 19))] : []),
     observed(july4),
     nth(y, 9, 1, 1),
     thanksgiving,
-    observed(christmas),
   ]);
   const early = new Set([july4 - 1, thanksgiving + 1, christmas - 1].filter((d) => weekday(d) > 0 && weekday(d) < 6 && !closed.has(d)));
-  cal = { closed, early };
+  cal = { closed, early, shut };
   calendars.set(y, cal);
   return cal;
 }
 
-const seconds = (hhmm: string): number => {
-  const [h, m] = hhmm.split(':').map(Number);
-  return h * 3600 + m * 60;
+/**
+ * When trading ends, in minutes of the day, on short days and on the holidays on which it goes on: until the first there
+ * were trades, after the second none. The same table as `usEndings` of the server (market/uscalendar.go), which says where
+ * it is from; `testdata/hours.json` of the alerts holds both to it.
+ */
+const ENDINGS: Record<Exclude<Calendar, 'us'>, { short: [number, number]; holiday: [number, number] }> = {
+  vix: { short: [795, 795], holiday: [690, 690] },
+  'cme-index': { short: [780, 840], holiday: [780, 780] },
+  'cme-goods': { short: [840, 900], holiday: [840, 900] },
 };
 
-/** Trading hours of a market as spans of time. */
+/** What is left on a day of hours that are usually from–to, in minutes from its midnight; null for nothing. */
+function cut(calendar: Calendar | undefined, day: number, from: number, to: number): { from: number; to: number; sure: number } | null {
+  const year = calendar && usCalendar(new Date(day * DAY * 1000).getUTCFullYear());
+  const holiday = year?.closed.has(day);
+  if (!calendar || !year || !(holiday || year.early.has(day))) return { from, to, sure: to };
+  if (holiday && (calendar === 'us' || year.shut.has(day))) return null;
+  if (calendar === 'us') {
+    // Late trading begins and ends three hours earlier too.
+    const end = to > 960 ? to - 180 : Math.min(to, 780);
+    return { from: from >= 960 ? from - 180 : from, to: end, sure: end };
+  }
+  const [sure, end] = ENDINGS[calendar][holiday ? 'holiday' : 'short'];
+  return from < sure ? { from, to: Math.min(to, end), sure: Math.min(to, sure) } : null;
+}
+
+const minutes = (hhmm: string): number => {
+  const [h, m] = hhmm.split(':').map(Number);
+  return h * 60 + m;
+};
+
+/** Trading hours of a market as spans of time. When a bar or the day ends is in market-time.ts. */
 export class SessionClock {
   readonly known: boolean;
   private readonly zone: Zone;
-  private readonly us: boolean;
+  private readonly calendar: Calendar | undefined;
   private readonly cache = new Map<string, Window[]>();
 
   constructor(private readonly info: Hours | null) {
     this.zone = info?.timezone ?? 'UTC';
     const h = info?.hours;
     this.known = h !== undefined && (h.allDay || h.regular.some(([a, b]) => Boolean(a && b)));
-    this.us = info?.kind === 'stock' && this.zone === 'America/New_York';
+    this.calendar = h?.calendar ?? (info?.kind === 'stock' && this.zone === 'America/New_York' ? 'us' : undefined);
   }
 
   dayAt = (sec: number): number => Math.floor((sec + zoneOffset(this.zone, sec)) / DAY);
 
-  private utc(day: number, clock: number): number {
+  /** The moment of a time of day (in seconds) there */
+  utc(day: number, clock: number): number {
     const wall = day * DAY + clock;
     // The offset is that of the moment itself, which a first guess finds.
     const guess = wall - zoneOffset(this.zone, wall);
@@ -113,25 +146,33 @@ export class SessionClock {
     if (!h || !this.known) return [];
     const wd = weekday(day);
     if (!h.weekend && (wd === 0 || wd === 6)) return [];
-    if (this.us && usCalendar(new Date(day * DAY * 1000).getUTCFullYear()).closed.has(day)) return [];
-    if (h.allDay && kind === 'regular' && h.regular.length === 0) return [{ from: this.utc(day, 0), to: this.utc(day + 1, 0), day }];
-    const early = this.us && usCalendar(new Date(day * DAY * 1000).getUTCFullYear()).early.has(day);
+    if (h.allDay && kind === 'regular' && h.regular.length === 0) return [{ from: this.utc(day, 0), to: this.utc(day + 1, 0), sure: this.utc(day + 1, 0), day }];
     return h[kind]
       .filter(([a, b]) => a && b)
-      .map(([a, b]) => {
-        let [from, to] = [seconds(a), seconds(b)];
-        // On a short day trading ends at 13:00 and late trading at 17:00.
-        if (early && to === 16 * 3600) to = 13 * 3600;
-        else if (early && from === 16 * 3600) [from, to] = [13 * 3600, 17 * 3600];
+      .flatMap(([a, b]) => {
+        const [from, to] = [minutes(a), minutes(b)];
         // Overnight: the day it is named after is the one it ends on.
-        return { from: this.utc(to <= from ? day - 1 : day, from), to: this.utc(day, to), day };
+        const w = cut(this.calendar, day, to <= from ? from - 1440 : from, to);
+        return w ? [{ from: this.utc(day, w.from * 60), to: this.utc(day, w.to * 60), sure: this.utc(day, w.sure * 60), day }] : [];
       })
       .sort((a, b) => a.from - b.from);
   }
 
-  private around(sec: number, kind: 'regular' | 'extended'): Window | undefined {
+  around(sec: number, kind: 'regular' | 'extended'): Window | undefined {
     const day = this.dayAt(sec);
     return [day, day + 1].flatMap((d) => this.on(d, kind)).find((w) => sec >= w.from && sec < w.to);
+  }
+
+  /** Whether it is a day whose trading ends early, at a minute that is not known. */
+  vague(sec: number): boolean {
+    const w = this.around(sec, 'regular') ?? this.around(sec, 'extended');
+    return w !== undefined && w.sure < w.to;
+  }
+
+  /** The phase to tell the user: 'holiday' once trading may have ended already. */
+  state(sec: number): Phase | 'holiday' {
+    const w = this.around(sec, 'regular') ?? this.around(sec, 'extended');
+    return w && sec >= w.sure ? 'holiday' : this.phase(sec);
   }
 
   phase(sec: number): Phase {
@@ -141,69 +182,6 @@ export class SessionClock {
     const regular = this.on(ext.day, 'regular');
     return regular.length > 0 && sec >= regular[regular.length - 1].to ? 'post' : 'pre';
   }
-
-  /** When trading that is going on at `sec` stops, breaks between adjoining spans not counted. */
-  private stop(sec: number, session: Session): number | null {
-    const kinds = session === 'eth' ? (['extended', 'regular'] as const) : (['regular'] as const);
-    let end: number | null = null;
-    for (let at = sec, n = 0; n < 6; n++) {
-      const w = kinds.map((k) => this.around(at, k)).filter((x) => x !== undefined).sort((a, b) => b.to - a.to)[0];
-      if (!w) break;
-      end = at = w.to;
-    }
-    return end;
-  }
-
-  /** When the bar that opened at `start` is finished; null when trading was not going on then. */
-  barEnd(start: number, tf: string, session: Session = 'rth'): number | null {
-    const iv = readInterval(tf);
-    if (!iv) return null;
-    const unit = { s: 1, m: 60, h: 3600 }[iv.unit as string];
-    if (unit) {
-      const end = start + iv.n * unit;
-      if (!this.known) return end;
-      const stop = this.stop(start, session);
-      return stop === null ? null : Math.min(end, stop);
-    }
-    // Days and longer end with the last regular close of their span.
-    if (!this.known) return iv.unit === 'D' ? start + iv.n * DAY : null;
-    const first = this.dayAt(start);
-    // An overnight session opens on the evening before the day it belongs to.
-    const day = this.on(first, 'regular').length === 0 && this.on(first + 1, 'regular').length > 0 ? first + 1 : first;
-    let to = day;
-    if (iv.unit === 'D') {
-      // Bars of several days count trading days.
-      for (let n = 1, guard = 0; n < iv.n && guard < iv.n * 3 + 10; guard++) if (this.on(++to, 'regular').length > 0) n++;
-    } else if (iv.unit === 'W') to = day - ((weekday(day) + 6) % 7) + 7 * iv.n - 1;
-    else {
-      const d = new Date(day * DAY * 1000);
-      to = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + iv.n, 0) / 1000 / DAY;
-    }
-    for (let d = to; d >= day; d--) {
-      const w = this.on(d, 'regular').at(-1);
-      if (w) return w.to;
-    }
-    return null;
-  }
-
-  /** The next regular opening after `sec`. */
-  nextOpen(sec: number): number | null {
-    for (let d = this.dayAt(sec), n = 0; n < 12; n++, d++) {
-      const w = this.on(d, 'regular').find((x) => x.from > sec);
-      if (w) return w.from;
-    }
-    return null;
-  }
-}
-
-/** '04:59', '1:04:59', '2d 03h'; null when the time is over. */
-export function countdownText(end: number | null, now: number): string | null {
-  const left = end === null ? 0 : Math.ceil(end - now);
-  if (left <= 0) return null;
-  const two = (n: number): string => String(n).padStart(2, '0');
-  if (left >= DAY) return `${Math.floor(left / DAY)}d ${two(Math.floor((left % DAY) / 3600))}h`;
-  const h = Math.floor(left / 3600);
-  return `${h > 0 ? `${h}:` : ''}${two(Math.floor(left / 60) % 60)}:${two(left % 60)}`;
 }
 
 const clocks = new WeakMap<object, SessionClock>();

@@ -112,7 +112,7 @@ func TestAStateThatCannotBeWrittenIsNotRefused(t *testing.T) {
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != 500 || strings.Contains(string(body), env.dir) {
+	if resp.StatusCode != 500 || strings.Contains(string(body), env.dir) || !strings.Contains(string(body), `"disk":"readonly"`) {
 		t.Errorf("%d %s", resp.StatusCode, body)
 	}
 }

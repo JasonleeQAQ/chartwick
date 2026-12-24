@@ -29,6 +29,8 @@ export async function askLists(query: string, signal?: AbortSignal, of = market.
 }
 
 const FILLING = 5_000;
+/** After a question that failed */
+const AGAIN = 30_000;
 
 /** Asks again while the page is looked at; sooner while the server still fills its table. */
 export class Poll {
@@ -45,7 +47,16 @@ export class Poll {
 
   /** An answer came. */
   answered(state: StockReply['state']): void {
-    this.every = state === 'reading' ? FILLING : refreshes.get() * 1000;
+    this.next(state === 'reading' ? FILLING : refreshes.get() * 1000);
+  }
+
+  /** None came. Who has it asked only by hand does so now too. */
+  failed(): void {
+    this.next(Math.min(AGAIN, refreshes.get() * 1000));
+  }
+
+  private next(every: number): void {
+    this.every = every;
     this.at = Date.now();
     if (this.timer) clearTimeout(this.timer);
     this.timer = this.every === 0 ? null : setTimeout(() => this.seen(), this.every + 20);

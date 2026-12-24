@@ -172,7 +172,7 @@ func TestIndustriesAndVenues(t *testing.T) {
 		}
 	}
 	codes := func(q Query) string {
-		got, _ := q.choose(rows())
+		got, _, _ := q.choose(rows())
 		out := ""
 		for _, r := range got {
 			out += r.code()

@@ -28,14 +28,20 @@ var pauses = []time.Duration{0, 10 * time.Second, time.Minute}
 func (m *Manager) Tell(a Alert) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.ctx.Err() != nil {
+	if m.ending() {
 		return
 	}
 	for _, d := range m.devices {
 		if d.Over > 0 {
 			continue
 		}
-		d.waiting = append(d.waiting, a)
+		b := a
+		if len(a.All) > 0 { // the one about the first alone may not even have gone out
+			n := len(d.waiting)
+			d.waiting = slices.DeleteFunc(slices.Clone(d.waiting), func(w Alert) bool { return w.ID == a.ID })
+			b.unheard = a.Silent || len(d.waiting) < n
+		}
+		d.waiting = append(d.waiting, b)
 		if !d.busy {
 			d.busy = true
 			m.wg.Go(func() { m.send(d) })
@@ -57,13 +63,32 @@ func (m *Manager) send(d *device) {
 		}
 		m.mu.Unlock()
 		if len(list) > atOnce {
-			m.deliver(d, manyNote(list, lang))
+			m.deliver(d, manyNote(list, lang), list...)
 			continue
 		}
 		for _, a := range list {
-			m.deliver(d, alertNote(a, lang))
+			a.unheard = a.unheard || slices.Contains(d.lost, a.ID)
+			m.deliver(d, alertNote(a, lang), a)
 		}
 	}
+}
+
+// maxLost is how many alerts a device remembers it has not heard of.
+const maxLost = 100
+
+// heard remembers whether the message about list arrived at d. Only the one
+// goroutine that sends to d knows of it.
+func (d *device) heard(ok bool, list []Alert) {
+	if len(list) == 0 {
+		return // of no alert, and may go out beside others
+	}
+	for _, a := range list {
+		d.lost = slices.DeleteFunc(d.lost, func(id string) bool { return id == a.ID })
+		if !ok {
+			d.lost = append(d.lost, a.ID)
+		}
+	}
+	d.lost = d.lost[max(0, len(d.lost)-maxLost):]
 }
 
 // Test sends an example to the device of session at once.
@@ -83,18 +108,23 @@ func (m *Manager) Test(ctx context.Context, session string) (safehttp.Result, er
 	return res, nil
 }
 
-// deliver sends n to d, a few times if that may help.
-func (m *Manager) deliver(d *device, n note) {
+// deliver sends n, which is about list, to d, a few times if that may help.
+func (m *Manager) deliver(d *device, n note, list ...Alert) {
+	ok := false
+	defer func() { d.heard(ok, list) }()
 	for i, pause := range m.pauses {
-		select {
-		case <-m.ctx.Done():
-			return
-		case <-time.After(pause):
+		if i > 0 {
+			select {
+			case <-m.closing:
+				return
+			case <-time.After(pause):
+			}
 		}
 		if !m.wanted(d) {
 			return
 		}
 		res := m.once(m.ctx, d, n)
+		ok = res.OK
 		if m.ctx.Err() != nil {
 			return
 		}

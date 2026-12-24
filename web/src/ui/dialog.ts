@@ -1,8 +1,10 @@
 import '../core/messages';
+import '../core/word-messages';
 import { t } from '../core/i18n';
-import { focusables, h, isPhone, type Child } from './dom';
+import { h, isPhone, type Child } from './dom';
+import { focusables } from './focusables';
 import { icon } from './icons';
-import { pushOverlay } from './overlay';
+import { pushOverlay } from './overlay-open';
 import type { SettingsDialogOptions } from './settings-dialog';
 import './ui.css';
 

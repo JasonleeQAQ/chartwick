@@ -1,7 +1,7 @@
 import { Disposer, type Unsub } from '../core/events';
 import { panels } from '../panels/registry';
 import { isPhone } from '../ui/dom';
-import { dismissTop } from '../ui/overlay';
+import { leaveTop } from './typed';
 import './pull-down.css';
 
 const HEADS = '.menu-sheet-title, .menu-sheet-grip, .dialog-head, .dock-right .panel-head';
@@ -52,7 +52,7 @@ export function registerPullDown(): Unsub {
     sheet.style.translate = '';
     if (ev.type === 'pointercancel' || (dy < FAR && dy / (ev.timeStamp - at) < FAST)) return;
     if (sheet.matches('.dock-right')) panels.close('right');
-    else dismissTop();
+    else leaveTop();
   };
   off.listen(window, 'pointerup', end);
   off.listen(window, 'pointercancel', end);

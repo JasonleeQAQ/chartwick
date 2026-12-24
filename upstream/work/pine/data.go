@@ -439,6 +439,10 @@ func AggregateBars(bars []market.Bar, tf string, env Env) []market.Bar {
 
 // joinBar is a with b, which comes after it, joined.
 func joinBar(a, b market.Bar) market.Bar {
-	a.H, a.L, a.C, a.V, a.Buy = max(a.H, b.H), min(a.L, b.L), b.C, a.V+b.V, a.Buy+b.Buy
+	buy := a.Buy + b.Buy
+	if a.Buy < 0 || b.Buy < 0 {
+		buy = -1 // what was bought of one of them is not known
+	}
+	a.H, a.L, a.C, a.V, a.Buy = max(a.H, b.H), min(a.L, b.L), b.C, a.V+b.V, buy
 	return a
 }

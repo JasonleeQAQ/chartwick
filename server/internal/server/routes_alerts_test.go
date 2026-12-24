@@ -124,3 +124,38 @@ func TestQuietRoutes(t *testing.T) {
 	}
 	env.must(400, "POST", "/api/alerts/quiet/loud", map[string]any{"until": 5}, nil)
 }
+
+// A page may not know yet that a line was moved elsewhere when it saves an
+// alert on it: the alert is on the line as it is stored.
+func TestAlertIsOnTheNewestDrawing(t *testing.T) {
+	env := newBackupEnv(t)
+	line := func(mod int, price float64) map[string]any {
+		return map[string]any{"id": "d", "tool": "hline", "mod": mod, "points": []any{map[string]any{"t": 1, "p": price}}}
+	}
+	alert := func(mod int, price float64) map[string]any {
+		d := line(mod, price)
+		d["docId"] = "main~US:SPY"
+		return map[string]any{"symbol": "US:SPY", "conditions": []any{map[string]any{
+			"left": map[string]any{"type": "price"}, "op": "crossing", "right": map[string]any{"type": "drawing", "drawing": d}}}}
+	}
+	at := func(a alerts.Alert) float64 { return a.Conditions[0].Right.Drawing.Points[0].P }
+	var a alerts.Alert
+	env.must(201, "POST", "/api/alerts", alert(5, 500), &a)
+	if d := a.Conditions[0].Right.Drawing; d.Gone || at(a) != 500 {
+		t.Errorf("before the drawing is stored: %+v", d)
+	}
+	env.must(200, "PUT", "/api/docs/drawings/main~US:SPY", map[string]any{"rev": 0, "data": map[string]any{"items": []any{line(7, 510)}}}, nil)
+	for _, c := range []struct {
+		mod         int
+		price, want float64
+	}{{6, 505, 510}, {7, 510, 510}, {8, 520, 520}} {
+		env.must(200, "PUT", "/api/alerts/"+a.ID, alert(c.mod, c.price), &a)
+		if at(a) != c.want {
+			t.Errorf("saved with version %d: at %v, want %v", c.mod, at(a), c.want)
+		}
+	}
+	env.must(201, "POST", "/api/alerts", alert(6, 505), &a)
+	if at(a) != 510 {
+		t.Errorf("a new one is at %v", at(a))
+	}
+}

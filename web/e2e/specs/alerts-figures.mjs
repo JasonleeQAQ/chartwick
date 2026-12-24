@@ -69,6 +69,18 @@ export default async function figuresSpec(t) {
     await until(page, () => document.querySelector('.alert-dialog [data-f="c0.right.value"]').value !== '');
     const cap = Number(await field(page, 'c0.right.value').inputValue());
     t.ok(Math.abs(cap * 1e9 / now.figures.cap.value - 1) < 0.01, `${cap} billion for ${now.figures.cap.value}`);
+    for (const [figure, label] of [['earnYield', 'Earnings yield'], ['buyYield', 'Buyback yield']]) {
+      await field(page, 'c0.figure').selectOption({ label });
+      await told(page, 'META now: ');
+      const is = now.figures[figure];
+      t.ok((await said(page)).includes(`META now: ${is.value.toFixed(2)}%`), `${figure}: ${JSON.stringify(is)}: ${await said(page)}`);
+      if (figure === 'earnYield') t.ok(Math.abs(is.value * now.figures.pe.value - 100) < 1, `${is.value}% at a P/E of ${now.figures.pe.value}`);
+      await t.shot(page, `editor-${figure}`);
+    }
+    // These made-up companies tell nothing of goodwill: no figure, rather than one that is too low.
+    await field(page, 'c0.figure').selectOption({ label: 'P/TB' });
+    await told(page, 'META has no such figure now');
+    t.equal(now.figures.ptb.why, 'blank', JSON.stringify(now.figures.ptb));
     await field(page, 'c0.figure').selectOption({ label: 'ROE' });
     t.equal(await field(page, 'c0.period').inputValue(), 'roe.t', 'of twelve months');
     await field(page, 'c0.period').selectOption('roe.y');
@@ -233,6 +245,10 @@ export default async function figuresSpec(t) {
     const wide = () => phone.evaluate(() => { const e = document.querySelector('.alert-dialog .dialog-body'); return [document.documentElement.scrollWidth, e.scrollWidth - e.clientWidth]; });
     t.equal(await wide(), [390, 0], 'no scrolling sideways');
     await t.shot(phone, 'phone-cap');
+    await field(phone, 'c0.figure').selectOption('buyYield');
+    await told(phone, 'AAPL 现在');
+    t.equal(await wide(), [390, 0], 'with a yield');
+    await t.shot(phone, 'phone-buyback');
     await field(phone, 'c0.figure').selectOption('grossM.t');
     t.equal(await wide(), [390, 0], 'with a period');
     await told(phone, 'AAPL 现在');

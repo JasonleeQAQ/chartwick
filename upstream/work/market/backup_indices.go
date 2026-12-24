@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"math"
 	"net/url"
 	"slices"
 	"strings"
@@ -73,7 +72,6 @@ func (b Backup) batchSessions(ctx context.Context, markets []backupMarket) ([]se
 	if len(bySina) > 0 {
 		got, serr := b.sinaSessions(ctx, bySina)
 		for _, q := range got {
-			q.v = math.Floor(q.v / 1000) // as Naver's days count it
 			if otherVolume(q.Symbol) {
 				q.v = 0
 			}
@@ -88,15 +86,12 @@ func (b Backup) batchSessions(ctx context.Context, markets []backupMarket) ([]se
 }
 
 // minutesForDays are the minutes of the newest session of an index of New
-// York's, with the volumes counted as its days count them.
+// York's, from the source whose volumes its days have.
 func (b Backup) minutesForDays(ctx context.Context, m backupMarket) ([]Bar, error) {
 	if otherVolume(m.id) {
 		got, err := b.naverMinutes(ctx, m)
 		return slices.Clone(got), err
 	}
 	mins, _, err := b.spxMinutes(ctx, m)
-	for i := range mins {
-		mins[i].V = math.Floor(mins[i].V / 1000)
-	}
 	return mins, err
 }

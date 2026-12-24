@@ -35,7 +35,7 @@ func onePrice(store *docs.Store, mapper *provider.Mapper) *portfolio.Service {
 
 func TestPortfolioRoutes(t *testing.T) {
 	env := newTestEnv(t)
-	for path, method := range map[string]string{"/api/portfolios/p-1/report": "GET", "/api/portfolios/check": "POST"} {
+	for path, method := range map[string]string{"/api/portfolios/p-1/report": "GET", "/api/portfolios/check": "POST", "/api/portfolios/close?symbol=US:SPY&date=2025-03-14": "GET"} {
 		req, _ := http.NewRequest(method, env.ts.URL+path, strings.NewReader("{}"))
 		req.Header.Set("Origin", env.ts.URL)
 		resp, err := http.DefaultClient.Do(req)
@@ -73,5 +73,15 @@ func TestPortfolioRoutes(t *testing.T) {
 	var r portfolio.Report
 	if code := env.call(t, cookie, "GET", "/api/portfolios/p-1/report", "", &r); code != 200 || r.Rev != 1 || r.Value != 27.5 || len(r.Holdings) != 1 || r.Holdings[0].Symbol != "US:SPY" || len(r.Failed) != 1 {
 		t.Errorf("report: %d %+v", code, r)
+	}
+
+	var c portfolio.DayClose
+	if code := env.call(t, cookie, "GET", "/api/portfolios/close?symbol=us:spy&date=2025-03-16", "", &c); code != 200 || c != (portfolio.DayClose{Symbol: "US:SPY", Price: "550", On: "2025-03-15"}) {
+		t.Errorf("close: %d %+v", code, c)
+	}
+	for _, q := range []string{"", "symbol=US:SPY", "symbol=US:SPY&date=2025-02-30", "symbol=US:SPY&date=2999-01-01", "symbol=&date=2025-03-14", "symbol=" + strings.Repeat("A", 200) + "&date=2025-03-14"} {
+		if code := env.call(t, cookie, "GET", "/api/portfolios/close?"+q, "", nil); code != 400 {
+			t.Errorf("close of %.40q: %d", q, code)
+		}
 	}
 }

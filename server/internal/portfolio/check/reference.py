@@ -108,9 +108,12 @@ def work(case, fx, benchmark):
         x = usd[cur] / usd[base]
         return F(str(dec(x).quantize(Decimal("1e-10"))))
 
+    own = {}  # what each holding took and gave, filled by state
+
     def state(day):
         """Everything from the first transaction up to the end of a day"""
         lots, money, flows, real, income = {}, F(0), {}, {}, {}
+        own.clear()
         for t in txs:
             d = date.fromisoformat(t["date"])
             if d > day:
@@ -119,13 +122,13 @@ def work(case, fx, benchmark):
             cur = symbols[sym]["currency"] if sym else base
             r = rate(cur, d)
             fee = F(t.get("fee") or 0)
-            into = F(0)
+            into, whose = F(0), None
             if kind in ("buy", "short"):
                 k = (sym, kind == "short")
                 q, c = lots.get(k, (F(0), F(0)))
                 paid = (F(t["qty"]) * F(t["price"]) + (fee if kind == "buy" else -fee)) * r
                 lots[k] = (q + F(t["qty"]), c + paid)
-                into = paid
+                into, whose = paid, k
             elif kind in ("sell", "cover"):
                 k = (sym, kind == "cover")
                 q, c = lots[k]
@@ -134,7 +137,7 @@ def work(case, fx, benchmark):
                 got = turn - fee * r if kind == "sell" else 2 * part - turn - fee * r
                 lots[k] = (q - F(t["qty"]), c - part)
                 real[k] = real.get(k, F(0)) + got - part
-                into = -got
+                into, whose = -got, k
             elif kind == "split":
                 a, b = map(F, t["ratio"].split(":"))
                 for k in list(lots):
@@ -144,6 +147,7 @@ def work(case, fx, benchmark):
             elif kind == "dividend":
                 into = -(F(t["amount"]) - fee) * r
                 income[sym] = income.get(sym, F(0)) - into
+                whose = (sym, False)  # make() gives dividends to what is held long only
             elif kind == "fee":
                 into = F(t["amount"]) * r
             elif kind in ("deposit", "withdrawal"):
@@ -151,6 +155,8 @@ def work(case, fx, benchmark):
                 money += x
                 flows.setdefault(d, []).append((x, kind == "deposit"))
                 continue
+            if whose:
+                own.setdefault(whose, []).append((d, -into))
             if cash:
                 money -= into
             else:
@@ -179,6 +185,10 @@ def work(case, fx, benchmark):
     units, unit, before = F(0), F(1), F(0)
     units_at, returns, values = {}, [], []
     flows_all = []
+    # Its return from each close of the benchmark to the next, in the money of the portfolio
+    pairs, unit_was, held = [], F(1), False
+    bench_was = at(benchmark, first - timedelta(days=1)) if any(x < first for x in benchmark) else at(benchmark, first)
+    bench_was *= rate("USD", first - timedelta(days=1)) if any(x < first for x in benchmark) else rate("USD", first)
     for d in days:
         value, flows, *_ = state(d)
         came = sum((x for x, begins in flows.get(d, []) if begins), F(0))
@@ -189,24 +199,34 @@ def work(case, fx, benchmark):
             traded = any(d in symbols[s]["prices"] and q > 0 for (s, _), (q, _) in state(d)[2].items())
             if traded:
                 returns.append(now / unit - 1)
+                held = True
             unit = now
             units -= went / unit
             if value == 0:
                 units = F(0)
         units_at[d] = unit
+        if d in benchmark:
+            level = benchmark[d] * rate("USD", d)
+            if held:
+                pairs.append((unit / unit_was - 1, level / bench_was - 1))
+            unit_was, bench_was, held = unit, level, False
         values.append(value)
         if came - went:
             flows_all.append((d, went - came))
     last = days[-1]
     value, _, lots, real, income = state(last)
 
-    def worth(r):
-        x = Decimal(1) + r
-        return sum((dec(a) * x ** (-Decimal((d - first).days) / 365) for d, a in flows_all + [(last, value)]), Decimal(0))
+    def interest(moves):
+        """The yearly rate at which all moves of money cancel out"""
+        begin = moves[0][0]
 
-    lo, hi = Decimal("-0.95"), Decimal(20)
-    money = None
-    if (worth(lo) > 0) != (worth(hi) > 0):
+        def worth(r):
+            x = Decimal(1) + r
+            return sum((dec(a) * x ** (-Decimal((d - begin).days) / 365) for d, a in moves), Decimal(0))
+
+        lo, hi = Decimal("-0.95"), Decimal(20)
+        if (worth(lo) > 0) == (worth(hi) > 0):
+            return None
         up = worth(lo) > 0
         for _ in range(110):
             m = (lo + hi) / 2
@@ -214,7 +234,17 @@ def work(case, fx, benchmark):
                 lo = m
             else:
                 hi = m
-        money = float((lo + hi) / 2)
+        return float((lo + hi) / 2)
+
+    money = interest(flows_all + [(last, value)])
+    yearly = {}
+    for (sym, sh), moves in own.items():
+        q, c = lots[(sym, sh)]
+        s, until, left = symbols[sym], moves[-1][0], F(0)
+        if q > 0:
+            v = q * at(s["prices"], last) * F(s["later"](last) if "later" in s else 1) * rate(s["currency"], last)
+            until, left = last, 2 * c - v if sh else v
+        yearly[f"{sym}{'-' if sh else ''}"] = interest(moves + [(until, left)]) if (until - moves[0][0]).days >= 365 else None
 
     k = len(returns)
     s1, s2 = sum(returns, F(0)), sum((r * r for r in returns), F(0))
@@ -222,6 +252,13 @@ def work(case, fx, benchmark):
     n = 365 if any(d.weekday() > 4 and any(d in s["prices"] for s in symbols.values()) for d in days) else 252
     dev = (dec(var) * n).sqrt()
     sharpe = (dec(s1 / k) * n - Decimal(2) / 100) / dev
+
+    safe = F(2, 100) / n
+    low = (dec(sum((min(r - safe, F(0)) ** 2 for r in returns), F(0)) / k) * n).sqrt()
+    sortino = (dec(s1 / k) * n - Decimal(2) / 100) / low
+    # The slope of the line of least squares through the pairs
+    m, sx, sy = len(pairs), sum(y for _, y in pairs), sum(x for x, _ in pairs)
+    slope = (m * sum(x * y for x, y in pairs) - sx * sy) / (m * sum(y * y for _, y in pairs) - sx * sx)
 
     depth, top = F(0), F(1)
     for d in days:
@@ -233,8 +270,8 @@ def work(case, fx, benchmark):
             months[f"{d.year}-{d.month:02d}"] = float(units_at[d] / was - 1)
             was = units_at[d]
     return dict(
-        days=len(days), value=float(value), **{"return": float(units_at[last] - 1)}, money=money, deviation=float(dev), sharpe=float(sharpe),
-        depth=float(depth), months=months, perYear=n,
+        days=len(days), value=float(value), **{"return": float(units_at[last] - 1)}, money=money, deviation=float(dev), sharpe=float(sharpe), sortino=float(sortino), beta=float(slope),
+        depth=float(depth), months=months, perYear=n, yearly=yearly,
         holdings={f"{s}{'-' if sh else ''}": [float(q), float(c), float(real.get((s, sh), F(0))), float(income.get(s, F(0))) if not sh else 0.0] for (s, sh), (q, c) in lots.items()},
     )
 

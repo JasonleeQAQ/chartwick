@@ -19,7 +19,9 @@ import (
 // 2026) and has one that nobody else knows (Wynn, 15 May 2026). Every price
 // before is wrong by as much. So its dividends are held against Eastmoney's
 // report, and where the two differ against Tencent's days: what two of the
-// three say is taken. The report alone is not enough, it lists only one of two
+// three say is taken. Others it lacks for days, or for good: QQQ's of 21 December
+// 2026 and TQQQ's of the 23rd were not there on the 24th. Those that both others
+// have are put in. The report alone is not enough, it lists only one of two
 // dividends of the same day (Progressive's in January).
 
 const (
@@ -70,13 +72,15 @@ func (b Backup) settled(ctx context.Context, code string, factors []sinaQfqFacto
 		}
 		return out, err == nil
 	}
-	if len(differ) == 0 {
+	since := b.time().AddDate(0, 0, -tencentDays*7/5).In(newYork).Format(time.DateOnly)
+	today := b.time().In(newYork).Format(time.DateOnly)
+	absent := lackingDividends(list, report, max(since, lastSplit(out)), today) // list has none from before it
+	if len(differ) == 0 && len(absent) == 0 {
 		return out, true
 	}
-	since := b.time().AddDate(0, 0, -tencentDays*7/5).In(newYork).Format(time.DateOnly)
 	var other map[string]float64
 	last := ""
-	if differ[len(differ)-1].date >= since {
+	if len(absent) > 0 || differ[len(differ)-1].date >= since {
 		if other, since, last, err = b.tencentDividends(ctx, code, listing); err != nil {
 			since = "9999"
 		}
@@ -105,7 +109,54 @@ func (b Backup) settled(ctx context.Context, code string, factors []sinaQfqFacto
 			out[i].c += d.off * factors[d.i].f
 		}
 	}
+	for _, date := range absent {
+		if r := report[date]; sameDividend(other[date], r.amount) {
+			out = withDividend(out, date, r)
+		}
+	}
 	return out, err == nil
+}
+
+// lackingDividends are the days between two of dividends that the report has
+// and list has not, nor one like it within a few days.
+func lackingDividends(list []sinaDividend, report map[string]paidDividend, from, to string) []string {
+	var out []string
+	for date, r := range report {
+		if date < from || date > to || !(r.amount > 0) || slices.ContainsFunc(list, func(d sinaDividend) bool {
+			return d.date == date || sameDividend(d.amount, r.amount) && math.Abs(daysBetween(d.date, date)) <= 5
+		}) {
+			continue
+		}
+		out = append(out, date)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func daysBetween(a, b string) float64 {
+	from, _ := time.Parse(time.DateOnly, a)
+	to, _ := time.Parse(time.DateOnly, b)
+	return to.Sub(from).Hours() / 24
+}
+
+// withDividend takes a dividend that factors lack out of the prices before it.
+func withDividend(factors []sinaQfqFactor, date string, d paidDividend) []sinaQfqFactor {
+	ex, err := time.ParseInLocation(time.DateOnly, date, newYork)
+	if err != nil || len(factors) == 0 {
+		return factors
+	}
+	i := sort.Search(len(factors), func(i int) bool { return factors[i].t >= ex.UnixMilli() })
+	if i == 0 {
+		return factors
+	}
+	if i == len(factors) || factors[i].t != ex.UnixMilli() {
+		factors = slices.Insert(factors, i, sinaQfqFactor{t: ex.UnixMilli(), f: factors[i-1].f, c: factors[i-1].c})
+	}
+	factors[i].of = &d
+	for k := range factors[:i] {
+		factors[k].c -= d.amount * factors[i].f
+	}
+	return factors
 }
 
 // paidSince is whether factors take a dividend out of the prices at t.
@@ -152,6 +203,18 @@ func (d sinaDividend) recent(now time.Time) bool {
 	return d.date >= now.AddDate(-2, 0, 0).Format(time.DateOnly)
 }
 
+// lastSplit is the day of the last split in factors, "" for none.
+func lastSplit(factors []sinaQfqFactor) string {
+	for i := len(factors) - 1; i > 0; i-- {
+		if isSplit(factors[i-1], factors[i]) {
+			return time.UnixMilli(factors[i].t).In(newYork).Format(time.DateOnly)
+		}
+	}
+	return ""
+}
+
+func isSplit(older, newer sinaQfqFactor) bool { return math.Abs(newer.f/older.f-1) > 1e-6 }
+
 // dividendsOf are the dividends in factors since the last split: the sources
 // differ in whether they restate the older ones.
 func dividendsOf(factors []sinaQfqFactor) []sinaDividend {
@@ -160,7 +223,7 @@ func dividendsOf(factors []sinaQfqFactor) []sinaDividend {
 	for i := 1; i < len(factors); i++ {
 		older, newer := factors[i-1], factors[i]
 		amount := math.Round((newer.c-older.c)/newer.f*1e4) / 1e4
-		if math.Abs(newer.f/older.f-1) > 1e-6 {
+		if isSplit(older, newer) {
 			out, usual = nil, 0
 		}
 		if amount < 0.0005 {

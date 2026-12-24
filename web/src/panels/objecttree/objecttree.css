@@ -94,6 +94,12 @@
   visibility: visible;
 }
 
+.tree-note {
+  padding: 4px 12px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
 .tree-sep {
   height: 1px;
   margin: 4px 0;

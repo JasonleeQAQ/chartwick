@@ -6,21 +6,24 @@ import (
 	"strings"
 	"time"
 
+	"candle/market"
+
 	"chartwick/internal/provider"
 )
 
 // Schedule is when a symbol trades.
 type Schedule struct {
-	Zone     string      `json:"zone"`
-	Regular  [][2]string `json:"regular"`
-	Extended [][2]string `json:"extended"`
-	Weekend  bool        `json:"weekend"`
-	Class    string      `json:"-"`
+	Zone     string          `json:"zone"`
+	Regular  [][2]string     `json:"regular"`
+	Extended [][2]string     `json:"extended"`
+	Weekend  bool            `json:"weekend"`
+	Class    string          `json:"-"`
+	Calendar market.Calendar `json:"-"`
 }
 
 func scheduleOf(info provider.Info) Schedule {
 	return Schedule{Zone: info.Timezone, Regular: info.Hours.Regular, Extended: info.Hours.Extended,
-		Weekend: info.Hours.Weekend, Class: info.Kind}
+		Weekend: info.Hours.Weekend, Class: info.Kind, Calendar: info.Hours.Calendar}
 }
 
 func minutes(s string, unknown int) int {
@@ -36,8 +39,8 @@ func minutes(s string, unknown int) int {
 type span struct{ from, to int64 }
 
 // days are the times the market is open around t, one list for each trading
-// day, from the day before to a week later. Holidays are not known: no price
-// comes on them, so nothing fills. nil means the hours are not known.
+// day, from the day before to a week later. Of countries whose holidays are not
+// known no price comes on them, so nothing fills. nil means the hours are not known.
 func (h Schedule) days(t int64, extended bool) [][]span {
 	hours := h.Regular
 	if extended || h.Class == "future" {
@@ -60,7 +63,8 @@ func (h Schedule) days(t int64, extended bool) [][]span {
 	at := func(day, min int) int64 { return time.Date(y, m, d+day, 0, min, 0, 0, zone).Unix() }
 	var out [][]span
 	for day := -1; day <= 7; day++ {
-		w := time.Date(y, m, d+day, 12, 0, 0, 0, zone).Weekday()
+		date := time.Date(y, m, d+day, 12, 0, 0, 0, zone)
+		w := date.Weekday()
 		if !h.Weekend && (w == time.Saturday || w == time.Sunday) {
 			continue
 		}
@@ -68,12 +72,15 @@ func (h Schedule) days(t int64, extended bool) [][]span {
 		for _, x := range hours {
 			from, to := minutes(x[0], 0), minutes(x[1], 24*60)
 			if to <= from { // from the evening before
-				list = append(list, span{at(day-1, from), at(day, to)})
-			} else {
+				from -= 24 * 60
+			}
+			if from, to, _, ok := h.Calendar.Cut(date, from, to); ok {
 				list = append(list, span{at(day, from), at(day, to)})
 			}
 		}
-		out = append(out, list)
+		if len(list) > 0 {
+			out = append(out, list)
+		}
 	}
 	return out
 }

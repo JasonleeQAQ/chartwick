@@ -55,7 +55,7 @@ var offsetFn = &bfn{params: []string{"source", "offset"}, compile: func(c *compi
 	rec, b := c.record(a[0])
 	return numX(func(m *Machine) float64 {
 		rec(m)
-		return past(m, b, length(a[1].f(m)))
+		return b.past(m, length(a[1].f(m)))
 	}), nil
 }}
 

@@ -68,6 +68,24 @@ function secondTry(): Plugin {
   };
 }
 
+/** Icons without the line breaks and the names of their classes, of which nothing here makes use; ui/icons.ts names their licence. */
+function slimIcons(): Plugin {
+  return {
+    name: 'slim-icons',
+    enforce: 'pre',
+    load(id) {
+      const file = id.split('?', 1)[0];
+      if (!id.endsWith('.svg?raw') || !file.includes('/lucide-static/')) return null;
+      const svg = readFileSync(file, 'utf8')
+        .replace(/<!--.*?-->|\sclass="[^"]*"/gs, '')
+        .replace(/\s+/g, ' ')
+        .replace(/ ?(\/?>) ?/g, '$1')
+        .trim();
+      return `export default ${JSON.stringify(svg)}`;
+    },
+  };
+}
+
 const STEPS = [
   ['lightweight-charts', '/node_modules/lightweight-charts/'],
   ['index', '/src/main.ts'],
@@ -151,7 +169,7 @@ function firstScreenBudget(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [secondTry(), textsApart(stepsOf), firstScreenBudget(), precompressPlugin()],
+  plugins: [slimIcons(), secondTry(), textsApart(stepsOf), firstScreenBudget(), precompressPlugin()],
   test: { setupFiles: ['src/test-setup.ts'] },
   server: {
     port: 5173,

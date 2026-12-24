@@ -64,7 +64,9 @@ const rough = (page, touch) =>
         // So does a message for its few seconds, but not a bar with buttons under the charts, nor a window.
         if (top?.closest('.toast-stack') && !el.closest('[data-lift], .backdrop')) continue;
         if (top && !el.contains(top) && !top.contains(el) && !top.closest('label')?.contains(el) && inView(el)) out.push(`covered by ${name(top)}: ${name(el)}`);
-        if (finger && inView(el) && !el.matches('input[type="checkbox"], input[type="radio"]')) {
+        // A row that the edge of its list cuts in two is not measured: it can be scrolled into sight.
+        const whole = (p) => { for (let q = p.parentElement; q; q = q.parentElement) { const b = q.getBoundingClientRect(); if (getComputedStyle(q).overflowY !== 'visible' && (r.top < b.top - 1 || r.bottom > b.bottom + 1)) return false; } return true; };
+        if (finger && inView(el) && whole(el) && !el.matches('input[type="checkbox"], input[type="radio"]')) {
           // What answers to a finger may reach farther than what is drawn.
           const hits = (px, py) => { const q = document.elementFromPoint(px, py); return Boolean(q) && (el.contains(q) || q.closest('label')?.contains(el)); };
           const reach = (dx, dy) => { let n = 0; while (n < 24 && hits(x + dx * (n + 1), y + dy * (n + 1))) n++; return n; };

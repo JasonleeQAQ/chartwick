@@ -3,16 +3,37 @@
 //@name.zh 历史波动率
 //@short HV
 //@category volatility
-//@aliases HV historical volatility realized annualized 历史波动率 年化 已实现
-//@desc.en The standard deviation of logarithmic returns, brought to a yearly percentage.
-//@desc.zh 对数收益率的标准差，换算成年化百分比。
+//@aliases HV historical volatility realized annualized Parkinson Garman-Klass Rogers-Satchell Yang-Zhang OHLC zero mean estimator 历史波动率 年化 已实现
+//@desc.en The standard deviation of logarithmic returns, brought to a yearly percentage; or one of five estimates that read more out of each bar.
+//@desc.zh 对数收益率的标准差，换算成年化百分比；另有五种估计方法，可用上每根 K 线的开高低收。
 //@formula HV = 100*stdev(ln(close/close[1]), 10)*sqrt(365/days per bar); days per bar 1 (also intraday), 7 weekly, 30 monthly; population deviation
-//@source J. Hull, Options, Futures, and Other Derivatives, "Estimating volatility from historical data"
+//@source J. Hull, Options, Futures, and Other Derivatives, "Estimating volatility from historical data"; M. Parkinson (1980), M. Garman and M. Klass (1980), L. Rogers and S. Satchell (1991), D. Yang and Q. Zhang (2000)
 //@version=6
 indicator("Historical Volatility", "HV", format = format.price, precision = 2)
 len = input.int(10, "Length", minval = 2, maxval = 1000, step = 1)
 year_ = input.int(365, "Days in a year", minval = 200, maxval = 366, step = 1, tooltip = "365 is the usual setting of charts; use 252 to count trading days only.")
 src = input.source(close, "Source")
+how = input.string("Close to close", "Estimator", options = ["Close to close", "Zero mean", "Parkinson", "Garman-Klass", "Rogers-Satchell", "Yang-Zhang"], tooltip = "Zero mean: of the returns themselves, not of their distance from their mean. The others use high and low, Yang-Zhang the gaps between the bars too. They leave the source aside.")
 perBar = timeframe.ismonthly ? 30 : timeframe.isweekly ? 7 : 1
-hv = 100 * ta.stdev(math.log(src / src[1]), len) * math.sqrt(year_ / float(perBar))
+r = math.log(src / src[1])
+wide = math.log(high / low)
+body = math.log(close / open)
+night = math.log(open / close[1])
+rogers = math.log(high / close) * math.log(high / open) + math.log(low / close) * math.log(low / open)
+plain = ta.stdev(r, len)
+zero = math.sqrt(ta.sma(r * r, len))
+parkinson = math.sqrt(ta.sma(wide * wide, len) / (4 * math.log(2)))
+garman = math.sqrt(math.max(ta.sma(0.5 * wide * wide - (2 * math.log(2) - 1) * body * body, len), 0))
+rs = ta.sma(rogers, len)
+sample = len / (len - 1)
+k = 0.34 / (1.34 + (len + 1) / (len - 1))
+yang = math.sqrt(math.max(sample * ta.variance(night, len) + k * sample * ta.variance(body, len) + (1 - k) * rs, 0))
+one = switch how
+    "Zero mean" => zero
+    "Parkinson" => parkinson
+    "Garman-Klass" => garman
+    "Rogers-Satchell" => math.sqrt(math.max(rs, 0))
+    "Yang-Zhang" => yang
+    => plain
+hv = 100 * one * math.sqrt(year_ / float(perBar))
 plot(hv, "HV", color = #2962ff, linewidth = 2)

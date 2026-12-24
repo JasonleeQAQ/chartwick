@@ -15,7 +15,7 @@ import { pageSwitch } from '../world/switch';
 import { createCountryPart } from './country-part';
 import { askList, countries, indicators, news } from './data';
 import './economy.css';
-import { periodText, titleOf, unitOf } from './look';
+import { BANKS, nameOf, officeName, periodText, titleOf, unitOf } from './look';
 import { createMapPart } from './map-part';
 import { registerEconomyMenus } from './menus';
 import { placeOf, REGIONS, type Figures, type Indicator } from './model';
@@ -23,6 +23,7 @@ import type { Part, Room } from './room';
 import { economy, VIEWS, type ViewId } from './state';
 import { createTablePart } from './table-part';
 import { createTimeline } from './timeline';
+import { banksOf, wordsOf } from './words';
 
 const PARTS: Record<ViewId, (room: Room) => Part> = { map: createMapPart, table: createTablePart, country: createCountryPart };
 const LICENCE: Record<string, string> = { 'World Bank': 'CC BY 4.0', Eurostat: 'CC BY 4.0' };
@@ -96,12 +97,13 @@ export function createEconomy(status: Status): View {
   const drawSource = (f: Figures | undefined): void => {
     if (!f) return source.replaceChildren();
     const { source: from, also, link, code, asOf, updated } = f.of;
-    const name = from === 'World Bank' ? t('ec.source.worldbank') : from;
+    const name = from === 'World Bank' ? t('ec.source.worldbank') : officeName(from);
     const both = also ? t('ec.source.both', { a: name, b: also }) : name;
     source.replaceChildren(
       `${t('ec.source')}: `,
       h('a', { href: link, target: '_blank', rel: 'noopener noreferrer' }, both),
       [``, code, LICENCE[from], updated && t('ec.source.changed', { date: dateText(updated, 0) }), asOf ? t('ec.source.read', { date: day(asOf) }) : '', t('ec.source.gaps')].filter((x, i) => i === 0 || Boolean(x)).join(' · '),
+      ...(from === BANKS ? [h('p', null, t('ec.source.banks.which')), ...wordsOf(banksOf(f))] : []),
     );
   };
   const drawAll = (): void => {
@@ -129,7 +131,8 @@ export function createEconomy(status: Status): View {
     const empty = f !== undefined && f.n === 0;
     const error = got?.error ?? listFailed;
     const silent = f?.of.state === 'unavailable';
-    setText(notice, error ? t('ec.failed', { error }) : silent ? t(empty ? 'ec.unavailable.empty' : 'ec.unavailable', { source: f.of.source, date: day(f.of.asOf) }) : '');
+    const missing = f?.of.missing ?? [];
+    setText(notice, error ? t('ec.failed', { error }) : silent ? t(empty ? 'ec.unavailable.empty' : 'ec.unavailable', { source: officeName(f.of.source), date: day(f.of.asOf) }) : missing.length > 0 ? t('ec.missing', { names: missing.map(nameOf).join(t('ec.comma')) }) : '');
     notice.hidden = notice.textContent === '';
     waiting.hidden = got?.waits !== true;
     setText(waiting, waiting.hidden ? '' : t('ec.loading'));
@@ -143,7 +146,7 @@ export function createEconomy(status: Status): View {
     }
     timeline.draw();
     part?.draw();
-    status.plain(f && f.n > 0 ? `${f.of.source} · ${periodText(f.name(room.at()))}` : '');
+    status.plain(f && f.n > 0 ? `${officeName(f.of.source)} · ${periodText(f.name(room.at()))}` : '');
   };
   const draw = perFrame(drawAll);
 

@@ -39,6 +39,20 @@ describe('ChartData', () => {
     expect(d.prepend([bar(60, 1)], false)).toBe(0);
   });
 
+  it('lets the oldest go, and says by how much the others moved', () => {
+    const d = new ChartData();
+    const all = bars(60, 50);
+    d.setAll(all, { more: false });
+    const seen = watch(d);
+    d.trim(20);
+    expect([d.length, d.bars[0].time, d.axis.length, d.more]).toEqual([30, 21 * 60, 30, true]);
+    // One of two bars
+    d.setTransform((src) => src.filter((_, i) => i % 2 === 0).map((b) => ({ ...b, srcFrom: b.time, srcTo: b.time + 60 })));
+    d.trim(10);
+    expect(seen.filter((c) => c.reason === 'older').map((c) => c.prepended)).toEqual([-20, -5]);
+    expect(d.prepend(all.slice(0, 30), false)).toBe(15);
+  });
+
   it('applies live bars to the tail only and ignores stale ones', () => {
     const d = new ChartData();
     d.setAll(bars(0, 5), { more: false });

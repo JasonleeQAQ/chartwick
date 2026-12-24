@@ -82,6 +82,9 @@ export function inverse(p: Portfolio, ops: readonly Op[]): Op[] {
 const NUMBER = /^\d{1,15}(\.\d{1,10})?$/;
 export const isNumber = (s: string | undefined): s is string => s !== undefined && NUMBER.test(s);
 
+/** A number that was worked out as it is stored: digits only. String() writes one below a millionth as "1.2e-7", which neither isNumber nor the server reads. */
+export const decimal = (n: number, digits = 14): string => Number(n.toPrecision(digits)).toFixed(10).replace(/\.?0+$/, '');
+
 /** A number as people type it: '1 234,5', '1,234.50', '１２' or '.5'; null for what is none. */
 export function readNumber(text: string, comma = false): string | null {
   let s = text.normalize('NFKC').replace(/[\s'’_]/g, '');

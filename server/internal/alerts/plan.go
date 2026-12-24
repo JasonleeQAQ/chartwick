@@ -3,6 +3,7 @@ package alerts
 import (
 	"encoding/json"
 	"hash/fnv"
+	"slices"
 	"strconv"
 	"time"
 
@@ -27,7 +28,9 @@ type runner struct {
 	series  provider.Series
 	size    int64 // of its bars, ms
 	conds   []condPlan
-	events  bool // some condition is a moment
+	events  bool                 // some condition is a moment
+	unheard func() bool          // whether firing now would not end it, see again.go
+	tooSoon func(now int64) bool // whether its prices are not of today's shares yet, see split_bars.go
 	st      *runState
 }
 
@@ -36,7 +39,8 @@ type condPlan struct {
 	bars                int
 	left, right, right2 *source
 	event               bool
-	plan                []Anchor // the prices of a position, each judged by itself
+	plan                []Anchor  // the prices of a position or of levels, each judged by itself
+	ratios              []float64 // of levels: which ones
 }
 
 // A source is an operand with the run of the script it reads.
@@ -55,12 +59,18 @@ type runState struct {
 	High   float64     `json:"h,omitempty"`
 	Low    float64     `json:"l,omitempty"`
 	Last   float64     `json:"last,omitempty"`
+	Vol    float64     `json:"v,omitempty"`
+	At     int64       `json:"at,omitempty"`     // of quotes: when the last one came, Unix seconds
 	Closed int64       `json:"closed,omitempty"` // the last bar judged as complete
 	Was    bool        `json:"was,omitempty"`    // whether the conditions held then
 
 	FiredAt  int64 `json:"firedAt,omitempty"` // Unix seconds
 	FiredBar int64 `json:"firedBar,omitempty"`
-	Done     bool  `json:"done,omitempty"` // "once" has been
+	Done     bool  `json:"done,omitempty"`    // "once" has been
+	Unheard  bool  `json:"unheard,omitempty"` // it has been in a quiet time, and is to be told again
+	Hooked   bool  `json:"hooked,omitempty"`  // and its webhook went out then
+
+	Gaps []*gap `json:"gaps,omitempty"` // of quotes: minutes still to be looked at
 
 	SaidT int64  `json:"saidT,omitempty"`
 	Said  []said `json:"said,omitempty"` // the alert() calls or orders of that bar and later that are known
@@ -68,6 +78,7 @@ type runState struct {
 	FailedAt int64 `json:"failedAt,omitempty"` // when an error of the script was last written into the log
 
 	problem *Problem
+	now     []Side    // how each condition stands on the newest bar
 	fed     bool      // judged since the server started
 	since   time.Time // when waiting for data began
 }
@@ -83,6 +94,7 @@ type job struct {
 	series provider.Series
 	req    indicators.RunRequest
 	level  *levelJob // instead of a script
+	print  *printJob // or this
 }
 
 // A group is what is judged on one row of bars.
@@ -91,8 +103,11 @@ type group struct {
 	runners []*runner
 	jobs    map[string]job
 	levels  map[string]levelJob
+	prints  map[string]*printJob
+	bought  bool  // its bars must tell what was bought
 	depth   int   // bars wanted
 	anchor  int64 // the first point of its lines, Unix ms, 0 for none
+	all     bool  // every bar since then counts, for a VWAP
 	closes  bool  // something waits for bars to be complete
 	due     int64 // when the newest one is, Unix ms, 0 for not waiting
 }
@@ -110,6 +125,7 @@ func (m *Manager) plan(a *Alert, symbol string) (*runner, map[string]job, *Probl
 		return nil, nil, &Problem{Code: ErrNoData, Message: err.Error()}
 	}
 	r := &runner{a: a, symbol: series.Symbol, series: series, size: max(provider.IntervalMs(series.Interval), 1000)}
+	r.unheard, r.tooSoon = func() bool { return m.unheard(a) }, func(now int64) bool { return m.beforeSplit(r, now) }
 	jobs := map[string]job{}
 	quotes := a.Trigger != TriggerBarClose && (a.Session == "" || isAllDay(series)) && !needsBars(a.Message)
 	for i := range a.Conditions {
@@ -141,12 +157,22 @@ func (m *Manager) plan(a *Alert, symbol string) (*runner, map[string]job, *Probl
 				s.run, quotes = key, false
 				jobs[key] = job{series: j.series, level: &j}
 			}
+			if o.Type == SrcFootprint {
+				key, j, err := m.printJobOf(series, o)
+				if err != nil {
+					failed = err
+				}
+				s.run, quotes = key, false
+				if j != nil {
+					jobs[key] = job{series: j.series, print: j}
+				}
+			}
 			if o.IndicatorID != "" || o.Field != "" || o.Drawing != nil && !o.Drawing.fixed() {
 				quotes = false
 			}
 			return s
 		}
-		p := condPlan{op: c.Op, bars: c.Bars, left: src(&c.Left), right: src(c.Right), right2: src(c.Right2), event: isEvent(c.Op), plan: c.plan()}
+		p := condPlan{op: c.Op, bars: c.Bars, left: src(&c.Left), right: src(c.Right), right2: src(c.Right2), event: isEvent(c.Op) || isPrint(&c.Left, printEvent), plan: c.plan(), ratios: c.ratios()}
 		if failed != nil {
 			return nil, nil, &Problem{Code: ErrNoData, Message: failed.Error()}
 		}
@@ -174,11 +200,25 @@ func (r *runner) quoteKey() string {
 	return r.symbol
 }
 
+// withoutMods is list without the versions of its drawings, what they went through and what is
+// written at them: another colour is no other alert.
+func withoutMods(list []Condition) []Condition {
+	a := (&Alert{Conditions: list}).clone()
+	for i := range a.Conditions {
+		for _, o := range a.Conditions[i].operands() {
+			if o.Drawing != nil {
+				o.Drawing.Mod, o.Drawing.Splits, o.Drawing.Moves, o.Drawing.Marked, o.Drawing.Stood, o.Drawing.Texts = 0, nil, nil, 0, nil, nil
+			}
+		}
+	}
+	return a.Conditions
+}
+
 // of names what a runner's state depends on.
 func (r *runner) of() string {
 	h := fnv.New64a()
 	enc := json.NewEncoder(h)
-	_ = enc.Encode(r.a.Conditions)
+	_ = enc.Encode(withoutMods(r.a.Conditions))
 	_ = enc.Encode([]any{r.a.TF, r.a.Session, r.a.Trigger, r.a.ArmedAt, r.onQuote})
 	if r.a.Adj != "" { // what is known of the alerts from before there was a choice stays valid
 		_ = enc.Encode(r.a.Adj)
@@ -282,7 +322,7 @@ func (m *Manager) stateOf(key string, r *runner) *runState {
 	}
 	st := &runState{Of: of, Conds: make([]condState, len(r.conds)), since: time.Now()}
 	if old := m.states[key]; old != nil && r.conds[0].plan != nil {
-		st.Conds[0].keep(old.Conds, r.conds[0].plan)
+		st.Conds[0].keep(old.Conds, &r.conds[0])
 	}
 	if r.a.Watchlist == "" {
 		st.FiredAt = r.a.LastTriggeredAt // the cooldown goes on
@@ -306,13 +346,17 @@ func (m *Manager) enter(r *runner, jobs map[string]job) {
 	}
 	g := m.groups[r.series]
 	if g == nil {
-		g = &group{series: r.series, jobs: map[string]job{}, levels: map[string]levelJob{}, depth: plainBars}
+		g = &group{series: r.series, jobs: map[string]job{}, levels: map[string]levelJob{}, prints: map[string]*printJob{}, depth: plainBars}
 		m.groups[r.series] = g
 	}
 	g.runners = append(g.runners, r)
 	for k, j := range jobs {
 		if j.level != nil {
 			g.levels[k] = *j.level
+			continue
+		}
+		if j.print != nil {
+			g.prints[k] = j.print
 			continue
 		}
 		g.jobs[k] = j
@@ -323,11 +367,13 @@ func (m *Manager) enter(r *runner, jobs map[string]job) {
 	g.closes = g.closes || r.a.Trigger == TriggerBarClose
 	for _, c := range r.conds {
 		g.depth = max(g.depth, c.bars+plainBars)
+		g.bought = g.bought || slices.ContainsFunc([]*source{c.left, c.right, c.right2}, func(s *source) bool { return s != nil && s.Type == SrcFootprint })
 		g.closes = g.closes || c.left.Type == SrcAlert || c.left.Type == SrcOrder
 		for _, s := range []*source{c.right, c.right2} {
 			if s == nil || s.Drawing == nil || s.Drawing.fixed() {
 				continue
 			}
+			g.all = g.all || s.Drawing.Shape == ShapeVWAP
 			for _, p := range s.Drawing.Points {
 				if g.anchor == 0 || p.T*1000 < g.anchor {
 					g.anchor = p.T * 1000

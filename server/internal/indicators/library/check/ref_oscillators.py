@@ -1,8 +1,8 @@
 """Oscillators and momentum."""
 import math
 
-from refcore import (NA, SMOOTH_BB, SMOOTH_EMA, Ev, Obj, crosses, diff, each, ema, highest, isna, lag, lowest, mean_dev,
-                     pivots, recursive, ref, sma, smoothing, stdev, total, vwma, wilder, wma)
+from refcore import (NA, SMOOTH_BB, SMOOTH_EMA, Ev, Obj, above, crosses, diff, each, ema, highest, isna, lag, lowest, mean_dev,
+                     line_fit, pearson, pivots, recursive, ref, sma, smoothing, stdev, total, vwma, wilder, windows, wma)
 from ref_levels import rsi_of
 from ref_trend import directional
 
@@ -272,8 +272,8 @@ def _(b, i):
 def _(b, i):
     x, m = b.src(i("Source", "close")), i("Averaging length", 14)
     sd, d = stdev(x, i("Length", 10)), diff(x)
-    up = ema([0.0 if not v > 0 else s for s, v in zip(sd, d)], m)
-    down = ema([0.0 if v > 0 else s for s, v in zip(sd, d)], m)
+    up = ema([s if isna(s) or above(v, 0) else 0.0 for s, v in zip(sd, d)], m)
+    down = ema([s if isna(s) or not above(v, 0) else 0.0 for s, v in zip(sd, d)], m)
     r = each(lambda p, q: 100 * p / (p + q), up, down)
     return {"RVI": r, **smoothing(b, r, i)}
 
@@ -301,7 +301,7 @@ def rci_of(x, n):
     for j in range(n - 1, len(x)):
         w = x[j - n + 1:j + 1]
         rank = [sum(q < p for q in w) + (sum(q == p for q in w) + 1) / 2 for p in w]
-        out.append(100 * (1 - 6 * math.fsum((r - k) ** 2 for k, r in enumerate(rank, 1)) / (n ** 3 - n)))
+        out.append(100 * pearson(rank, range(1, n + 1)) if len(set(w)) > 1 else NA)
     return out
 
 
@@ -329,11 +329,11 @@ def _(b, i):
 
     def gt(x, y):
         y = y if isinstance(y, list) else [y] * b.n
-        return [p > q for p, q in zip(x, y)]
+        return [above(p, q) for p, q in zip(x, y)]
 
     def lt(x, y):
         y = y if isinstance(y, list) else [y] * b.n
-        return [p < q for p, q in zip(x, y)]
+        return [above(q, p) for p, q in zip(x, y)]
     lines = [f(c, n) for f in (sma, ema) for n in (10, 20, 30, 50, 100, 200)]
     lines += [vwma(c, b.v, 20), wma(minus([2 * v for v in wma(c, 4)], wma(c, 9)), 3)]
     ma_votes = [votes(gt(c, m), lt(c, m)) for m in lines]
@@ -397,3 +397,23 @@ def _(b, i):
         line = mean + slope * ((n if before else n - 1) - mid)
         out.append(100 * (1 - line / x[j]))
     return {"Forecast oscillator": out}
+
+
+@ref("accelerator", {"Fast length": 3, "Slow length": 10, "Average length": 4})
+def _(b, i):
+    ao = minus(sma(b.hl2, i("Fast length", 5)), sma(b.hl2, i("Slow length", 34)))
+    return {"AC": minus(ao, sma(ao, i("Average length", 5)))}
+
+
+@ref("linreg_slope", {"Length": 50, "Source": "hl2"}, {"Length": 2, "In percent of the price": True})
+def _(b, i):
+    x = b.src(i("Source", "close"))
+    slope = windows(x, i("Length", 14), lambda w: line_fit(w)[1])
+    return {"Slope": each(lambda s, v: 100 * s / v, slope, x) if i("In percent of the price", False) else slope}
+
+
+@ref("psy", {"Length": 20, "Average length": 10}, {"Length": 5, "Source": "hl2"})
+def _(b, i):
+    x, n = b.src(i("Source", "close")), i("Length", 12)
+    share = [NA if j < n else 100 * sum(above(x[k], x[k - 1]) for k in range(j - n + 1, j + 1)) / n for j in range(b.n)]
+    return {"PSY": share, "Average": sma(share, i("Average length", 6))}

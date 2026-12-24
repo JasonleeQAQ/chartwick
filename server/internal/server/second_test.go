@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -170,4 +171,36 @@ func TestGuessesOfAKnownDevice(t *testing.T) {
 	login(other, pass, 429)
 	login(mine, "a mistake", 401)
 	login(mine, pass, 200)
+}
+
+// A sign-in that cannot be stored says that it is the disk's fault, but only to
+// somebody who has the password.
+func TestSignInNamesTheDisk(t *testing.T) {
+	const right = `{"password":"very-secure-password-123"}`
+	e := newTestEnv(t)
+	first := e.device(t, testAgent)
+	if code, b := first("POST", "/api/setup", `{"code":"`+e.auth.SetupCode()+`","password":"very-secure-password-123"}`); code != 200 {
+		t.Fatalf("%d %s", code, b)
+	}
+	if err := os.Chmod(e.dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(e.dir, 0o700) }()
+	if f, err := os.Create(e.dir + "/x"); err == nil {
+		f.Close()
+		t.Skip("everything can be written, as for root")
+	}
+	second := e.device(t, testAgent)
+	if code, b := second("POST", "/api/login", right); code != 500 || !strings.Contains(string(b), `"disk":"readonly"`) || strings.Contains(string(b), e.dir) {
+		t.Errorf("sign-in: %d %s", code, b)
+	}
+	if code, b := second("POST", "/api/login", `{"password":"not the password"}`); code != 401 || strings.Contains(string(b), "disk") {
+		t.Errorf("wrong password: %d %s", code, b)
+	}
+	if code, b := first("POST", "/api/2fa/start", right); code != 200 {
+		t.Errorf("two-step: %d %s", code, b)
+	}
+	if code, b := first("POST", "/api/password", `{"currentPassword":"very-secure-password-123","newPassword":"another-secure-password-9"}`); code != 500 || !strings.Contains(string(b), `"disk":"readonly"`) {
+		t.Errorf("new password: %d %s", code, b)
+	}
 }

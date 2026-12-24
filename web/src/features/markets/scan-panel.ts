@@ -1,5 +1,6 @@
 import { charts } from '../../chart/host';
 import { commands } from '../../core/commands';
+import { contextMenus } from '../../core/contextmenu';
 import { deepEqual } from '../../core/equal';
 import { t } from '../../core/i18n';
 import { debounce, perFrame } from '../../core/scheduler';
@@ -15,6 +16,9 @@ import { rowCode } from './format';
 import { Grid } from './grid';
 import { rowLogo } from './logo';
 import './markets.css';
+import './movers-messages';
+import './movers.css';
+import './page-messages';
 import { errorText } from './scan';
 import { registerScan } from './scan-actions';
 import { createScanBar, setupName, visibleColumns } from './scan-bar';
@@ -91,7 +95,22 @@ export function createScanPanel(host: HTMLElement): PanelInstance {
     return several ? { target: 'scan.row', ids: several, title: t('mkt.picked', { n: several.length }) } : { target: 'scan.row', ids: [r.symbol], data: { row: r }, title: `${rowCode(r)} · ${r.name}` };
   });
 
-  const off = [registerScan()];
+  const off = [
+    registerScan(),
+    contextMenus.register('panel.tab', (x) => {
+      const { running, rows: all } = scanner;
+      const { id } = scanSetup.get();
+      const items = x.ids?.[0] === 'scan' && [
+        id !== '' && { command: 'scan.run', ...(running ? { label: 'scan.stop', icon: 'x' } : all.length > 0 ? { label: 'scan.again', icon: 'refresh' } : {}) },
+        { command: 'scan.choose' },
+        id !== '' && commands.enabled('scan.inputs') && { command: 'scan.inputs' },
+        look.where.length > 0 && { command: 'scan.reset' },
+        all.length > 0 && { command: 'scan.export' },
+        { command: 'markets.pine', label: 'scan.large', icon: 'maximize' },
+      ];
+      return [{ id: 'own', order: 5, items: items || [] }];
+    }),
+  ];
   const bar = createScanBar(true);
   const tool = (image: string, tip: string, command: string, run: () => void): HTMLButtonElement => h('button', { type: 'button', class: 'icon-btn sm', tip: t(tip), 'aria-label': t(tip), data: { side: command }, on: { click: run } }, icon(image));
   const again = tool('refresh', 'scan.again', 'run', () => commands.run('scan.run'));

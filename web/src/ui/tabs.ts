@@ -2,6 +2,9 @@ import { t } from '../core/i18n';
 import { h } from './dom';
 import { icon } from './icons';
 
+/** As in ui.css */
+const FADE = 32;
+
 export interface TabItem {
   id: string;
   /** Text or i18n key */
@@ -40,8 +43,9 @@ export function createTabs(opts: {
     const b = btns.get(active);
     if (!b || el.scrollWidth <= el.clientWidth) return;
     const [all, one] = [el.getBoundingClientRect(), b.getBoundingClientRect()];
-    if (one.left < all.left) el.scrollLeft -= all.left - one.left + 16;
-    else if (one.right > all.right) el.scrollLeft += one.right - all.right + 16;
+    // Clear of the end that fades out; the first and the last one stop at theirs.
+    if (one.left < all.left + FADE) el.scrollLeft -= all.left + FADE - one.left;
+    else if (one.right > all.right - FADE) el.scrollLeft += one.right - all.right + FADE;
   };
   /** An end behind which there are more fades out (ui.css). */
   const ends = (): void => {
@@ -100,7 +104,11 @@ export function createTabs(opts: {
   setItems(opts.items);
   if (!opts.vertical) {
     el.addEventListener('scroll', ends, { passive: true });
-    if (typeof ResizeObserver === 'function') new ResizeObserver(ends).observe(el);
+    if (typeof ResizeObserver === 'function') new ResizeObserver(() => {
+      // What stands beside them grew: the one that is open must not go out of sight.
+      inView();
+      ends();
+    }).observe(el);
   }
   return {
     el,

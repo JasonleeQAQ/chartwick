@@ -403,6 +403,33 @@ func (b Backup) applySinaQfq(bars []Bar, factors []sinaQfqFactor) {
 	}
 }
 
+// inShares counts the volumes before a split in the shares of today, as the
+// prices are: Sina gives them as they were traded. It wants the factors as Sina
+// has them, those of inProportion have the dividends in them.
+func inShares(bars []Bar, factors []sinaQfqFactor) {
+	var splits []shareStep
+	for i := 1; i < len(factors); i++ {
+		if n, o, ok := splitRatio(factors[i].f / factors[i-1].f); ok && n != o {
+			splits = append(splits, shareStep{factors[i].t, float64(n) / float64(o)})
+		}
+	}
+	countShares(bars, splits)
+}
+
+// A shareStep is a split: of one share before from, Unix ms, there are n since.
+type shareStep struct {
+	from int64
+	n    float64
+}
+
+func countShares(bars []Bar, splits []shareStep) {
+	for _, x := range splits {
+		for i := 0; i < len(bars) && bars[i].T < x.from; i++ {
+			bars[i].V = math.Round(bars[i].V * x.n)
+		}
+	}
+}
+
 // looseNum reads a number Naver writes either as 338.32 or as "1,245,000".
 type looseNum float64
 
@@ -896,7 +923,11 @@ func (b Backup) usMinutes(ctx context.Context, m backupMarket, minutes int) ([]B
 			}
 		}
 	}
-	b.note(m.id, "minutes", backupNote{source: "Sina", at: at})
+	note := backupNote{source: "Sina", at: at}
+	if minutes > 1 {
+		bars, note.tradesFrom = b.ofTrades(ctx, m, bars, minutes)
+	}
+	b.note(m.id, "minutes", note)
 	// Recent minutes are put on the same 前复权 basis as the daily chart.
 	// If Sina's factor list is unavailable, keep its raw bars rather than
 	// leaving the chart empty.
@@ -905,6 +936,7 @@ func (b Backup) usMinutes(ctx context.Context, m backupMarket, minutes int) ([]B
 	if q, ok := b.known(m.id); ok {
 		sameBasis(bars, q, factors)
 	}
+	inShares(bars, factors)
 	if len(bars) > 0 && !b.SplitsOnly && paidSince(factors, bars[0].T) {
 		if days, err := b.rawDays(ctx, m); err == nil {
 			factors = inProportion(factors, days)
@@ -1028,7 +1060,7 @@ func (b Backup) sinaFXMinutes(ctx context.Context, m backupMarket, iv Interval) 
 		return "", nil, &NoBarsError{Interval: iv.Key(), Finest: "5m"}
 	}
 	minutes := int(ms / 60_000)
-	// Unlike the days, the minutes want the name of the quote: fx_seurusd.
+	// The days go by the pair, the minutes by the name of its quote.
 	u := "https://vip.stock.finance.sina.com.cn/forex/api/jsonp.php/var%20_x=/NewForexService.getMinKline?symbol=" +
 		url.QueryEscape(m.quote) + "&scale=" + strconv.Itoa(minutes) + "&datalen=1000"
 	rows, err := b.sinaRows(ctx, u)
@@ -1139,6 +1171,10 @@ func (r naverBar) open(loc *time.Location, minute bool) (Bar, bool) {
 	return Bar{T: t.UnixMilli(), O: o, H: h, L: l, C: c, V: v}, true
 }
 
+// naverThousands is what Naver's bars of an index count their volume in. Its
+// quotes count shares, and so do all bars here.
+const naverThousands = 1000
+
 // naverDays reads day bars from the foreign or the foreign-index chart. The
 // Nikkei and the individual stocks OpenBar takes from Yahoo are all there.
 func (b Backup) naverDays(ctx context.Context, m backupMarket) ([]Bar, error) {
@@ -1167,6 +1203,9 @@ func (b Backup) naverDays(ctx context.Context, m backupMarket) ([]Bar, error) {
 	var bars []Bar
 	for _, r := range rows {
 		if bar, ok := r.open(m.loc, false); ok {
+			if m.kind == backupNaverIndex {
+				bar.V *= naverThousands
+			}
 			bars = append(bars, bar)
 		}
 	}
@@ -1214,7 +1253,7 @@ func (b Backup) naverForeignMinutes(ctx context.Context, m backupMarket) ([]Bar,
 		if i == 0 || o <= 0 {
 			o = cmp.Or(r.OpenPrice.f(), c)
 		}
-		vol := p.Volume.f()
+		vol := p.Volume.f() * naverThousands
 		dv := max(vol-prevVol, 0)
 		if i == 0 {
 			dv = vol
@@ -1246,7 +1285,7 @@ func (b Backup) naverForeignMinutes(ctx context.Context, m backupMarket) ([]Bar,
 }
 
 // indexMinutes are the minutes of an index's newest session, New York's from
-// Tencent when Naver does not answer, with its volumes counted as Naver's.
+// Tencent when Naver does not answer.
 func (b Backup) indexMinutes(ctx context.Context, m backupMarket) ([]Bar, error) {
 	source := "Naver"
 	var bars []Bar
@@ -1256,11 +1295,7 @@ func (b Backup) indexMinutes(ctx context.Context, m backupMarket) ([]Bar, error)
 		bars = slices.Clone(bars)
 	}
 	if (err != nil || len(bars) == 0) && IsUSIndex(m.id) && ctx.Err() == nil {
-		if bars, source, err = b.spxMinutes(ctx, m); err == nil {
-			for i := range bars {
-				bars[i].V = math.Floor(bars[i].V / 1000)
-			}
-		}
+		bars, source, err = b.spxMinutes(ctx, m)
 	}
 	if err == nil {
 		b.note(m.id, "minutes", backupNote{source: source, at: b.endOf(bars, 1)})

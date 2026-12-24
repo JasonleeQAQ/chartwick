@@ -1,4 +1,5 @@
 import type { Unsub } from '../core/events';
+import { held } from '../ui/held';
 import type { ChartController } from './controller';
 import { MAIN } from './panes';
 
@@ -38,6 +39,8 @@ export interface PointerHandler {
   up?(p: PointerInfo, ev: PointerEvent): void;
   /** The gesture was taken away (second finger, lost pointer) */
   cancel?(): void;
+  /** Escape gives the gesture up: `cancel` is called, and whatever still comes of it reaches no one. */
+  escape?: boolean;
   /** Movement without a button. A string sets the cursor and ends the search. */
   hover?(p: PointerInfo | null): string | null;
   /** A right click: true when it was used up (e.g. it ended a drawing), then no menu opens. */
@@ -56,11 +59,17 @@ const TAP_SLOP = 8;
 
 const SWALLOW = ['mousedown', 'mouseup', 'mousemove', 'touchstart', 'touchmove', 'touchend'] as const;
 
+interface Gesture {
+  id: number;
+  handler: PointerHandler;
+  /** The button is up again, only the click events are still to come */
+  over?: boolean;
+}
+
 export class PointerRouter {
   private chain: Array<{ h: PointerHandler; order: number }> = [];
   private handlers: PointerHandler[] = [];
-  /** `over`: the button is up again, only the click events of the gesture are still to come */
-  private active: { id: number; handler: PointerHandler; over?: boolean } | null = null;
+  private active: Gesture | null = null;
   private down: { x: number; y: number } | null = null;
   /** One finger that went down and may go up again as a tap */
   private tap: { id: number; at: number } | null = null;
@@ -210,7 +219,15 @@ export class PointerRouter {
     const p = this.locate(ev.clientX, ev.clientY, ev);
     for (const h of this.handlers) {
       if (!h.down?.(p, ev)) continue;
-      this.active = { id: ev.pointerId, handler: h };
+      const gesture: Gesture = { id: ev.pointerId, handler: h };
+      this.active = gesture;
+      held.give = h.escape
+        ? () => {
+            // The button is still down: what comes of it goes nowhere.
+            gesture.handler = {};
+            h.cancel?.();
+          }
+        : undefined;
       ev.preventDefault();
       ev.stopPropagation();
       try {
@@ -256,6 +273,7 @@ export class PointerRouter {
     if (gesture.over || ev.pointerId !== gesture.id) return;
     ev.stopPropagation();
     gesture.over = true;
+    held.give = undefined;
     gesture.handler.up?.(this.locate(ev.clientX, ev.clientY, ev), ev);
     if (gesture.handler.clicks) this.endTap(ev);
     // The compatibility mouse events of this gesture still follow in the same task.
@@ -278,6 +296,7 @@ export class PointerRouter {
     this.tap = null;
     const gesture = this.active;
     this.active = null;
+    if (gesture) held.give = undefined;
     if (!gesture?.over) gesture?.handler.cancel?.();
   }
 

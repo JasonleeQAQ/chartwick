@@ -165,7 +165,8 @@
 }
 
 .pine-kind,
-.pine-position {
+.pine-position,
+.pine-result {
   flex: none;
 }
 

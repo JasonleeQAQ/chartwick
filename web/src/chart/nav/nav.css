@@ -108,7 +108,7 @@
   pointer-events: auto;
 }
 
-.first-bar-go[hidden] {
+.first-bar > [hidden] {
   display: none;
 }
 

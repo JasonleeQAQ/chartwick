@@ -1,6 +1,9 @@
 package portfolio
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // key is a holding: the shares one owns of a symbol, or those one owes. They
 // are kept apart, so no sale can turn into a short sale by itself.
@@ -28,6 +31,7 @@ type side struct {
 	outBase        Dec
 	first, last    int // days
 	noRate         bool
+	flows          []flow // what came out, less what was put in, by days
 
 	dayIn, dayOut Dec // of the day that is counted
 }
@@ -43,6 +47,7 @@ type book struct {
 	// counted: with cash the money paid in, without it what was bought for.
 	dayIn, dayOut Dec
 	held          map[string][]heldFrom
+	income        map[int]Dec // dividends by month, year × 12 + month from 0
 }
 
 // mostShares is the first number of shares that cannot be entered: no split
@@ -72,7 +77,7 @@ type market interface {
 }
 
 func newBook(d *Doc, m market) *book {
-	return &book{doc: d, market: m, sides: map[key]*side{}, held: map[string][]heldFrom{}}
+	return &book{doc: d, market: m, sides: map[key]*side{}, held: map[string][]heldFrom{}, income: map[int]Dec{}}
 }
 
 func (b *book) newDay() {
@@ -123,10 +128,20 @@ func (b *book) rateOf(t *tx) (Dec, bool) {
 	return b.market.rate(c, t.day)
 }
 
+// flow is money that came out of a holding on the day of its last transaction.
+func (s *side) flow(x Dec) {
+	if n := len(s.flows); n > 0 && s.flows[n-1].day == s.last {
+		s.flows[n-1].amount += x.Float()
+		return
+	}
+	s.flows = append(s.flows, flow{s.last, x.Float()})
+}
+
 // put and take move money of the portfolio's currency into a holding and out
 // of it. With cash it comes from there; without, from outside.
 func (b *book) put(s *side, x Dec) {
 	if s != nil {
+		s.flow(x.Neg())
 		s.inBase, s.dayIn = s.inBase.Add(x), s.dayIn.Add(x)
 	}
 	if b.doc.Cash {
@@ -138,6 +153,7 @@ func (b *book) put(s *side, x Dec) {
 
 func (b *book) take(s *side, x Dec) {
 	if s != nil {
+		s.flow(x)
 		s.outBase, s.dayOut = s.outBase.Add(x), s.dayOut.Add(x)
 	}
 	if b.doc.Cash {
@@ -274,6 +290,9 @@ func (b *book) dividend(t *tx, rate Dec, ok bool, fail func(string, string, Dec)
 		b.take(s, net)
 	}
 	s.incomeBase = s.incomeBase.Add(net)
+	y, m, _ := time.Unix(int64(t.day)*secondsOfDay, 0).UTC().Date()
+	month := y*12 + int(m) - 1
+	b.income[month] = b.income[month].Add(net)
 	if !long && !short {
 		return fail(nothingHeld, all, Dec{})
 	}

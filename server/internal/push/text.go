@@ -16,6 +16,15 @@ type Alert struct {
 	Message    string
 	At         int64 // Unix seconds
 	Silent     bool  // it is to be seen, not heard
+	// All are the ones that fired with it, itself the first, for one message in
+	// place of that about it alone.
+	All     []Alert
+	unheard bool // of several: the first has made no sound on this device
+}
+
+// loud is whether a, or one of those with it, is to be heard.
+func (a Alert) loud() bool {
+	return !a.Silent || slices.ContainsFunc(a.All, func(b Alert) bool { return !b.Silent })
 }
 
 // note is what the service worker of a page shows. Its words are chosen here,
@@ -84,6 +93,9 @@ func shortSymbol(symbol string) string {
 }
 
 func alertNote(a Alert, lang string) note {
+	if len(a.All) > 0 {
+		return allNote(a, lang)
+	}
 	where := strings.TrimSpace(shortSymbol(a.Symbol) + " " + a.TF)
 	return note{
 		Title: cut(a.title(lang), maxTitle), Body: strings.TrimSpace(cut(a.Message, maxBody) + "\n" + where),
@@ -91,8 +103,39 @@ func alertNote(a Alert, lang string) note {
 	}
 }
 
+// allNote is one message for the symbols an alert fired for at once. The one
+// about the first has been heard already.
+func allNote(a Alert, lang string) note {
+	var lines []string
+	for _, b := range a.All[:min(len(a.All), maxLines)] {
+		line, _, _ := strings.Cut(b.Message, "\n")
+		if code := shortSymbol(b.Symbol); !strings.HasPrefix(line, code) {
+			line = code + " · " + line
+		}
+		lines = append(lines, cut(line, maxLine))
+	}
+	if len(a.All) > maxLines {
+		lines = append(lines, words[lang]["more"])
+	}
+	title := strconv.Itoa(len(a.All)) + words[lang]["many"]
+	if a.Name != "" {
+		title = cut(a.Name, maxTitle-len(title)-3) + " · " + title
+	}
+	return note{
+		Title: title, Body: strings.Join(lines, "\n"), Tag: a.ID, At: a.All[len(a.All)-1].At,
+		Lang: lang, Open: "log", Silent: !a.unheard || !a.loud(), urgent: a.loud(),
+	}
+}
+
 // manyNote is one message for alerts that came too fast for one each.
-func manyNote(list []Alert, lang string) note {
+func manyNote(waiting []Alert, lang string) note {
+	var list []Alert
+	for _, a := range waiting {
+		if len(a.All) == 0 {
+			list = append(list, a)
+		}
+		list = append(list, a.All...)
+	}
 	var lines []string
 	for i := len(list) - 1; i >= 0 && len(lines) < maxLines; i-- {
 		line, _, _ := strings.Cut(list[i].Message, "\n")

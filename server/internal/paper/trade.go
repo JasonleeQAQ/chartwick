@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"time"
 )
 
 // Feed is bars of a replay: those that became visible since the last ones.
@@ -47,8 +48,10 @@ func (s *step) feed(f Feed) {
 				a.Ledger[i].T = b.T - 1
 			}
 		}
-		a.Clock = max(a.Clock, b.T+f.Size)
-		s.now = a.Clock
+		// The bars of a jump come one symbol after the other: this one's time is its
+		// own, though another has been at the end already.
+		s.now = b.T + f.Size
+		a.Clock = max(a.Clock, s.now)
 		s.price(f.Symbol, b, f.Size)
 		a.Checked[f.Symbol] = b.T + f.Size
 		if len(a.Positions) > 0 {
@@ -175,6 +178,9 @@ func (m *Manager) order(ctx context.Context, id, symbol string, feed *Feed, fn f
 		}
 	}
 	m.freshen(ctx, id, sym)
+	if m.divide(ctx, id, sym, 3*time.Second) {
+		return nil, invalid("%s", ReasonSplit)
+	}
 	raw, _, err := m.do(id, func(s *step) error {
 		h := m.hours[sym]
 		open := true

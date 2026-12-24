@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { createExits, type ExitsEditor } from './exits';
 import { unitsFor, type ExitUnit } from './math';
-import type { Facts } from './types';
+import type { Facts, Level } from './types';
 
 const facts = { class: 'stock', tick: 0.01, point: 1, rate: 1 } as Facts;
 
@@ -27,4 +27,21 @@ describe('exits of an order sized by its risk', () => {
     exits.apply('money', undefined, 100);
     expect([exits.stopPrice(), units()]).toEqual([undefined, 0]);
   });
+});
+
+it('a preset gives back all levels, and a stop that trails', () => {
+  const make = (levels: Level[] = []): ExitsEditor => createExits({ levels, currency: 'USD', base: () => ({ side: 'buy', entry: 50, facts }), qty: () => 10, onChange: () => undefined });
+  const levels = [{ percent: 60, tp: 52, sl: 49 }, { percent: 40, tp: 55, sl: 49 }];
+  const x = make(levels).distances();
+  // The first pair as before, for versions that know only that
+  expect([x.unit, x.tp, x.sl]).toEqual(['ticks', 200, 100]);
+  const other = make();
+  other.apply(x.unit, x.tp, x.sl, x.levels);
+  expect(other.levels()).toEqual(levels);
+  const trail = make([{ percent: 100, trail: { value: 100, unit: 'ticks' } }]).distances();
+  other.apply(trail.unit, trail.tp, trail.sl, trail.levels);
+  expect(other.levels()).toEqual([{ percent: 100, trail: { value: 100, unit: 'ticks' } }]);
+  // One of before
+  other.apply('percent', 4, 2);
+  expect([other.levels(), other.distances().levels]).toEqual([[{ percent: 100, tp: 52, sl: 49 }], undefined]);
 });

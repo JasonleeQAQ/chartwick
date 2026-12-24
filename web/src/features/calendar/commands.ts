@@ -35,6 +35,9 @@ export function registerCalendar(): () => void {
       { id: 'markets.calendar', title: 'mkt.calendar', category: 'view', icon: 'calendar', run: () => open({ part: 'economic' }) },
       { id: 'calendar.earnings', title: 'cal.earnings', category: 'view', icon: 'calendar', run: () => open({ part: 'earnings' }) },
       { id: 'calendar.dividends', title: 'cal.dividends', category: 'view', icon: 'calendar', run: () => open({ part: 'dividends' }) },
+      { id: 'calendar.splits', title: 'cal.splits', category: 'view', icon: 'calendar', run: () => open({ part: 'splits' }) },
+      { id: 'calendar.listings', title: 'cal.listings', category: 'view', icon: 'calendar', run: () => open({ part: 'listings' }) },
+      { id: 'calendar.forecasts', title: 'cal.forecasts', category: 'view', icon: 'calendar', run: () => open({ part: 'forecasts' }) },
     ]),
     contextMenus.register('chart.event', (x) => {
       const e = x.data as ChartEvent | undefined;

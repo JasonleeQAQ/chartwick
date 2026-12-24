@@ -1,4 +1,5 @@
 import { charts } from '../../chart/host';
+import { shortSymbol } from '../../core/format';
 import { t } from '../../core/i18n';
 import { toast } from '../../ui/toast';
 import { fillText, orderText, reasonText, signedMoney } from './format';
@@ -30,22 +31,22 @@ function chime(up: boolean): void {
 }
 
 function say(a: PaperAccount, e: PaperEvent): void {
-  const { kind, order, fill } = e;
+  const { kind, order, fill, payout } = e;
   if (kind === 'modified' || kind === 'protected') return;
   // What the user has just done by hand needs no message.
   if (kind === 'cancelled' && ['by_user', 'replaced', 'position_closed', 'other_side_filled'].includes(order?.reason ?? '')) return;
   const title = `${t('paper.title')}: ${t(`paper.event.${kind}`)}`;
-  const body = fill ? fillText(a, fill) : order ? orderText(a, order) : '';
+  const body = payout ? `${shortSymbol(payout.symbol)} ${signedMoney(payout.amount, a.currency)}` : fill ? fillText(a, fill) : order ? orderText(a, order) : '';
   const note = [fill?.closed ? t('paper.event.pnl', { pnl: signedMoney(fill.pnl, a.currency) }) : '', kind === 'rejected' || kind === 'expired' || kind === 'cancelled' ? reasonText(order?.reason) : ''].filter(Boolean).join(' · ');
   const bad = kind === 'rejected' || kind === 'margin_call';
   if (options.flag('toast') || bad) {
-    const symbol = fill?.symbol ?? order?.symbol;
+    const symbol = fill?.symbol ?? order?.symbol ?? payout?.symbol;
     toast({ title, body, note, kind: bad ? 'error' : 'info', keep: kind !== 'placed', onClick: symbol && a.kind === 'paper' ? () => charts.host?.setSymbol(symbol) : undefined });
   }
   if ((kind === 'filled' || kind === 'margin_call') && options.flag('sound')) chime(fill?.side === 'buy');
   if (options.flag('system') && document.hidden && kind !== 'placed' && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
     try {
-      const n = new Notification(title, { body: [body, note].filter(Boolean).join('\n'), tag: `paper:${order?.id ?? ''}` });
+      const n = new Notification(title, { body: [body, note].filter(Boolean).join('\n'), tag: `paper:${order?.id ?? payout?.symbol ?? ''}` });
       n.onclick = () => {
         window.focus();
         n.close();

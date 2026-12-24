@@ -9,6 +9,8 @@ import type { Values } from '../ui/options';
 import type { SettingsApi } from '../ui/settings-dialog';
 import { setDocked, showDocked } from './docked';
 import { isDocked } from './docked-panel';
+import * as edits from './edits';
+import { lacksLibraryNames, loadLibraryNames, settingName } from './library-names';
 import { indicatorsOf } from './manager';
 import { pickOnChart } from './pick';
 import './pin-icons';
@@ -17,8 +19,9 @@ import './settings-messages';
 import { isPoint } from './sources';
 
 /** Opens the settings where the user wants them: in the panel at the right, or in a dialog with OK and Cancel. */
-export function openIndicatorSettings(c: ChartController, key: string, tab?: string, reveal?: string): void {
+export async function openIndicatorSettings(c: ChartController, key: string, tab?: string, reveal?: string): Promise<void> {
   if (isDocked()) return showDocked({ c, key, tab, reveal });
+  if (lacksLibraryNames()) await loadLibraryNames();
   const m = indicatorsOf(c);
   const inst = m?.get(key);
   let dlg: SettingsApi | null = null;
@@ -80,12 +83,13 @@ export async function askInputs(c: ChartController, key: string, points = false)
   const m = indicatorsOf(c);
   const want = m?.raw(key)?.inputs.filter((s) => (points ? isPoint(s) : s.confirm)) ?? [];
   if (!m || want.length === 0) return;
+  if (lacksLibraryNames()) await loadLibraryNames();
   const got: Record<string, unknown> = {};
   for (let i = 0; i < want.length; i++) {
     const s = want[i];
     if (s.type !== 'time' && s.type !== 'price') continue;
     if (s.id in got) continue;
-    const at = await pickOnChart(c, t(s.type === 'time' ? 'ind.pick.time' : 'ind.pick.price', { name: s.title }));
+    const at = await pickOnChart(c, t(s.type === 'time' ? 'ind.pick.time' : 'ind.pick.price', { name: settingName(m.get(key)?.id, s.title) }));
     if (!at) break;
     const read = (x: typeof s): unknown => (x.type === 'time' ? at.time * 1000 : at.price);
     got[s.id] = read(s);
@@ -93,6 +97,6 @@ export async function askInputs(c: ChartController, key: string, points = false)
     const pair = want.find((x) => s.inline && x.inline === s.inline && x.type !== s.type && (x.type === 'time' || x.type === 'price'));
     if (pair) got[pair.id] = read(pair);
   }
-  if (Object.keys(got).length > 0) m.setInputs(key, { ...m.get(key)?.inputs, ...got });
-  if (want.some((s) => s.type !== 'time' && s.type !== 'price')) openIndicatorSettings(c, key, 'inputs');
+  if (Object.keys(got).length > 0) edits.setInputs(m, key, { ...m.get(key)?.inputs, ...got });
+  if (want.some((s) => s.type !== 'time' && s.type !== 'price')) await openIndicatorSettings(c, key, 'inputs');
 }

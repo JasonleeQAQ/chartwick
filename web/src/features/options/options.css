@@ -241,6 +241,10 @@
   gap: 10px 18px;
 }
 
+.opt-fold {
+  display: none;
+}
+
 .opt-setting {
   display: grid;
   gap: 3px;
@@ -276,6 +280,10 @@
 
 .opt-leg .field {
   width: 100%;
+  min-width: 0;
+}
+
+.opt-until {
   min-width: 0;
 }
 
@@ -448,6 +456,96 @@
     height: 250px;
   }
 
+  /* The picture comes right after the choice of what is drawn, and stays while the legs under it are changed. */
+  .opt-part[data-part='payoff'] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .opt-result,
+  .opt-box[data-chart='payoff'] {
+    display: contents;
+  }
+
+  .opt-box[data-chart='payoff'] > .opt-head,
+  .opt-box[data-chart='payoff'] > .st-plot {
+    order: 1;
+  }
+
+  .opt-box[data-chart='payoff'] > .st-plot {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    flex: none;
+    height: 190px;
+    margin: 0;
+    background: var(--bg);
+    box-shadow: 0 -10px 0 var(--bg);
+  }
+
+  .keys-up .opt-box[data-chart='payoff'] > .st-plot {
+    position: relative;
+  }
+
+  .opt-legs-box {
+    order: 2;
+  }
+
+  .opt-tiles {
+    order: 3;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .opt-fold {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    order: 4;
+    min-height: 40px;
+    padding: 0 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    text-align: left;
+  }
+
+  .opt-fold[aria-expanded='true'] .icon {
+    transform: rotate(180deg);
+  }
+
+  .opt-settings {
+    order: 5;
+  }
+
+  .opt-settings:not(.open) {
+    display: none;
+  }
+
+  .opt-slides {
+    order: 6;
+  }
+
+  .opt-part[data-part='payoff'] > .opt-warn,
+  .opt-greeks,
+  .opt-result > .opt-title,
+  .opt-moves,
+  .opt-part[data-part='payoff'] > .opt-muted {
+    order: 7;
+  }
+
+  .opt-settings {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .opt-setting .field {
+    width: 100%;
+  }
+}
+
+@media (max-width: 760px), (max-height: 500px) and (hover: none) {
   .opt-leg-head {
     display: none;
   }
@@ -468,7 +566,7 @@
     grid-column: 1 / span 2;
   }
 
-  .opt-leg > [data-field='expiry'] {
+  .opt-leg > .opt-until {
     grid-column: 3 / span 2;
   }
 
@@ -479,14 +577,48 @@
   .opt-leg-more {
     grid-column: 3 / span 2;
   }
+}
 
-  .opt-settings {
+/* A phone held sideways: the picture at the left, what changes it beside it. */
+@media (min-width: 761px) and (max-height: 500px) and (hover: none) {
+  .opt-part[data-part='payoff'] {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 8px 12px;
   }
 
-  .opt-setting .field {
-    width: 100%;
+  .opt-part[data-part='payoff'] > *,
+  .opt-result > * {
+    grid-column: 2;
+    margin: 0;
+  }
+
+  .opt-result {
+    display: contents;
+  }
+
+  .opt-result > .opt-box[data-chart='payoff'] {
+    position: sticky;
+    top: 0;
+    grid-row: 1 / span 9;
+    grid-column: 1;
+    padding: 6px;
+  }
+
+  .opt-box[data-chart='payoff'] > .st-plot {
+    height: 190px;
+  }
+
+  .opt-result > .opt-title,
+  .opt-result > .opt-moves,
+  .opt-part[data-part='payoff'] > .opt-muted {
+    grid-column: 1 / -1;
+  }
+
+  .opt-part[data-part='payoff'] .opt-tiles {
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
   }
 }
 

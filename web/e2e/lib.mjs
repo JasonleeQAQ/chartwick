@@ -10,6 +10,8 @@ export const PASSWORD = 'fixture-password-1';
 export const DESKTOP = { width: 1440, height: 900 };
 export const TABLET = { width: 820, height: 1180 };
 export const PHONE = { width: 390, height: 844 };
+/** Documents that are saved by themselves and merged when two pages do so at once */
+const SHARED = /\/api\/docs\/(layout|drawings)\//;
 
 /** The installed Chromium; nothing is downloaded. CHARTWICK_CHROMIUM names another one. */
 function browserPath() {
@@ -26,11 +28,11 @@ function browserPath() {
 
 export const launch = () => chromium.launch({ executablePath: browserPath(), args: ['--force-color-profile=srgb'] });
 
-/** Starts the offline server on a free port with an empty data directory. */
-export async function startServer(args = [], env = {}) {
-  const bin = join(ROOT, 'bin/chartwick-fixture');
-  if (!existsSync(bin)) throw new Error('bin/chartwick-fixture is missing: run "make fixture"');
-  const data = mkdtempSync(join(tmpdir(), 'chartwick-e2e-'));
+/** Starts the offline server on a free port with an empty data directory, or with that of one that was stopped with `stop(true)`. */
+export async function startServer(args = [], env = {}, kept = '') {
+  const bin = process.env.CHARTWICK_FIXTURE ?? join(ROOT, 'bin/chartwick-fixture');
+  if (!existsSync(bin)) throw new Error(`${bin} is missing: run "make fixture"`);
+  const data = kept || mkdtempSync(join(tmpdir(), 'chartwick-e2e-'));
   const child = spawn(bin, ['-tied', '-data', data, '-listen', '127.0.0.1:0', '-web', process.env.CHARTWICK_DIST ?? join(ROOT, 'web/dist'), ...args], { cwd: ROOT, env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
   // A run that ends in the middle of a spec leaves nothing behind either.
   const clear = () => {
@@ -58,10 +60,12 @@ export async function startServer(args = [], env = {}) {
     pid: child.pid,
     code: () => (existsSync(join(data, 'setup-code')) ? readFileSync(join(data, 'setup-code'), 'utf8').trim() : ''),
     log: () => log,
-    async stop() {
-      const gone = new Promise((r) => child.once('exit', r));
+    /** `keep`: another one goes on with its data. */
+    async stop(keep = false) {
+      const gone = child.exitCode === null && child.signalCode === null && new Promise((r) => child.once('exit', r));
       child.kill('SIGTERM');
       await Promise.race([gone, new Promise((r) => setTimeout(r, 4000))]);
+      if (keep) return void child.kill('SIGKILL');
       clear();
       process.off('exit', clear);
     },
@@ -105,11 +109,27 @@ export async function openPage(t, { viewport = DESKTOP, touch = false, theme, la
     if (why === 'net::ERR_NETWORK_CHANGED') changed = true;
     if (why !== 'net::ERR_ABORTED') console.log(`    lost: ${r.method()} ${new URL(r.url()).pathname} ${why}`);
   });
+  // Two tabs may save the state, a layout or the drawings of a symbol in the same moment. The server refuses the one that
+  // comes second, as it does not know of the other's change; that tab takes the change over and saves again (core/store.ts,
+  // core/docs.ts). The browser reports the refusal all the same, so it is noted here, and the end of the spec asks whether
+  // each was made good.
+  const saved = (r) => {
+    const { pathname, searchParams } = new URL(r.url());
+    const [method, shared] = [r.request().method(), SHARED.test(pathname)];
+    if (r.request().serviceWorker() || !(method === 'PUT' ? shared || (pathname === '/api/state' && searchParams.has('base')) : method === 'GET' && shared)) return;
+    const frame = r.frame();
+    if (method === 'GET') {
+      if (r.ok()) for (const x of t.refused) if (x.frame === frame && x.pathname === pathname) x.read = true;
+    } else if (r.status() === 409) t.refused.push({ frame, pathname, at: new Date().toISOString() });
+    else if (r.ok()) t.refused = t.refused.filter((x) => x.frame !== frame || x.pathname !== pathname);
+  };
+  context.on('response', saved);
+  const met = (m) => /status of 409/.test(m.text()) && (/\/api\/state\?base=/.test(m.location().url) || SHARED.test(m.location().url));
   page.on('console', (m) => {
     // The machine changed its network interface: nothing a page can cause.
     if (m.text().includes('net::ERR_NETWORK_CHANGED')) return;
     // A refused request is reported by the browser itself; specs that provoke one say so.
-    if (m.type() === 'error' && !t.expected.some((re) => re.test(m.text()))) t.problems.push(`console: ${m.text()} ${m.location().url}`);
+    if (m.type() === 'error' && !met(m) && !t.expected.some((re) => re.test(m.text()))) t.problems.push(`console: ${m.text()} ${m.location().url}`);
   });
   page.on('pageerror', (e) => t.problems.push(`exception: ${e.stack ?? e}`));
   const wait = page.waitForFunction.bind(page);
@@ -170,6 +190,8 @@ export class Test {
   /** Console errors a spec provokes on purpose */
   expected = [];
   shots = 0;
+  /** Saves that met another one, until the same page has saved the same thing */
+  refused = [];
 
   constructor(name, server, browser) {
     this.name = name;
@@ -226,6 +248,27 @@ export class Test {
       return;
     }
     console.log(`  ✓ ${name} (${Date.now() - start} ms)`);
+  }
+
+  /**
+   * Every save that was refused because another one came first has been made good; without that something is lost. The
+   * page has saved again, or has read the document and found all of its own there: then it keeps nothing of it any more.
+   */
+  async settled() {
+    const kept = (path) => Object.keys(localStorage).some((k) => k.startsWith('chartwick.unsent.doc.') && k.endsWith(decodeURIComponent(path)));
+    const open = async () => {
+      const out = [];
+      for (const x of this.refused) {
+        if (x.frame.isDetached() || x.frame.page().isClosed()) continue;
+        if (!x.read || (await x.frame.evaluate(kept, x.pathname.slice('/api/docs'.length)).catch(() => true))) out.push(x);
+      }
+      return out;
+    };
+    for (const end = Date.now() + 5000; ; await new Promise((r) => setTimeout(r, 50))) {
+      const left = await open();
+      if (left.length === 0) return;
+      if (Date.now() > end) throw new Error(`a save was refused (409) and not sent again: ${left.map((x) => `${x.pathname} ${x.at}${x.read ? ', read since, but still kept in the browser' : ''}`)}`);
+    }
   }
 
   async close() {

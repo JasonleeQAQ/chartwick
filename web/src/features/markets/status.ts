@@ -2,21 +2,28 @@ import { t } from '../../core/i18n';
 import { h, isPhone, setText, setTip } from '../../ui/dom';
 import { openPopover } from '../../ui/popover';
 import './find-messages';
-import { ageText } from './format';
+import { pricesAge } from './format';
 import { market, mt, type MarketId } from './market';
 import { extendedNotice, extendedText } from './extended';
 import { fundamentalNotice, fundamentalText } from './fundamental-view';
 import { technicalNotice, technicalText, unknownText } from './technical-view';
 import type { StockReply } from './types';
+import { dayText, whenText } from './when';
+import { zoneNow } from '../calendar/state';
+import { dateAt } from '../calendar/week';
 
 /** Their terms ask for the name where the numbers are. */
 const NAMED: Partial<Record<MarketId, readonly [string, string]>> = { coins: ['CoinGecko', 'https://www.coingecko.com'], pools: ['GeckoTerminal', 'https://www.geckoterminal.com'] };
+
+/** In the middle of a view that has nothing to show yet; it is not seen where the answer comes at once. */
+export const waiting = (): HTMLElement => h('p', { class: 'mk-wait', role: 'status' }, t('common.loading'));
 
 /** How many stocks there are, how old their prices are and what is wrong with them. */
 export class Status {
   private readonly count = h('span', { class: 'mk-count' });
   private readonly unknown = h('span', { class: 'mk-left' });
-  private readonly age = h('span', { class: 'mk-age' });
+  /** The panel beside the chart shows it alone. */
+  readonly age = h('span', { class: 'mk-age' });
   private readonly tech = h('span', { class: 'mk-age' });
   private readonly from = h('a', { class: 'mk-from', target: '_blank', rel: 'noopener noreferrer', hidden: true });
   /** All a phone has room for beside the choice of the market; a tap tells the rest. */
@@ -24,6 +31,9 @@ export class Status {
   readonly el = h('div', { class: 'mk-status', role: 'status' }, this.count, this.unknown, this.age, this.tech, this.short, this.from);
   readonly notice = h('div', { class: 'mk-notice', role: 'alert', hidden: true });
   private last: StockReply | null = null;
+  /** `dot`: before the age, which stands beside the count */
+  constructor(private readonly dot = '· ') {}
+
   private readonly timer = setInterval(() => this.draw(), 20_000);
   /** Its own words for the number of stocks, of a view that shows all it asked for */
   private own: string | null = null;
@@ -87,7 +97,7 @@ export class Status {
     // The screener has it beside its conditions; on a phone these are out of sight.
     setText(this.unknown, this.own !== null ? unknownText(r) : isPhone() && r.unknown ? t('mkt.unknown.short', { n: n(r.unknown) }) : '');
     setText(this.tech, [technicalText(r), fundamentalText(r), extendedText(r)].filter(Boolean).join(' '));
-    setTip(this.tech, [r.technical && t('mkt.tech.source'), r.fundamentals && t('mkt.fund.source')].filter(Boolean).join('\n'));
+    setTip(this.tech, [r.technical && mt('mkt.tech.source'), r.fundamentals && t('mkt.fund.source')].filter(Boolean).join('\n'));
     const named = NAMED[market.id];
     this.from.hidden = !named;
     if (named) {
@@ -95,11 +105,13 @@ export class Status {
       this.from.href = named[1];
       setTip(this.from, market.id === 'pools' ? t('mkt.pools.care') : '');
     }
-    setText(this.age, r.asOf ? `· ${t('mkt.prices', { age: ageText(r.asOf) })}` : '');
-    setTip(this.age, r.earningsAt ? t('mkt.source', { date: new Date(r.earningsAt * 1000).toLocaleDateString() }) : mt('mkt.source.noFilings', { sources: r.sources.join(', ') }));
+    const age = pricesAge(r);
+    setText(this.age, age && `${this.dot}${t('mkt.prices', { age })}`);
+    const clock = (at?: number): { time: string } => ({ time: at ? whenText(at) : '' });
+    const from = r.earningsAt ? t('mkt.source', { date: dayText(dateAt(r.earningsAt, zoneNow()), true) }) : mt('mkt.source.noFilings', { sources: r.sources.join(', ') });
+    setTip(this.age, [r.priceAt && t('mkt.source.priceAt', { ...clock(r.priceAt), asked: clock(r.asOf).time }), from].filter(Boolean).join('\n'));
     const found = this.own ?? (r.total === r.count ? t('mkt.short.all', { n: n(r.count) }) : t('mkt.short.found', { n: n(r.total), all: n(r.count) }));
-    this.brief([found, r.asOf ? ageText(r.asOf) : ''].filter(Boolean).join(' · '));
-    const clock = (at?: number): { time: string } => ({ time: at ? new Date(at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '' });
+    this.brief([found, age].filter(Boolean).join(' · '));
     const said = [
       r.state === 'reading' ? mt('mkt.reading', { n: n(r.count) }) : r.state === 'unavailable' ? t(r.count > 0 ? 'mkt.unavailable' : 'mkt.unavailable.empty', clock(r.next)) : '',
       r.filingsNext ? t(r.earningsAt ? 'mkt.down.filings' : 'mkt.down.filings.empty', clock(r.filingsNext)) : '',

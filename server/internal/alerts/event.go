@@ -118,6 +118,10 @@ func checkEvent(o *Operand) error {
 		}
 		clean.Days = e.Days
 	case happening.Results:
+	case happening.Enters, happening.Leaves:
+		if clean.Flow = e.Flow; !docIDRe.MatchString(e.Flow) {
+			return bad("invalid screen")
+		}
 	case happening.Filing:
 		if len(e.Forms) > maxForms {
 			return bad("too many forms")

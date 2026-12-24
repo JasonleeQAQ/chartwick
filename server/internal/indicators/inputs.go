@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -15,7 +16,8 @@ type InputSpec struct {
 	ID         string    `json:"id"`
 	Index      int       `json:"index"`
 	Title      string    `json:"title"`
-	Kind       string    `json:"kind"` // "int" | "float" | "bool" | "source" | "string" | "timeframe" | "color"
+	Untitled   bool      `json:"untitled,omitempty"` // the script gives none on purpose, Title is made up
+	Kind       string    `json:"kind"`               // "int" | "float" | "bool" | "source" | "string" | "timeframe" | "color"
 	Default    any       `json:"default"`
 	Value      any       `json:"value,omitempty"`
 	Min        *float64  `json:"min,omitempty"`
@@ -38,6 +40,8 @@ type InputSpec struct {
 // extractInputSpecs describes the inputs of s with the values given, texts those of the ones without options.
 func extractInputSpecs(s *pine.Script, resolved []float64, texts map[int]string) []InputSpec {
 	out := make([]InputSpec, len(s.Inputs))
+	type line struct{ group, inline string }
+	titles, places := map[line]string{}, map[line]int{} // of the lines that inputs share
 	for i, in := range s.Inputs {
 		val := in.Def
 		if i < len(resolved) {
@@ -51,7 +55,7 @@ func extractInputSpecs(s *pine.Script, resolved []float64, texts map[int]string)
 			Default:    inputFloatToJSON(in, in.Def),
 			Value:      inputFloatToJSON(in, val),
 			Options:    in.Options,
-			NumOptions: in.NumOptions,
+			NumOptions: slices.DeleteFunc(slices.Clone(in.NumOptions), func(v float64) bool { return !isFinite(v) }),
 			Group:      in.Group,
 			Tooltip:    in.Tooltip,
 			Quiet:      in.Quiet,
@@ -62,8 +66,15 @@ func extractInputSpecs(s *pine.Script, resolved []float64, texts map[int]string)
 		if in.Type != in.Kind {
 			spec.Type = in.Type
 		}
+		at := line{in.Group, in.Inline}
+		if places[at]++; titles[at] == "" {
+			titles[at] = in.Title
+		}
 		if spec.Title == "" {
-			spec.Title = fmt.Sprintf("Input %d", i+1)
+			spec.Untitled, spec.Title = true, fmt.Sprintf("Input %d", i+1)
+			if of := titles[at]; in.Inline != "" && of != "" { // the second field of "Lengths"
+				spec.Title = fmt.Sprintf("%s %d", of, places[at])
+			}
 		}
 		if in.Kind == "source" {
 			spec.Options = pine.Sources
@@ -71,15 +82,15 @@ func extractInputSpecs(s *pine.Script, resolved []float64, texts map[int]string)
 		if text, ok := texts[i]; ok {
 			spec.Value = text
 		}
-		if !math.IsNaN(in.Min) {
+		if isFinite(in.Min) {
 			v := in.Min
 			spec.Min = &v
 		}
-		if !math.IsNaN(in.Max) {
+		if isFinite(in.Max) {
 			v := in.Max
 			spec.Max = &v
 		}
-		if !math.IsNaN(in.Step) && in.Step > 0 {
+		if isFinite(in.Step) && in.Step > 0 {
 			v := in.Step
 			spec.Step = &v
 		}
@@ -140,6 +151,9 @@ func inputFloatToJSON(in pine.Input, v float64) any {
 	case "int":
 		return int(math.Round(v))
 	case "float":
+		if !isFinite(v) { // input.float(na) begins empty
+			return nil
+		}
 		return v
 	case "bool":
 		return v != 0 && !math.IsNaN(v)

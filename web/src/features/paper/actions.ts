@@ -3,10 +3,11 @@ import { t } from '../../core/i18n';
 import { button, openDialog } from '../../ui/dialog';
 import { h } from '../../ui/dom';
 import { toast } from '../../ui/toast';
-import { errorText, orderText } from './format';
+import { errorText } from './format';
 import { kindOf, marketOf, ownText, symbolsOn, toMarket } from './market';
-import { autoType } from './math';
+import { autoType, pairAround, type PairKind } from './math';
 import { options } from './options';
+import { pairText } from './pair-text';
 import { paper } from './service';
 import { ensureReplayAccount } from './replay';
 import type { AssetClass, OrderRequest, PaperAccount, Side } from './types';
@@ -79,6 +80,16 @@ export function orderAt(c: ChartController, side: Side, price: number, symbol = 
   return { symbol, side, type, qty: options.qty(classOf(c, symbol)), [type]: at, tif: 'gtc' };
 }
 
+/** Two orders around the last price, one of them at a price of the chart, of which one cancels the other. */
+export function pairAt(c: ChartController, kind: PairKind, price: number): OrderRequest | null {
+  const { symbol } = marketOf(c);
+  const last = lastOf(c, symbol);
+  const [at, now] = [toMarket(c, symbol, price), last === undefined ? null : toMarket(c, symbol, last)];
+  const p = at === null || now === null ? null : pairAround(kind, at, now, paper.forChart(c)?.facts[symbol]?.tick ?? c.tick());
+  const one = (side: Side): Omit<OrderRequest, 'symbol'> => ({ side, type: p?.type ?? 'stop', qty: options.qty(classOf(c)), [p?.type ?? 'stop']: p?.[side], tif: 'gtc' });
+  return p && { symbol, ...one('buy'), oco: one('sell') };
+}
+
 export const marketOrder = (c: ChartController, side: Side): OrderRequest => ({ symbol: marketOf(c).symbol, side, type: 'market', qty: options.qty(classOf(c)) });
 
 /** In a replay the last bar shown, also before there is an account for it: never the live price. */
@@ -96,7 +107,7 @@ export const noRate = (): void => void toast({ title: t('paper.error.noRate') })
 /** Places an order from a menu, a button or a key. */
 export async function quick(c: ChartController, r: OrderRequest): Promise<void> {
   const a = await accountFor(c).catch(() => null);
-  if (!a || !(await ask(orderText(a, r), { confirm: t(`paper.${r.side}`), danger: r.side === 'sell' }))) return;
+  if (!a || !(await ask(pairText(a, r), { confirm: t(r.oco ? 'paper.oco.place' : `paper.${r.side}`), danger: !r.oco && r.side === 'sell' }))) return;
   if (await attempt(paper.place(a, r))) seen();
 }
 

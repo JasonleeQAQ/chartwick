@@ -1,9 +1,9 @@
-import { getPath, setPath } from '../core/equal';
+import { getPath, setPath } from '../core/paths';
 import { t } from '../core/i18n';
 import { toInputDateTime } from '../core/time';
 import { createColorField } from './colorpicker';
-import { h } from './dom';
-import './messages';
+import { h, setTip } from './dom';
+import './form-messages';
 import { SOURCES, type FormControl, type LineStyleName, type OptionSpec, type SelectChoice, type Values } from './options';
 import './ui.css';
 
@@ -66,8 +66,12 @@ export function buildForm(
       control.el.setAttribute('aria-label', label);
       const name = spec.named ? h('span', { class: 'form-inline-label', tip: spec.tooltip && t(spec.tooltip) }, label) : null;
       if (!name && spec.kind !== 'color') control.el.dataset.tip ??= label;
-      row.querySelector('.form-controls')?.append(...(name ? [name] : []), control.el);
-      parts.push({ spec, control, row, own: name ? [control.el, name] : [control.el] });
+      // Without a name of its own it speaks for the line, and the last to speak is heard.
+      if (!name && spec.tooltip) setTip(explained(row), t(spec.tooltip));
+      // Never the name at the end of one line and its field in the next.
+      const own = name ? h('span', { class: 'form-inline' }, name, control.el) : control.el;
+      row.querySelector('.form-controls')?.append(own);
+      parts.push({ spec, control, row, own: [own] });
       continue;
     }
     const several = control.el.classList.contains('form-wide');
@@ -87,9 +91,10 @@ export function buildForm(
     row = h(
       'div',
       { class: `form-row${wide ? ' wide' : ''}`, data: { key: spec.key } },
-      spec.tooltip ? h('span', { class: 'form-label-wrap', tip: t(spec.tooltip) }, text) : text,
+      text,
       h('div', { class: 'form-controls' }, control.el),
     );
+    if (spec.tooltip) setTip(explained(row), t(spec.tooltip));
     el.append(row);
     parts.push({ spec, control, row, own: [control.el, text] });
   }
@@ -115,6 +120,16 @@ export function buildForm(
 }
 
 let idSeq = 0;
+
+/** The label of a row, underlined as what there is more to say of. */
+function explained(row: HTMLElement): HTMLElement {
+  const first = row.firstElementChild as HTMLElement;
+  if (first.matches('.form-label-wrap')) return first;
+  const wrap = h('span', { class: 'form-label-wrap' });
+  first.replaceWith(wrap);
+  wrap.append(first);
+  return wrap;
+}
 
 function selectControl(
   choices: SelectChoice[],

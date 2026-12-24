@@ -131,6 +131,7 @@ export default async function (t) {
       await t.step(`${id} ${size}`, async () => {
         await run(page, 'indicator.add', { id: `native:${id}` });
         await page.waitForTimeout(1200);
+        await page.waitForFunction(() => { const m = window.__chartwick.chart().plugin('indicators'); return !m.nativeView(m.list().at(-1).key).loading; });
         const row = await page.evaluate(() => {
           const m = window.__chartwick.chart().plugin('indicators');
           const v = m.nativeView(m.list().at(-1).key);

@@ -2,6 +2,7 @@ import type { IndicatorInstance } from '../../chart/state';
 import { deepEqual } from '../../core/equal';
 import { t } from '../../core/i18n';
 import { debounce } from '../../core/scheduler';
+import { setStrategy } from '../../indicators/edits';
 import { indicatorsOf } from '../../indicators/manager';
 import { button } from '../../ui/dialog';
 import { h } from '../../ui/dom';
@@ -58,6 +59,11 @@ export function changedProps(script: StrategyConfig, values: Values): StrategyPr
   return Object.keys(out).length > 0 ? (out as StrategyProps) : undefined;
 }
 
+const store = (s: TabContext['s'], props: StrategyProps | undefined): void => {
+  const m = indicatorsOf(s.c);
+  if (m) setStrategy(m, s.key, props);
+};
+
 export function createProperties(): TabView {
   let form: Form | null = null;
   let about = '';
@@ -78,9 +84,9 @@ export function createProperties(): TabView {
     save.cancel();
     if (script) form?.set({ ...script, ...props });
     state(props);
-    indicatorsOf(ctx.s.c)?.setStrategy(ctx.s.key, props);
+    store(ctx.s, props);
   };
-  const save = debounce((s: TabContext['s'], props: StrategyProps | undefined) => indicatorsOf(s.c)?.setStrategy(s.key, props), 450);
+  const save = debounce(store, 450);
   const state = (props: StrategyProps | undefined): void => {
     const n = Object.keys(props ?? {}).length;
     reset.disabled = n === 0;

@@ -1,0 +1,18 @@
+//@id stdev
+//@name.en Standard Deviation
+//@name.zh 标准差
+//@short StdDev
+//@category volatility
+//@aliases SD STDEV STD standard deviation sigma volatility 标准差 标准偏差 波动 离散
+//@desc.en How far the last N values are spread around their mean, in the unit of the price.
+//@desc.zh 最近 N 个数值偏离均值的程度，单位与价格相同。
+//@formula sqrt(sum((x - mean)^2)/N) over 20 values
+//@source J. J. Murphy, Technical Analysis of the Financial Markets; the deviation of J. Bollinger's bands
+//@version=6
+indicator("Standard Deviation", "StdDev", format = format.price, precision = 4)
+len = input.int(20, "Length", minval = 1, maxval = 2000, step = 1)
+src = input.source(close, "Source")
+mult = input.float(1.0, "Deviations", minval = 0.1, maxval = 50, step = 0.1)
+sd = mult * ta.stdev(src, len)
+plot(sd, "Standard deviation", color = #2962ff, linewidth = 2)
+plot(100 * sd / ta.sma(src, len), "In percent of the mean", color = #787b86, display = display.data_window)

@@ -1,23 +1,24 @@
-import { PLANS, type Leg } from '../../features/options/model';
+import { askBills, billsNow, type Bills } from '../../features/options/bills';
+import { chanceOf, MOST_LEGS, PLANS, type Kind, type Leg, type Side } from '../../features/options/model';
 import { formatPrice } from '../../core/format';
 import { t } from '../../core/i18n';
 import { parseColor, withAlpha } from '../../ui/color';
-import type { OptionSpec } from '../../ui/options';
 import type { GeoCtx } from '../context';
 import type { Pt } from '../geometry';
 import type { Anchor, Drawing } from '../model';
 import '../option-messages';
-import { defineTools, strokeOf, styleOf, type Handle, type ToolAction } from '../registry';
+import { strokeOf, styleOf, type Handle, type ToolAction, type ToolDef } from '../registry';
 import type { Surface } from '../render';
 import { beside, inPane, line, poly, text, type Shape } from '../shapes';
 import { duration, percent } from '../stats';
-import { BLUE, GREEN, lineDefaults, lineProps, RED } from '../style';
 import { aheadOf, daysOf, volText } from '../volatility';
 import { optionInputs } from './option-inputs';
-import { addLeg, changeLegs, COLS, dataOf, expiryAt, gridOf, madeOf, MOST_LEGS, partsOf, planLegs, planOf, removeLeg, ROWS, strikeNear, unpriced, type Grid, type Made, type OptionStyle, type OwnLeg } from './option-model';
+import { addLeg, changeLegs, COLS, dataOf, expiryAt, gridOf, madeOf, partsOf, planLegs, planOf, removeLeg, ROWS, strikeNear, unpriced, type Grid, type Made, type OptionStyle, type OwnLeg } from './option-model';
 
 const amount = (v: number): string => formatPrice(v, Math.abs(v) >= 100_000 ? 0 : 2);
 const signed = (v: number): string => `${v < 0 ? '−' : v > 0 ? '+' : ''}${amount(Math.abs(v))}`;
+/** Of a gamma the first figures count, however small it is. */
+const small = (v: number): string => String(Number(v.toPrecision(3))).replace('-', '−');
 const premium = (v: number): string => formatPrice(v, v < 1 ? 4 : 2);
 
 /** 'Long call 510', '−2 × put 480' */
@@ -25,6 +26,20 @@ function legName(l: Pick<Leg, 'kind' | 'side' | 'count' | 'strike'>, ctx: GeoCtx
   const name = t(`dr.opt.${l.side === 1 ? 'long' : 'short'}.${l.kind}`);
   return `${l.count === 1 ? '' : `${l.count} × `}${name}${l.kind === 'asset' ? '' : ` ${ctx.price(l.strike)}`}`;
 }
+/** 'Long put 480', 'Iron condor' */
+function called(d: Drawing): string {
+  const { legs } = dataOf(d);
+  const plan = planOf(d);
+  if (legs.length === 1) return `${t(`dr.opt.${legs[0].side === 1 ? 'long' : 'short'}.${legs[0].kind}`)} ${Number(d.points[1].p.toPrecision(8))}`;
+  return t(plan ? `dr.opt.plan.${plan}` : 'dr.opt.legs', { n: legs.length });
+}
+
+/** What the bills yield, unless the user's own interest is remembered; coins have none in dollars that all agree on. */
+function billsFor(d: Drawing, ctx: GeoCtx): Bills | null {
+  void askBills();
+  return ctx.market && ctx.market.contract > 1 && styleOf<OptionStyle>(d).rate === 0 ? billsNow() : null;
+}
+
 const dateOf = (sec: number, ctx: GeoCtx): string => (ctx.market ? daysOf(ctx).dateOf(sec) : ctx.time(sec));
 
 // --- The place on the screen --------------------------------------------------------
@@ -93,15 +108,19 @@ function imageOf(p: Picture, s: OptionStyle): HTMLCanvasElement {
   return (p.image = el);
 }
 
-function paint(g: Surface, image: HTMLCanvasElement, { x0, x1, top, bottom }: Box): void {
+/** `past`: what is over is veiled up to there. */
+function paint(g: Surface, image: HTMLCanvasElement, { x0, x1, top, bottom }: Box, past: number, veil: string): void {
   const { ctx } = g;
   const h = (bottom - top) * g.vpr;
   ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
+  ctx.imageSmoothingQuality = 'low';
   ctx.translate(x0 * g.hpr, top * g.vpr);
   // On a scale that stands on its head the highest price is below.
   if (h < 0) ctx.scale(1, -1);
   ctx.drawImage(image, 0.5, 0.5, COLS - 1, ROWS - 1, 0, 0, (x1 - x0) * g.hpr, Math.abs(h));
+  if (past <= x0) return;
+  ctx.fillStyle = veil;
+  ctx.fillRect(0, 0, (Math.min(past, x1) - x0) * g.hpr, Math.abs(h));
 }
 
 // --- Texts ----------------------------------------------------------------------------
@@ -109,6 +128,12 @@ function paint(g: Surface, image: HTMLCanvasElement, { x0, x1, top, bottom }: Bo
 function volLine(m: Made): string {
   const v = volText(m.vol?.value ?? 0);
   return m.vol?.from === 'typed' ? t('dr.vol.typed', { v }) : t('dr.vol.realised', { v, n: m.vol?.bars ?? 0 });
+}
+
+function rateLine(m: Made, ctx: GeoCtx): string {
+  const v = `${Number((m.world.rate * 100).toFixed(2))}%`;
+  if (m.own.bills) return t('dr.opt.rate.bills', { v, date: m.own.bills.day });
+  return m.world.rate !== 0 ? t('dr.opt.rate.typed', { v }) : ctx.market?.contract === 1 ? '' : t('dr.opt.rate.none');
 }
 
 /** Won or lost at the newest bar, or at the expiry once it is over */
@@ -128,13 +153,16 @@ function rows(m: Made, ctx: GeoCtx): string[] {
   const later = legs.some((l) => l.kind !== 'asset' && Number(l.expiry) > m.end);
   const typed = own.legs.some((l) => l.kind !== 'asset' && l.premium !== undefined);
   const cost = legs.some((l) => l.kind !== 'asset') ? pos.cost : 0;
+  const chance = chanceOf(pos, out, m.world, m.vol?.value);
   return [
     ...legs.map((l) => `${legName(l, ctx)}${l.kind === 'asset' ? '' : `, ${premium(l.premium)}`}${later && l.kind !== 'asset' ? `, ${dateOf(Number(l.expiry), ctx)}` : ''}`),
     t('dr.opt.expires', { date: dateOf(m.end, ctx), time }),
     t(`dr.opt.${cost < 0 ? 'received' : 'paid'}.${typed ? 'typed' : 'model'}`, { v: amount(Math.abs(cost)) }),
     volLine(m),
+    rateLine(m, ctx),
     t('dr.opt.most', { win: out.most === null ? t('dr.opt.noLimit') : signed(out.most), lose: out.least === null ? t('dr.opt.noLimit') : signed(out.least) }),
     out.even.length > 0 ? t('dr.opt.even', { v: out.even.map((p) => ctx.price(p)).join(' / ') }) : '',
+    chance === null ? '' : t('dr.opt.chance', { v: percent(chance, 0) }),
     nowLine(m, ctx),
     t('dr.opt.model'),
   ].filter(Boolean);
@@ -156,6 +184,8 @@ function geometry(d: Drawing, ctx: GeoCtx): Shape[] {
   const box = boxOf(m, ctx);
   const { x0, x1, top, bottom } = box;
   const p = pictureOf(m, ctx);
+  const over = ctx.x(ctx.timeAt(ctx.bars.length - 1));
+  const veil = withAlpha(ctx.bgColor, 0.55);
   const soft = withAlpha(ctx.textColor, 0.45);
   const out: Shape[] = [
     {
@@ -163,7 +193,7 @@ function geometry(d: Drawing, ctx: GeoCtx): Shape[] {
       a: { x: x0, y: top },
       b: { x: x1, y: bottom },
       part: 'surface',
-      paint: (g) => paint(g, imageOf(p, s), box),
+      paint: (g) => paint(g, imageOf(p, s), box, over, veil),
       inside: () => true,
     },
     line({ x: x0, y: top }, { x: x0, y: bottom }, { color: soft, width: 1 }, { part: 'entry' }),
@@ -225,6 +255,7 @@ function readout(d: Drawing, ctx: GeoCtx, at: Pt): Shape[] {
     `${signed(v)}${share}`,
     `${ctx.price(price)} · ${dateOf(time / 1000, ctx)}`,
     t('dr.opt.worth', { v: amount(v + m.pos.cost), delta: g.delta.toFixed(Math.abs(g.delta) < 10 ? 2 : 0), theta: signed(g.theta) }),
+    t('dr.opt.more', { gamma: small(g.gamma), vega: signed(g.vega), rho: signed(g.rho) }),
   ].join('\n');
   return [beside(at, value, withAlpha(v >= 0 ? s.targetColor : s.stopColor, 0.95), ctx)];
 }
@@ -311,49 +342,19 @@ function menu(d: Drawing, part?: string): ToolAction[] {
   return out;
 }
 
-const props: OptionSpec[] = [
-  { key: 'volBars', label: 'dr.vol.bars', tooltip: 'dr.vol.bars.tip', kind: 'int', min: 10, max: 1000, group: 'dr.inputs' },
-  { key: 'rate', label: 'dr.opt.rate', kind: 'number', min: 0, max: 100, step: 0.1, unit: '%', group: 'dr.inputs' },
-  { key: 'paid', label: 'dr.opt.dividend', kind: 'number', min: 0, max: 100, step: 0.1, unit: '%', group: 'dr.inputs' },
-  { key: 'size', label: 'dr.opt.size', tooltip: 'dr.opt.size.tip', kind: 'number', min: 0, max: 1e6, group: 'dr.inputs' },
-  { key: 'targetColor', label: 'dr.opt.win', kind: 'color' },
-  { key: 'stopColor', label: 'dr.opt.lose', kind: 'color' },
-  { key: 'opacity', label: 'dr.opacity', kind: 'range', min: 0, max: 100 },
-  ...lineProps.map((p) => (p.key === 'color' ? { ...p, label: 'dr.opt.evenLine' } : p)),
-  { key: 'reach', label: 'dr.opt.reach', tooltip: 'dr.opt.reach.tip', kind: 'number', min: 0.5, max: 6, step: 0.5 },
-  { key: 'labels', label: 'dr.pos.labels', kind: 'select', choices: ['full', 'compact', 'none'].map((v) => ({ value: v, label: `dr.pos.labels.${v}` })) },
-  { key: 'showPrices', label: 'dr.showPrice', kind: 'bool' },
-  { key: 'textColor', label: 'dr.text', kind: 'color', opacity: true, allowEmpty: true },
-  { key: 'fontSize', label: 'dr.fontSize', kind: 'fontSize', inline: true },
-];
+/** Of the tool that begins with such a leg */
+/** How long the tool waits for the interest, in milliseconds */
+const PATIENCE = 1200;
 
-defineTools({
-  id: 'option',
-  title: 'tool.option',
-  icon: 'draw-option',
-  group: 'forecast',
-  section: 'dr.section.options',
-  points: 1,
-  mainOnly: true,
-  defaults: {
-    ...lineDefaults(BLUE, 2),
-    targetColor: GREEN,
-    stopColor: RED,
-    opacity: 60,
-    volBars: 20,
-    rate: 0,
-    paid: 0,
-    size: 0,
-    reach: 2,
-    labels: 'full',
-    showPrices: false,
-    textColor: '',
-    fontSize: 12,
-  },
-  props,
-  reach: () => ({ sides: 460 }),
+export const optionParts = (kind: Kind, side: Side): Partial<ToolDef> => ({
   complete: ([e], ctx) => [e, { t: expiryAt(ctx, ctx.timeAt(aheadOf(ctx, e.t, 30 * 86_400)), e.t), p: strikeNear(e.p) }],
-  capture: (d) => ({ legs: dataOf(d).legs }),
+  // The first one is priced with them too, unless the source takes its time.
+  prepare: () => Promise.race([askBills(), new Promise((ok) => setTimeout(ok, PATIENCE))]).then(() => true),
+  capture: (d, ctx) => {
+    const rate = billsFor(d, ctx);
+    return { legs: [{ kind, side, count: 1 }], ...(rate ? { bills: rate } : {}) };
+  },
+  called,
   geometry,
   readout,
   handles,
@@ -368,8 +369,12 @@ defineTools({
     const m = madeOf(d, ctx);
     if (!m) return [];
     const strikes = [...new Set(m.legs.filter((l) => l.kind !== 'asset').map((l) => l.strike))];
-    return [...m.out.even.map((price) => ({ name: 'dr.opt.level.even', price })), ...strikes.map((price) => ({ name: 'dr.opt.level.strike', price }))];
+    return [...m.out.even.map((price) => ({ name: 'dr.opt.level.even', price })), ...strikes.map((price) => ({ name: 'dr.opt.level.strike', price })), { name: 'dr.opt.level.entry', price: m.entry.p }];
   },
+  // As the exchanges do it: more contracts at lower strikes, together worth the same.
+  divide: (d, f) => ({
+    data: { ...d.data, legs: dataOf(d).legs.map((l) => ({ ...l, count: l.count * f, ...(l.premium !== undefined && { premium: l.premium / f }) })) },
+  }),
   stats: (d, ctx) => {
     const m = madeOf(d, ctx);
     return m ? rows(m, ctx) : [];

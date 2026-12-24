@@ -1,5 +1,6 @@
 import { commands } from '../../core/commands';
 import { contextMenus } from '../../core/contextmenu';
+import { panels } from '../../panels/registry';
 import { backSteps } from '../../ui/back';
 import './icons';
 import './messages';
@@ -8,6 +9,8 @@ import { registerScanMenus, scanWith } from './scan-entry';
 import { lastTab, type MarketId, type TabId } from './tabs';
 
 let page: MarketsPage | null = null;
+/** A chart was opened from a list of the page: on a phone Back leads to the list again. */
+let way = false;
 let wanted: { tab: TabId; market?: MarketId } | null = null;
 
 async function open(tab: TabId, market?: MarketId): Promise<void> {
@@ -16,13 +19,17 @@ async function open(tab: TabId, market?: MarketId): Promise<void> {
   // Closed, or signed out, while the code was on its way.
   const host = document.querySelector<HTMLElement>('.shell');
   if (!wanted || !host) return;
-  page ??= new MarketsPage(host, close);
+  page ??= new MarketsPage(host, () => close());
   page.show(wanted.tab, wanted.market);
+  way = false;
+  // On a phone the panel it was opened from would lie over it.
+  panels.uncover();
   lastTab.set(wanted.tab);
   backSteps.changed();
 }
 
-function close(): void {
+function close(back = false): void {
+  way = back && page !== null;
   wanted = null;
   page?.destroy();
   page = null;
@@ -55,14 +62,18 @@ export function registerMarkets(): () => void {
       },
     },
     { id: 'markets.list', title: 'mkt.wide', category: 'view', icon: 'table', run: () => open('list') },
-    { id: 'markets.close', title: 'mkt.close', category: 'view', icon: 'x', when: () => page !== null, run: close },
+    { id: 'markets.close', title: 'mkt.close', category: 'view', icon: 'x', when: () => page !== null, run: (raw) => close((raw as { back?: boolean } | undefined)?.back) },
   ]);
-  const menu = contextMenus.register('watchlist.header', () => [{ id: 'view', order: 50, items: [{ command: 'markets.list' }] }]);
+  const menu = contextMenus.register('watchlist.header', (x) => [{ id: 'view', order: 50, items: [!(x.data as { lists?: boolean } | undefined)?.lists && { command: 'markets.list' }] }]);
   const offMenus = registerScanMenus();
-  const offBack = backSteps.add({ order: 2, depth: () => (page ? 1 : 0), close });
+  const offBack = [
+    backSteps.add({ order: 2, depth: () => (page ? 1 : 0), close: () => close() }),
+    // After all that was opened on the chart since
+    backSteps.add({ order: -2, depth: () => (way && !page ? 1 : 0), close: () => void open(lastTab.get()) }),
+  ];
   return () => {
     close();
-    offBack();
+    offBack.forEach((f) => f());
     offMenus();
     menu();
     off();

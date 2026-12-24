@@ -1,4 +1,5 @@
 import type { StrategyProps, StrategyReport } from '../features/strategy/types';
+import type { TileObject } from './tile-types';
 import type { Adj, Session, Theme } from './types';
 
 // --- Indicators & Pine ---
@@ -9,6 +10,8 @@ export interface InputSpec {
   id: string;
   index: number;
   title: string;
+  /** The script gives none on purpose, `title` is made up */
+  untitled?: boolean;
   kind: InputKind;
   default: unknown;
   value?: unknown;
@@ -112,6 +115,14 @@ export interface CompileReport {
   errors: Diagnostic[];
   warnings: Diagnostic[];
   inputs: InputSpec[];
+  names?: OwnName[];
+}
+
+/** A name a script gives: what the variable holds or the function gives, as `array<float>` */
+export interface OwnName {
+  line: number;
+  name: string;
+  type: string;
 }
 
 export interface ReferenceItem {
@@ -437,6 +448,7 @@ export interface Drawn {
   tables?: TableObject[];
   linefills?: LineFillObject[];
   polylines?: PolylineObject[];
+  tiles?: TileObject[];
   logs?: LogLine[];
   alertEvents?: AlertNote[];
   /** Of a strategy() script; in a delta only the orders from t[0] on */
@@ -482,6 +494,8 @@ export interface IndicatorRunResult extends Drawn {
   session?: Session;
   /** Smaller bars of the symbol the values are estimated from; `from` in seconds */
   lower?: LowerBars;
+  /** Areas whose central banks figures in it are from (US, EA …), for the words those ask for */
+  banks?: string[];
   /** Names this result: a subscription that gives it back only gets what changed since. */
   rev?: number;
   cached: boolean;
@@ -507,6 +521,7 @@ export interface WSIndicatorUpdateMsg extends Drawn {
   tf: string;
   session?: Session;
   lower?: LowerBars;
+  banks?: string[];
   rev?: number;
   delta: boolean;
   t: number[];

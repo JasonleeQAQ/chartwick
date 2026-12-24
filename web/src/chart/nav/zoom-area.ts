@@ -7,8 +7,8 @@ import type { ScaleState } from '../state';
 import './nav.css';
 
 interface View {
-  from: number;
-  to: number;
+  /** In times: older bars may come and go meanwhile. */
+  at: ReturnType<ChartController['view']>;
   scale: ScaleState;
   prices: { from: number; to: number } | null;
 }
@@ -102,7 +102,7 @@ export class ZoomAreaPlugin implements ChartPlugin {
     const r = ts?.getVisibleLogicalRange();
     const pane = c?.panes.rect(a.pane);
     if (!c || !ts || !r || !pane || Math.abs(a.x - b.x) < 6 || Math.abs(a.y - b.y) < 6) return;
-    this.views.push({ from: r.from, to: r.to, scale: c.scales.get(), prices: c.scales.api()?.getVisibleRange() ?? null });
+    this.views.push({ at: c.view(), scale: c.scales.get(), prices: c.scales.api()?.getVisibleRange() ?? null });
     const x = [a.paneX, Math.max(0, Math.min(pane.width, b.paneX))].map((v) => c.time.xToLogical(v) ?? 0).sort((m, n) => m - n);
     const y = [a.paneY, Math.max(0, Math.min(pane.height, b.y - pane.top))].map((v) => c.panes.yToPrice(a.pane, v));
     ts.setVisibleLogicalRange({ from: x[0], to: Math.max(x[1], x[0] + 2) });
@@ -115,7 +115,7 @@ export class ZoomAreaPlugin implements ChartPlugin {
     const v = this.views.pop();
     const { c } = this;
     if (!v || !c) return;
-    c.lwc.timeScale().setVisibleLogicalRange({ from: v.from, to: v.to });
+    c.setView(v.at);
     c.scales.set(MAIN, { auto: undefined, ratio: undefined, ...v.scale });
     if (v.scale.auto === false && v.prices) c.scales.api()?.setVisibleRange(v.prices);
   }

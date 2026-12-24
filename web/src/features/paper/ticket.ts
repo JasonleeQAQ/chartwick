@@ -4,18 +4,23 @@ import { t } from '../../core/i18n';
 import { toInputDateTime } from '../../core/time';
 import { parseDateTime } from '../../core/time-input';
 import { quotes } from '../../net/market';
-import { button, openDialog, promptDialog } from '../../ui/dialog';
-import { h, setText } from '../../ui/dom';
+import { dateField, type DateField } from '../../ui/date-field';
+import { openDialog, promptDialog } from '../../ui/dialog';
+import { h, isPhone, setText } from '../../ui/dom';
 import { icon } from '../../ui/icons';
 import { openMenu } from '../../ui/menu';
 import { menuTarget } from '../../ui/contextmenu';
 import { replay } from '../replay/service';
 import { accountFor, failed, seen } from './actions';
 import { createExits, type ExitsEditor } from './exits';
+import { number, select } from './fields';
 import { accountName, decimalsOf, errorText, formatQty, money, orderText, priceText } from './format';
-import { clean, endOf, preview, QTY_STEP, QTY_UNITS, roundTo, signOf, tidyRequest, unitsFor, type QtyUnit } from './math';
+import { symbolsOn } from './market';
+import { clean, endOf, exitKind, partnerOf, preview, QTY_STEP, QTY_UNITS, roundTo, tidyRequest, unitsFor, type QtyUnit } from './math';
 import { options } from './options';
 import './paper.css';
+import { draftLines, Projection } from './projection';
+import { createSecond, type SecondEditor } from './second';
 import { paper } from './service';
 import type { About, Level, OrderRequest, OrderType, PaperAccount, PaperOrder, Side, Tif, Trail } from './types';
 
@@ -27,22 +32,14 @@ export interface Prefill {
   stop?: number;
   qty?: number;
   levels?: Level[];
+  /** With a second order, of which one cancels the other */
+  oco?: boolean;
 }
 
 const TYPES: readonly OrderType[] = ['market', 'limit', 'stop', 'stop_limit', 'trailing'];
 /** A week and a month are dates to the server. */
 type Valid = Tif | 'week' | 'month';
 const TIFS: readonly Valid[] = ['gtc', 'day', 'week', 'month', 'gtd'];
-
-const select = <T extends string>(list: ReadonlyArray<{ value: T; label: string }>, value: T, label: string, on: (v: T) => void): HTMLSelectElement => {
-  const el = h('select', { class: 'field', 'aria-label': label }, list.map((c) => h('option', { value: c.value }, c.label)));
-  el.value = value;
-  el.addEventListener('change', () => on(el.value as T));
-  return el;
-};
-
-const number = (label: string, on: () => void, field = ''): HTMLInputElement =>
-  h('input', { type: 'number', step: 'any', inputMode: 'decimal', class: 'field number', 'aria-label': label, data: { field }, on: { input: on } });
 
 /** Opens the ticket for a new order, or to change one that works. */
 export async function openTicket(c: ChartController | null, pre: Prefill = {}, change?: { account: PaperAccount; order: PaperOrder }): Promise<void> {
@@ -68,8 +65,11 @@ class Ticket {
   private priceUnit: 'price' | 'ticks' = 'price';
   private trailUnit: Trail['unit'];
   private readonly off: Array<() => void> = [];
-  private readonly dlg: { close(): void };
+  private readonly dlg: { close(): void; el: HTMLElement };
+  /** The order as lines on the chart; under the sheet of a phone nobody would see them */
+  private readonly draft: Projection | null;
   private readonly exits: ExitsEditor;
+  private readonly second: SecondEditor | null;
   private readonly limit = number(t('paper.limitPrice'), () => this.update(), 'limit');
   private readonly stop = number(t('paper.stopPrice'), () => this.update(), 'stop');
   private readonly trail = number(t('paper.trail'), () => this.update(), 'trail');
@@ -78,7 +78,7 @@ class Ticket {
     this.tif = x;
     this.update();
   });
-  private readonly until = h('input', { type: 'datetime-local', class: 'field', 'aria-label': t('paper.tif.gtd'), on: { input: () => this.update() } });
+  private readonly until: DateField;
   private readonly sides: Record<Side, HTMLButtonElement>;
   private readonly rows: Record<'limit' | 'stop' | 'trail' | 'until', HTMLElement>;
   private readonly types = h('div', { class: 'paper-types', role: 'tablist' });
@@ -110,8 +110,13 @@ class Ticket {
     this.stop.value = this.show(from.stop ?? last);
     this.trail.value = String(order?.trail?.value ?? 50);
     this.qty.value = String(from.qty ?? options.qty(facts.class));
-    this.until.value = toInputDateTime(order?.expiresAt || Math.floor(Date.now() / 1000) + 7 * 86_400);
+    const now = Math.floor(this.present());
+    this.until = dateField(toInputDateTime(order?.expiresAt || now + 7 * 86_400), { time: true, today: toInputDateTime(now), ahead: true });
+    this.until.input.setAttribute('aria-label', t('paper.tif.gtd'));
+    this.until.input.dataset.field = 'until';
+    for (const ev of ['input', 'change']) this.until.input.addEventListener(ev, () => this.update());
     this.exits = createExits({ levels: (order ? order.levels : pre.levels) ?? [], currency: account.currency, base: () => ({ side: this.side, entry: this.entry(), facts }), qty: () => this.units() || 1, onChange: () => this.update() });
+    this.second = order ? null : createSecond({ on: Boolean(pre.oco), symbol: about.symbol, facts, digits: this.digits, last: () => this.last(), onChange: () => this.update() });
     this.sides = { sell: this.sideButton('sell'), buy: this.sideButton('buy') };
     this.rows = {
       limit: this.row('paper.limitPrice', this.limit, this.unitSelect()),
@@ -124,7 +129,7 @@ class Ticket {
           this.update();
         }),
       ),
-      until: this.row('paper.tif.gtd', this.until),
+      until: this.row('paper.tif.gtd', this.until.el),
     };
     const form = this.build();
     this.dlg = openDialog({
@@ -135,7 +140,11 @@ class Ticket {
       body: form,
       onClose: () => this.off.forEach((f) => f()),
     });
+    const ground = this.dlg.el.parentElement;
+    const { symbol } = about;
+    this.draft = c && ground && !isPhone() && symbolsOn(c).includes(symbol) ? new Projection(c, symbol, ground, (key, price) => this.pull(key, price)) : null;
     this.off.push(
+      () => this.draft?.destroy(),
       paper.events.on('changed', () => {
         this.account = paper.get(this.account.id) ?? this.account;
         this.update();
@@ -147,6 +156,13 @@ class Ticket {
     (this.type === 'market' ? this.qty : this.type === 'limit' ? this.limit : this.stop).select();
   }
 
+  /** The present of the account: in a replay that of its clock */
+  private present = (): number => this.account.clock || Date.now() / 1000;
+  /** The end that was typed; a day without a time is over at its end. */
+  private end(): number {
+    const typed = this.until.value();
+    return typed ? (parseDateTime(typed.includes('T') ? typed : `${typed}T23:59`, 'local') ?? 0) : 0;
+  }
   private last = (): number => paper.price(this.account, this.about.symbol) ?? this.about.price;
   private show = (p: number | undefined): string => (p ? p.toFixed(this.digits) : '');
 
@@ -160,7 +176,7 @@ class Ticket {
       const now = { limit: this.price(this.limit), stop: this.price(this.stop) };
       this.priceUnit = u;
       for (const x of this.unitFields) x.value = u;
-      for (const k of ['limit', 'stop'] as const) this[k].value = u === 'price' ? this.show(now[k]) : String(Math.round((now[k] - this.last()) / this.tick));
+      for (const k of ['limit', 'stop'] as const) this.setPrice(k, now[k]);
       this.update();
     });
     this.unitFields.push(el);
@@ -168,6 +184,21 @@ class Ticket {
   }
   /** Both price fields use the same unit. */
   private readonly unitFields: HTMLSelectElement[] = [];
+
+  private setPrice(k: 'limit' | 'stop', price: number): void {
+    this[k].value = this.priceUnit === 'price' ? this.show(price) : String(Math.round((price - this.last()) / this.tick));
+  }
+
+  /** A line of the order was pulled to a price: its field follows. */
+  private pull(key: string, price: number): void {
+    if (key === 'limit' || key === 'stop') {
+      this.setPrice(key, price);
+      return this.update();
+    }
+    const kind = key.startsWith('tp') ? 'tp' : 'sl';
+    // On the other side of the entry it would be none.
+    if (exitKind(this.side, this.entry(), price) === kind) this.exits.set(Number(key.slice(2)), kind, price);
+  }
 
   private price(f: HTMLInputElement): number {
     const v = f.valueAsNumber;
@@ -286,6 +317,8 @@ class Ticket {
         ),
         this.qtyNote,
         exits,
+        this.pairNote(),
+        this.second?.el ?? null,
         this.row('paper.tif', this.valid),
         this.rows.until,
         this.info,
@@ -297,9 +330,24 @@ class Ticket {
     return el;
   }
 
+  /** What a changed order is a pair with */
+  private pairNote(): HTMLElement | null {
+    const other = this.order && partnerOf(this.account, this.order);
+    return other ? h('div', { class: 'muted paper-note' }, t('paper.oco.with', { order: orderText(this.account, other, false) })) : null;
+  }
+
   private request(): OrderRequest {
-    const now = this.account.clock || Date.now() / 1000;
-    const until = this.tif === 'week' || this.tif === 'month' ? endOf(this.tif, now) : (parseDateTime(this.until.value, 'local') ?? 0);
+    const r = this.first();
+    const oco = this.paired() ? this.second?.order(r, this.entry()) : null;
+    return oco ? { ...r, oco } : r;
+  }
+
+  /** An order at the market has nothing to wait for. */
+  private readonly paired = (): boolean => this.second !== null && this.type !== 'market';
+
+  private first(): OrderRequest {
+    const now = this.present();
+    const until = this.tif === 'week' || this.tif === 'month' ? endOf(this.tif, now) : this.end();
     return tidyRequest({
       symbol: this.about.symbol,
       side: this.side,
@@ -318,8 +366,10 @@ class Ticket {
     if ((r.type === 'limit' || r.type === 'stop_limit') && !((r.limit ?? 0) > 0)) return t('paper.error.price');
     if ((r.type === 'stop' || r.type === 'stop_limit') && !((r.stop ?? 0) > 0)) return t('paper.error.price');
     if (r.type === 'trailing' && !((r.trail?.value ?? 0) > 0)) return t('paper.error.price');
+    if (r.oco && !((r.oco.limit ?? r.oco.stop ?? 0) > 0)) return t('paper.error.price');
+    if (r.oco && !(r.oco.qty > 0)) return t('paper.error.qty');
     if (!(r.qty > 0)) return t(this.qtyUnit.startsWith('risk') && !this.exits.stopPrice() ? 'paper.qty.needsStop' : 'paper.error.qty');
-    if (r.tif === 'gtd' && !((r.expiresAt ?? 0) > (this.account.clock || Date.now() / 1000))) return t('paper.error.date');
+    if (r.tif === 'gtd' && !((r.expiresAt ?? 0) > this.present())) return t('paper.error.date');
     if ((r.levels ?? []).reduce((s, l) => s + l.percent, 0) > 100.001) return t('paper.error.share');
     return '';
   }
@@ -339,7 +389,12 @@ class Ticket {
     this.rows.trail.hidden = !has('trailing');
     this.rows.until.hidden = this.tif !== 'gtd';
     this.exits.live();
+    if (this.second) {
+      this.second.el.hidden = !this.paired();
+      this.second.live(this.first(), this.entry());
+    }
     const r = this.request();
+    this.draft?.draw(draftLines(r, this.about.facts, this.entry(), this.account.currency));
     setText(this.qtyNote, this.qtyUnit === 'units' ? '' : r.qty > 0 ? t('paper.qty.is', { n: formatQty(r.qty) }) : this.problem(r));
     this.qtyNote.hidden = this.qtyUnit === 'units';
     const { currency } = this.account;
@@ -359,7 +414,7 @@ class Ticket {
       ...(short ? [h('dd', { class: 'wide down' }, t('paper.info.noMoney'))] : []),
     );
     this.submit.className = `btn paper-submit ${r.side}`;
-    setText(this.submit, this.order ? t('paper.modify.apply') : orderText({ ...this.account, facts: { [r.symbol]: this.about.facts } }, r));
+    setText(this.submit, this.order ? t('paper.modify.apply') : r.oco ? t('paper.oco.place') : orderText({ ...this.account, facts: { [r.symbol]: this.about.facts } }, r));
   }
 
   private async send(): Promise<void> {
@@ -431,7 +486,7 @@ class Ticket {
     this.qtyUnit = p.qtyUnit;
     if (units) units.value = p.qtyUnit;
     this.qty.value = String(p.qty);
-    this.exits.apply(p.exitUnit, p.tp, p.sl);
+    this.exits.apply(p.exitUnit, p.tp, p.sl, p.levels);
     this.setType(p.type);
   }
 
@@ -439,34 +494,7 @@ class Ticket {
     const name = await promptDialog({ title: t('paper.preset.save').replace('…', ''), label: t('paper.preset.name') });
     if (!name) return;
     const x = this.exits.distances();
-    const next = { name, type: this.type, qtyUnit: this.qtyUnit, qty: this.qty.valueAsNumber || 1, tif: this.tif === 'gtd' ? ('gtc' as const) : this.tif, exitUnit: x.unit, tp: x.tp, sl: x.sl };
+    const next = { name, type: this.type, qtyUnit: this.qtyUnit, qty: this.qty.valueAsNumber || 1, tif: this.tif === 'gtd' ? ('gtc' as const) : this.tif, exitUnit: x.unit, tp: x.tp, sl: x.sl, ...(x.levels && { levels: x.levels }) };
     options.setPresets([...options.presets().filter((p) => p.name !== name), next]);
   }
-}
-
-/** TP and SL of a position. */
-export function openProtect(a: PaperAccount, symbol: string, levels: Level[]): void {
-  const p = a.positions[symbol];
-  const f = a.facts[symbol];
-  if (!p || !f) return;
-  const side: Side = signOf('buy') * p.qty > 0 ? 'buy' : 'sell';
-  const error = h('div', { class: 'form-error', role: 'alert', hidden: true });
-  const exits = createExits({ levels, currency: a.currency, base: () => ({ side, entry: p.avg, facts: f }), qty: () => Math.abs(p.qty), onChange: () => undefined });
-  const save = async (): Promise<void> => {
-    const list = exits.levels().filter((l) => l.tp || l.sl || l.trail);
-    try {
-      await paper.protect(a, symbol, list);
-      dlg.close();
-    } catch (err) {
-      setText(error, errorText(err));
-      error.hidden = false;
-    }
-  };
-  const dlg = openDialog({
-    title: `${t('paper.protect.title')} · ${shortSymbol(symbol)}`,
-    className: 'paper-ticket',
-    clear: true,
-    body: h('div', { class: 'dialog-body' }, h('div', { class: 'paper-badge' }, h('span', null, t('paper.title')), h('span', { class: 'muted' }, accountName(a))), exits.el, error),
-    footer: [h('span', { class: 'spacer' }), button(t('common.cancel'), () => dlg.close()), button(t('common.apply'), () => void save(), 'primary')],
-  });
 }

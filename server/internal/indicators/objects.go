@@ -1,10 +1,6 @@
 package indicators
 
-import (
-	"math"
-
-	"candle/pine"
-)
+import "candle/pine"
 
 // barTimes finds the times of bars by their index, Unix seconds. A bar beyond
 // the last, or before the first, is that one and dx bars from it.
@@ -27,10 +23,6 @@ func (at barTimes) line(seg pine.Segment) (LineObject, bool) {
 	}
 	t1, dx1 := at.of(seg.X1)
 	t2, dx2 := at.of(seg.X2)
-	w := seg.Width
-	if w <= 0 {
-		w = 1
-	}
 	return LineObject{
 		T1:      t1,
 		DX1:     dx1,
@@ -40,7 +32,7 @@ func (at barTimes) line(seg pine.Segment) (LineObject, bool) {
 		Y2:      seg.Y2,
 		Color:   packFloatToCSS(seg.Color, false),
 		Style:   lineStyleName(seg.Style),
-		Width:   w,
+		Width:   penWidth(seg.Width),
 		Extend:  extendName(seg.Extend),
 		Overlay: seg.Overlay,
 	}, true
@@ -57,7 +49,7 @@ func (at barTimes) lines(m *pine.Machine) (lines []LineObject) {
 
 func (at barTimes) labels(m *pine.Machine) (labels []LabelObject) {
 	for _, lb := range m.Labels() {
-		if lb.YLoc == pine.LocAbsolute && (math.IsNaN(lb.Y) || math.IsInf(lb.Y, 0)) {
+		if lb.YLoc == pine.LocAbsolute && !isFinite(lb.Y) {
 			continue
 		}
 		t, dx := at.of(lb.X)
@@ -81,7 +73,7 @@ func (at barTimes) labels(m *pine.Machine) (labels []LabelObject) {
 
 func (at barTimes) boxes(m *pine.Machine) (boxes []BoxObject) {
 	for _, bx := range m.Boxes() {
-		if math.IsInf(bx.Top, 0) || math.IsInf(bx.Bottom, 0) {
+		if !isFinite(bx.Top) || !isFinite(bx.Bottom) {
 			continue
 		}
 		t1, dx1 := at.of(bx.Left)
@@ -95,7 +87,7 @@ func (at barTimes) boxes(m *pine.Machine) (boxes []BoxObject) {
 			Bottom:      bx.Bottom,
 			Border:      packFloatToCSS(bx.Border, false),
 			Bg:          packFloatToCSS(bx.Bg, false),
-			BorderWidth: bx.BorderWidth,
+			BorderWidth: borderWidth(bx.BorderWidth),
 			BorderStyle: lineStyleName(bx.BorderStyle),
 			Overlay:     bx.Overlay,
 			TextLook:    textLook(bx.TextLook),

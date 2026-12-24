@@ -34,9 +34,11 @@ func TestReference(t *testing.T) {
 			Want struct {
 				Days, PerYear                           int
 				Value, Return, Deviation, Sharpe, Depth float64
+				Sortino, Beta                           float64
 				Money                                   *float64
 				Months                                  map[string]float64
 				Holdings                                map[string][4]float64
+				Yearly                                  map[string]*float64
 			}
 		}
 	}
@@ -51,7 +53,7 @@ func TestReference(t *testing.T) {
 		src.facts[s] = Facts{Currency: c, Point: 1, Dividends: strings.HasPrefix(s, "US:")}
 	}
 	src.facts["BENCH"] = Facts{Currency: "USD"}
-	worst := map[string]float64{}
+	worst, yearly := map[string]float64{}, 0
 	for _, c := range in.Cases {
 		cash := "off"
 		if c.Cash {
@@ -88,7 +90,23 @@ func TestReference(t *testing.T) {
 		}
 		near("volatility", all.Deviation, c.Want.Deviation)
 		near("Sharpe ratio", all.Sharpe, c.Want.Sharpe)
+		near("Sortino ratio", all.Sortino, c.Want.Sortino)
+		near("beta", all.Beta, c.Want.Beta)
 		near("drawdown", &all.Fall.Depth, c.Want.Depth)
+		// By months and by holdings it is the same money.
+		byMonth, byHolding := 0.0, 0.0
+		for _, y := range r.Income {
+			sum := 0.0
+			for _, v := range y.Months {
+				sum += v
+			}
+			near("income of a year", &y.Total, sum)
+			byMonth += y.Total
+		}
+		for _, x := range r.Holdings {
+			byHolding += x.Income
+		}
+		near("income by month", &byMonth, byHolding)
 		n := 0
 		for _, y := range r.Years {
 			for m, got := range y.Months {
@@ -112,10 +130,19 @@ func TestReference(t *testing.T) {
 			near("quantity", &qty, w[0])
 			near("cost", &x.Cost, w[1])
 			near("realised gain", &x.Realised, w[2])
+			if y := c.Want.Yearly[name]; y != nil {
+				near("return a year of a holding", x.Yearly, *y)
+				yearly++
+			} else if x.Yearly != nil {
+				t.Errorf("%s: %s has %v a year, want none", c.Name, name, *x.Yearly)
+			}
 			if !x.Short {
 				near("income", &x.Income, w[3])
 			}
 		}
+	}
+	if yearly < 8 {
+		t.Errorf("only %d holdings with a return a year", yearly)
 	}
 	for what, off := range worst {
 		t.Logf("%-32s largest error %.1e", what, off)

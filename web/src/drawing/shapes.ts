@@ -126,6 +126,10 @@ export const text = (x: number, y: number, s: string, size: number, color: strin
   ...more,
 });
 
+/** Words where a figure would be, in sight also when the drawing begins far to the left, and below the legend with its buttons. */
+export const unknown = (words: string, at: Pt, look: { fontSize: number; color: string }, pane: { h: number }): TextShape =>
+  text(Math.max(8, at.x), Number.isFinite(at.y) ? Math.min(pane.h - 20, Math.max(100, at.y)) : pane.h / 2, words, look.fontSize, look.color, { h: 'left', v: 'bottom', part: 'note' });
+
 /** Shapes with coordinates that do not exist (a price without a place on a log scale) are dropped. */
 export function drawable(s: Shape): boolean {
   if (s.k === 'line' || s.k === 'image' || s.k === 'area') return finite(s.a) && finite(s.b);

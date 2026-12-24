@@ -2,11 +2,11 @@ import { t } from '../../core/i18n';
 import type { Bar } from '../../net/types';
 import { withAlpha } from '../../ui/color';
 import type { OptionSpec } from '../../ui/options';
-import { toPt, type GeoCtx } from '../context';
+import { lacking, toPt, type GeoCtx } from '../context';
 import type { Pt } from '../geometry';
 import type { Drawing } from '../model';
 import { defineTools, strokeOf, styleOf, type Style } from '../registry';
-import { poly, text, type Shape } from '../shapes';
+import { poly, text, unknown, type Shape } from '../shapes';
 import { BLUE, GREEN, lineDefaults, lineProps } from '../style';
 
 const SOURCES = {
@@ -78,6 +78,8 @@ function shapes(d: Drawing, ctx: GeoCtx): Shape[] {
   const at = toPt(ctx, d.points[0]);
   const note = (key: string): Shape[] => [text(at.x, at.y, t(key), s.fontSize, s.color, { h: 'left', v: 'bottom' })];
   if (from >= ctx.bars.length) return note('dr.noBars');
+  const lack = lacking(ctx, d.points[0].t);
+  if (lack) return [unknown(lack, at, s, ctx)];
   const v = cached(d, ctx, from, s.source);
   const x0 = ctx.x(ctx.timeAt(from));
   const first = Math.max(0, Math.floor((-20 - x0) / ctx.spacing));

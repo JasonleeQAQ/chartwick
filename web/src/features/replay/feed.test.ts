@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Bar, BarsResponse } from '../../net/types';
-import { firstTime, grainsOf, ReplayFeed, type FetchBars } from './feed';
+import { commonGrain, firstTime, grainsOf, ReplayFeed, stepBefore, type FetchBars } from './feed';
 
 const T0 = 1_700_000_100 - (1_700_000_100 % 300);
 const minutes: Bar[] = Array.from({ length: 3000 }, (_, i) => ({ time: T0 + i * 60, open: 100 + i, high: 101 + i, low: 99 + i, close: 100.5 + i, volume: 1 }));
@@ -53,6 +53,46 @@ describe('ReplayFeed', () => {
     expect(f.steps(T0 + 600, T0 + 720)).toMatchObject({ size: 60, bars: [{ time: T0 + 600 }, { time: T0 + 660 }] });
   });
 
+  it('knows a bar it begins inside of from its opening on', async () => {
+    // 16:40 into a bar of 20 hours: more minutes than one answer holds
+    const f = make('1200m', '1m');
+    const time = T0 + 72_000 + 60_000;
+    await f.ensure(time);
+    expect(f.until(time, T0 + 72_000)).toEqual([{ time: T0 + 72_000, open: 1300, high: 2300, low: 1299, close: 2299.5, volume: 1000 }]);
+    const later = make('1200m', '1m');
+    await later.ensure(T0 + 72_000 + 66_000);
+    expect(later.until(T0 + 72_000 + 66_000, T0 + 72_000)).toMatchObject([{ open: 1300, high: 2400, volume: 1100 }]);
+  });
+
+  it('keeps the small bars of a long one until it is over', async () => {
+    const f = make('3000m', '1m');
+    let time = T0 + 60;
+    for (let i = 0; i < 2500; i++) {
+      await f.ensure(time);
+      time = f.nextTime(time)!.time;
+    }
+    expect(f.until(time, T0)).toMatchObject([{ open: 100, low: 99, volume: 2501 }]);
+  });
+
+  it('knows the step before, and which day the last bar was', async () => {
+    expect(await stepBefore(server(), 'X', '5m', undefined, T0 + 900)).toBe(T0 + 600);
+    expect(await stepBefore(server(), 'X', '5m', undefined, T0 + 300)).toBeNull();
+    const f = make('5m', '1m');
+    await f.ensure(T0 + 600);
+    expect(f.lastDay(T0 + 720)).toBeNull();
+    // Friday and Monday: when Monday opens Friday's bar is over, and it is still Friday.
+    const friday = 1_796_394_600;
+    const days = [friday - 86_400, friday, friday + 3 * 86_400];
+    const fetch: FetchBars = async (_s, tf, q) => {
+      const t = days.filter((d) => (q.from ? d >= q.from : d < q.before!));
+      return { symbol: 'X', tf, more: false, newer: false, t, o: t, h: t, l: t, c: t, v: t } as BarsResponse;
+    };
+    const d = make('1D', '1D', fetch);
+    await d.ensure(friday);
+    expect(d.nextTime(friday)?.time).toBe(friday + 3 * 86_400);
+    expect(d.lastDay(friday + 3 * 86_400)).toBe(friday);
+  });
+
   it('takes whole bars where there are no small ones, and never half of one', async () => {
     const f = make('5m', '1m', server([], ['1m']));
     await f.ensure(T0 + 600);
@@ -97,6 +137,16 @@ it('grainsOf', () => {
   expect(grainsOf('1D')).toEqual(['1m', '3m', '5m', '15m', '30m', '1h', '2h', '4h']);
   expect(grainsOf('1W')).toEqual(['1D']);
   expect(grainsOf('30s')).toEqual(['1s', '5s', '10s', '15s']);
+});
+
+it('charts of several intervals go on by the longest step that suits all', () => {
+  expect(commonGrain(['1D', '5m', '1h'])).toBe('5m');
+  expect(commonGrain(['5m'])).toBe('5m');
+  expect(commonGrain(['15m', '10m'])).toBe('5m');
+  expect(commonGrain(['17m', '2m'])).toBe('1m');
+  expect(commonGrain(['1W', '1D'])).toBe('1D');
+  // Weeks are not made of minutes here: the shortest leads.
+  expect(commonGrain(['1W', '5m'])).toBe('5m');
 });
 
 describe('the first bar there is', () => {

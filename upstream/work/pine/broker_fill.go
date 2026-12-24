@@ -145,6 +145,7 @@ func (st *strategyState) enter(o *workingOrder, qty, price float64) bool {
 		}
 	}
 	st.toil(2*len(st.lots) + len(st.exits))
+	ahead := max(st.ahead(price), 0) // of what is held already
 	st.posSide = o.side
 	st.lotNo++
 	// With slippage, or beyond a limit, the price is not where the order fills.
@@ -152,6 +153,8 @@ func (st *strategyState) enter(o *workingOrder, qty, price float64) bool {
 	st.lots = append(st.lots, lot{no: st.lotNo, entryID: o.id, comment: o.comment, size: qty, qty: qty, claim: qty, price: price,
 		fee: st.fee(price, qty), bar: st.i, time: st.time, high: max(price, at), low: min(price, at)})
 	st.sync()
+	st.trough = min(st.trough, st.settled()+ahead)
+	st.months.entry(st.time)
 	st.held(o.side, st.posQty)
 	stop, target := st.protection(o.id)
 	st.signals = append(st.signals, StrategySignal{
@@ -258,21 +261,14 @@ func (st *strategyState) closeLot(l *lot, qty, whole, price float64, note exitNo
 	if st.cfg.CommissionType == "cash_per_order" && qty < whole {
 		exitFee = st.fee(price, whole) * (qty / whole)
 	}
-	d, fee, worth := float64(st.posSide), entryFee+exitFee, l.price*qty*st.point
+	d, fee := float64(st.posSide), entryFee+exitFee
 	pnl := (price-l.price)*d*qty*st.point - fee
-	best, worst := l.high, l.low
-	if d < 0 {
-		best, worst = worst, best
-	}
 	t := StrategyTrade{
 		ID: len(st.trades) + 1, EntryID: l.entryID, ExitID: note.label, Side: st.posSide, Qty: qty,
 		EntryBar: l.bar, ExitBar: st.i, EntryTime: l.time, ExitTime: st.time, Entry: l.price, Exit: price, Fee: fee, PnL: pnl,
 		EntryComment: l.comment, ExitOrder: note.id, ExitComment: note.comment, MarginCall: note.margin,
-		RunUp: max((best-l.price)*d*qty*st.point, 0), Drawdown: max((l.price-worst)*d*qty*st.point, 0),
 	}
-	if worth > 0 {
-		t.ReturnPct, t.RunUpPct, t.DrawdownPct = pnl/worth*100, t.RunUp/worth*100, t.Drawdown/worth*100
-	}
+	t.excursions(l, entryFee, st.point)
 	st.cash += pnl
 	t.CumEquity, t.CumPnL = st.cash, st.cash-st.cfg.InitialCapital
 	t.CumPct = t.CumPnL / st.cfg.InitialCapital * 100

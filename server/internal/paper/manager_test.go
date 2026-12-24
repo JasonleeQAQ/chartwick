@@ -391,3 +391,56 @@ func TestSchedule(t *testing.T) {
 		}
 	}
 }
+
+// The bars of a jump come one symbol after the other. What the second one does on
+// the way happens at the time of its own bars, not where the first has ended: the
+// stop of an entry is there from the bar of the entry on.
+func TestAJumpWithTwoSymbols(t *testing.T) {
+	const held, bought, start = "BINANCE:ETHUSDT", "BINANCE:BTCUSDT", int64(1_700_000_000)
+	prices := []float64{100, 99, 97.5, 97, 96, 94, 96, 99, 103, 105}
+	for _, step := range []int{1, 3, len(prices)} {
+		f := &fakeMarket{bars: map[string][]Bar{}}
+		f.set("2026-12-16T15:00:30Z")
+		m, _ := open(t, f, t.TempDir())
+		id := replayAccount(t, m)
+		feed := func(sym string, price func(i int) float64, from, to int) {
+			t.Helper()
+			var bars []Bar
+			for i := from; i < to; i++ {
+				o, c := price(max(i-1, 0)), price(max(i, 0))
+				bars = append(bars, Bar{T: start + int64(i)*60, O: o, H: max(o, c), L: min(o, c), C: c})
+			}
+			if _, _, err := m.Replay(ctx, id, Feed{Symbol: sym, Size: 60, Bars: bars}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		flat, moving := func(int) float64 { return 100 }, func(i int) float64 { return prices[i] }
+		feed(held, flat, -1, 0)
+		feed(bought, moving, -1, 0)
+		for _, r := range []Request{
+			{Symbol: held, Side: Buy, Type: Market, Qty: 1},
+			{Symbol: bought, Side: Buy, Type: Limit, Limit: 98, Qty: 1, Levels: []Level{{Percent: 100, TP: 110, SL: 95}}},
+		} {
+			if _, _, err := m.Place(ctx, id, r, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for i := 0; i < len(prices); i += step {
+			feed(held, flat, i, min(i+step, len(prices)))
+			feed(bought, moving, i, min(i+step, len(prices)))
+		}
+		a := m.find(id)
+		var sold []float64
+		for _, f := range a.Fills {
+			if f.Symbol == bought && f.Side == Sell {
+				sold = append(sold, f.Price)
+				if at := (f.At - start) / 60; at != 6 { // the end of the sixth bar, which reached 94
+					t.Errorf("%d bars at a time: sold at the end of bar %d", step, at)
+				}
+			}
+		}
+		if len(sold) != 1 || sold[0] != 95 || a.Positions[bought] != nil || a.Clock != start+600 {
+			t.Errorf("%d bars at a time: sold at %v, want 95; clock %d", step, sold, a.Clock-start)
+		}
+	}
+}

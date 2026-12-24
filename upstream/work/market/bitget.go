@@ -109,7 +109,7 @@ func (b Bitget) Klines(ctx context.Context, symbol, interval string, end int64, 
 	q := url.Values{
 		"symbol":      {b.code(symbol)},
 		"granularity": {bitgetGranularity(interval, b.perp())},
-		"limit":       {strconv.Itoa(min(limit, 1000))}, // more is refused with 40053
+		"limit":       {strconv.Itoa(min(limit, klinesPage))},
 	}
 	if end > 0 {
 		q.Set("endTime", strconv.FormatInt(end, 10))
@@ -128,8 +128,7 @@ func (b Bitget) Klines(ctx context.Context, symbol, interval string, end int64, 
 		return bars, err
 	}
 	// /candles holds only so many bars (the perpetuals' 1d just 90): the
-	// history endpoint has the rest. Should it fail, the next older page
-	// asks again and reports it.
+	// history endpoint has the rest.
 	if len(bars) > 0 {
 		end = bars[0].T - 1
 	}
@@ -138,7 +137,7 @@ func (b Bitget) Klines(ctx context.Context, symbol, interval string, end int64, 
 	}
 	older, err := b.historyKlines(ctx, symbol, interval, end, limit-len(bars))
 	if err != nil {
-		return bars, nil
+		return nil, err // the bars there are would pass for the whole history
 	}
 	return append(older, bars...), nil
 }

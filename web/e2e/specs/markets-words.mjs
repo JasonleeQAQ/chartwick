@@ -168,6 +168,7 @@ export default async function (t) {
       'markets.save': { ...own, after: async (p) => { await p.waitForSelector('.toast:has-text("is saved")'); await p.waitForSelector('.mk-pins .on:not(.changed)'); } },
       'markets.renameScreen': { ...own, after: async (p) => { await named(p, 'Theirs'); await run(p, 'markets.renameScreen', { id }); await named(p, 'Ours'); } },
       'markets.copyScreen': { ...own, after: (p) => until(p, async () => (await (await fetch('/api/docs/screener?full=1')).json()).docs.some((d) => d.data.name === 'Ours (2)')) },
+      'markets.alertScreen': { ...own, after: async (p) => { await p.waitForSelector('.dialog [data-f="target"]'); await p.keyboard.press('Escape'); await p.waitForFunction(() => !document.querySelector('.dialog')); } },
       'markets.pinMove': plain(() => [...document.querySelectorAll('.mk-pins [data-pin]')].map((x) => x.dataset.pin).join(), own),
       'markets.pin': plain(() => document.querySelectorAll('.mk-pins [data-pin]').length, own),
       'markets.deleteScreen': { ...own, after: async (p) => { await p.click('.dialog .btn:not(.danger):not(.icon-btn)'); } },
@@ -269,6 +270,7 @@ export default async function (t) {
     await clickEvery(t, page, 'scan.row, several', async () => {
       await page.click(`${SIDE} .mk-row[aria-rowindex="3"]`);
       await page.click(`${SIDE} .mk-row[aria-rowindex="5"]`, { modifiers: ['Shift'] });
+      await page.waitForTimeout(300); // the chart follows a click after a moment, and that is a step to undo as well
       await row();
     }, own, seen);
   });

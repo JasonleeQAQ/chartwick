@@ -3,7 +3,10 @@ import { h } from '../ui/dom';
 import { createSplitter } from '../ui/splitter';
 import { arrangement, inLine, layOut, moveDivider, type Sizes } from './arrangements';
 
-const pct = (v: number): string => `${Math.round(v * 1e6) / 1e4}%`;
+/** Its place in parts of the grid; layout.css makes whole pixels of it. */
+const put = (el: HTMLElement, box: Record<'x' | 'y' | 'w' | 'h', number>): void => {
+  for (const k of ['x', 'y', 'w', 'h'] as const) el.style.setProperty(`--cell-${k}`, String(box[k]));
+};
 
 /** Places cell elements by an arrangement, with draggable dividers between them. */
 export class Grid {
@@ -83,16 +86,8 @@ export class Grid {
       const alone = this.only !== null;
       el.hidden = alone && i !== this.only;
       const b = alone ? { x: 0, y: 0, w: 1, h: 1 } : cells[i];
-      if (b) Object.assign(el.style, { left: pct(b.x), top: pct(b.y), width: pct(b.w), height: pct(b.h) });
+      if (b) put(el, b);
     });
-    this.el.querySelectorAll<HTMLElement>(':scope > .splitter').forEach((el, i) => {
-      const d = dividers[i];
-      if (!d) return;
-      Object.assign(el.style, {
-        left: pct(d.x),
-        top: pct(d.y),
-        ...(d.dir === 'row' ? { height: pct(d.h) } : { width: pct(d.w) }),
-      });
-    });
+    this.el.querySelectorAll<HTMLElement>(':scope > .splitter').forEach((el, i) => dividers[i] && put(el, dividers[i]));
   }
 }

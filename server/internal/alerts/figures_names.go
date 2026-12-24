@@ -24,7 +24,8 @@ type figureName struct{ name, unit string }
 var figureNames = func() map[string]figureName {
 	out := map[string]figureName{
 		"pe": {"P/E", unitTimes}, "cap": {"market value", unitMoney},
-		"ps": {"P/S", unitTimes}, "pb": {"P/B", unitTimes}, "pfcf": {"P/FCF", unitTimes}, "evEbitda": {"EV/EBITDA", unitTimes}, "peg": {"PEG", unitTimes}, "ev": {"enterprise value", unitMoney},
+		"ps": {"P/S", unitTimes}, "pb": {"P/B", unitTimes}, "ptb": {"P/tangible book", unitTimes}, "pfcf": {"P/FCF", unitTimes}, "evEbitda": {"EV/EBITDA", unitTimes}, "peg": {"PEG", unitTimes}, "ev": {"enterprise value", unitMoney},
+		"earnYield": {"earnings yield", unitPart}, "buyYield": {"buyback yield", unitPart},
 		"divYield": {"dividend yield", unitPart}, "divShare": {"dividends a share", unitShare}, "divYears": {"years of raised dividends", unitYears}, "exDays": {"days to the ex-date", unitDays},
 		"fromHigh": {"distance from the 52-week high", unitPart}, "fromLow": {"distance from the 52-week low", unitPart},
 	}
@@ -64,7 +65,7 @@ func FigureIDs() []string {
 // priced are the figures that change with the price; the others only with a
 // report or a day.
 var priced = map[string]bool{
-	"pe": true, "cap": true, "ps": true, "pb": true, "pfcf": true, "evEbitda": true, "peg": true, "ev": true, "divYield": true, "fromHigh": true, "fromLow": true,
+	"pe": true, "cap": true, "ps": true, "pb": true, "pfcf": true, "evEbitda": true, "peg": true, "ev": true, "divYield": true, "ptb": true, "earnYield": true, "buyYield": true, "fromHigh": true, "fromLow": true,
 }
 
 // Why a figure is not known.

@@ -1,4 +1,5 @@
 import { PHONE } from '../lib.mjs';
+import { pick } from '../menus.mjs';
 import { at, click, draw, drawings, plot, run, selected } from './drawing.mjs';
 
 const label = (page, text) => page.locator('.menu-item').filter({ has: page.locator(`.menu-label:text-is("${text}")`) }).last();
@@ -224,10 +225,10 @@ export default async function (t) {
     const cells = async () => (await drawings(page))[0].data.cells;
     t.equal((await cells())[0], ['Level', 'Price', ''], 'typed into two cells');
     await page.mouse.click(x + 120, y + 14, { button: 'right' });
-    await label(page, 'Insert row above').click();
+    await pick(page, 'drawing.action', 'Insert row above');
     t.equal((await cells()).map((c) => c[1]), ['', 'Price', '', ''], 'a row more');
     await page.mouse.click(x + 20, y + 14, { button: 'right' });
-    await label(page, 'Remove column').click();
+    await pick(page, 'drawing.action', 'Remove column');
     t.equal((await cells())[1], ['Price', ''], 'a column less');
     await t.shot(page, 'table');
     await run(page, 'drawing.removeAll');

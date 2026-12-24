@@ -59,15 +59,16 @@ func initStrategyVars() {
 
 	pct := func(v float64, st *strategyState) float64 { return v / st.cfg.InitialCapital * 100 }
 	for name, f := range map[string]func(m *Machine, st *strategyState) float64{
-		"initial_capital":     func(_ *Machine, st *strategyState) float64 { return st.cfg.InitialCapital },
-		"netprofit":           func(_ *Machine, st *strategyState) float64 { return st.cash - st.cfg.InitialCapital },
-		"netprofit_percent":   func(_ *Machine, st *strategyState) float64 { return pct(st.cash-st.cfg.InitialCapital, st) },
-		"openprofit":          func(m *Machine, st *strategyState) float64 { return st.openProfit(st.price) },
-		"openprofit_percent":  func(m *Machine, st *strategyState) float64 { return ratio(st.openProfit(st.price)*100, st.cash) },
+		"initial_capital": func(_ *Machine, st *strategyState) float64 { return st.cfg.InitialCapital },
+		// The fee of an open entry is paid: a loss of its own until the trade closes.
+		"netprofit":           func(_ *Machine, st *strategyState) float64 { return st.settled() - st.cfg.InitialCapital },
+		"netprofit_percent":   func(_ *Machine, st *strategyState) float64 { return pct(st.settled()-st.cfg.InitialCapital, st) },
+		"openprofit":          func(m *Machine, st *strategyState) float64 { return st.ahead(st.price) },
+		"openprofit_percent":  func(m *Machine, st *strategyState) float64 { return ratio(st.ahead(st.price)*100, st.settled()) },
 		"grossprofit":         func(_ *Machine, st *strategyState) float64 { return st.both().profit },
 		"grossprofit_percent": func(_ *Machine, st *strategyState) float64 { return pct(st.both().profit, st) },
-		"grossloss":           func(_ *Machine, st *strategyState) float64 { return st.both().loss },
-		"grossloss_percent":   func(_ *Machine, st *strategyState) float64 { return pct(st.both().loss, st) },
+		"grossloss":           func(_ *Machine, st *strategyState) float64 { return st.both().loss + st.posFee },
+		"grossloss_percent":   func(_ *Machine, st *strategyState) float64 { return pct(st.both().loss+st.posFee, st) },
 		"closedtrades":        func(_ *Machine, st *strategyState) float64 { return float64(len(st.trades)) },
 		// None are ever dropped.
 		"closedtrades.first_index": func(_ *Machine, st *strategyState) float64 { return 0 },
@@ -88,19 +89,24 @@ func initStrategyVars() {
 		"opentrades.capital_held": func(m *Machine, st *strategyState) float64 {
 			return st.price * st.posQty * st.point * st.margin(st.posSide)
 		},
-		"max_drawdown":              func(_ *Machine, st *strategyState) float64 { return st.down },
-		"max_drawdown_percent":      func(_ *Machine, st *strategyState) float64 { return st.downPct },
-		"max_runup":                 func(_ *Machine, st *strategyState) float64 { return st.up },
-		"max_runup_percent":         func(_ *Machine, st *strategyState) float64 { return st.upPct },
-		"max_contracts_held_all":    func(_ *Machine, st *strategyState) float64 { return st.both().held },
-		"max_contracts_held_long":   func(_ *Machine, st *strategyState) float64 { return st.sides[0].held },
-		"max_contracts_held_short":  func(_ *Machine, st *strategyState) float64 { return st.sides[1].held },
-		"avg_trade":                 stat(func(s *StrategyStats) float64 { return s.AvgTrade }),
+		"max_drawdown":             func(_ *Machine, st *strategyState) float64 { return st.down },
+		"max_drawdown_percent":     func(_ *Machine, st *strategyState) float64 { return st.downPct },
+		"max_runup":                func(_ *Machine, st *strategyState) float64 { return st.up },
+		"max_runup_percent":        func(_ *Machine, st *strategyState) float64 { return st.upPct },
+		"max_contracts_held_all":   func(_ *Machine, st *strategyState) float64 { return st.both().held },
+		"max_contracts_held_long":  func(_ *Machine, st *strategyState) float64 { return st.sides[0].held },
+		"max_contracts_held_short": func(_ *Machine, st *strategyState) float64 { return st.sides[1].held },
+		"avg_trade": func(_ *Machine, st *strategyState) float64 {
+			return ratio(st.settled()-st.cfg.InitialCapital, float64(len(st.trades)))
+		},
 		"avg_trade_percent":         stat(func(s *StrategyStats) float64 { return s.AvgTradePct }),
 		"avg_winning_trade":         stat(func(s *StrategyStats) float64 { return s.AvgWin }),
 		"avg_winning_trade_percent": stat(func(s *StrategyStats) float64 { return s.AvgWinPct }),
-		"avg_losing_trade":          stat(func(s *StrategyStats) float64 { return -s.AvgLoss }),
-		"avg_losing_trade_percent":  stat(func(s *StrategyStats) float64 { return -s.AvgLossPct }),
+		"avg_losing_trade": func(_ *Machine, st *strategyState) float64 {
+			t := st.both()
+			return ratio(t.loss+st.posFee, float64(t.losses))
+		},
+		"avg_losing_trade_percent": stat(func(s *StrategyStats) float64 { return -s.AvgLossPct }),
 	} {
 		builtinVars["strategy."+name] = read(f)
 	}

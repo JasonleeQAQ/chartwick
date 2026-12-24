@@ -3,20 +3,20 @@ import type { IndicatorInstance, IndicatorScale } from '../chart/state';
 import { pinChoices, pinValue, readPin } from '../chart/axes/menu';
 import { deepEqual } from '../core/equal';
 import { t } from '../core/i18n';
-import { intervalSeconds } from '../core/time';
-import { INTERVAL_GROUPS } from '../core/time-input';
 import type { SettingsTab } from '../ui/dialog';
 import type { OptionSpec, Values } from '../ui/options';
 import { toast } from '../ui/toast';
-import { defaultsOf, dropDefaults, hasDefaults, saveDefaults } from './defaults';
+import { defaultsOf, hasDefaults } from './defaults';
+import { dropDefaults, saveDefaults } from './defaults-edit';
 import './indicators.css';
-import { changedInputs, changedSources, inputOption, plotChoices, plotValue } from './inputs-tab';
+import { changedInputs, changedSources, higherIntervals, inputOption, plotChoices, plotValue } from './inputs-tab';
+import { inputValues } from './input-values';
+import { settingName } from './library-names';
 import { lowerNote } from './lower';
 import type { IndicatorManager } from './manager';
 import { declaredScale } from './manager-parts';
 import { nativeForm, type IndicatorForm } from './native/settings';
 import { isNative } from './native/registry';
-import { optionName } from './option-names';
 import { pickOnChart } from './pick';
 import './settings-messages';
 import { readSpans, spanSpecs, spanValues } from './spans-form';
@@ -46,7 +46,7 @@ const lookSpecs = (c: ChartController, pane: string, now: string | undefined): O
   },
 ];
 
-const calcSpecs = (c: ChartController, scriptTf: string | undefined): OptionSpec[] => [
+const calcSpecs = (c: ChartController, scriptTf: string | undefined, now: string | undefined): OptionSpec[] => [
   {
     key: 'calcTf',
     label: 'ind.calcTf',
@@ -56,9 +56,7 @@ const calcSpecs = (c: ChartController, scriptTf: string | undefined): OptionSpec
     choices: [
       ...(scriptTf ? [{ value: '', label: `${t('ind.byScript')} (${scriptTf})` }] : []),
       { value: scriptTf ? 'chart' : '', label: 'ind.chartInterval' },
-      ...INTERVAL_GROUPS.flatMap((g) => g.items)
-        .filter((tf) => intervalSeconds(tf) > intervalSeconds(c.tf))
-        .map((tf) => ({ value: tf, label: tf })),
+      ...higherIntervals(c.tf, now).map((tf) => ({ value: tf, label: tf })),
     ],
   },
   { key: 'waitClose', label: 'ind.waitClose', kind: 'bool', tooltip: 'ind.waitClose.tip', disabled: (v) => !v.calcTf && !scriptTf },
@@ -72,7 +70,7 @@ export function indicatorForm(c: ChartController, m: IndicatorManager, key: stri
   const inst = m.get(key);
   if (!inst) return null;
   if (isNative(inst.id)) return nativeForm(inst);
-  const { specs } = m.inputValues(key);
+  const { specs } = inputValues(m, key);
   const raw = m.raw(key);
   const strategy = raw?.isStrategy ?? false;
   const declared = declaredScale(m.paneOf(key), raw, c.scales.side());
@@ -124,14 +122,14 @@ export function indicatorForm(c: ChartController, m: IndicatorManager, key: stri
   const help = {
     plots: plotChoices(c, m, key),
     empty: raw?.lower && 'ind.lower.auto',
-    name: (v: string): string => optionName(m.get(key)?.id, v),
+    name: (v: string): string => settingName(m.get(key)?.id, v),
     inactive: (id: string): boolean => m.raw(key)?.inputs.find((x) => x.id === id)?.inactive ?? false,
     pick,
   };
   const inputs = specs.flatMap((s, i) => (s.quiet && s.kind === 'string' && !s.title ? [] : [inputOption(s, i, help, specs[i - 1])]));
   const tabs: SettingsTab[] = [
-    { id: 'inputs', title: 'ind.inputs', specs: [...inputs, ...(strategy ? [] : calcSpecs(c, raw?.scriptTf))] },
-    { id: 'style', title: 'ind.style', specs: [...(raw ? styleSpecs(raw) : []), ...lookSpecs(c, m.paneOf(key), inst.axis)] },
+    { id: 'inputs', title: 'ind.inputs', specs: [...inputs, ...(strategy ? [] : calcSpecs(c, raw?.scriptTf, inst.calcTf))] },
+    { id: 'style', title: 'ind.style', specs: [...(raw ? styleSpecs(raw, inst.id) : []), ...lookSpecs(c, m.paneOf(key), inst.axis)] },
     { id: 'visibility', title: 'ind.visibility', specs: spanSpecs() },
   ];
   return {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { IndicatorInstance } from '../chart/state';
-import { applyStack, BARS, canMoveInStack, moveInStack, shownAt, stackOf } from './order';
+import { BARS, shownAt, stackOf } from './order';
+import { applyStack, canMoveInStack, moveInStack } from './order-edits';
 
 const ind = (key: string, over: Partial<IndicatorInstance> = {}): IndicatorInstance => ({ key, id: key, visible: true, ...over });
 const inMain = (): string => 'main';

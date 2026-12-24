@@ -2,6 +2,7 @@ import { t } from '../../core/i18n';
 import { formatDate } from '../../core/time';
 import { parseDateTime } from '../../core/time-input';
 import { button, openDialog } from '../../ui/dialog';
+import { dateField, type DateField } from '../../ui/date-field';
 import { h } from '../../ui/dom';
 import { tester } from './service';
 
@@ -15,19 +16,19 @@ export function openRangeDialog(): void {
   const now = tester.range(s);
   const day = (sec: number): string => formatDate(sec, { zone });
   const last = Math.floor(Date.now() / 1000);
-  const field = (label: string, sec: number, auto = false): { el: HTMLElement; input: HTMLInputElement } => {
-    const input = h('input', { type: 'date', class: 'field', value: day(sec), max: day(last), required: true });
-    if (auto) input.dataset.autofocus = '';
-    return { input, el: h('label', { class: 'stack-field' }, t(label), input) };
+  const field = (id: 'from' | 'to', sec: number): DateField => {
+    const f = dateField(day(sec), { time: false, today: day(last), autofocus: id === 'from' });
+    f.input.dataset.field = id;
+    return { ...f, el: h('label', { class: 'stack-field' }, t(`strategy.${id}`), f.el) };
   };
-  const from = field('strategy.from', now.from ?? tester.detail?.range.from ?? last - 365 * DAY, true);
-  const to = field('strategy.to', now.to ?? tester.detail?.range.to ?? last);
+  const from = field('from', now.from ?? tester.detail?.range.from ?? last - 365 * DAY);
+  const to = field('to', now.to ?? tester.detail?.range.to ?? last);
   const error = h('div', { class: 'form-error', role: 'alert', hidden: true });
   const go = (): void => {
-    const a = parseDateTime(from.input.value, zone);
-    const b = parseDateTime(to.input.value, zone);
+    const a = parseDateTime(from.value()?.slice(0, 10) ?? '', zone);
+    const b = parseDateTime(to.value()?.slice(0, 10) ?? '', zone);
     if (a === null || b === null) return;
-    if (b < a) {
+    if (b < a || a > last) {
       error.textContent = t('strategy.range.order');
       error.hidden = false;
       return;

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"chartwick/internal/bars"
 	"chartwick/internal/company"
 	"chartwick/internal/events"
 	"chartwick/internal/macro"
@@ -247,12 +248,12 @@ plot(request.financial(syminfo.tickerid, "COIN_NOTHING", "D"), "nothing")
 	}
 }
 
-type economy struct {
+type usFigures struct {
 	out  time.Time
 	fail error
 }
 
-func (e economy) Figure(_ context.Context, country, name string) ([]macro.Point, error) {
+func (e usFigures) Figure(_ context.Context, country, name string) ([]macro.Point, error) {
 	if country != "US" || name != "UR" {
 		return nil, macro.ErrNone
 	}
@@ -262,7 +263,7 @@ func (e economy) Figure(_ context.Context, country, name string) ([]macro.Point,
 func TestScriptsReadTheEconomy(t *testing.T) {
 	now := time.Date(2026, 3, 20, 20, 0, 0, 0, time.UTC)
 	eng, _ := marketEngine(t, now)
-	eng.economy = economy{out: time.Date(2026, 3, 11, 4, 0, 0, 0, time.UTC)}
+	eng.economy = usFigures{out: time.Date(2026, 3, 11, 4, 0, 0, 0, time.UTC)}
 	src := `//@version=6
 indicator("x")
 plot(request.economic("US", "UR"), "jobless")
@@ -286,10 +287,57 @@ plot(request.economic("CN", "UR"), "elsewhere")
 		}
 	}
 
+	if res.Banks != nil {
+		t.Errorf("banks %v of a figure of a bureau", res.Banks)
+	}
+
 	eng, _ = marketEngine(t, now)
-	eng.economy = economy{fail: errors.New("down")}
+	eng.economy = usFigures{fail: errors.New("down")}
 	q.Source = "//@version=6\nindicator(\"x\")\nplot(request.economic(\"US\", \"UR\"))"
 	if _, serr, err := eng.Run(context.Background(), q); err != nil || serr == nil || serr.Line != 3 {
 		t.Errorf("a source that is down: %v, %v", serr, err)
+	}
+}
+
+type policyRates struct{}
+
+func (policyRates) Figure(_ context.Context, country, _ string) ([]macro.Point, error) {
+	if country == "CN" {
+		return nil, macro.ErrNone
+	}
+	return []macro.Point{{T: 0, V: 3}}, nil
+}
+
+// Whose rates a result has is said with it, for the words the banks ask for; also
+// by a live update, when the machine goes on without asking again.
+func TestAResultNamesTheBanks(t *testing.T) {
+	now := time.Date(2026, 3, 20, 20, 0, 0, 0, time.UTC)
+	m := &markets{factor: map[string]float64{"BTCUSDT": 1}, now: now.UnixMilli()}
+	clock := func() time.Time { return now }
+	store, err := bars.NewStore(m, bars.Config{Now: clock})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng := NewEngine(store, nil, nil, Config{Now: clock, Economy: policyRates{}})
+	q := RunRequest{Symbol: "BTCUSDT", TF: "5m", Limit: 20, Source: `//@version=6
+indicator("x")
+plot(request.economic("US", "INTR"), "a")
+plot(request.economic("DE", "policy"), "b")
+plot(request.economic("EU", "INTR"), "c")
+plot(request.economic("CN", "INTR"), "none")
+plot(request.economic("JP", "UR"), "of another office")
+`}
+	first := plotsOf(t, eng, q)
+	if want := []string{"EA", "US"}; !slices.Equal(first.Banks, want) {
+		t.Errorf("banks %v, want %v", first.Banks, want)
+	}
+	now = now.Add(6 * time.Minute)
+	m.now = now.UnixMilli()
+	again := plotsOf(t, eng, q)
+	if again.Rev == first.Rev {
+		t.Fatal("no new bar")
+	}
+	if up := BuildLiveUpdate("k", first, again); !slices.Equal(again.Banks, first.Banks) || !slices.Equal(up.Banks, first.Banks) {
+		t.Errorf("then %v, live %v", again.Banks, up.Banks)
 	}
 }

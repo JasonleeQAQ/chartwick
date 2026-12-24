@@ -23,7 +23,7 @@ const lookAgain = 10 * time.Minute
 // minutesOf is the interval in which a symbol's minutes are kept, "" where the
 // source has them all, or where the symbol is worked out from others.
 func minutesOf(symbol string) string {
-	if provider.BaseSymbol(symbol) != symbol || !provider.FromYahoo(symbol) {
+	if !provider.Collected(symbol) {
 		return ""
 	}
 	if slices.Contains(provider.Sessions(symbol), provider.SessionETH) && provider.DefaultSession(symbol) != provider.SessionETH {
@@ -60,12 +60,15 @@ func (s *Store) reloadMinutes(ctx context.Context, e *cacheEntry) (*cacheEntry, 
 }
 
 // grow adds bars made of the minutes kept to e where the source has none any
-// more: before its first, and where e was not asked for in a while. The caller
+// more: before its first, and where e was not asked for in a while. Those of US
+// shares that are there get the opens, highs and lows of the minutes. The caller
 // holds e's lock.
 func (s *Store) grow(e *cacheEntry) {
 	size := provider.IntervalMs(e.key.interval)
-	if len(e.bars) == 0 || !e.atStart || e.key.window || e.key.isMinutes() || size < 60_000 || size >= 86_400_000 ||
-		provider.BackAdjusted(e.key.interval) || provider.SplitsOnly(e.key.interval) || s.now().Sub(e.grownAt) < lookAgain {
+	more := e.atStart && !provider.SplitsOnly(e.key.interval)
+	share := venues.IsUSStock(e.key.symbol)
+	if len(e.bars) == 0 || !more && !share || e.key.window || e.key.isMinutes() || size < 60_000 || size >= 86_400_000 ||
+		provider.BackAdjusted(e.key.interval) || s.now().Sub(e.grownAt) < lookAgain {
 		return
 	}
 	interval := minutesOf(e.key.symbol)
@@ -83,15 +86,39 @@ func (s *Store) grow(e *cacheEntry) {
 	}
 	lk.Unlock()
 	e.grownAt = s.now()
-	if grown := grownFrom(src, e, size); len(grown) > len(e.bars) {
-		e.bars = grown
+	made := madeOf(src, e, size)
+	changed := share && keepTrades(e.bars, made)
+	if more {
+		if grown := grownFrom(made, e); len(grown) > len(e.bars) {
+			e.bars, changed = grown, true
+		}
+	}
+	if changed {
 		s.putEntry(e, true)
 	}
 }
 
-// grownFrom are e's bars with those made of minutes, nil if the two do not
-// meet: what lies between would be missing unseen otherwise.
-func grownFrom(src []provider.Bar, e *cacheEntry, size int64) []provider.Bar {
+// MinutesFrom is when the minutes kept of a symbol begin, those with none
+// missing since, 0 without any.
+func (s *Store) MinutesFrom(symbol string) int64 {
+	interval := minutesOf(symbol)
+	if interval == "" {
+		return 0
+	}
+	key := cacheKey{symbol: symbol, interval: interval}
+	lk := s.lockKey(key)
+	lk.Lock()
+	defer lk.Unlock()
+	e := s.loadEntry(key)
+	if e == nil || len(e.bars) == 0 {
+		return 0
+	}
+	return max(e.bars[0].T, e.solidFrom)
+}
+
+// madeOf are bars of e's size and session made of minutes, all but one that may
+// not be over and one whose first minutes are missing.
+func madeOf(src []provider.Bar, e *cacheEntry, size int64) []provider.Bar {
 	_, session := provider.SplitInterval(e.key.interval)
 	switch stock := venues.IsUSStock(e.key.symbol); {
 	case stock && session != provider.SessionETH:
@@ -114,6 +141,12 @@ func grownFrom(src []provider.Bar, e *cacheEntry, size int64) []provider.Bar {
 	for len(made) > 0 && made[len(made)-1].T >= lastT(e) { // it may not be over
 		made = made[:len(made)-1]
 	}
+	return made
+}
+
+// grownFrom are e's bars with those made of minutes, nil if the two do not
+// meet: what lies between would be missing unseen otherwise.
+func grownFrom(made []provider.Bar, e *cacheEntry) []provider.Bar {
 	if movedBy(made, e.bars).bars < 2 {
 		return nil
 	}

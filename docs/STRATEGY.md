@@ -49,30 +49,33 @@ optimiser's runs that knew more go at once. The report of the chart follows each
 ## Figures
 
 "Inferred" marks a definition that public documentation does not state exactly; the formula here is ours. The numbers are support pages of the platform whose
-language the scripts are written in (`/support/solutions/<number>`).
+language the scripts are written in (`/support/solutions/<number>`). "Measured" are facts from the notes of PyneCore 6.18.1 (Apache-2.0, read for facts only), whose authors
+compared with that platform's reports bar by bar.
 
 | Figure | Definition | Source |
 |---|---|---|
-| Net profit | sum of the closed trades after commission; % of the initial capital | 43000681691 |
+| Net profit | sum of the closed trades after commission; % of the initial capital. `strategy.netprofit` in a script has the fee of an open entry taken off already, `strategy.openprofit` then not | the variables: measured |
 | Open P&L | of the open position at the last price, less the commission paid for it | |
 | Gross profit, gross loss | sums of the trades above and below 0 | |
 | Profit factor | gross profit / gross loss | |
 | Percent profitable | winning / closed trades. A partial exit makes a trade of its own | |
-| % of a trade | profit / (entry price × quantity) | |
+| % of a trade | profit / (entry price × quantity + the entry's commission) | measured |
 | Outliers | trades more than 3 standard deviations from the mean | inferred |
-| Run-up, drawdown of a trade | the price's extremes while it is open, times the quantity; they include the market price at the fill, so slippage counts | 43000772914 |
+| Run-up, drawdown of a trade | the price's extremes while it is open, times the quantity, less the entry's commission; they include the market price at the fill, so slippage counts | the commission: measured |
 | Buy and hold | the whole initial capital in the symbol from the first trade on, no commission | 43000681691 |
-| Max drawdown | from the highest equity to the lowest after it, inside bars too | 43000681691 |
-| ... at bar closes, average, length | on the equity at bar closes; the mean of all phases from a peak to its recovery; calendar days | 43000772918 |
-| Run-ups | the same, from a low | 43000772921 |
+| Max drawdown | from the most the capital with all closed trades has been to the least the account was worth after it, inside bars too. Profit that was open and never taken does not lift the peak. % of that peak. Also `strategy.max_drawdown` and what `strategy.risk.max_drawdown` goes by | 43000681690; the %: measured |
+| Max run-up | from the least the account was worth at an entry to the most after it, inside bars too; % of the upper end | measured |
+| ... at bar closes, average, length | on the equity at bar closes, open profit included, so it can be the larger one; the mean of all phases from a peak to its recovery; calendar days | ours; what the platform's "close-to-close" goes by (43000773376) is not read yet |
+| Run-ups at bar closes | the same, from a low; the largest in % of its upper end, the average in % of the low | ours |
 | CAGR | (equity / capital)^(365.25 days / length) − 1 | year length inferred |
 | Average, largest margin | the margin in use at each close, over all bars | average over all bars inferred |
 | Margin efficiency | net profit / average margin | inferred |
 | Account size required | max drawdown (inside bars) + largest margin | inferred |
-| Return on account size | net profit / account size required | 43000772102 |
+| Return on account size | net profit / account size required | 43000772917 (its title) |
 | Sharpe | (mean monthly return − risk-free rate / 12) / standard deviation of the monthly returns; not annualised | 43000681694 |
-| Sortino | the same over the deviation below the risk-free rate, taken over all months | 43000681697 |
-| ... in tests under 60 days | days in place of months | inferred |
+| ... the return of a month | what the trades closed in it (UTC) made, over the capital with all closed before it; a position still open counts to the last month. From the month of the first entry, or the next when nothing closed in it; a month without a trade is 0 | measured |
+| Sortino | the same over the deviation below the risk-free rate / 12, taken over all months | 43000681697; that the target is this rate: 43000756110, measured |
+| ... in tests under 60 days without two such months | the equity day by day in place of months; the platform shows none | ours |
 
 A figure that has no value is `null` with its reason (no losing trades to divide by, too short a time, …), never 0 or infinity. The panel shows a dash with the reason.
 
@@ -97,9 +100,10 @@ Measured: a test of 200,000 bars holds 135 MB at the most, its bars included (`T
 (market orders and reversal, percent of equity with commission and slippage, limit brackets, stop breakouts, stop-limit, trailing exits, pyramiding, margin calls,
 partial exits) on two series (daily AAPL, made-up hours) and works out every trade and every statistic. `go test ./internal/indicators -run Reference` compares.
 
-Result: 16 runs, 5,126 trades, 79,739 numbers, all within the limit of 1e-9 relative; the worst error is 4.9e-10 (margin of the stop breakout on the hourly bars).
+Result: 16 runs, 5,126 trades, 79,738 numbers, all within the limit of 1e-9 relative; the worst error is 4.9e-10 (margin of the stop breakout on the hourly bars).
 The check found two faults of the engine: levels in ticks missed by a binary fraction, and an excursion that left out the price at a slipped fill
 ([UPSTREAM.md](UPSTREAM.md)). The reference's own rounding and its look at the price after a fill were put right in the same step.
 
 What this cannot show: both have the same author and follow the same reading of the public documentation, so a misreading would be in both. No run of the original platform was available to
-compare with.
+compare with. That was so once: before 0.9 both took the deviation of Sortino from 0, the peak of the drawdown from open profit too, and the months from the equity. The example
+of page 43000681690 is a test of its own now (`TestDrawdownOfTheHelpPage`).

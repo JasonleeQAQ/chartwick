@@ -1,3 +1,4 @@
+import { TrackingModeExitMode } from 'lightweight-charts';
 import { commands } from '../core/commands';
 import type { MenuContext } from '../core/contextmenu';
 import { menuTarget } from '../ui/contextmenu';
@@ -36,15 +37,45 @@ export function onMainScale(x: MenuContext): boolean {
   return !scale || x.chart?.scales.paneOf(scale) === scale;
 }
 
+type Chosen = (c: ChartController) => Omit<MenuContext, 'x' | 'y' | 'origin'> | null;
+const chosen: Chosen[] = [];
+
+/** For the menu key: `fn` tells what is selected on a chart. The first that answers counts; `first`: before the others, as with Delete. */
+export function selectedTarget(fn: Chosen, first = false): () => void {
+  if (first) chosen.unshift(fn);
+  else chosen.push(fn);
+  return () => void chosen.splice(chosen.indexOf(fn), 1);
+}
+
+/**
+ * A finger that rests brings the crosshair, which then follows the next swipe until a tap. When a menu opens for the same
+ * finger, that ends with it: the crosshair of a menu that is long closed would lie on the chart, and the legend show an old bar.
+ */
+function endTracking(c: ChartController): void {
+  const mode = (exitMode: TrackingModeExitMode): void => c.lwc.applyOptions({ trackingMode: { exitMode } });
+  mode(TrackingModeExitMode.OnTouchEnd);
+  const done = (): void => {
+    for (const type of ['touchend', 'touchcancel']) window.removeEventListener(type, done);
+    // Lightweight Charts hears of it after this.
+    setTimeout(() => !c.gone && mode(TrackingModeExitMode.OnNextTap));
+  };
+  for (const type of ['touchend', 'touchcancel']) window.addEventListener(type, done);
+}
+
 /** Right click, long press and the menu key on a chart. */
 export function attachChartMenu(c: ChartController): () => void {
   const off = [
     menuTarget(c.root, (p) => {
       if (p.origin !== 'keyboard') {
         if (c.pointer.takesMenu(c.pointer.locate(p.x, p.y))) return 'none';
+        if (p.origin === 'touch') endTracking(c);
         return resolveTarget(c, p.x, p.y, p.origin === 'touch');
       }
-      // From the keyboard the menu is about the chart; the price is where the crosshair is, or the last one.
+      for (const fn of chosen) {
+        const x = fn(c);
+        if (x) return x;
+      }
+      // With nothing selected it is about the chart; the price is where the crosshair is, or the last one.
       const price = c.crosshair?.price ?? c.lastClose;
       return {
         target: 'chart.empty',

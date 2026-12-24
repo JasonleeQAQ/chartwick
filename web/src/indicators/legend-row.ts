@@ -2,12 +2,9 @@ import type { ChartController } from '../chart/controller';
 import type { LegendAction, LegendRow, LegendValue } from '../chart/legend';
 import type { IndicatorInstance } from '../chart/state';
 import { commands } from '../core/commands';
-import { formatVolume } from '../core/format';
 import { t } from '../core/i18n';
 import type { IndicatorRunResult } from '../net/types';
-import { plotValues, type PlotValue } from './data';
 import type { IndicatorManager } from './manager';
-import { lowerValue } from './lower';
 import { nativeDef, nativeValues, type NativeView } from './native/registry';
 import { shownAt } from './order';
 
@@ -51,7 +48,7 @@ export function legendRow(c: ChartController, m: IndicatorManager, e: RowSource,
     tip: () => m.title(key),
     visible: () => shownAt(e.inst, c.tf),
     selected: () => m.selection === key,
-    values: (i) => (e.native ? e.native.legend(i) : values(c, e.result, i)),
+    values: (i) => m.values(key, i),
     status: () => {
       if (e.native) return nativeStatus(e.native);
       if (e.error) return { kind: 'error', text: e.error };
@@ -76,23 +73,3 @@ const nativeStatus = (v: NativeView): { kind: 'loading' | 'error'; text: string 
 
 export const nativeText = (inst: IndicatorInstance, v: NativeView | undefined): string =>
   [nativeDef(inst.id)?.detail(nativeValues(inst.id, inst.inputs)), v?.tf].filter(Boolean).join(' · ');
-
-function values(c: ChartController, result: IndicatorRunResult | undefined, index: number | null): LegendValue[] {
-  if (!result) return [];
-  const bar = index === null ? null : c.data.bars[index];
-  const plots = plotValues(result, bar ? bar.srcTo : null).map((v) => ({ text: valueText(c, result, v), color: v.color }));
-  return [...lowerValue(c, result), ...rowExtras.flatMap((x) => x.values(result)), ...plots];
-}
-
-/** Decimals a script asks for; without a wish (below 0) those of the symbol. */
-export const digitsOf = (c: ChartController, wanted: number | undefined): number => (wanted === undefined || wanted < 0 ? c.decimals() : Math.min(8, wanted));
-
-/** A value as the script wants it written: volume shortened, percent, own digits, else as a price of the chart. */
-export function valueText(c: ChartController, result: IndicatorRunResult, v: PlotValue): string {
-  if (v.value === null) return '—';
-  const format = v.format ?? result.format;
-  if (format === 'volume') return formatVolume(v.value);
-  const digits = digitsOf(c, v.precision ?? result.precision);
-  if (format === 'percent') return `${v.value.toFixed(digits)}%`;
-  return result.pane === 'overlay' && v.precision === undefined ? c.formatPrice(v.value) : v.value.toFixed(digits);
-}

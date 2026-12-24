@@ -127,24 +127,28 @@ func TestSwingsOfAHandMadeCurve(t *testing.T) {
 }
 
 func TestRatiosByMonthAndByDay(t *testing.T) {
-	// Months of +10 %, −5 % and +2 %.
+	// Days of +10 %, −5 % and +2 %.
 	times := dayTimes(2026, 1, 1, 90)
 	equity := make([]float64, len(times))
-	for i, at := range times {
-		equity[i] = map[time.Month]float64{1: 1100, 2: 1045, 3: 1065.9}[time.UnixMilli(at).UTC().Month()]
+	for i := range times {
+		equity[i] = []float64{1100, 1045, 1065.9}[min(i, 2)]
 	}
-	sharpe, sortino, basis, n := ratios(times, equity, 1000, 2, time.UTC)
-	mean, rf := (0.1-0.05+0.02)/3, 0.02/12
+	few := &pine.StrategyResult{InitialCapital: 1000, Months: 1, Sharpe: math.NaN(), Sortino: math.NaN()}
+	sharpe, sortino, basis, n := ratios(few, times[:3], equity, 2, time.UTC)
+	mean, rf := (0.1-0.05+0.02)/3, 0.02/365
 	sd := math.Sqrt((math.Pow(0.1-mean, 2) + math.Pow(-0.05-mean, 2) + math.Pow(0.02-mean, 2)) / 3)
-	if basis != "month" || n != 3 {
+	if basis != "day" || n != 3 {
 		t.Fatalf("%d of a %s", n, basis)
 	}
 	near(t, "sharpe", num(sharpe), (mean-rf)/sd)
-	near(t, "sortino", num(sortino), (mean-rf)/math.Sqrt(0.05*0.05/3))
-	if _, _, basis, n = ratios(times[:20], equity[:20], 1000, 2, time.UTC); basis != "day" || n != 20 {
-		t.Errorf("%d of a %s", n, basis)
+	near(t, "sortino", num(sortino), (mean-rf)/math.Sqrt((0.05+rf)*(0.05+rf)/3))
+	if s, _, basis, n := ratios(few, times, equity, 2, time.UTC); basis != "month" || n != 1 || !math.IsNaN(s) {
+		t.Errorf("a quarter with trades in one month: %v of %d of a %s", s, n, basis)
 	}
-	if s, _, _, _ := ratios(times[:1], equity[:1], 1000, 2, time.UTC); !math.IsNaN(s) {
+	if s, _, basis, n := ratios(&pine.StrategyResult{InitialCapital: 1000, Months: 2, Sharpe: 0.5}, times[:40], equity, 2, time.UTC); basis != "month" || n != 2 || s != 0.5 {
+		t.Errorf("40 days with trades in two months: %v of %d of a %s", s, n, basis)
+	}
+	if s, _, _, _ := ratios(few, times[:1], equity[:1], 2, time.UTC); !math.IsNaN(s) {
 		t.Errorf("a ratio of one day: %v", s)
 	}
 }

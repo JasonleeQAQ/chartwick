@@ -5,7 +5,8 @@ export default async function (t) {
   const page = await t.open();
   await t.step('5,000 bars', async () => {
     await page.evaluate(() => window.__chartwick.workspace.setInterval('1m'));
-    await page.waitForFunction(() => window.__chartwick.chart().tf === '1m' && window.__chartwick.chart().data.length > 0);
+    // The bars of before stay until the new ones are there.
+    await page.waitForFunction(() => { const b = window.__chartwick.chart().data.allSourceBars(); return b.length > 1 && b.at(-1).time - b.at(-2).time === 60; });
     for (let i = 0; i < 30; i++) {
       const n = await page.evaluate(() => {
         const c = window.__chartwick.chart();
@@ -97,6 +98,39 @@ export default async function (t) {
     const own = await paint();
     console.log(`    painting them: ${JSON.stringify(own)} ms per frame`);
     await t.shot(page, 'many');
+    await run(page, 'drawing.removeAll');
+  });
+  await t.step('three options against three long positions', async () => {
+    const three = (id) =>
+      page.evaluate(async (tool) => {
+        const c = window.__chartwick.chart();
+        const m = c.plugin('drawings');
+        window.__chartwick.commands.run(`drawing.tool.${tool}`);
+        while (!window.__chartwick.commands.get(`drawing.tool.${tool}`).checked()) await new Promise((ok) => setTimeout(ok, 20));
+        window.__chartwick.commands.run('drawing.cursor');
+        const { bars } = c.data;
+        const n = bars.length;
+        // Where the view goes during the measurement
+        m.add([600, 450, 300].map((back) => {
+          const [a, b] = [bars[n - 200 - back], bars[n - 200 - back + 90]];
+          const points = tool === 'long' ? [{ t: a.time, p: a.close }, { t: b.time, p: a.close * 1.01 }, { t: b.time, p: a.close * 0.99 }] : [{ t: a.time, p: a.close }, { t: b.time, p: a.close }];
+          return { ...m.blank(tool, 'main'), points, ...(tool === 'option' ? { data: { legs: [{ kind: 'call', side: 1, count: 1 }], vol: 60 } } : {}) };
+        }));
+        return m.list().length;
+      }, id);
+    const figures = {};
+    // Twice in turns, so that neither gains from being the second.
+    for (const id of ['long', 'option', 'long', 'option']) {
+      await run(page, 'drawing.removeAll');
+      t.equal(await three(id), 3, `three of ${id}`);
+      const [frame, own] = [await pan(400), await paint()];
+      console.log(`    ${id}: ${JSON.stringify(frame)}, painting ${JSON.stringify(own)} ms`);
+      await t.shot(page, `three-${id}`);
+      (figures[id] ??= []).push({ frame: frame.frame.p95, own: own.p95 });
+    }
+    const best = (id, k) => Math.min(...figures[id].map((f) => f[k]));
+    t.ok(best('option', 'frame') <= best('long', 'frame') + 3, `a frame takes ${best('option', 'frame')} ms, with positions ${best('long', 'frame')}`);
+    t.ok(best('option', 'own') <= 4, `painting takes ${best('option', 'own')} ms`);
     await run(page, 'drawing.removeAll');
   });
 }

@@ -34,7 +34,11 @@ export function settingsPanel(on: boolean): void {
     // On a phone they are a sheet.
     spare: true,
     order: 35,
-    create: async (host) => (await import('./settings-panel')).createSettingsPanel(host),
+    create: async (host) => {
+      const [panel, names] = await Promise.all([import('./settings-panel'), import('./library-names')]);
+      if (names.lacksLibraryNames()) await names.loadLibraryNames();
+      return panel.createSettingsPanel(host);
+    },
   });
 }
 

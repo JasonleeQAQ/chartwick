@@ -282,7 +282,7 @@ func (m *Manager) hush(n Notify, now time.Time) (Notify, bool) {
 	}
 	n.Popup, n.Sound = false, nil
 	if m.quiet.Push == PushNone {
-		n.Push = false
+		n.Push, n.Email = false, false
 	}
 	if m.quiet.HoldWebhooks {
 		n.Webhook = nil

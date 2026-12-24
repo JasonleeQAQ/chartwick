@@ -37,13 +37,15 @@ type Script struct {
 	HasPolylines bool
 	HasLineFills bool
 	HasTables    bool
-	MaxLabels    int // the labels, lines and boxes it keeps: see obj.go
+	Tiles        []TileDecl // what it shows beside the chart, see tile.go
+	MaxLabels    int        // the labels, lines and boxes it keeps: see obj.go
 	MaxLines     int
 	MaxBoxes     int
 	MaxPolylines int
 	IsStrategy   bool
 	Strategy     StrategyConfig
 	Warnings     []*Error // what OpenBar skips
+	Names        []Name   // what the script's own names hold, when Options.Names asks for it
 	IsLibrary    bool     // declared by library()
 	Scale        string   // the price scale it asks for: "left", "right", "none" or "" for no wish
 	AboveChart   bool     // behind_chart = false: over the candles
@@ -362,7 +364,6 @@ type Machine struct {
 	i, n          int
 	regs          []float64
 	blank         []float64 // what regs begin a bar with, see layout
-	spare         []float64 // room for a window put together, see rolling
 	args          []float64 // the arguments of the setters being called
 	today         barDate
 	sessions      []session   // those asked for, read
@@ -822,6 +823,11 @@ func (s *Script) Run(m *Machine, bars []market.Bar, inputs []float64, from int, 
 		for _, j := range m.histories {
 			b := m.buf[j]
 			b[i&m.masks[j]] = m.regs[j]
+		}
+		for _, r := range s.layout.counted {
+			if n := m.times(r.times); n > 0 {
+				m.buf[r.slot][n-1] = m.regs[r.slot]
+			}
 		}
 		if fs := env.feeds; fs != nil && len(fs.needs) > 0 { // to run again once they are here
 			return m

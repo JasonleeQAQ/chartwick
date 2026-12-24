@@ -12,7 +12,7 @@ import type { CompileReport, Diagnostic, LogLine, ScriptError, UserScript } from
 import { workspace } from '../../layout/workspace';
 import type { PanelInstance } from '../../panels/registry';
 import { menuTarget, type MenuTargetFn } from '../../ui/contextmenu';
-import { promptDialog } from '../../ui/dialog';
+import { confirmDialog, promptDialog } from '../../ui/dialog';
 import { h } from '../../ui/dom';
 import { icon } from '../../ui/icons';
 import { drafts, editorLook, recentScripts, type Draft } from './drafts';
@@ -24,6 +24,7 @@ import { formatPine } from './lang/format';
 import { definitionOf } from './lang/scan';
 import { openFileMenu, openMoreMenu } from './menus';
 import './editor-messages';
+import { libraries } from './libraries';
 import './pine.css';
 import { reference } from './reference';
 import { ReferencePanel } from './reference-panel';
@@ -71,10 +72,12 @@ export function createPinePanel(host: HTMLElement): PanelInstance {
   const locked = h('div', { class: 'pine-locked', hidden: true }, h('span', null, t('pine.readOnly')), h('button', { type: 'button', class: 'btn sm', data: { command: 'pine.duplicate' }, on: { click: () => commands.run('pine.duplicate') } }, t('pine.makeCopy')));
   const textHost = h('div', { class: 'pine-text' });
   const message = h('span', { class: 'pine-status-text', role: 'status' });
+  /** Where the figures are: they would take the place of the text if they opened by themselves. */
+  const result = h('button', { type: 'button', class: 'btn sm pine-result', hidden: true, data: { command: 'strategy.open' }, on: { click: () => openReport() } }, icon('strategy'), t('strategy.open'));
   const position = h('span', { class: 'pine-position' });
   const kind = h('span', { class: 'pine-kind' });
   const problems = h('button', { type: 'button', class: 'pine-problems', on: { click: () => editor.drawer(drawer.tab === 'problems' ? null : 'problems') } });
-  const status = h('div', { class: 'pine-status' }, problems, message, h('span', { class: 'spacer' }), kind, position);
+  const status = h('div', { class: 'pine-status' }, problems, message, result, h('span', { class: 'spacer' }), kind, position);
   const drawer = new PineDrawer({
     goTo: (line, col) => text.goTo(line, col),
     closed: () => text.view.focus(),
@@ -86,6 +89,7 @@ export function createPinePanel(host: HTMLElement): PanelInstance {
 
   const say = (words: string, look: '' | 'ok' | 'error' = ''): void => {
     message.textContent = words;
+    result.hidden = true;
     status.classList.toggle('ok', look === 'ok');
     status.classList.toggle('error', look === 'error');
   };
@@ -124,6 +128,11 @@ export function createPinePanel(host: HTMLElement): PanelInstance {
     drawer.setLogs(err?.t !== undefined ? [...logs, { t: err.t, level: 'error', msg: said(err.error, err.zh), line: err.line }] : logs);
   };
 
+  const openReport = (): void => {
+    const key = onChart();
+    if (key) commands.run('strategy.open', { chart: charts.active(), ids: [key] });
+  };
+
   // --- Checking while typing ---
   let asked: AbortController | null = null;
   let took = 0;
@@ -141,6 +150,7 @@ export function createPinePanel(host: HTMLElement): PanelInstance {
       took = performance.now() - start;
       if (mine.signal.aborted || text.text !== source) return;
       report = r;
+      if (r.ok) text.know(r.names ?? []);
       showProblems();
       draw();
     } catch {
@@ -209,6 +219,7 @@ export function createPinePanel(host: HTMLElement): PanelInstance {
     store();
     draw();
     catalog.invalidate();
+    void libraries.load();
     for (const c of charts.all()) {
       const m = indicatorsOf(c);
       m?.scriptSaved(s.id, s.name, wasNew && (previewed || m.source(PREVIEW) === source));
@@ -267,11 +278,12 @@ export function createPinePanel(host: HTMLElement): PanelInstance {
         drawer.log.reset();
         drawer.setCosts(profiling ? (r.profile ?? []) : null);
         text.showCosts(profiling ? (r.profile ?? []) : null);
-        report = { ok: true, kind: report?.kind, version: report?.version, errors: [], warnings: r.warnings ?? [], inputs: r.inputs };
+        report = { ok: true, title: r.title || report?.title, kind: r.strategy ? 'strategy' : report?.kind, version: report?.version, errors: [], warnings: r.warnings ?? [], inputs: r.inputs };
         showProblems();
         showLogs();
         draw();
         say(t('pine.ran', { title: r.title || doc.name, ms: Math.round(r.computeMs ?? 0) }), 'ok');
+        result.hidden = !r.strategy;
       } catch (err) {
         fail(err);
       } finally {
@@ -346,6 +358,14 @@ export function createPinePanel(host: HTMLElement): PanelInstance {
           say(t('pine.hist.done', { n: s.version ?? 0 }), 'ok');
           void check();
         },
+        async copied(v) {
+          if (dirty() && !(await confirmDialog({ title: t('pine.discard').replace('…', ''), message: t('pine.leave.ask', { name: doc.name }), confirm: t('pine.discard').replace('…', ''), danger: true }))) return false;
+          const from = t('pine.hist.of', { name: doc.name, n: v.version });
+          open({ id: null, name: from, saved: '', readOnly: false }, v.source ?? '');
+          say(t('pine.asCopy', { name: from }));
+          text.view.focus();
+          return true;
+        },
       });
     },
     async clipboard(what) {
@@ -380,7 +400,12 @@ export function createPinePanel(host: HTMLElement): PanelInstance {
     },
     text: (what) => text.run(what),
     word: () => text.word(),
-    known: (word) => reference.find(word) !== undefined,
+    term: () => {
+      const all = text.chain();
+      if (all && reference.get(all)) return all;
+      const w = text.word();
+      return w && reference.find(w) ? w : null;
+    },
     canGoToDefinition: () => {
       const w = text.word();
       return w !== null && definitionOf(text.text, w, text.cursor.line) !== undefined;
@@ -450,6 +475,7 @@ export function createPinePanel(host: HTMLElement): PanelInstance {
 
   void catalog.load().catch(() => undefined);
   void reference.load().catch(() => undefined);
+  void libraries.load();
   text.setLook(editorLook.get());
   open(doc, draft.source, draft.at);
   if (drafts.get() && dirty()) say(t('pine.restored'));

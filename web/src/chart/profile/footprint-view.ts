@@ -3,6 +3,7 @@ import { Disposer } from '../../core/events';
 import { formatVolume } from '../../core/format';
 import { t } from '../../core/i18n';
 import { perFrame } from '../../core/scheduler';
+import { intervalSeconds } from '../../core/time';
 import { countUntil } from '../data';
 import type { ChartController } from '../controller';
 import type { LegendValue } from '../legend';
@@ -13,12 +14,14 @@ import { wilderAtr } from '../transforms/box';
 import { compact } from './draw';
 import { drawFootprint, type FootprintMode, type FootprintStyle } from './draw-footprint';
 import { niceStep } from './engine';
-import { computeFootprint, type Footprint } from './footprint';
+import { computeFootprint, directions, insideSizes, type Footprint } from './footprint';
 import './messages';
 import { useBarSource, type BarSource } from './source';
 
 /** More bars than this have no room for anything inside them. */
 const MOST = 400;
+/** Small bars: minutes for as many hours. With more on screen than that there is no room for numbers. */
+const MOST_INSIDE = 24_000;
 const LIVE_MS = 250;
 
 /** Volume by price inside every bar on screen. */
@@ -117,31 +120,39 @@ export class FootprintView {
       const o = c.typeOptions();
       const rowSize = this.rowSize();
       const to = bars[vis.to + 1]?.srcFrom ?? 1e11;
-      const got = this.source.get(bars[vis.from].srcFrom, to);
+      // From the bar before on: the first small bar inside may go by the close before it.
+      const got = this.source.get(bars[Math.max(0, vis.from - 1)].srcFrom, to, { most: MOST_INSIDE, sizes: insideSizes(intervalSeconds(c.tf)) });
+      const ups = directions(got.bars);
       this.tf = got.tf;
       this.loading = got.loading;
       this.estimated = got.bars.some((b) => b.buy === undefined);
       const id = `${rowSize}|${o.imbalance}|${o.stack}|${o.valueArea}|${got.tf}`;
       if (this.made.size > 3000) this.made.clear();
-      let at = 0;
+      let at = countUntil(got.bars, bars[vis.from].srcFrom - 1);
       for (let i = vis.from; i <= vis.to; i++) {
         const next = bars[i + 1]?.srcFrom ?? Infinity;
         const end = next === Infinity ? got.bars.length : countUntil(got.bars, next - 1);
         const part = got.bars.slice(at, end);
+        const up = ups.slice(at, end);
         at = end;
         const last = part[part.length - 1];
         if (!last) continue;
-        const stamp = `${id}|${part.length}|${last.close}|${last.volume}`;
+        // How the first counts depends on what came before; the others follow from it.
+        const stamp = `${id}|${part.length}|${up[0]}|${last.close}|${last.volume}`;
         let m = this.made.get(bars[i].srcFrom);
         if (m?.stamp !== stamp) {
           m = {
             stamp,
-            f: computeFootprint(part, {
-              rowSize,
-              imbalance: Number(o.imbalance) || 300,
-              stack: Number(o.stack) || 3,
-              valueArea: Number(o.valueArea) || 70,
-            }),
+            f: computeFootprint(
+              part,
+              {
+                rowSize,
+                imbalance: Number(o.imbalance) || 300,
+                stack: Number(o.stack) || 3,
+                valueArea: Number(o.valueArea) || 70,
+              },
+              up,
+            ),
           };
           this.made.set(bars[i].srcFrom, m);
         }

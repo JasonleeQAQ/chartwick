@@ -9,7 +9,7 @@ import { exText } from './fundamental-view';
 import { market, mt } from './market';
 import { candleNames, gradeName } from './technical-view';
 import { gradeOf, isTechnical } from './technical';
-import type { StockRow } from './types';
+import type { StockReply, StockRow } from './types';
 
 const DASH = '—';
 
@@ -80,6 +80,14 @@ export function isSigned(id: ColumnId, v?: number): boolean {
   if (kind === 'growth') return true;
   if (!isTechnical(id)) return false;
   return kind === 'percent' || kind === 'signed' || (kind === 'rating' && v !== undefined && gradeOf(v) !== 'neutral');
+}
+
+/** How old the prices of a table are: by its newest trade where the source tells that, for a source may be late; else by when it was asked */
+export function pricesAge(r: Pick<StockReply, 'asOf' | 'priceAt' | 'late'>, now = Date.now()): string {
+  const at = r.priceAt ?? r.asOf;
+  if (!at) return '';
+  const age = ageText(at, now);
+  return r.late ? t('mkt.late', { age, n: r.late }) : age;
 }
 
 /** A minute's age and more in words: '3 min ago' */

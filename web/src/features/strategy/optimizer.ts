@@ -1,5 +1,7 @@
 import { t } from '../../core/i18n';
 import { said } from '../../core/said';
+import * as edits from '../../indicators/edits';
+import { inputValues } from '../../indicators/input-values';
 import { indicatorsOf } from '../../indicators/manager';
 import { isAbort } from '../../net/api';
 import { button } from '../../ui/dialog';
@@ -69,7 +71,7 @@ export function applyTrial(s: Subject, key: string): void {
   const x = trialAt(key);
   const m = indicatorsOf(s.c);
   if (!x || !m) return;
-  m.setInputs(s.key, { ...m.get(s.key)?.inputs, ...Object.fromEntries(x.runs.inputs.map((id, i) => [id, x.row.values[i]])) });
+  edits.setInputs(m, s.key, { ...m.get(s.key)?.inputs, ...Object.fromEntries(x.runs.inputs.map((id, i) => [id, x.row.values[i]])) });
 }
 
 export function runsCsv(runs: StrategyRuns): string {
@@ -276,7 +278,7 @@ export function createOptimizer(): TabView {
       }
       // A strategy that is still being calculated does not say yet which inputs it has.
       if (kept.rows.length === 0) {
-        const inputs = m?.inputValues(key);
+        const inputs = m && inputValues(m, key);
         kept.rows = (inputs?.specs ?? []).filter(canVary).map((s) => firstRow(s, inputs?.values[s.id]));
         if (kept.rows.length > 0) drawn = '';
       }

@@ -28,6 +28,7 @@ type UpsertInput struct {
 	Trigger     string      `json:"trigger"`
 	CooldownSec int         `json:"cooldownSec"`
 	ExpiresAt   int64       `json:"expiresAt"`
+	PricedAt    int64       `json:"pricedAt,omitempty"` // of an alert that comes back: see Alert.pricedAt
 	Message     string      `json:"message"`
 	Notify      *Notify     `json:"notify"`
 	Enabled     *bool       `json:"enabled"`
@@ -69,10 +70,13 @@ func (m *Manager) build(in UpsertInput, existing *Alert) (Alert, error) {
 		Message: strings.TrimSpace(printable(in.Message)), Enabled: true, CreatedAt: now, UpdatedAt: now, ArmedAt: now,
 		Conditions: in.Conditions, Notify: Notify{Popup: true},
 	}
+	if existing == nil && in.PricedAt > 0 && in.PricedAt < now {
+		a.PricedAt = in.PricedAt
+	}
 	if existing != nil {
 		a.ID, a.CreatedAt, a.ArmedAt, a.Enabled = existing.ID, existing.CreatedAt, existing.ArmedAt, existing.Enabled
 		a.LastTriggeredAt, a.TriggerCount, a.Stopped = existing.LastTriggeredAt, existing.TriggerCount, existing.Stopped
-		a.Notify = existing.clone().Notify
+		a.Notify, a.Split = existing.clone().Notify, existing.Split
 		// Also within a second: which of two is the older one counts, see sortIn.
 		a.UpdatedAt = max(now, existing.UpdatedAt+1)
 	}
@@ -122,17 +126,19 @@ func (m *Manager) build(in UpsertInput, existing *Alert) (Alert, error) {
 		}
 	}
 
+	keepSplits(a.Conditions, existing, now)
 	if err := m.checkConditions(&a, existing, in.later); err != nil {
 		return a, err
 	}
+	a.Notify.Again = a.Notify.Again && a.staysOn()
 	return a, nil
 }
 
 // whose sets and checks the symbol or list, the bar size and the session.
 func (m *Manager) whose(a *Alert, in UpsertInput) error {
 	symbol := "US:SPY" // stands in for a list's symbols below
-	if c := a.Conditions; len(c) == 1 && c[0].Left.Type == SrcEvent && c[0].Left.Event != nil && c[0].Left.Event.Kind == happening.Story && c[0].Left.Event.Flow != "" {
-		a.Watchlist = "" // the flow says of what
+	if c := a.Conditions; len(c) == 1 && c[0].Left.Type == SrcEvent && c[0].Left.Event != nil && (c[0].Left.Event.OfScreen() || c[0].Left.Event.Kind == happening.Story && c[0].Left.Event.Flow != "") {
+		a.Watchlist = "" // the flow or the screen says of what
 		return nil
 	}
 	if a.Watchlist != "" {
@@ -201,11 +207,11 @@ func (m *Manager) checkConditions(a, existing *Alert, later func(id string) bool
 			return err
 		}
 		if len(a.Conditions) > 1 && (c.Left.Type == SrcTime || c.Left.Type == SrcEvent || c.Left.Type == SrcFigure || c.Left.Type == SrcReport || c.plan() != nil) {
-			return bad("a time, an event, a figure of a company and the prices of a position cannot be joined with other conditions")
+			return bad("a time, an event, a figure of a company, the prices of a position and the levels of a drawing cannot be joined with other conditions")
 		}
 		onBars = onBars || isMoving(c.Op)
 		for _, o := range c.operands() {
-			onBars = onBars || o.IndicatorID != "" || o.Drawing != nil && !o.Drawing.fixed()
+			onBars = onBars || o.IndicatorID != "" || o.Type == SrcFootprint || o.Drawing != nil && !o.Drawing.fixed()
 		}
 	}
 	if err := m.checkMoment(a, existing); err != nil {
@@ -266,6 +272,9 @@ func (m *Manager) checkCondition(a *Alert, c *Condition) error {
 	if err := checkLevels(a, c); err != nil {
 		return err
 	}
+	if err := checkPrints(a, c); err != nil {
+		return err
+	}
 	switch l := c.Left.Type; l {
 	case SrcTime:
 		if r := c.Right; r == nil || r.Type != SrcTime && (r.Drawing == nil || r.Drawing.Shape != ShapeTime) {
@@ -284,6 +293,10 @@ func (m *Manager) checkCondition(a *Alert, c *Condition) error {
 	case SrcCondition, SrcAlert, SrcOrder:
 		c.Op, c.Right, c.Right2, c.Bars = OpFires, nil, nil, 0
 		return nil
+	case SrcFootprint:
+		if c.Op == OpFires {
+			return nil
+		}
 	case SrcPrice, SrcPlot:
 	default:
 		return bad("the left side must be a price or something of a script, not %q", l)
@@ -301,12 +314,12 @@ func (m *Manager) checkCondition(a *Alert, c *Condition) error {
 	}
 	if c.plan() != nil {
 		if c.Left.Type != SrcPrice || c.Left.Field != "" || c.Op != OpCrossing {
-			return bad("the prices of a position are watched for the price crossing them")
+			return bad("the prices of a position and the levels of a drawing are watched for the price crossing them")
 		}
 		c.Right2, c.Bars, c.TF = nil, 0, ""
 		return nil
 	}
-	if c.Right2 != nil && c.Right2.Drawing != nil && c.Right2.Drawing.Shape == ShapePlan {
+	if c.Right2 != nil && c.Right2.Drawing != nil && c.Right2.Drawing.prices() != nil {
 		return bad("the second bound must be a line")
 	}
 
@@ -402,6 +415,11 @@ func checkOperand(o *Operand) error {
 			return err
 		}
 		clean.Drawing = o.Drawing
+	case SrcFootprint:
+		if err := checkPrint(o); err != nil {
+			return err
+		}
+		clean.Inputs = o.Inputs
 	case SrcLevel:
 		if err := checkLevel(o); err != nil {
 			return err
@@ -428,7 +446,7 @@ func checkDrawing(d *Drawing) error {
 		}
 	}
 	switch d.Shape {
-	case ShapeLevel, ShapeLine, ShapeBox, ShapeChannel, ShapeLevels, ShapeTime, ShapePlan:
+	case ShapeLevel, ShapeLine, ShapeBox, ShapeChannel, ShapeLevels, ShapeTime, ShapePlan, ShapeVWAP:
 	default:
 		return bad("alerts cannot watch the drawing %q", d.Tool)
 	}
@@ -445,10 +463,26 @@ func checkDrawing(d *Drawing) error {
 	default:
 		return bad("unknown edge %q", d.Edge)
 	}
+	if d.Shape != ShapeLevels {
+		d.Levels, d.Texts = nil, nil
+	}
+	if len(d.Levels) > maxLevels || slices.ContainsFunc(d.Levels, func(v float64) bool { return !finite(v) }) {
+		return bad("the drawing has more than %d levels, or an invalid one", maxLevels)
+	}
+	d.setLevels(d.Levels)
+	d.Texts = tidyWords(d.Texts)
 	if d.Shape == ShapeLevels && (d.Level == nil || !finite(*d.Level)) {
 		return bad("the drawing needs a level")
 	}
+	if d.Shape == ShapeVWAP {
+		if err := checkVWAP(d); err != nil {
+			return err
+		}
+	}
 	d.Gone = false
+	if d.Mod < 0 || d.Mod > maxMod {
+		d.Mod = 0
+	}
 	return nil
 }
 

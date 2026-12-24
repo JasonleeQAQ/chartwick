@@ -1,8 +1,14 @@
-export const dayText = (day: string, year = false): string => new Date(`${day}T12:00:00`).toLocaleDateString([], { month: 'short', day: 'numeric', year: year ? 'numeric' : undefined });
+import { formatClock } from '../../core/time';
+import { zoneNow } from '../calendar/clock';
+import { dateAt, dateText } from '../calendar/week';
 
-/** A time of today, or of another day with the day */
-export function whenText(seconds: number): string {
-  const at = new Date(seconds * 1000);
-  const time = at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  return at.toDateString() === new Date().toDateString() ? time : `${at.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${time}`;
+/** In the language of the program, not in that of the browser */
+export const dayText = (day: string, year = false): string => dateText(day, year ? 0 : undefined);
+
+/** A time of today, or of another day with the day, by the clock below the chart */
+export function whenText(seconds: number, now = Date.now()): string {
+  const zone = zoneNow();
+  const day = dateAt(seconds, zone);
+  const time = formatClock(seconds, { zone });
+  return day === dateAt(now / 1000, zone) ? time : `${dateText(day)} ${time}`;
 }

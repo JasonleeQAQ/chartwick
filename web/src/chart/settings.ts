@@ -1,9 +1,6 @@
 import { deepDiff, deepMerge } from '../core/equal';
 import type { DateStyle, Zone } from '../core/time';
-import type { LineStyleName, OptionSpec, SelectChoice } from '../ui/options';
-import './messages';
-import './nav/messages';
-import { zoneChoices } from './zones';
+import type { LineStyleName } from '../ui/options';
 
 /** Colours may be '' = as the theme has them. */
 export const CROSSHAIR_LINES = ['both', 'horz', 'vert'] as const;
@@ -131,6 +128,8 @@ export interface ChartSettings {
     align: 'left' | 'center' | 'right';
     /** The button that turns a position round */
     reverse: boolean;
+    /** Lines of orders and positions are on pictures of the chart too */
+    pictures: boolean;
   };
   events: {
     sessionBreaks: boolean;
@@ -143,6 +142,14 @@ export interface ChartSettings {
     /** Switch for all marks on the time axis */
     marks: boolean;
     earningsLine: boolean;
+    /** Empty: that of the mark */
+    earningsLineColor: string;
+    earningsLineStyle: LineStyleName;
+    economicLine: boolean;
+    economicLineColor: string;
+    economicLineStyle: LineStyleName;
+    /** Only figures that are still to come */
+    economicNext: boolean;
     dividends: boolean;
     splits: boolean;
     /** Days a continuous contract went over to another month */
@@ -254,7 +261,7 @@ export const DEFAULT_SETTINGS: ChartSettings = {
     navButtons: 'hover',
     paneButtons: 'hover',
   },
-  trading: { alertLines: true, alertLabels: true, alertColor: '#f59e0b', alertActive: false, orders: true, positions: true, executions: true, align: 'right', reverse: true },
+  trading: { alertLines: true, alertLabels: true, alertColor: '#f59e0b', alertActive: false, orders: true, positions: true, executions: true, align: 'right', reverse: true, pictures: true },
   events: {
     sessionBreaks: false,
     sessionColor: '#2962ff',
@@ -264,6 +271,12 @@ export const DEFAULT_SETTINGS: ChartSettings = {
     postColor: 'rgba(41, 98, 255, 0.07)',
     marks: true,
     earningsLine: false,
+    earningsLineColor: '',
+    earningsLineStyle: 'dashed',
+    economicLine: false,
+    economicLineColor: '',
+    economicLineStyle: 'dashed',
+    economicNext: false,
     dividends: true,
     splits: true,
     rolls: true,
@@ -279,224 +292,32 @@ export const fullSettings = (patch: unknown): ChartSettings => deepMerge(DEFAULT
 export const settingsPatch = (s: ChartSettings): SettingsPatch | undefined =>
   deepDiff(DEFAULT_SETTINGS, s) as SettingsPatch | undefined;
 
-const SHOW: SelectChoice[] = [
-  { value: 'always', label: 'nav.always' },
-  { value: 'hover', label: 'nav.hover' },
-  { value: 'hidden', label: 'nav.never' },
-];
+/** Least and most of the numbers. The form (settings-tabs.ts) and the check of what is stored (vet.ts) both go by it. */
+export const SETTING_RANGES = {
+  'volume.height': { min: 5, max: 60 },
+  'status.opacity': { min: 0, max: 100 },
+  'scales.rightOffset': { min: 0, max: 200 },
+  'canvas.marginTop': { min: 0, max: 45 },
+  'canvas.marginBottom': { min: 0, max: 45 },
+  'canvas.fontSize': { min: 0, max: 100 },
+  'canvas.crosshairWidth': { min: 0, max: 100 },
+} as const;
 
-const nums = (list: number[]): SelectChoice[] => list.map((n) => ({ value: n, label: n.toFixed(n) }));
+const SHOW = ['always', 'hover', 'hidden'] as const;
 
-/**
- * The settings dialog's tabs. Features add their own options to a tab with
- * `addChartOptions`; an option is listed only when something obeys it.
- */
-const tabs: Array<{ id: string; title: string; specs: OptionSpec[] }> = [
-  {
-    id: 'symbol',
-    title: 'set.tab.symbol',
-    specs: [
-      { kind: 'bool', key: 'symbol.prevClose', label: 'set.prevClose', group: 'set.candles' },
-      { kind: 'bool', key: 'symbol.body', label: 'set.body' },
-      { kind: 'color', key: 'symbol.up', label: 'set.up', inline: true },
-      { kind: 'color', key: 'symbol.down', label: 'set.down', inline: true },
-      { kind: 'bool', key: 'symbol.border', label: 'set.border' },
-      { kind: 'color', key: 'symbol.borderUp', label: 'set.up', inline: true },
-      { kind: 'color', key: 'symbol.borderDown', label: 'set.down', inline: true },
-      { kind: 'bool', key: 'symbol.wick', label: 'set.wick' },
-      { kind: 'color', key: 'symbol.wickUp', label: 'set.up', inline: true },
-      { kind: 'color', key: 'symbol.wickDown', label: 'set.down', inline: true },
-      { kind: 'bool', key: 'volume.visible', label: 'set.volume', group: 'set.volume' },
-      { kind: 'color', key: 'volume.up', label: 'set.up', inline: true },
-      { kind: 'color', key: 'volume.down', label: 'set.down', inline: true },
-      { kind: 'int', key: 'volume.height', label: 'set.volumeHeight', min: 5, max: 60, unit: '%' },
-      {
-        kind: 'select',
-        key: 'symbol.precision',
-        label: 'set.precision',
-        group: 'set.data',
-        choices: () => [{ value: -1, label: 'set.auto' }, ...nums([0, 1, 2, 3, 4, 5, 6, 8]), ...[2, 4, 8, 16, 32, 64, 128].map((n) => ({ value: -n, label: `1/${n}` }))],
-      },
-      { kind: 'select', key: 'symbol.timezone', label: 'set.zone', choices: zoneChoices },
-    ],
-  },
-  {
-    id: 'status',
-    title: 'set.tab.status',
-    specs: [
-      { kind: 'bool', key: 'status.logo', label: 'set.logo', group: 'set.symbol' },
-      { kind: 'bool', key: 'status.title', label: 'set.title' },
-      {
-        kind: 'select',
-        key: 'status.titleMode',
-        label: 'set.titleMode',
-        inline: true,
-        choices: [
-          { value: 'symbol', label: 'set.title.symbol' },
-          { value: 'name', label: 'set.title.name' },
-          { value: 'both', label: 'set.title.both' },
-        ],
-      },
-      { kind: 'bool', key: 'status.source', label: 'set.source' },
-      { kind: 'bool', key: 'status.market', label: 'set.market' },
-      { kind: 'bool', key: 'status.ohlc', label: 'set.ohlc' },
-      { kind: 'bool', key: 'status.change', label: 'set.change' },
-      { kind: 'bool', key: 'status.changeColor', label: 'set.changeColor' },
-      { kind: 'bool', key: 'status.dayChange', label: 'set.dayChange' },
-      { kind: 'bool', key: 'status.volume', label: 'set.volume' },
-      { kind: 'bool', key: 'status.indicators', label: 'set.indicatorTitles', group: 'set.indicators' },
-      { kind: 'bool', key: 'status.indicatorInputs', label: 'set.indicatorInputs' },
-      { kind: 'bool', key: 'status.indicatorValues', label: 'set.indicatorValues' },
-      { kind: 'bool', key: 'status.wrap', label: 'set.wrap', group: 'set.look' },
-      { kind: 'bool', key: 'status.background', label: 'set.background' },
-      { kind: 'range', key: 'status.opacity', label: 'ui.opacity', min: 0, max: 100, inline: true },
-      { kind: 'bool', key: 'status.tooltip', label: 'read.tooltip', group: 'set.more' },
-    ],
-  },
-  {
-    id: 'scales',
-    title: 'set.tab.scales',
-    specs: [
-      {
-        kind: 'select',
-        key: 'scales.side',
-        label: 'set.side',
-        choices: [
-          { value: 'right', label: 'set.right' },
-          { value: 'left', label: 'set.left' },
-        ],
-      },
-      { kind: 'bool', key: 'scales.scalePriceOnly', label: 'set.scalePriceOnly' },
-      { kind: 'bool', key: 'scales.plus', label: 'set.plus' },
-      { kind: 'select', key: 'scales.currency', label: 'set.currency', choices: SHOW },
-      { kind: 'bool', key: 'scales.lastPrice', label: 'set.lastPrice', group: 'menu.labels' },
-      { kind: 'bool', key: 'scales.symbolName', label: 'set.symbolName' },
-      { kind: 'bool', key: 'scales.countdown', label: 'set.countdown' },
-      { kind: 'bool', key: 'scales.prevCloseLabel', label: 'set.prevCloseMark' },
-      { kind: 'bool', key: 'scales.extLabel', label: 'set.ext' },
-      { kind: 'bool', key: 'scales.bidAskLabel', label: 'set.bidAsk', tooltip: 'set.bidAsk.tip' },
-      { kind: 'bool', key: 'scales.highLowLabel', label: 'set.highLow' },
-      { kind: 'bool', key: 'scales.averageLabel', label: 'set.average' },
-      { kind: 'bool', key: 'scales.indicatorValues', label: 'set.indicatorLabels' },
-      { kind: 'bool', key: 'scales.indicatorNames', label: 'set.indicatorNames' },
-      { kind: 'bool', key: 'scales.alignLabels', label: 'set.alignLabels' },
-      { kind: 'bool', key: 'scales.priceLine', label: 'set.priceLine', group: 'menu.lines' },
-      { kind: 'bool', key: 'scales.prevCloseLine', label: 'set.prevCloseMark' },
-      { kind: 'bool', key: 'scales.extLine', label: 'set.ext' },
-      { kind: 'bool', key: 'scales.bidAskLine', label: 'set.bidAsk', tooltip: 'set.bidAsk.tip' },
-      { kind: 'bool', key: 'scales.highLowLine', label: 'set.highLow' },
-      { kind: 'bool', key: 'scales.averageLine', label: 'set.average' },
-      {
-        kind: 'select',
-        key: 'scales.date',
-        label: 'set.dateFormat',
-        group: 'set.timeScale',
-        choices: [
-          { value: 'iso', label: '2026-01-31' },
-          { value: 'dmy', label: '31/01/2026' },
-          { value: 'mdy', label: '01/31/2026' },
-          { value: 'long', label: 'set.date.long' },
-        ],
-      },
-      { kind: 'bool', key: 'scales.hour12', label: 'set.hour12' },
-      { kind: 'bool', key: 'scales.weekday', label: 'set.weekday' },
-      { kind: 'bool', key: 'scales.keepTime', label: 'nav.keepTime' },
-      { kind: 'int', key: 'scales.rightOffset', label: 'set.rightOffset', min: 0, max: 200, unit: 'set.bars' },
-    ],
-  },
-  {
-    id: 'canvas',
-    title: 'set.tab.canvas',
-    specs: [
-      {
-        kind: 'select',
-        key: 'canvas.background',
-        label: 'set.background',
-        group: 'set.look',
-        choices: [
-          { value: 'solid', label: 'set.solid' },
-          { value: 'gradient', label: 'set.gradient' },
-        ],
-      },
-      { kind: 'color', key: 'canvas.color', label: 'ui.color', inline: true, allowEmpty: true },
-      {
-        kind: 'color',
-        key: 'canvas.color2',
-        label: 'set.color2',
-        inline: true,
-        allowEmpty: true,
-        when: (v) => (v.canvas as ChartSettings['canvas']).background === 'gradient',
-      },
-      { kind: 'bool', key: 'canvas.vertGrid', label: 'set.vertGrid' },
-      { kind: 'color', key: 'canvas.vertColor', label: 'ui.color', inline: true, allowEmpty: true },
-      { kind: 'lineStyle', key: 'canvas.vertStyle', label: 'set.style', inline: true },
-      { kind: 'bool', key: 'canvas.horzGrid', label: 'set.horzGrid' },
-      { kind: 'color', key: 'canvas.horzColor', label: 'ui.color', inline: true, allowEmpty: true },
-      { kind: 'lineStyle', key: 'canvas.horzStyle', label: 'set.style', inline: true },
-      {
-        kind: 'select',
-        key: 'canvas.crosshair',
-        label: 'set.crosshair',
-        choices: [
-          { value: 'normal', label: 'set.crosshair.normal' },
-          { value: 'magnet', label: 'set.crosshair.magnet' },
-          { value: 'hidden', label: 'set.crosshair.hidden' },
-        ],
-      },
-      { kind: 'color', key: 'canvas.crosshairColor', label: 'ui.color', inline: true, allowEmpty: true },
-      { kind: 'lineWidth', key: 'canvas.crosshairWidth', label: 'set.width', inline: true },
-      { kind: 'lineStyle', key: 'canvas.crosshairStyle', label: 'set.style', inline: true },
-      { kind: 'select', key: 'canvas.crosshairLines', label: 'set.crosshairLines', choices: CROSSHAIR_LINES.map((k) => ({ value: k, label: `set.crosshairLines.${k}` })) },
-      {
-        kind: 'select',
-        key: 'canvas.cursor',
-        label: 'nav.cursor',
-        choices: ['cross', 'dot', 'arrow', 'demo', 'magic'].map((k) => ({ value: k, label: `nav.cursor.${k}` })),
-      },
-      { kind: 'fontSize', key: 'canvas.fontSize', label: 'set.text', group: 'set.scales' },
-      { kind: 'color', key: 'canvas.textColor', label: 'ui.color', inline: true, allowEmpty: true },
-      { kind: 'color', key: 'canvas.lineColor', label: 'set.scaleLines', allowEmpty: true },
-      { kind: 'color', key: 'canvas.separator', label: 'set.separator', allowEmpty: true },
-      { kind: 'bool', key: 'canvas.watermark', label: 'set.watermark', group: 'set.more' },
-      { kind: 'color', key: 'canvas.watermarkColor', label: 'ui.color', inline: true, allowEmpty: true },
-      {
-        kind: 'select',
-        key: 'canvas.watermarkText',
-        label: 'set.watermarkText',
-        inline: true,
-        choices: ['both', 'symbol', 'name'].map((k) => ({ value: k, label: `set.watermarkText.${k}` })),
-      },
-      { kind: 'select', key: 'canvas.navButtons', label: 'nav.buttons', choices: SHOW },
-      { kind: 'select', key: 'canvas.paneButtons', label: 'nav.paneButtons', choices: SHOW },
-      { kind: 'int', key: 'canvas.marginTop', label: 'set.marginTop', min: 0, max: 45, unit: '%' },
-      { kind: 'int', key: 'canvas.marginBottom', label: 'set.marginBottom', min: 0, max: 45, unit: '%' },
-    ],
-  },
-  { id: 'trading', title: 'set.tab.trading', specs: [] },
-  {
-    id: 'events',
-    title: 'set.tab.events',
-    specs: [
-      { kind: 'bool', key: 'events.sessionBreaks', label: 'set.sessionBreaks' },
-      { kind: 'color', key: 'events.sessionColor', label: 'ui.color', inline: true },
-      { kind: 'lineStyle', key: 'events.sessionStyle', label: 'set.style', inline: true },
-      { kind: 'bool', key: 'events.sessionShade', label: 'set.sessionShade' },
-      { kind: 'color', key: 'events.preColor', label: 'label.pre', opacity: true, inline: true },
-      { kind: 'color', key: 'events.postColor', label: 'label.post', opacity: true, inline: true },
-    ],
-  },
-];
-
-export const chartSettingsTabs = (): ReadonlyArray<{ id: string; title: string; specs: OptionSpec[] }> =>
-  tabs.filter((x) => x.specs.length > 0);
-
-/** Switches of the user, not of one chart, that stand among its settings as `shared.<name>`. */
-export const sharedOptions = new Map<string, { dflt: boolean; get(): boolean; set(on: boolean): void }>();
-
-/** Lists a feature's options in the chart settings dialog (`tab`: symbol, status, scales, canvas, trading, events). */
-export function addChartOptions(tab: string, specs: OptionSpec[], title?: string): void {
-  const known = tabs.find((x) => x.id === tab);
-  const keys = new Set(specs.map((s) => s.key));
-  if (known) known.specs = [...known.specs.filter((s) => !keys.has(s.key)), ...specs];
-  else tabs.push({ id: tab, title: title ?? tab, specs });
-}
+/** What the settings with a choice may be, in the order of the form. The time zone is checked by its name. */
+export const SETTING_CHOICES = {
+  'symbol.precision': [-1, 0, 1, 2, 3, 4, 5, 6, 8, -2, -4, -8, -16, -32, -64, -128],
+  'status.titleMode': ['symbol', 'name', 'both'],
+  'scales.side': ['right', 'left'],
+  'scales.currency': SHOW,
+  'scales.date': ['iso', 'dmy', 'mdy', 'long'],
+  'canvas.background': ['solid', 'gradient'],
+  'canvas.crosshair': ['normal', 'magnet', 'hidden'],
+  'canvas.crosshairLines': CROSSHAIR_LINES,
+  'canvas.cursor': ['cross', 'dot', 'arrow', 'demo', 'magic'],
+  'canvas.watermarkText': ['both', 'symbol', 'name'],
+  'canvas.navButtons': SHOW,
+  'canvas.paneButtons': SHOW,
+  'trading.align': ['left', 'center', 'right'],
+} as const;

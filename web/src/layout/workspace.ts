@@ -15,6 +15,7 @@ import { asStartError, wantsEmpty } from '../core/start';
 import { prefs, store } from '../core/store';
 import { currentTheme, onTheme } from '../core/theme';
 import { UndoStack } from '../core/undo';
+import { passes } from '../core/waiting';
 import type { ComparePlugin } from '../chart/compare/manager';
 import { morePlugins } from '../chart/plugins';
 import { indicatorsOf } from '../indicators/manager';
@@ -26,7 +27,11 @@ import { Cell } from './cell';
 import { isGroup, type GroupId } from './groups';
 import { Grid } from './grid';
 import { chartOfHash, defaultLayout, glance, layoutOfHash, MOST_CELLS, newCell, normalizeLayout, sharedPart, storedLayout, type LayoutDoc, type LayoutSync } from './model';
+import type { applyState } from './edits';
+import type { mergeLayout } from './merge';
+import { Parked } from './parked';
 import { ViewSync } from './view-sync';
+import { switchAll, type Next } from './step';
 import './messages';
 import './layout.css';
 
@@ -67,20 +72,30 @@ export class Workspace implements ChartHost {
   readonly events = new Emitter<WorkspaceEvents>();
   readonly undo = new UndoStack();
   id = '';
-  private doc: LayoutDoc = defaultLayout('');
-  private cells: Cell[] = [];
+  // From here to `view` it is for layout/edits.ts too, and for nobody else.
+  doc: LayoutDoc = defaultLayout('');
+  cells: Cell[] = [];
   /** Charts the arrangement has no place for at the moment */
-  private spare: ChartCellState[] = [];
-  private at = 0;
-  private big = false;
-  private last: LayoutDoc | null = null;
-  private stored = new Map<string, Doc<LayoutDoc>>();
-  private readonly grid = new Grid((sizes) => this.setSizes(sizes));
+  spare: ChartCellState[] = [];
+  /** Closed charts that a step back would bring again */
+  readonly parked = new Parked<Cell>(this);
+  at = 0;
+  big = false;
+  last: LayoutDoc | null = null;
+  /** By id: what the server had when it was last heard of. What differs from it was changed here. */
+  readonly agreed = new Map<string, LayoutDoc>();
+  /** Layouts that another page has changed while a write of this one was on its way. */
+  private readonly behind = new Set<string>();
+  /** Loaded after the first picture; until then the last write counts. */
+  private merge: typeof mergeLayout | null = null;
+  private apply: typeof applyState | null = null;
+  stored = new Map<string, Doc<LayoutDoc>>();
+  readonly grid = new Grid((sizes) => this.setSizes(sizes));
   private readonly pager = h('div', { class: 'cell-pager', hidden: true, data: { lift: '' } });
   private off = new Disposer();
   /** Without autosave the change only shows in the top bar. */
-  private readonly saveSoon = debounce(() => (this.autosave ? void this.store() : this.events.emit('layout', undefined)), SAVE_MS);
-  private readonly view = new ViewSync(() => this.all(), () => this.doc.sync);
+  readonly saveSoon = debounce(() => (this.autosave ? void this.store() : this.events.emit('layout', undefined)), SAVE_MS);
+  readonly view = new ViewSync(() => this.all(), () => this.doc.sync);
 
   constructor() {
     this.el.append(this.grid.el, this.pager);
@@ -123,6 +138,7 @@ export class Workspace implements ChartHost {
     this.undo.clear();
     this.events.clear();
     this.stored.clear();
+    this.agreed.clear();
     this.id = '';
     this.last = null;
     charts.use(null);
@@ -131,10 +147,16 @@ export class Workspace implements ChartHost {
 
   theme = currentTheme;
 
+  /** From now on layouts that two pages have changed are merged, and what another changed goes into the charts there are. */
+  useMerge(merge: typeof mergeLayout, apply: typeof applyState): void {
+    this.merge = merge;
+    this.apply = apply;
+  }
+
   /** The wanted layout, or the newest one */
   private first = (wanted: string): Doc<LayoutDoc> | undefined => this.stored.get(wanted) ?? Array.from(this.stored.values()).sort((a, b) => b.updatedAt - a.updatedAt)[0];
 
-  private openFirst(wanted: string): void {
+  openFirst(wanted: string): void {
     const d = this.first(wanted);
     const one = chartOfHash(location.hash);
     if (one) return this.showLoose(one, normalizeLayout(d?.data));
@@ -190,53 +212,36 @@ export class Workspace implements ChartHost {
     return this.put(id, l).then(() => id);
   }
 
-  /** A stored layout as it is now, for a copy. */
-  copyOf(id: string, name: string): LayoutDoc {
-    const d = id === this.id ? this.snapshot() : storedLayout(normalizeLayout(this.stored.get(id)?.data, id));
-    return { ...d, name };
-  }
-
-  async rename(id: string, name: string): Promise<void> {
-    if (id === this.id) {
-      this.doc = { ...this.doc, name };
-      // Only the name: other changes may still wait for "Save".
-      if (this.last) await this.put(id, (this.last = { ...this.last, name }));
-      this.events.emit('layout', undefined);
-      this.events.emit('layouts', undefined);
-      return;
+  /** Whether it is stored; if not, a message has said so, or it is sent again by itself. */
+  async put(id: string, data: LayoutDoc, byHand = false): Promise<boolean> {
+    const old = this.stored.get(id);
+    // Opened again before the server has answered, it goes on from here.
+    if (old) this.stored.set(id, { ...old, data });
+    const merge = (server: LayoutDoc, mine: LayoutDoc): LayoutDoc => {
+      const was = this.agreed.get(id);
+      return this.merge && was && Array.isArray(server.charts) ? this.merge(was, mine, server) : mine;
+    };
+    try {
+      const d = await docs.put('layout', id, data, { merge, base: this.agreed.get(id) });
+      const known = this.stored.get(id);
+      if (known) this.stored.set(id, { ...known, rev: d.rev, updatedAt: d.updatedAt, data: known.data === data ? d.data : known.data });
+      if (d.data === data) this.agreed.set(id, data);
+      else {
+        // Merged on the way: the screen does not show the others' part yet.
+        await typesFor(d.data);
+        if (id === this.id) this.follow(normalizeLayout(d.data, id));
+      }
+      return true;
+    } catch (err) {
+      if (this.stored.has(id) && (byHand || !passes(err))) toast({ title: t('layout.saveFailed', { error: (err as Error).message }), kind: 'error' });
+      if (byHand) {
+        docs.giveUp('layout', id);
+        if (old && this.stored.get(id)?.data === data) this.stored.set(id, old);
+      }
+      return false;
+    } finally {
+      if (!docs.isDirty('layout', id) && this.behind.delete(id)) void this.onDoc(id, 1, true);
     }
-    const d = this.stored.get(id);
-    if (!d) return;
-    const data = storedLayout({ ...normalizeLayout(d.data), name });
-    this.stored.set(id, { ...d, data });
-    this.events.emit('layouts', undefined);
-    await this.put(id, data);
-  }
-
-  async remove(id: string): Promise<void> {
-    this.stored.delete(id);
-    if (id === this.id) {
-      this.saveSoon.cancel();
-      this.id = '';
-      this.openFirst('');
-    }
-    this.events.emit('layouts', undefined);
-    await docs.del('layout', id);
-  }
-
-  /** Whether it is stored; if not, a message has said so. */
-  private put(id: string, data: LayoutDoc): Promise<boolean> {
-    return docs.put('layout', id, data).then(
-      (d) => {
-        const known = this.stored.get(id);
-        if (known) this.stored.set(id, { ...known, rev: d.rev, updatedAt: d.updatedAt, data: d.data });
-        return true;
-      },
-      (err: Error) => {
-        if (this.stored.has(id)) toast({ title: t('layout.saveFailed', { error: err.message }), kind: 'error' });
-        return false;
-      },
-    );
   }
 
   /** Whether changes are stored by themselves */
@@ -260,12 +265,16 @@ export class Workspace implements ChartHost {
     const before = this.last;
     if (!this.id || !before) return true;
     const now = this.snapshot();
-    if (deepEqual(now, before)) return true;
+    const id = this.id;
+    // Then the server does not have what `last` says.
+    const failed = docs.failed.has(`layout/${id}`);
+    if (deepEqual(now, before) && !failed) return true;
     this.last = now;
     if (!this.autosave) this.events.emit('layout', undefined);
-    const ok = await this.put(this.id, now);
-    if (!ok && this.last === now) {
-      this.last = before;
+    const ok = await this.put(id, now, !this.autosave);
+    // What failed is sent again by itself and arrives then: to go back to what was there before is a change as well.
+    if (!ok && this.last === now && !docs.failed.has(`layout/${id}`)) {
+      this.last = (failed && this.agreed.get(id)) || before;
       this.events.emit('layout', undefined);
     }
     this.events.emit('layouts', undefined);
@@ -286,49 +295,74 @@ export class Workspace implements ChartHost {
   private async onDoc(id: string, rev: number, remote: boolean): Promise<void> {
     if (!remote) return;
     if (rev === 0) {
+      this.agreed.delete(id);
       this.stored.delete(id);
       if (id === this.id) {
         this.id = '';
         this.openFirst('');
       }
     } else {
-      const d = await docs.get<LayoutDoc>('layout', id);
+      // Without a connection it is told once more after the break.
+      const d = await docs.get<LayoutDoc>('layout', id).catch(() => null);
       if (!d) return;
       await typesFor(d.data);
-      this.stored.set(id, d);
-      if (id === this.id && !docs.isDirty('layout', id) && !this.unsaved) this.follow(normalizeLayout(d.data, id));
+      const [open, dirty] = [id === this.id, docs.isDirty('layout', id)];
+      if (dirty) this.behind.add(id);
+      // What waits here is merged with it when it is sent; until then it is what one goes on from.
+      else if (open || !docs.waits('layout', id)) this.stored.set(id, d);
+      if (open && !dirty && (this.merge || !this.unsaved)) this.follow(normalizeLayout(d.data, id));
     }
     this.events.emit('layouts', undefined);
   }
 
-  /** Another tab changed this layout: take over what differs, keep this tab's scroll position. */
-  private follow(next: LayoutDoc): void {
+  /** Another page changed this layout: take over what differs, keep what was done here since and this page's scroll position. */
+  private follow(theirs: LayoutDoc): void {
+    const [mine, stored, base] = [this.snapshot(), storedLayout(theirs), this.agreed.get(this.id)];
+    const differ = (a: LayoutDoc | null, b: LayoutDoc): boolean => !a || !deepEqual(sharedPart(a), sharedPart(b));
+    if (!differ(mine, stored)) {
+      this.agreed.set(this.id, stored);
+      if (!differ(this.last, stored)) return;
+      this.last = stored;
+      this.events.emit('layout', undefined);
+      return;
+    }
+    const all = this.merge && base && differ(mine, base) ? this.merge(base, mine, stored) : stored;
+    this.turnInto(all === stored ? theirs : normalizeLayout(all, this.id));
+    if (differ(all, stored)) {
+      this.last = stored;
+      this.saveSoon();
+    } else this.last = this.snapshot();
+    this.agreed.set(this.id, this.last);
+    this.events.emit('layout', undefined);
+    this.events.emit('left', undefined);
+  }
+
+  private turnInto(next: LayoutDoc): void {
     const mine = this.snapshot();
-    if (deepEqual(sharedPart(mine), sharedPart(storedLayout(next)))) return;
     const ids = (l: LayoutDoc): string => l.charts.map((c) => c.id).join();
     // A chart that still waits for plugins has nothing to hand their part to.
-    if (morePlugins.expected || mine.grid !== next.grid || ids(mine) !== ids(next)) {
+    if (!this.apply || morePlugins.expected || mine.grid !== next.grid || ids(mine) !== ids(next)) {
       this.show(this.id, { ...next, active: Math.min(this.at, cellCount(arrangement(next.grid).tree) - 1) });
       return;
     }
     this.doc = { ...next };
     this.cells.forEach((cell, i) => {
       const s = next.charts[i];
-      if (cell.chart) applyState(cell.chart, s);
+      if (cell.chart) this.apply?.(cell.chart, s);
       cell.setLeft(s.left);
       cell.setGroup(isGroup(s.group) ? s.group : null);
     });
     this.arrange();
-    this.last = this.snapshot();
-    this.events.emit('layout', undefined);
-    this.events.emit('left', undefined);
   }
 
   /** For what changes charts without being the user's doing: it is no reason to store the layout. */
   settle(fn: () => void): void {
-    const clean = this.id !== '' && deepEqual(this.snapshot(), this.last);
+    const before = this.last;
+    const clean = this.id !== '' && deepEqual(this.snapshot(), before);
     fn();
-    if (clean) this.last = this.snapshot();
+    if (!clean) return;
+    this.last = this.snapshot();
+    if (deepEqual(this.agreed.get(this.id), before)) this.agreed.set(this.id, this.last);
   }
 
   snapshot(): LayoutDoc {
@@ -340,30 +374,6 @@ export class Workspace implements ChartHost {
     };
     if (!out.sizes) delete out.sizes;
     return storedLayout(out);
-  }
-
-  // --- What could not be restored -------------------------------------------------------
-
-  /** By chart; what is of the layout itself comes last and without one. */
-  left(): Array<{ cell?: Cell; n: number; left: readonly Left[] }> {
-    const { left = [], unread = [] } = this.doc;
-    const own = [...stillLeft(this.doc, left), ...unread.map((raw): Left => ({ path: ['unread'], raw }))];
-    return [...this.cells.map((cell, i) => ({ cell, n: i + 1, left: cell.left })), { n: 0, left: own }].filter((x) => x.left.length > 0);
-  }
-
-  /** A cell whose chart could not be made */
-  brokenCell = (id: string): Cell | undefined => this.cells.find((c) => c.id === id && c.broken);
-
-  /** The user does not want it any more. */
-  dropLeft(cell: Cell | undefined, list: readonly Left[]): void {
-    if (cell) cell.dropLeft(list);
-    else {
-      const gone = list.map((l) => l.raw);
-      this.doc = { ...this.doc, left: this.doc.left?.filter((l) => !list.includes(l)), unread: this.doc.unread?.filter((x) => !gone.includes(x)) };
-      if (!this.doc.unread?.length) delete this.doc.unread;
-    }
-    this.events.emit('left', undefined);
-    this.saveSoon();
   }
 
   // --- Cells -------------------------------------------------------------------------
@@ -380,6 +390,7 @@ export class Workspace implements ChartHost {
     this.cells = l.charts.slice(0, n).map((c) => this.makeCell(c));
     this.arrange();
     this.last = this.snapshot();
+    if (id && !docs.waits('layout', id)) this.agreed.set(id, this.last);
     if (id && chartOfHash(location.hash)) history.replaceState(null, '', location.pathname);
     if (id && store.get().activeLayout !== id) store.update((s) => (s.activeLayout = id));
     if (id && this.recent()[0] !== id) prefs.set(RECENT, [id, ...this.recent().filter((x) => x !== id)].slice(0, 8));
@@ -395,7 +406,7 @@ export class Workspace implements ChartHost {
     this.view.lead = null;
   }
 
-  private makeCell(state: ChartCellState): Cell {
+  makeCell(state: ChartCellState): Cell {
     const cell = new Cell(state, { theme: this.theme, undo: this.undo, onReady: (c) => this.connect(c), onAgain: () => this.remade() });
     cell.el.addEventListener('pointerdown', () => this.setActive(this.cells.indexOf(cell)), true);
     for (const type of ['pointerdown', 'wheel', 'touchstart'] as const) {
@@ -434,7 +445,7 @@ export class Workspace implements ChartHost {
   }
 
   /** Shows the cells the arrangement, the screen and "maximise" ask for. */
-  private arrange(): void {
+  arrange(): void {
     const one = this.cells.length > 1 && (this.big || isPhone());
     this.grid.set({
       id: this.doc.grid,
@@ -498,56 +509,6 @@ export class Workspace implements ChartHost {
     return this.doc.grid;
   }
 
-  setArrangement(id: string): void {
-    if (id === this.doc.grid) return;
-    const n = cellCount(arrangement(id).tree);
-    if (n < this.cells.length) {
-      // The active chart is the one the user looks at: it must not be the one that goes.
-      if (this.at >= n) {
-        const [cur] = this.cells.splice(this.at, 1);
-        this.cells.splice(n - 1, 0, cur);
-        this.at = n - 1;
-      }
-      const gone = this.cells.splice(n);
-      this.spare = [...gone.map((c) => c.snapshot()), ...this.spare];
-      gone.forEach((c) => c.destroy());
-    }
-    while (this.cells.length < n) this.cells.push(this.makeCell(this.spare.shift() ?? this.freshCell()));
-    this.doc = { ...this.doc, grid: id };
-    delete this.doc.sizes;
-    this.big = false;
-    // Its entries may be about charts that are gone.
-    this.undo.clear();
-    this.arrange();
-    this.saveSoon();
-    this.events.emit('cells', undefined);
-    this.events.emit('layout', undefined);
-  }
-
-  private freshCell(over: Partial<ChartCellState> = {}): ChartCellState {
-    const used = new Set([...this.cells.map((c) => c.id), ...this.spare.map((s) => s.id)]);
-    let n = 1;
-    while (used.has(`c${n}`)) n++;
-    const like = this.cells[this.at]?.snapshot();
-    // A new chart gets the indicators of the first one, but looks as by default.
-    const indicators = structuredClone(this.cells[0]?.snapshot().indicators ?? []);
-    return newCell(`c${n}`, { symbol: like?.symbol, tf: like?.tf, type: like?.type, indicators, ...over });
-  }
-
-  get canGrow(): boolean {
-    return this.cells.length < MOST_CELLS;
-  }
-
-  /** Shows a symbol in one more cell. */
-  openInNewCell(symbol: string): void {
-    const n = this.cells.length + 1;
-    const next = ARRANGEMENTS.find((a) => cellCount(a.tree) === n) ?? ARRANGEMENTS.find((a) => cellCount(a.tree) > n);
-    if (!next) return;
-    this.spare = [this.freshCell({ symbol }), ...this.spare];
-    this.setArrangement(next.id);
-    this.setActive(n - 1);
-  }
-
   /** Shows a symbol in the cell with this number. */
   openInCell(symbol: string, to: number): void {
     const { chart } = this.cells[to] ?? {};
@@ -555,79 +516,22 @@ export class Workspace implements ChartHost {
     if (chart) this.setSymbol(symbol, chart);
   }
 
-  /** Takes one chart out; the others move together. */
-  closeCell(c: ChartController): void {
-    const i = this.cells.findIndex((x) => x.chart === c);
-    const next = ARRANGEMENTS.find((a) => cellCount(a.tree) === this.cells.length - 1);
-    if (i < 0 || !next) return;
-    this.cells.splice(i, 1)[0].destroy();
-    if (this.at >= i && this.at > 0) this.at--;
-    this.setArrangement(next.id);
-    this.events.emit('active', this.active());
-  }
-
   /** What each cell shows, in order */
   places = (): Array<{ symbol: string; tf: string }> => this.cells.map((c) => c.snapshot());
 
   indexOf = (c: ChartController): number => this.cells.findIndex((x) => x.chart === c);
 
-  /** Swaps a chart with its neighbour; the charts themselves are not loaded again. */
-  moveCell(c: ChartController, d: -1 | 1): void {
-    const i = this.indexOf(c);
-    const to = i + d;
-    if (i < 0 || to < 0 || to >= this.cells.length) return;
-    [this.cells[i], this.cells[to]] = [this.cells[to], this.cells[i]];
-    this.at = to;
-    this.arrange();
-    this.saveSoon();
-  }
-
-  /** Makes another cell show the same chart: symbol, interval, look and indicators. */
-  copyCell(c: ChartController, to: number): void {
-    const old = this.cells[to];
-    if (!old || old.chart === c) return;
-    const { left: _, ...look } = structuredClone(c.snapshot());
-    const cell = this.makeCell({ ...look, id: this.freshCell().id, group: old.group ?? undefined });
-    this.cells[to] = cell;
-    old.destroy();
-    this.undo.clear();
-    this.arrange();
-    this.saveSoon();
-    this.events.emit('cells', undefined);
-  }
-
   get uneven(): boolean {
     return this.doc.sizes !== undefined;
   }
 
-  dividerMoved = (i: number): boolean => this.grid.moved(i);
-  resetDivider = (i: number): void => this.grid.reset(i);
-
-  evenSizes(): void {
-    this.setSizes(undefined);
-    this.arrange();
-  }
-
-  private setSizes(sizes: Sizes | undefined): void {
+  setSizes(sizes: Sizes | undefined): void {
     this.doc = { ...this.doc, sizes };
     this.saveSoon();
   }
 
   get sync(): LayoutSync {
     return this.doc.sync;
-  }
-
-  setSync(key: keyof LayoutSync, on: boolean): void {
-    this.doc = { ...this.doc, sync: { ...this.doc.sync, [key]: on } };
-    const c = this.active();
-    if (on && c) {
-      if (key === 'symbol') this.all().forEach((x) => void x.setSymbol(c.symbol));
-      if (key === 'interval') this.all().forEach((x) => void x.setTF(c.tf));
-      if (key === 'time' || key === 'range') this.view.follow(c);
-    }
-    if (!on && key === 'crosshair') this.all().forEach((x) => x.syncCrosshair(null));
-    this.saveSoon();
-    this.events.emit('layout', undefined);
   }
 
   setSymbol(symbol: string, c = this.active() ?? undefined): void {
@@ -655,38 +559,10 @@ export class Workspace implements ChartHost {
     return group ? this.all().filter((x) => this.groupOf(x) === group) : [c];
   }
 
-  /** A chart that joins a group shows what the group shows. */
-  setGroup(c: ChartController, group: GroupId | null): void {
-    const cell = this.cells.find((x) => x.chart === c);
-    if (!cell || cell.group === group) return;
-    const first = group && this.all().find((x) => this.groupOf(x) === group);
-    cell.setGroup(group);
-    if (first) void c.switchTo({ symbol: first.symbol, tf: first.tf });
-    this.saveSoon();
+  private change(list: ChartController[], next: Next, label: string): void {
+    const step = switchAll(list, next);
+    if (step) this.undo.push({ label, ...step });
   }
-
-  private change(list: ChartController[], next: { symbol?: string; tf?: string }, label: string): void {
-    const before = list.map((c) => ({ c, symbol: c.symbol, tf: c.tf }));
-    const go = (): void => list.forEach((c) => void c.switchTo(next));
-    if (before.every((b) => (next.symbol ?? b.symbol) === b.symbol && (next.tf ?? b.tf) === b.tf)) return;
-    go();
-    this.undo.push({ label, undo: () => before.forEach((b) => void b.c.switchTo({ symbol: b.symbol, tf: b.tf })), redo: go });
-  }
-}
-
-/** Brings a chart to a stored state without recording it. */
-function applyState(c: ChartController, s: ChartCellState): void {
-  const now = c.snapshot();
-  if (s.type !== now.type || !deepEqual(s.typeOptions, now.typeOptions)) c.setType(s.type, s.typeOptions?.[s.type]);
-  c.settings.replace(fullSettings(s.settings));
-  c.plugin<ComparePlugin>('compare')?.restore(s.compares, s.scaleBefore);
-  indicatorsOf(c)?.apply(s.indicators);
-  if (!deepEqual(s.panes, now.panes)) c.panes.restore(s.panes);
-  if (!deepEqual(s.scale, now.scale)) {
-    c.scales.set(MAIN, { auto: undefined, mode: undefined, invert: undefined, ratio: undefined, ...s.scale });
-  }
-  if (!deepEqual(s.secondScales, now.secondScales)) c.scales.restoreSeconds(s.secondScales);
-  void c.switchTo({ symbol: s.symbol, tf: s.tf, session: s.session, adj: s.adj });
 }
 
 export const workspace = new Workspace();

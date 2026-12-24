@@ -89,6 +89,15 @@ func (k *kept) extDue(now time.Time) bool {
 	return name != "" && now.UnixMilli() >= to+extLast.Milliseconds() && k.ExtRound < to+extLast.Milliseconds()
 }
 
+// extStale is whether they are older than while somebody looks at them.
+func (k *kept) extStale(now time.Time) bool {
+	name, _, to := extSpan(now)
+	if t := now.UnixMilli(); name != "" && t < to {
+		return t-k.ExtRound >= (extAge + staleAge).Milliseconds()
+	}
+	return k.extDue(now)
+}
+
 // ext is the price of q outside the hours, nil when there is none of the
 // session that is shown.
 func (q Quote) ext(now time.Time) *Ext {

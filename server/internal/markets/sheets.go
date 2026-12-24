@@ -310,9 +310,12 @@ func (s *Store) nextSheet(list []Listed, reported map[string]string, now time.Ti
 				return false
 			}
 			days := int(now.Sub(time.UnixMilli(x.Read)).Hours() / 24)
+			_, alert := reported[l.Symbol]
 			switch {
 			case x.None:
 				return days >= noneAgain
+			case alert && x.Has < sheetHas:
+				return true
 			case x.split(shares[l.Symbol]), x.unfiled(reported[l.Symbol], now):
 				return days >= 1
 			case x.SplitsOpen || !x.Dividends:

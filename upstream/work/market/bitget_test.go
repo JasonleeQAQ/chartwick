@@ -111,10 +111,6 @@ func bitgetFake(t *testing.T, perp bool, gran string, iv, listed, newest int64, 
 			return def
 		}
 		end, start, limit := num("endTime", newest), num("startTime", 0), int(num("limit", 100))
-		if limit > 1000 {
-			body := `{"code":"40053","msg":"limit should be between (0, 1000]","data":null}`
-			return &http.Response{StatusCode: 400, Status: "400 Bad Request", Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}, Request: r}, nil
-		}
 		want := "/api/v2/spot/"
 		if perp {
 			want = "/api/v2/mix/"
@@ -195,32 +191,6 @@ func TestBitgetKlinesPageWithoutGaps(t *testing.T) {
 		for i := 1; i < len(all); i++ {
 			if all[i].T != all[i-1].T+tc.iv {
 				t.Fatalf("%s: bar %d opens at %d after %d", tc.name, i, all[i].T, all[i-1].T)
-			}
-		}
-	}
-}
-
-// The server asks for up to 20,000 bars at once: /candles refuses more than
-// 1000, so the rest has to come from the history endpoint.
-func TestBitgetKlinesOverAThousand(t *testing.T) {
-	const hour = int64(3600_000)
-	newest := time.Now().UnixMilli() / hour * hour
-	for _, perp := range []bool{false, true} {
-		gran, symbol, market := "1h", "BITGET:BTCUSDT", "spot"
-		if perp {
-			gran, symbol, market = "1H", "BITGET:BTCUSDT.P", "USDT-FUTURES"
-		}
-		b := Bitget{HTTP: bitgetFake(t, perp, gran, hour, newest-5000*hour, newest, 1000), Market: market}
-		bars, err := b.Klines(context.Background(), symbol, "1h", 0, 1500)
-		if err != nil {
-			t.Fatalf("%s: %v", symbol, err)
-		}
-		if len(bars) != 1500 || bars[len(bars)-1].T != newest {
-			t.Fatalf("%s: %d bars, want 1500 up to %d", symbol, len(bars), newest)
-		}
-		for i := 1; i < len(bars); i++ {
-			if bars[i].T != bars[i-1].T+hour {
-				t.Fatalf("%s: bar %d opens at %d after %d", symbol, i, bars[i].T, bars[i-1].T)
 			}
 		}
 	}

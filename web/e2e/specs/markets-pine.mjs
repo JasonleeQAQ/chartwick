@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { checks, plain, run, serverHelpers } from '../checks-panels.mjs';
 import { PHONE, until } from '../lib.mjs';
-import { clickEvery, closeMenus, copies, dialog, longPress, readMenu, spot, rightClick } from '../menus.mjs';
+import { clickEvery, closeMenus, copies, dialog, longPress, pick as pickEntry, readMenu, spot, rightClick } from '../menus.mjs';
 
 export const serverArgs = ['-tick', '0'];
 
@@ -259,7 +259,7 @@ export default async function (t) {
     const at = await spot(page, 'indicator', key);
     await rightClick(page, at);
     await t.shot(page, 'indicator-menu');
-    await page.click(item('Find stocks with this indicator'));
+    await pickEntry(page, 'markets.scanWith');
     await done(page);
     t.equal((await page.evaluate(scanNow)).setup.inputs, { [length]: 21 }, 'its inputs');
     t.ok((await page.locator('.scan-view .mk-row').count()) > 10, 'it ran at once');

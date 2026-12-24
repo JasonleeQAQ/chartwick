@@ -165,7 +165,7 @@ func TestMinutesThatDoNotMeetStayApart(t *testing.T) {
 	start := provider.DayStart("US:NVDA", "3m")
 	late := provider.GroupBars(all[8*390:], 180_000, start)
 	e := &cacheEntry{key: cacheKey{symbol: "US:NVDA", interval: "3m"}, bars: late, atStart: true}
-	if got := grownFrom(slices.Clone(all[:2*390]), e, 180_000); got != nil {
+	if got := grownFrom(madeOf(slices.Clone(all[:2*390]), e, 180_000), e); got != nil {
 		t.Errorf("%d bars, with six days missing between them", len(got))
 	}
 	halved := slices.Clone(late)
@@ -174,7 +174,7 @@ func TestMinutesThatDoNotMeetStayApart(t *testing.T) {
 		b.O, b.H, b.L, b.C = b.O/2, b.H/2, b.L/2, b.C/2
 	}
 	e.bars = halved
-	got := grownFrom(slices.Clone(all), e, 180_000)
+	got := grownFrom(madeOf(slices.Clone(all), e, 180_000), e)
 	if len(got) != 10*130 {
 		t.Fatalf("%d bars, want 1300", len(got))
 	}
@@ -298,7 +298,7 @@ func TestRegularBarsOfMinutesOfTheWholeDay(t *testing.T) {
 	last := time.Date(2026, 12, 24, 12, 50, 0, 0, newYork).UnixMilli()
 	e := &cacheEntry{key: cacheKey{symbol: "US:NVDA", interval: "5m"}, atStart: true, bars: []provider.Bar{
 		{T: last, O: 10, H: 11, L: 9, C: 10, V: 5}, {T: last + 300_000, O: 10, H: 11, L: 9, C: 10, V: 5}, {T: last + 86_400_000, O: 10, H: 11, L: 9, C: 10, V: 5}}}
-	got := grownFrom(all, e, 300_000)
+	got := grownFrom(madeOf(all, e, 300_000), e)
 	if start == nil || len(got) != 2*78+42+1 {
 		t.Fatalf("%d bars, want two days of 78 and one of 42", len(got))
 	}

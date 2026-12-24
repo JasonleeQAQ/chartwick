@@ -2,7 +2,7 @@ import { t } from '../../core/i18n';
 import { withAlpha } from '../../ui/color';
 import type { OptionSpec } from '../../ui/options';
 import { angle45, anglePath } from '../constrain';
-import { barsBetween, toPt, type GeoCtx } from '../context';
+import { barsBetween, lacking, toPt, type GeoCtx } from '../context';
 import { dist, ellipsePts, quadPts, type Pt } from '../geometry';
 import type { Drawing } from '../model';
 import { defineTools, strokeOf, styleOf, type Style, type ToolAction, type ToolDef } from '../registry';
@@ -28,7 +28,7 @@ export type Outcome = 'open' | 'success' | 'failure';
 export function outcome(d: Drawing, ctx: GeoCtx): Outcome {
   const [a, b] = d.points;
   const last = ctx.bars[ctx.bars.length - 1];
-  if (!b || !last || b.t <= a.t) return 'open';
+  if (!b || !last || b.t <= a.t || lacking(ctx, a.t)) return 'open';
   const up = b.p >= a.p;
   const from = ctx.index(a.t) + 1;
   const to = Math.min(ctx.bars.length - 1, ctx.index(b.t));
@@ -253,6 +253,7 @@ defineTools(
     constrain: anglePath,
     capture: (d, ctx) => ({ seed: hash(d.id), range: usualRange(ctx) }),
     geometry: ghost,
+    divide: (d, f) => (Number(d.data?.range) > 0 ? { data: { ...d.data, range: Number(d.data?.range) / f } } : {}),
     menu: () => [{ id: 'shuffle', label: 'dr.shuffle', apply: (d) => ({ data: { ...d.data, seed: hash(`${String(d.data?.seed)}+`) } }) }],
   }),
   forecast('projection', 3, {

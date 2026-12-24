@@ -47,9 +47,14 @@ type Config struct {
 	// must not wait for anyone; nil for what the symbol itself tells.
 	Ticker   func(symbol string) string
 	Webhooks *safehttp.Client // nil for the usual one
-	// Push sends an entry to devices without an open page. It must not wait
-	// for them.
-	Push func(LogEntry)
+	// Push sends an entry to devices without an open page. Several are of one
+	// alert, for one message in place of that about the first. It must not
+	// wait for the devices.
+	Push func([]LogEntry)
+	// Email sends one letter about the entries to the owner's address, and
+	// tells done what became of it. It must not wait; nil where no mail server
+	// is set.
+	Email func(list []LogEntry, done func(WebhookResult))
 	// Events tells what has happened of what an alert on events waits for. It
 	// has the sources asked when that is due and waits for none of them; nil
 	// where there is nothing of the kind.
@@ -60,10 +65,13 @@ type Config struct {
 	// EventRoom says for which of all that is waited for there is room, the
 	// first ones first, and keeps it for them if keep; nil for all.
 	EventRoom func(list []happening.Watch, keep bool) []bool
-	MaxLog    int
-	Now       func() time.Time // the market clock
+	// Splits are those of a stock, as known not before a time; nil where
+	// nothing knows of them.
+	Splits func(ctx context.Context, symbol string, asOf time.Time) []Split
+	MaxLog int
+	Now    func() time.Time // the market clock
 
-	quiet bool // a test looks at the figures and events itself
+	quiet bool // a test looks at the figures and events itself, and at gaps
 
 	Callbacks
 }
@@ -107,7 +115,11 @@ type Manager struct {
 	lookFiguresMu sync.Mutex    // held while that is done
 	following     bool          // Companies follows some stocks
 
-	push     func(LogEntry) // may be nil
+	splits func(context.Context, string, time.Time) []Split // may be nil
+
+	push     func([]LogEntry)                      // may be nil
+	email    func([]LogEntry, func(WebhookResult)) // nil for none
+	gather   gatherer
 	hooks    *safehttp.Client
 	hookJobs chan hookJob
 
@@ -116,20 +128,30 @@ type Manager struct {
 	wg     sync.WaitGroup
 	wake   chan struct{} // the saver's
 
-	ioMu sync.Mutex // held to write files; taken before mu
-	mu   sync.Mutex // everything below
+	gapPatience, gapAgain time.Duration // the constants, but in tests
 
-	alerts   []*Alert
-	log      []LogEntry           // newest first
-	states   map[string]*runState // by stateKey
-	members  map[string][]string  // the symbols of each alert that is on
-	quotes   map[string][]*runner // by symbol
-	groups   map[provider.Series]*group
-	problems map[string]*Problem // of alerts that could not be planned at all
-	last     map[string]lastPrice
-	told     string          // the troubles the pages know of
-	timing   map[string]bool // alerts whose time has come and that are being told of
-	pricing  chan struct{}   // has room for as many as may ask for a price for them
+	ioMu    sync.Mutex       // held to write files; taken before mu
+	docRevs map[string]int64 // the newest revision seen of each document of drawings; under ioMu
+	mu      sync.Mutex       // everything below
+
+	alerts     []*Alert
+	log        []LogEntry           // newest first
+	states     map[string]*runState // by stateKey
+	members    map[string][]string  // the symbols of each alert that is on
+	quotes     map[string][]*runner // by symbol
+	groups     map[provider.Series]*group
+	problems   map[string]*Problem // of alerts that could not be planned at all
+	last       map[string]lastPrice
+	filling    map[string]*waiting       // what is looked at after a gap, by key of quotes; nil in tests
+	restored   map[string][]heldPrice    // what waited when the program stopped, until it waits again
+	filled     map[string]time.Time      // when that was last done
+	askedSplit map[string]*splitQuestion // the last one about each stock
+	turned     map[string]Split          // the last one carried out for each since the start
+	outdated   map[string]bool           // symbols whose first price since the start was one of a session before
+	gaps       chan struct{}             // has room for as many as may be looked at together
+	told       string                    // the troubles the pages know of
+	timing     map[string]bool           // alerts whose time has come and that are being told of
+	pricing    chan struct{}             // has room for as many as may ask for a price for them
 
 	heard         map[string]*remembered // by alert on events
 	eventProblems map[string]*Problem
@@ -164,6 +186,8 @@ type seriesLock struct {
 	// does; the end of the one before. Unix ms.
 	newest, end, due, before int64
 	over                     bool
+	whole                    bool // the source has no bars before those it was last asked for
+	open                     *openings
 }
 
 // Open loads the alerts of the data directory, or the seed's on a first start,
@@ -178,6 +202,7 @@ func Open(cfg Config) (*Manager, error) {
 		return nil, err
 	}
 	m.rebuild()
+	m.resume()
 	for _, a := range m.alerts {
 		if a.Symbol == "" {
 			continue
@@ -198,15 +223,16 @@ func Open(cfg Config) (*Manager, error) {
 func newManager(cfg Config) *Manager {
 	m := &Manager{
 		dir: cfg.DataDir, mapper: cfg.Mapper, bars: cfg.Bars, ind: cfg.Indicators, watchlist: cfg.Watchlist, ticker: cfg.Ticker,
-		maxLog: cfg.MaxLog, now: cfg.Now, cb: cfg.Callbacks, push: cfg.Push, events: cfg.Events, room: cfg.EventRoom, lookNow: make(chan struct{}, 1),
+		maxLog: cfg.MaxLog, now: cfg.Now, cb: cfg.Callbacks, push: cfg.Push, email: cfg.Email, events: cfg.Events, room: cfg.EventRoom, splits: cfg.Splits, askedSplit: map[string]*splitQuestion{}, turned: map[string]Split{}, outdated: map[string]bool{}, lookNow: make(chan struct{}, 1),
 		companies: cfg.Companies, figuresNow: make(chan struct{}, 1), figures: map[string]*figured{},
 		heard: map[string]*remembered{}, eventProblems: map[string]*Problem{}, hooks: cfg.Webhooks,
 		hookJobs: make(chan hookJob, hookQueue), wake: make(chan struct{}, 1),
-		states: map[string]*runState{}, last: map[string]lastPrice{}, timing: map[string]bool{}, pricing: make(chan struct{}, pricesAtOnce), seriesOf: map[provider.Series]*seriesLock{},
+		states: map[string]*runState{}, last: map[string]lastPrice{}, filling: map[string]*waiting{}, filled: map[string]time.Time{}, docRevs: map[string]int64{}, gaps: make(chan struct{}, gapsAtOnce), timing: map[string]bool{}, pricing: make(chan struct{}, pricesAtOnce), seriesOf: map[provider.Series]*seriesLock{},
 	}
 	m.writeFile = fsutil.WriteFileAtomic
+	m.gapPatience, m.gapAgain, m.gather.pause = gapPatience, gapAgain, gatherFor
 	if cfg.quiet {
-		m.figuresNow, m.lookNow = nil, nil
+		m.figuresNow, m.lookNow, m.filling = nil, nil, nil
 	}
 	if m.maxLog <= 0 {
 		m.maxLog = MaxLogEntries
@@ -251,6 +277,7 @@ func (m *Manager) changed() {
 func (m *Manager) Close() {
 	m.cancel()
 	m.wg.Wait()
+	m.TellGathered()
 	if err := m.Flush(); err != nil {
 		log.Printf("alerts: save: %v", err)
 	}
@@ -278,7 +305,9 @@ func (m *Manager) Flush() error {
 	// The log goes after the alerts that say how often they fired, and before
 	// what others were told.
 	files = slices.Insert(files, min(1, len(files)), part(logName, &m.dirtyLog, func() ([]byte, error) { return encode(logFile{Version: fileVersion, Entries: m.log}) }))
-	states := part(stateName, &m.dirtyStates, func() ([]byte, error) { return encode(stateFile{Version: fileVersion, States: m.states}) })
+	states := part(stateName, &m.dirtyStates, func() ([]byte, error) {
+		return encode(stateFile{Version: fileVersion, States: m.states, Waiting: m.heldPrices()})
+	})
 	m.mu.Unlock()
 
 	// How far judging got goes last: were it on disk without the firing it
@@ -378,7 +407,8 @@ func (m *Manager) SweepExpired() {
 	n := 0
 	for _, a := range m.alerts {
 		if a.Enabled && !a.on(now) && !a.due(now) {
-			a.Enabled, a.Stopped, a.UpdatedAt = false, StatusExpired, now
+			a.Enabled, a.Stopped = false, StatusExpired
+			a.touch(now)
 			n++
 		}
 	}
@@ -424,6 +454,9 @@ func (m *Manager) RequiredFeeds() (quotes []string, charts []provider.Series) {
 			add(j.series)
 		}
 		for _, j := range g.levels {
+			add(j.series)
+		}
+		for _, j := range g.prints {
 			add(j.series)
 		}
 	}

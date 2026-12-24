@@ -237,12 +237,19 @@ SMOOTH_EMA = {"Smoothing type": "EMA", "Smoothing length": 9}
 
 
 def pivots(x, left, right, sign):
-    """x[i] where it lies beyond the left bars before it and the right bars after it,
-    placed on the bar that confirms it (right bars later)."""
+    """x[i] where none of the left values before it lies beyond it and it lies beyond the right
+    ones after it, placed on the bar that confirms it (right bars later). So the newest of equal
+    ones it is. Where x begins there may be fewer before it."""
     out = [NA] * len(x)
     for i in range(left, len(x) - right):
-        others = x[i - left:i] + x[i + 1:i + right + 1]
         # An unchanged close leaves an RSI unchanged but for rounding: that is a tie, not a swing.
-        if not isna(x[i]) and all(sign * (x[i] - y) > 1e-12 * abs(y) for y in others):
+        before, after = (sum(sign * (x[i] - y) > hair * 1e-12 * abs(y) for y in ys if not isna(y)) for ys, hair in ((x[i - left:i], -1), (x[i + 1:i + right + 1], 1)))
+        if not isna(x[i]) and before == sum(not isna(y) for y in x[i - left:i]) and after == right:
             out[i + right] = x[i]
     return out
+
+
+def above(x, y):
+    """x > y as the language has it: numbers no more than 1e-10 apart are equal, so that how a sum
+    was rounded does not count."""
+    return x - y > 1e-10

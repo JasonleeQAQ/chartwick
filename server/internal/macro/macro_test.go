@@ -44,13 +44,16 @@ func day(s string) int64 {
 	return t.UnixMilli()
 }
 
+// at is half past eight in New York, when the bureau gives out its papers.
+func at(s string) int64 { return day(s) + (8*time.Hour + 30*time.Minute).Milliseconds() }
+
 func TestFigures(t *testing.T) {
 	src := &table{months: map[string]map[string]float64{
 		"CUUR0000SA0":   {"2024-09": 315.301, "2025-08": 323.976, "2025-09": 324.8, "2025-11": 324.122, "2005-01": 1},
-		"CES0000000001": {"2026-03": 158_900, "2026-04": 159_071, "2026-05": 159_065},
-		"LNS13000000":   {"2026-05": 7109},
+		"CES0000000001": {"2026-10": 158_900, "2026-11": 159_071, "2026-12": 159_065},
+		"LNS13000000":   {"2026-12": 7109},
 	}}
-	now := time.Date(2026, 6, 9, 15, 0, 0, 0, time.UTC)
+	now := time.Date(2027, 1, 8, 15, 0, 0, 0, time.UTC)
 	dir := t.TempDir()
 	s, err := New(src, dir, func() time.Time { return now })
 	if err != nil {
@@ -70,12 +73,12 @@ func TestFigures(t *testing.T) {
 		}
 	}
 	// Out late, for the government had shut; a month of 2024 on its usual day.
-	check("CPI", Point{day("2024-10-16"), 315.301}, Point{day("2025-09-16"), 323.976}, Point{day("2025-10-25"), 324.8}, Point{day("2025-12-19"), 324.122})
-	check("IRYY", Point{day("2025-10-25"), 3}) // the one month with one a year before
-	// There before the usual day: it counts from now on, not from tomorrow's guess.
-	check("nfp", Point{day("2026-05-11"), 171_000}, Point{now.UnixMilli(), -6000})
+	check("CPI", Point{at("2024-10-10"), 315.301}, Point{at("2025-09-11"), 323.976}, Point{at("2025-10-24"), 324.8}, Point{at("2025-12-18"), 324.122})
+	check("IRYY", Point{at("2025-10-24"), 3}) // the one month with one a year before
+	// There before the day it is out in any case: it counts from now on.
+	check("nfp", Point{at("2026-12-04"), 171_000}, Point{now.UnixMilli(), -6000})
 	check("UP", Point{now.UnixMilli(), 7_109_000})
-	if len(src.asked) != 2 || src.asked[0] != [2]int{2007, 2016} || src.asked[1] != [2]int{2017, 2026} {
+	if len(src.asked) != 2 || src.asked[0] != [2]int{2008, 2017} || src.asked[1] != [2]int{2018, 2027} {
 		t.Errorf("asked for %v", src.asked)
 	}
 	for _, c := range [][2]string{{"US", "GDP"}, {"CN", "CPI"}} {
@@ -90,9 +93,9 @@ func TestFigures(t *testing.T) {
 	if s, err = New(src, dir, func() time.Time { return now }); err != nil {
 		t.Fatal(err)
 	}
-	src.months["LNS13000000"]["2026-05"] = 7100 // revised
+	src.months["LNS13000000"]["2026-12"] = 7100 // revised
 	check("UP", Point{seen, 7_100_000})
-	if len(src.asked) != 3 || src.asked[2] != [2]int{2017, 2026} {
+	if len(src.asked) != 3 || src.asked[2] != [2]int{2018, 2027} {
 		t.Errorf("asked for %v", src.asked)
 	}
 

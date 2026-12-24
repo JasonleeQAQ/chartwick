@@ -2,7 +2,7 @@ import { plain } from './checks-panels.mjs';
 import { clickItem, copies, dialog } from './menus.mjs';
 
 /** What each entry on the tables and logs of scripts has to do. `read` runs in the page. */
-const places = () => { const m = window.__chartwick.chart().plugin('indicators'); return m.list().map((i) => m.tablesAt(i.key)); };
+const places = () => { const m = window.__chartwick.chart().plugin('indicators'); return m.list().map((i) => window.__chartwick.indicatorEdits().tablesAt(m, i.key)); };
 const tableOrder = () => Array.from(document.querySelectorAll('.out-table tbody tr'), (r) => r.textContent);
 const showsLog = () => document.querySelector('.dock:not([hidden]) .out .pine-log') !== null;
 

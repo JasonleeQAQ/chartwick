@@ -115,7 +115,8 @@ export default async function (t) {
     await t.shot(zh, 'phone-menu');
     await closeMenus(zh);
     await clickEvery(t, zh, 'markets.header, long press', async () => {
-      const b = await zh.locator('.mk-head [data-col="price"]').boundingBox();
+      // Another currency has just written the head anew.
+      const b = await until(zh, () => { const r = document.querySelector('.mk-head [data-col="price"]')?.getBoundingClientRect(); return r?.width && { x: r.x, y: r.y, width: r.width, height: r.height }; });
       await longPress(zh, { x: b.x + b.width / 2, y: b.y + b.height / 2 });
     }, checks, seen, own);
   });

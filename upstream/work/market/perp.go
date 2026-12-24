@@ -60,15 +60,17 @@ func (p Perp) Klines(ctx context.Context, symbol, interval string, end int64, li
 		}
 		return g.klines(ctx, p, symbol, end, limit, 1000)
 	}
-	q := url.Values{"symbol": {perpSymbol(symbol)}, "interval": {interval}, "limit": {strconv.Itoa(limit)}}
-	if end > 0 {
-		q.Set("endTime", strconv.FormatInt(end, 10))
-	}
-	body, err := get(ctx, p.HTTP, p.rest()+"/fapi/v1/klines?"+q.Encode())
-	if err != nil {
-		return nil, fmt.Errorf("binance perp klines: %w", err)
-	}
-	return parseKlines(body)
+	return inPages(end, limit, klinesPage, func(end int64, limit int) ([]Bar, error) {
+		q := url.Values{"symbol": {perpSymbol(symbol)}, "interval": {interval}, "limit": {strconv.Itoa(limit)}}
+		if end > 0 {
+			q.Set("endTime", strconv.FormatInt(end, 10))
+		}
+		body, err := get(ctx, p.HTTP, p.rest()+"/fapi/v1/klines?"+q.Encode())
+		if err != nil {
+			return nil, fmt.Errorf("binance perp klines: %w", err)
+		}
+		return parseKlines(body)
+	})
 }
 
 // Stream follows the current bar as Binance.Stream does.

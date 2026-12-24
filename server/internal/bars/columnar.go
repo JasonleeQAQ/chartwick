@@ -2,6 +2,7 @@ package bars
 
 import (
 	"math"
+	"slices"
 	"strconv"
 
 	"chartwick/internal/provider"
@@ -14,13 +15,16 @@ type Response struct {
 	// Session is the one the bars are of, which may not be the one asked for.
 	Session string `json:"session,omitempty"`
 	// Adj is "splits" where the dividends are left in the older prices.
-	Adj   string    `json:"adj,omitempty"`
-	T     []int64   `json:"t"` // Unix seconds
-	O     []float64 `json:"o"`
-	H     []float64 `json:"h"`
-	L     []float64 `json:"l"`
-	C     []float64 `json:"c"`
-	V     []float64 `json:"v"`
+	Adj string    `json:"adj,omitempty"`
+	T   []int64   `json:"t"` // Unix seconds
+	O   []float64 `json:"o"`
+	H   []float64 `json:"h"`
+	L   []float64 `json:"l"`
+	C   []float64 `json:"c"`
+	V   []float64 `json:"v"`
+	// B is how much of V was bought at the ask, null where that is not known;
+	// left out for sources that do not say.
+	B     []float64 `json:"b,omitempty"`
 	More  bool      `json:"more"`            // there may be older bars
 	Newer bool      `json:"newer,omitempty"` // there are newer bars than these
 }
@@ -77,6 +81,20 @@ func (r Response) MarshalJSON() ([]byte, error) {
 	appendFloats(`,"l":[`, r.L)
 	appendFloats(`,"c":[`, r.C)
 	appendFloats(`,"v":[`, r.V)
+	if len(r.B) > 0 {
+		buf = append(buf, `,"b":[`...)
+		for i, v := range r.B {
+			if i > 0 {
+				buf = append(buf, ',')
+			}
+			if v < 0 {
+				buf = append(buf, "null"...)
+			} else {
+				buf = strconv.AppendFloat(buf, v, 'f', -1, 64)
+			}
+		}
+		buf = append(buf, ']')
+	}
 	buf = append(buf, `,"more":`...)
 	buf = strconv.AppendBool(buf, r.More)
 	if r.Newer {
@@ -108,6 +126,12 @@ func Columnar(symbol, tf string, bars []provider.Bar, more bool) Response {
 		r.L[i] = b.L
 		r.C[i] = b.C
 		r.V[i] = b.V
+	}
+	if provider.TellsBought(symbol) && slices.ContainsFunc(bars, func(b provider.Bar) bool { return b.Buy >= 0 }) {
+		r.B = make([]float64, n)
+		for i, b := range bars {
+			r.B[i] = b.Buy
+		}
 	}
 	return r
 }

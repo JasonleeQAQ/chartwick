@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"chartwick/internal/company"
+	"chartwick/internal/events"
 	"chartwick/internal/news"
 )
 
@@ -22,8 +23,8 @@ type NewsDesk struct {
 	out []Published
 }
 
-// Published is a story about a market or a company, a company's filing, or the
-// day it names for its next report.
+// Published is a story about a market or a company, a company's filing, the day
+// it names for its next report, or a split of its shares.
 type Published struct {
 	About string `json:"about"` // a market, a code, or a part of what is looked for
 	Title string `json:"title"`
@@ -36,6 +37,7 @@ type Published struct {
 	Items []string `json:"items"`
 
 	Report string `json:"report"`
+	Split  string `json:"split"` // "4:1", of a US stock, from the first minute of today in New York
 
 	at time.Time
 }
@@ -98,6 +100,21 @@ func (d *NewsDesk) report(code string) (day string) {
 		}
 	}
 	return day
+}
+
+// splits are those a test has made of a stock.
+func (d *NewsDesk) splits(code string) (out []events.Event) {
+	if d == nil {
+		return nil
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, p := range d.out {
+		if p.Code == code && p.Split != "" {
+			out = append(out, events.Event{Kind: events.Split, Date: p.at.In(newYork).Format(time.DateOnly), Ratio: p.Split})
+		}
+	}
+	return out
 }
 
 func (d *NewsDesk) For(market string, zh bool) []news.Origin {

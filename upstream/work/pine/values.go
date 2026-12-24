@@ -137,13 +137,8 @@ func init() {
 		return typed(numX(func(*Machine) float64 { return nan }), "float"), nil
 	}
 	builtinFuncs["request.quandl"] = &bfn{params: []string{"ticker", "gaps", "index", "ignore_invalid_symbol"}, compile: nothing}
-	builtinFuncs["request.footprint"] = &bfn{params: []string{"ticks_per_row", "va_percent", "imbalance_percent"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
-		v, err := nothing(c, a, x)
-		if lib := c.mod.imports[footprintLib]; err == nil && lib != nil && lib.types["footprint"] != nil {
-			v.ref = ref{obj: lib.types["footprint"].id}
-		}
-		return v, err
-	}}
+	// See module.footprints: this is for scripts before version 6, which has the types.
+	builtinFuncs["request.footprint"] = &bfn{params: []string{"ticks_per_row", "va_percent", "imbalance_percent"}, compile: nothing}
 
 	// What is to come is known of the symbol, or not.
 	for _, name := range strings.Fields(`dividends.future_amount dividends.future_ex_date dividends.future_pay_date

@@ -347,7 +347,7 @@ func TestRiskRules(t *testing.T) {
 	}
 	short := "\nif strategy.position_size == 0\n    strategy.entry(\"S\", strategy.short, 10)"
 	r, _ = trade(t, "initial_capital = 10000", "strategy.risk.max_drawdown(200, strategy.cash)"+short, up)
-	if len(r.Trades) != 1 || !near(r.Trades[0].PnL, -195) || r.PosSize != 0 { // the highest equity was 5 over the start
+	if len(r.Trades) != 1 || !near(r.Trades[0].PnL, -200) || r.PosSize != 0 { // it was 5 ahead for a while, which it never took
 		t.Errorf("max_drawdown: %+v", r.Trades)
 	}
 	r, _ = trade(t, "initial_capital = 10000", "strategy.risk.max_intraday_loss(1, strategy.percent_of_equity)"+short, up)
@@ -515,19 +515,20 @@ plot(strategy.closedtrades.profit_percent(1))
 	last := func(j int) float64 { return m.Plots[j][5] }
 	for j, want := range []float64{
 		20 - 4,
-		(112-100)*2*10000 + (100-98)*2*100 + 3,
-		(110-107)*10000 + (117-110)*100 + 5, // to the high of bar 4
+		// The fee of the entry counts in both.
+		((112-100)*2-2)*10000 + ((100-98)*2+2)*100 + 3,
+		((110-107)-1)*10000 + ((117-110)+1)*100 + 5, // to the high of bar 4
 		-1,
 		2 - 1,
-		16 - 7,
-		// The highest equity is at 112 on bar 2: 1000 + 24 − 2; after the turn
-		// 1016 − 1 at 110, 1016 − 1 − 7 at 117; closed at 115, 1009, less 1,
-		// and at 113 of bar 5: 1009 − 1 − 2.
-		1022 - 1006,
-		1022 - (1000 - 4 - 2), // over the low of 98 on bar 1
+		16 - 7 - 1, // the fee of the open entry is lost already
+		// The most that was settled is 1016 − 1, after the turn on bar 3; closed
+		// at 115, 1009, less 1, and at 113 of bar 5: 1009 − 1 − 2.
+		1015 - 1006,
+		// At 112 on bar 2, 1000 + 24 − 2, over what it had after the first entry.
+		1022 - 998,
 		1,
 		21,
-		-7.0 / 110 * 100,
+		-7.0 / (110 + 1) * 100, // of what the entry cost with its fee
 	} {
 		if !near(last(j), want) {
 			t.Errorf("plot %d: %v, want %v", j, last(j), want)
@@ -539,7 +540,7 @@ plot(strategy.closedtrades.profit_percent(1))
 	all, long, short := r.All, r.Long, r.Short
 	if all.Trades != 2 || all.Wins != 1 || all.Losses != 1 || !near(all.NetProfit, 9) || !near(all.NetProfitPct, 0.9) || !near(all.ProfitFactor, 16.0/7) ||
 		!near(all.WinLossRatio, 16.0/7) || !near(all.Commission, 4+2+1) || !near(all.OpenPnL, 1) || all.OpenTrades != 1 || all.MaxContracts != 2 ||
-		!near(all.AvgBars, 2) || !near(all.AvgTrade, 4.5) || !near(all.AvgTradePct, (8-7.0/110*100)/2) || !near(all.LargestLoss, -7) || !near(all.WinRate, 50) {
+		!near(all.AvgBars, 2) || !near(all.AvgTrade, 4.5) || !near(all.AvgTradePct, (16.0/202-7.0/111)/2*100) || !near(all.LargestLoss, -7) || !near(all.WinRate, 50) {
 		t.Errorf("all %+v", all)
 	}
 	if long.Trades != 1 || !math.IsInf(long.ProfitFactor, 1) || !math.IsNaN(long.AvgLoss) || short.Trades != 1 || !near(short.NetProfit, -7) || short.OpenPnL != 0 {
@@ -552,7 +553,7 @@ plot(strategy.closedtrades.profit_percent(1))
 	if !near(amount[4], -8) || !near(pct[4], -8.0/1018*100) || !near(r.MaxDrawdown, 8) || amount[2] != 0 {
 		t.Errorf("drawdown %v %v", amount, pct)
 	}
-	if !near(r.MaxDrawdownIntrabar, 16) || !near(r.MaxRunup, 18) {
+	if !near(r.MaxDrawdownIntrabar, 9) || !near(r.MaxDrawdownIntrabarPct, 9.0/1015*100) || !near(r.MaxRunupIntrabarPct, 24.0/1022*100) || !near(r.MaxRunup, 18) {
 		t.Errorf("max %v %v", r.MaxDrawdownIntrabar, r.MaxRunup)
 	}
 	var actions []string
@@ -564,33 +565,75 @@ plot(strategy.closedtrades.profit_percent(1))
 	}
 }
 
+// The example of the help page on the largest drawdown: 44 long from 34.08, as
+// low as 30.67, turned at 31.81 into 45 short, as high as 35.34. That it was
+// far ahead in between (the page does not say so) does not count.
+func TestDrawdownOfTheHelpPage(t *testing.T) {
+	bars := []market.Bar{
+		bar(0, 34, 34, 34, 34), bar(1, 34.08, 35, 33.55, 35), bar(2, 35, 41.86, 35, 36), bar(3, 36, 36, 30.67, 32),
+		bar(4, 31.81, 34.29, 31.81, 34), bar(5, 34, 35.34, 34, 34),
+	}
+	_, m := trade(t, "initial_capital = 10000", `
+if bar_index == 0
+    strategy.entry("L", strategy.long, 44)
+if bar_index == 3
+    strategy.entry("S", strategy.short, 45)
+plot(strategy.max_drawdown)
+plot(strategy.max_drawdown_percent)
+plot(strategy.max_runup)
+`, bars)
+	checkPlot(t, m, 0, 0, 23.32, 23.32, 150.04, 211.48, 258.73)
+	checkPlot(t, m, 1, 0, 0.2332, 0.2332, 1.5004, 2.1148, 2.5873)
+	checkPlot(t, m, 2, 0, 44*0.92, 44*7.78, 44*7.78, 44*7.78, 44*7.78)
+}
+
+// The ratios are of what the trades of each month made: here some months have
+// none, and at the end a position is open.
 func TestMonthlyRatios(t *testing.T) {
 	var bars []market.Bar
 	at := time.Date(2023, 11, 20, 0, 0, 0, 0, time.UTC)
-	for i := range 200 {
+	for i := range 400 {
 		p := 100 + 10*math.Sin(float64(i)/17) + float64(i)/20
 		bars = append(bars, market.Bar{T: at.AddDate(0, 0, i).UnixMilli(), O: p, H: p + 1, L: p - 1, C: p + 0.3, V: 1})
 	}
-	r, _ := tradeIn(t, "//@version=6", "initial_capital = 1000, risk_free_rate = 3", "if bar_index == 0\n    strategy.entry(\"L\", strategy.long, 8)", bars,
-		Env{IntervalMs: dayMs, Period: "D", Loc: time.UTC})
-	var returns []float64
-	start := 1000.0
-	for i, v := range r.EquityCurve {
-		if i == len(bars)-1 || time.UnixMilli(bars[i].T).UTC().Month() != time.UnixMilli(bars[i+1].T).UTC().Month() {
-			returns = append(returns, v/start-1)
-			start = v
+	for name, c := range map[string]struct {
+		body string
+		n    int
+	}{
+		// In from the last days of November to January: the months begin with December.
+		"open at the end": {"if bar_index % 70 == 0\n    strategy.entry(\"L\", strategy.long, 8)\nif bar_index % 70 == 50\n    strategy.close(\"L\")", 13},
+		"in one month":    {"if bar_index == 12\n    strategy.entry(\"L\", strategy.long, 8)\nif bar_index == 20\n    strategy.close(\"L\")", 1},
+		"never closed":    {"if bar_index == 12\n    strategy.entry(\"L\", strategy.long, 8)", 0},
+	} {
+		r, _ := tradeIn(t, "//@version=6", "initial_capital = 1000, risk_free_rate = 3, commission_type = strategy.commission.cash_per_order, commission_value = 1", c.body, bars,
+			Env{IntervalMs: dayMs, Period: "D", Loc: time.UTC})
+		made := map[string]float64{}
+		month := func(t int64) string { return time.UnixMilli(t).UTC().Format("2006-01") }
+		for _, tr := range r.Trades {
+			made[month(tr.ExitTime)] += tr.PnL
 		}
-	}
-	mean, sd, dd := 0.0, 0.0, 0.0
-	for _, x := range returns {
-		mean += x / float64(len(returns))
-	}
-	for _, x := range returns {
-		sd += (x - mean) * (x - mean) / float64(len(returns))
-		dd += math.Min(x, 0) * math.Min(x, 0) / float64(len(returns))
-	}
-	if len(returns) != 8 || !near(r.Sharpe, (mean-0.0025)/math.Sqrt(sd)) || !near(r.Sortino, (mean-0.0025)/math.Sqrt(dd)) {
-		t.Errorf("%d months, Sharpe %v, Sortino %v, want %v %v", len(returns), r.Sharpe, r.Sortino, (mean-0.0025)/math.Sqrt(sd), (mean-0.0025)/math.Sqrt(dd))
+		for _, o := range r.Open {
+			made[month(bars[399].T)] += o.PnL + o.Fee
+		}
+		var returns []float64
+		equity := 1000.0
+		for d := at.AddDate(0, 0, 11); c.n > 1 && !d.After(at.AddDate(0, 0, 399)); d = d.AddDate(0, 1, 0) {
+			pnl := made[d.Format("2006-01")]
+			returns = append(returns, pnl/equity)
+			equity += pnl
+		}
+		mean, sd, dd := 0.0, 0.0, 0.0
+		for _, x := range returns {
+			mean += x / float64(len(returns))
+		}
+		for _, x := range returns {
+			sd += (x - mean) * (x - mean) / float64(len(returns))
+			dd += math.Pow(math.Min(x-0.0025, 0), 2) / float64(len(returns))
+		}
+		sharpe, sortino := (mean-0.0025)/math.Sqrt(sd), (mean-0.0025)/math.Sqrt(dd)
+		if r.Months != c.n || c.n > 1 && (len(returns) != c.n || !near(r.Sharpe, sharpe) || !near(r.Sortino, sortino)) || c.n < 2 && !(math.IsNaN(r.Sharpe) && math.IsNaN(r.Sortino)) {
+			t.Errorf("%s: %d months, Sharpe %v, Sortino %v, want %d, %v %v", name, r.Months, r.Sharpe, r.Sortino, len(returns), sharpe, sortino)
+		}
 	}
 }
 

@@ -1,17 +1,21 @@
 import type { ChartController } from '../chart/controller';
+import { openingsOf } from '../chart/openings';
 import { MAIN } from '../chart/panes';
 import { HIT, type ChartPlugin } from '../chart/plugins';
 import type { PointerInfo } from '../chart/pointer';
 import { charts } from '../chart/host';
 import { Disposer, Emitter, type Unsub } from '../core/events';
 import { t } from '../core/i18n';
+import { Arrival } from './arrival';
 import { books, type AnyChange, type Change } from './book';
-import type { GeoCtx } from './context';
+import type { GeoCtx, OlderBars } from './context';
+import { midway } from './edit';
 import { Ink } from './ink';
+import { DrawingHistory } from './older-bars';
 import { Interaction } from './interact';
 import { PaneLayer, type LayerSource } from './layer';
-import { docId, GLOBAL, newId, visibleOn, withoutLoops, type Drawing, type DrawingGroup, type IntervalVisibility, type SyncMode } from './model';
-import { styleOf, tool, type Handle, type ToolDef } from './registry';
+import { docId, GLOBAL, newId, visibleOn, withoutLoops, type Anchor, type Drawing, type DrawingGroup, type IntervalVisibility, type SyncMode } from './model';
+import { styleOf, tool, toolEvents, toolsReady, type Handle, type ToolDef } from './registry';
 import { pictures } from './pictures';
 import { session } from './session';
 import type { Shape } from './shapes';
@@ -44,8 +48,10 @@ export class DrawingManager implements ChartPlugin, LayerSource {
   c!: ChartController;
   version = 0;
   volume!: VolumeBars;
+  older!: OlderBars;
   hover: string | null = null;
   interact!: Interaction;
+  arrival!: Arrival;
   private ink!: Ink;
   private docs: [layout: string, global: string] = ['', ''];
   private all: Drawing[] = [];
@@ -56,13 +62,19 @@ export class DrawingManager implements ChartPlugin, LayerSource {
   attach(c: ChartController): Unsub {
     this.c = c;
     managers.set(c, this);
+    this.arrival = new Arrival(c);
     this.interact = new Interaction(this);
     this.ink = new Ink(this);
+    c.time.beyond = openingsOf(c);
+    this.older = new DrawingHistory(c);
     this.volume = new VolumeBars(c, () => {
       this.version++;
       this.redraw();
     });
+    const hold = (): number[] => [...this.all.flatMap((d) => d.points), ...this.interact.creator.points].map((a) => a.t);
+    c.holds.add(hold);
     this.off.add(
+      () => c.holds.delete(hold),
       books.events.on('changed', ({ doc }) => {
         if (this.docs.includes(doc)) this.refresh();
       }),
@@ -76,8 +88,14 @@ export class DrawingManager implements ChartPlugin, LayerSource {
       // Trading days are counted by it.
       c.events.on('info', () => this.version++),
       c.events.on('panes', () => this.syncLayers()),
+      // Other bars: a stock that has split comes anew.
+      c.events.on('status', (s) => s.state === 'ready' && drawingEvents.emit('left', undefined)),
       session.events.on('selection', () => this.redraw()),
       pictures.events.on('loaded', () => this.redraw()),
+      toolEvents.on('loaded', () => {
+        this.version++;
+        this.refresh();
+      }),
       session.events.on('modes', () => this.refresh()),
       c.addHitTester({ order: HIT.drawing, test: (p) => this.hitForMenu(p) }),
       ...this.interact.handlers(),
@@ -88,6 +106,7 @@ export class DrawingManager implements ChartPlugin, LayerSource {
     return () => {
       if (session.selection.owner === this) session.select(null, []);
       this.interact.destroy();
+      this.arrival.destroy();
       this.volume.destroy();
       this.off.dispose();
       for (const { off } of this.layers.values()) off();
@@ -172,6 +191,8 @@ export class DrawingManager implements ChartPlugin, LayerSource {
       .flatMap((d) => Array.from(books.get(d)?.items.values() ?? []))
       .filter((d) => tool(d.tool) && mine(d, this.c.id))
       .sort(byOrder);
+    // Until then they are not drawn; a failure is tried again with the next change.
+    toolsReady(this.all.map((d) => d.tool))?.catch((err: unknown) => console.warn('the code of a drawing tool did not come', err));
     this.shown = new Map();
     const everywhere: Drawing[] = [];
     for (const d of this.all) {
@@ -202,6 +223,7 @@ export class DrawingManager implements ChartPlugin, LayerSource {
     const o = this.interact.overlay(pane, ctx);
     return { ...o, shapes: [...o.shapes, ...this.ink.shapes(pane)] };
   };
+  aimed = (pane: string): Anchor | null => this.interact.aimed(pane);
   layer = (pane: string): PaneLayer | undefined => this.layers.get(pane)?.layer;
   context = (pane = MAIN): GeoCtx | null => this.layer(pane)?.context() ?? null;
 
@@ -239,7 +261,7 @@ export class DrawingManager implements ChartPlugin, LayerSource {
     return d ? { points: d.points, text: d.text } : null;
   };
 
-  nameOf = (d: Drawing): string => d.name || t(tool(d.tool)?.title ?? d.tool);
+  nameOf = (d: Drawing): string => d.name || (tool(d.tool)?.called?.(d) ?? t(tool(d.tool)?.title ?? d.tool));
 
   // --- Changes, all undoable ----------------------------------------------------------
 
@@ -263,12 +285,13 @@ export class DrawingManager implements ChartPlugin, LayerSource {
   /** A new drawing with everything but its place: the last style, the sync of the layout, on top. */
   blank(toolId: string, pane: string): Drawing {
     const sync = session.newSync();
+    const kind = tool(toolId)?.makes ?? toolId;
     return {
       id: newId(),
-      tool: toolId,
+      tool: kind,
       pane,
       points: [],
-      style: defaultStyle(toolId),
+      style: defaultStyle(kind),
       z: Math.max(0, ...this.all.filter((d) => d.pane === pane).map((d) => d.z + 1)),
       sync,
       ...(sync === 'none' ? { cell: this.c.id } : {}),
@@ -344,7 +367,8 @@ export class DrawingManager implements ChartPlugin, LayerSource {
     this.update(ids, 'dr.do.movePane', (d) => {
       const from = this.context(d.pane);
       if (d.pane === pane || (tool(d.tool)?.mainOnly && pane !== MAIN)) return null;
-      if (tool(d.tool)?.screen || !from || !to) return { ...d, pane };
+      if (tool(d.tool)?.screen || !to) return { ...d, pane };
+      if (!from) return { ...d, pane, points: midway(d.points, to) };
       // The other pane has another scale: the drawing keeps its height on the screen.
       const at = (p: number): number => {
         const v = to.p((from.y(p) / from.h) * to.h);

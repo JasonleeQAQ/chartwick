@@ -18,6 +18,8 @@ type Request struct {
 	TIF       string  `json:"tif"`
 	ExpiresAt int64   `json:"expiresAt"`
 	Levels    []Level `json:"levels"`
+	// OCO is a second entry of the same symbol: when one fills, the other goes.
+	OCO *Request `json:"oco"`
 }
 
 func (r *Request) check() error {
@@ -182,21 +184,42 @@ func (s *step) place(r Request, h Schedule, open bool) (*Order, error) {
 	if o := a.byClient(r.ClientID); o != nil {
 		return o, nil
 	}
+	if r.OCO != nil {
+		return s.placePair(r, h, open)
+	}
 	// What fills or is refused at once takes no room: a full account can still be closed.
 	atOnce := r.Type == Market && open && len(r.Levels) == 0
 	if !atOnce && a.room() < 1+exitsOf(r.Levels) {
 		return nil, ErrLimit
 	}
-	mark := a.Marks[r.Symbol]
-	up := sign(r.Side)
-	o := &Order{ID: a.newID(), ClientID: r.ClientID, Symbol: r.Symbol, Side: r.Side, Type: r.Type, Qty: r.Qty,
-		Limit: r.Limit, Stop: r.Stop, Trail: r.Trail, TIF: r.TIF, ExpiresAt: r.ExpiresAt, Levels: r.Levels,
-		Status: Working, CreatedAt: s.now, Since: s.now}
+	o, ref, marketable, reason := s.draft(r, h, open)
 	a.Orders = append(a.Orders, o)
-	refuse := func(reason string) (*Order, error) {
+	if reason != "" {
 		s.finish(o, Rejected, reason)
 		return o, nil
 	}
+	s.journal("placed", orderArgs(o))
+	if !marketable {
+		s.event("placed", o, nil)
+		return o, nil
+	}
+	if o.Type == Market {
+		ref = s.slipped(o, ref)
+	}
+	s.execute(o, ref, a.Marks[o.Symbol].T)
+	return o, nil
+}
+
+// draft is the order r asks for, the price it is judged at, whether that is
+// the price of now, and why it is refused. It is not among the orders yet.
+func (s *step) draft(r Request, h Schedule, open bool) (o *Order, ref float64, marketable bool, reason string) {
+	a := s.a
+	mark := a.Marks[r.Symbol]
+	up := sign(r.Side)
+	o = &Order{ID: a.newID(), ClientID: r.ClientID, Symbol: r.Symbol, Side: r.Side, Type: r.Type, Qty: r.Qty,
+		Limit: r.Limit, Stop: r.Stop, Trail: r.Trail, TIF: r.TIF, ExpiresAt: r.ExpiresAt, Levels: r.Levels,
+		Status: Working, CreatedAt: s.now, Since: s.now}
+	refuse := func(why string) (*Order, float64, bool, string) { return o, 0, false, why }
 	if o.TIF == Day {
 		o.ExpiresAt = h.DayEnd(s.now, a.Settings.Extended)
 	}
@@ -215,8 +238,8 @@ func (s *step) place(r Request, h Schedule, open bool) (*Order, error) {
 		o.Extreme, o.BarExtreme = mark.Price, mark.Price
 		o.Stop = a.trailStop(o, mark.Price)
 	}
-	ref := a.reference(o)
-	marketable := open && (o.Type == Market || o.Type == Limit && (mark.Price-o.Limit)*up <= 0)
+	ref = a.reference(o)
+	marketable = open && (o.Type == Market || o.Type == Limit && (mark.Price-o.Limit)*up <= 0)
 	if marketable {
 		ref = mark.Price
 	}
@@ -226,16 +249,7 @@ func (s *step) place(r Request, h Schedule, open bool) (*Order, error) {
 	if !a.affordable(o, o.Qty, ref) {
 		return refuse(ReasonMargin)
 	}
-	s.journal("placed", orderArgs(o))
-	if !marketable {
-		s.event("placed", o, nil)
-		return o, nil
-	}
-	if o.Type == Market {
-		ref = s.slipped(o, ref)
-	}
-	s.execute(o, ref, mark.T)
-	return o, nil
+	return o, ref, marketable, ""
 }
 
 // Change is what to change of a working order; nil leaves a thing as it is.
@@ -247,6 +261,7 @@ type Change struct {
 	TIF       *string  `json:"tif"`
 	ExpiresAt *int64   `json:"expiresAt"`
 	Levels    *[]Level `json:"levels"`
+	OCO       *string  `json:"oco"` // the entry to become a pair with, "" to be by itself again
 }
 
 func (a *Account) working(id string) (*Order, error) {
@@ -265,6 +280,25 @@ func (s *step) modify(id string, c Change, h Schedule, open bool) (*Order, error
 	o, err := a.working(id)
 	if err != nil {
 		return nil, err
+	}
+	var other *Order
+	if c.OCO != nil && *c.OCO != "" {
+		if other, err = a.pairable(o, *c.OCO); err != nil {
+			return nil, err
+		}
+	}
+	link := func() {
+		if other != nil {
+			a.pair(o, other)
+		} else if p := a.partner(o); c.OCO != nil && p != nil {
+			o.Group, p.Group = "", ""
+		}
+	}
+	if c == (Change{OCO: c.OCO}) && c.OCO != nil {
+		link() // the prices since it was made go on counting
+		s.journal("modified", orderArgs(o))
+		s.event("modified", o, nil)
+		return o, nil
 	}
 	n := *o
 	if c.Qty != nil {
@@ -331,6 +365,7 @@ func (s *step) modify(id string, c Change, h Schedule, open bool) (*Order, error
 	}
 	n.Since = s.now
 	*o = n
+	link()
 	if o.Role != "" && c.Qty != nil {
 		for _, x := range a.Orders { // the other side of the pair is for the same units
 			if x != o && o.Group != "" && x.Group == o.Group {

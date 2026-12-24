@@ -1,6 +1,6 @@
-type Obj = Record<string, unknown>;
+export type Obj = Record<string, unknown>;
 
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Deep equality for JSON-like values. A missing key equals `undefined`. */
 export function deepEqual(a: unknown, b: unknown): boolean {
@@ -57,21 +57,3 @@ export function deepDiff(base: unknown, value: unknown): unknown {
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-export function getPath(obj: unknown, path: string): unknown {
-  let cur: unknown = obj;
-  for (const k of path.split('.')) {
-    if (!isObj(cur)) return undefined;
-    cur = cur[k];
-  }
-  return cur;
-}
-
-/** Returns a copy of obj with the value at a dotted path replaced. */
-export function setPath<T>(obj: T, path: string, value: unknown): T {
-  const [head, ...rest] = path.split('.');
-  const src: Obj = isObj(obj) ? obj : {};
-  return {
-    ...src,
-    [head]: rest.length > 0 ? setPath(src[head] ?? {}, rest.join('.'), value) : value,
-  } as T;
-}

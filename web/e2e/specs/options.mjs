@@ -94,6 +94,7 @@ export default async function options(t) {
     'options.curve': plain(pressed),
     'options.curveUsual': plain(pressed, { before: (p) => p.locator('.opt-expiries .mk-pill.on').first().click() }),
     'options.deribit': plain(() => document.querySelector('[data-part="off"]') !== null, { after: async (p) => { await run(p, 'options.deribit', true); await p.waitForSelector('.opt-part canvas, .opt-table tbody tr'); } }),
+    'options.chart': plain(() => window.__chartwick.chart().plugin('drawings').list().filter((d) => d.tool === 'option').length, { after: async (p) => { await run(p, 'options.payoff'); await p.waitForSelector('[data-leg="0"]'); } }),
     'options.leg.flip': plain(legs),
     'options.leg.copy': plain(legs),
     'options.leg.add': plain(legs),

@@ -5,12 +5,12 @@ import { svg } from '../../panels/details/svg';
 import { facts } from '../../panels/watchlist/facts';
 import { menuTarget } from '../../ui/contextmenu';
 import { h } from '../../ui/dom';
-import { industryName } from '../markets/industries';
-import { money } from '../strategy/format';
+import { money, tone } from '../strategy/format';
 import { segments } from '../strategy/parts';
 import { getLook, GROUPS, SHAPES, type Group } from './desk';
 import type { Row } from './live';
 import { fill } from './fill';
+import { nameOf } from './groups';
 import { part } from './text';
 import type { Scene, TabView } from './view';
 
@@ -26,7 +26,7 @@ export interface Slice {
   symbols: string[];
 }
 
-/** Puts holdings together, the largest first; what is beyond the colours becomes one. */
+/** Puts holdings together by their size, the largest first; what is beyond the colours becomes one. */
 export function slicesOf(rows: readonly Row[], free: number, nameOf: (x: Row) => string, cash: string, rest: (n: number) => string): Slice[] {
   const by = new Map<string, Slice>();
   const add = (name: string, value: number, symbol?: string): void => {
@@ -35,12 +35,38 @@ export function slicesOf(rows: readonly Row[], free: number, nameOf: (x: Row) =>
     if (symbol && !s.symbols.includes(symbol)) s.symbols.push(symbol);
     by.set(name, s);
   };
-  for (const x of rows) if (Number(x.h.qty) > 0 && x.value !== null && x.value > 0) add(nameOf(x), x.value, x.h.symbol);
+  for (const x of rows) if (Number(x.h.qty) > 0 && x.value !== null && x.value !== 0) add(nameOf(x), Math.abs(x.value), x.h.symbol);
   if (free > 0) add(cash, free);
   const list = Array.from(by.values()).sort((a, b) => b.value - a.value);
   if (list.length <= MOST_SLICES) return list;
   const left = list.splice(MOST_SLICES - 1);
   return [...list, { id: 'rest', name: rest(left.length), value: left.reduce((n, x) => n + x.value, 0), symbols: left.flatMap((x) => x.symbols) }];
+}
+
+export interface Gain {
+  name: string;
+  gain: number;
+  /** Of what was put in */
+  part: number | null;
+  symbols: string[];
+  /** Nothing of it is held any more */
+  sold: boolean;
+}
+
+/** What holdings have earned together, the most first, with those that were sold. One without a price is left out. */
+export function gainsOf(rows: readonly Row[], nameOf: (x: Row) => string): Gain[] {
+  const by = new Map<string, Gain & { put: number }>();
+  for (const x of rows) {
+    if (x.total === null) continue;
+    const g = by.get(nameOf(x)) ?? { name: nameOf(x), gain: 0, part: null, put: 0, symbols: [], sold: true };
+    g.gain += x.total;
+    g.put += x.h.in;
+    g.part = g.put > 0 ? g.gain / g.put : null;
+    g.sold = g.sold && Number(x.h.qty) === 0;
+    if (!g.symbols.includes(x.h.symbol)) g.symbols.push(x.h.symbol);
+    by.set(g.name, g);
+  }
+  return Array.from(by.values(), ({ put: _, ...g }) => g).sort((a, b) => b.gain - a.gain);
 }
 
 const colorOf = (s: Slice, i: number): string => (s.id === 'rest' ? REST : COLORS[i]);
@@ -63,20 +89,13 @@ function ring(slices: readonly Slice[], all: number): SVGElement[] {
 export function createBreakdown(): TabView {
   let scene: Scene | null = null;
   let slices: Slice[] = [];
+  let gains: Gain[] = [];
   let sig = '';
   const picks = h('div', { class: 'pf-picks' });
   const box = h('section', { class: 'gr-box pf-shares', 'aria-label': t('pf.tab.breakdown') });
   const note = h('p', { class: 'gr-muted' });
   const pane = h('div', { class: 'gr-scroll pf-scroll', tabIndex: -1 }, picks, box, note);
 
-  const nameOf = (group: Group) => (x: Row): string => {
-    const f = facts.get(x.h.symbol);
-    if (group === 'holding') return shortSymbol(x.h.symbol) + (x.h.short ? ` · ${t('pf.side.short')}` : '');
-    if (group === 'currency') return x.h.currency;
-    if (group === 'kind') return x.h.kind ? t(`kind.${x.h.kind}`) : t('pf.unknown');
-    if (group === 'exchange') return f?.exchange || t('pf.unknown');
-    return f?.industry ? industryName(f.industry) || f.industry : t(x.h.kind === 'stock' ? 'pf.industry.none' : 'pf.industry.other');
-  };
   const all = (): number => slices.reduce((n, s) => n + s.value, 0);
   const share = (s: Slice): string => part(s.value / all(), false);
   const line = (s: Slice): Array<string | number | null> => [s.name, s.value, s.value / all(), s.symbols.join(' ')];
@@ -95,10 +114,43 @@ export function createBreakdown(): TabView {
   box.addEventListener('pointerleave', () => light(null));
   menuTarget(pane, (p) => {
     const n = sliceAt(p.el);
+    if (getLook().shape === 'gains') {
+      const g = n === null ? undefined : gains[n];
+      const text = g && [g.name, money(g.gain, true), part(g.part)];
+      return { target: 'portfolio.share', title: text ? text.join(' · ') : t('pf.tab.breakdown'), data: { portfolio: scene?.id, symbols: g?.symbols, text: text?.join('\t') } };
+    }
     const s = n === null ? undefined : slices[n];
     return { target: 'portfolio.share', title: s ? `${s.name} · ${share(s)}` : t('pf.tab.breakdown'), data: { portfolio: scene?.id, symbols: s?.symbols, text: s ? `${s.name}\t${money(s.value)}\t${share(s)}` : undefined } };
   });
 
+  const drawGains = (s: Scene, group: Group): void => {
+    gains = gainsOf(s.rows, nameOf(group));
+    const without = s.rows.filter((x) => x.total === null).map((x) => shortSymbol(x.h.symbol));
+    note.textContent = [t('pf.gains.note'), without.length > 0 && t('pf.shares.without', { names: without.join(', ') }), group === 'industry' && t('pf.shares.industry')].filter(Boolean).join(' ');
+    const now = JSON.stringify(['gains', group, gains.map((g) => [g.name, g.sold, money(g.gain), part(g.part)])]);
+    if (now === sig) return;
+    sig = now;
+    if (gains.length === 0) return void box.replaceChildren(h('p', { class: 'gr-empty' }, t(s.report ? 'pf.holdings.none' : 'pf.reading')));
+    // One scale for both sides of the line in between
+    const [most, least] = [Math.max(0, gains[0].gain), Math.min(0, gains[gains.length - 1].gain)];
+    const at = (v: number): number => (100 * (v - least)) / (most - least || 1);
+    box.replaceChildren(
+      h(
+        'div',
+        { class: 'pf-parts bars gains', data: { currency: s.data.currency } },
+        gains.map((g, i) =>
+          h(
+            'div',
+            { class: 'pf-part', data: { slice: String(i) }, tabIndex: 0 },
+            h('span', { class: 'pf-part-name' }, g.name, g.sold ? h('small', { class: 'muted' }, ` · ${t('pf.gains.sold')}`) : null),
+            h('b', { class: tone(g.gain) }, part(g.part)),
+            h('span', { class: `pf-part-value ${tone(g.gain)}` }, money(g.gain, true)),
+            h('div', { class: 'pf-part-bar' }, h('div', { class: g.gain < 0 ? 'loss' : 'gain', style: { left: `${at(Math.min(0, g.gain))}%`, width: `${at(Math.abs(g.gain)) - at(0)}%` } }), h('i', { style: { left: `${at(0)}%` } })),
+          ),
+        ),
+      ),
+    );
+  };
   const draw = (s: Scene): void => {
     scene = s;
     const { group, shape } = getLook();
@@ -108,8 +160,9 @@ export function createBreakdown(): TabView {
     ]);
     const cash = group === 'currency' ? s.data.currency : t('pf.cash');
     slices = slicesOf(s.rows, s.totals?.free ?? 0, nameOf(group), cash, (n) => t('pf.rest', { n }));
-    const without = s.rows.filter((x) => Number(x.h.qty) > 0 && !(x.value !== null && x.value > 0)).map((x) => shortSymbol(x.h.symbol));
-    note.textContent = [without.length > 0 && t('pf.shares.without', { names: without.join(', ') }), (s.totals?.free ?? 0) < 0 && t('pf.shares.debt'), group === 'industry' && t('pf.shares.industry')].filter(Boolean).join(' ');
+    const without = s.rows.filter((x) => Number(x.h.qty) > 0 && !x.value).map((x) => shortSymbol(x.h.symbol));
+    note.textContent = [without.length > 0 && t('pf.shares.without', { names: without.join(', ') }), s.rows.some((x) => x.h.short && x.value) && t('pf.shares.short'), (s.totals?.free ?? 0) < 0 && t('pf.shares.debt'), group === 'industry' && t('pf.shares.industry')].filter(Boolean).join(' ');
+    if (shape === 'gains') return drawGains(s, group);
     const now = JSON.stringify([shape, group, slices]);
     if (now === sig) return;
     sig = now;
@@ -141,7 +194,7 @@ export function createBreakdown(): TabView {
   return {
     el: h('div', { class: 'pf-pane' }, pane),
     draw,
-    shown: { title: t('pf.tab.breakdown'), table: () => ({ head: [t(`pf.group.${getLook().group}`), t('pf.col.value'), t('pf.col.share'), t('pf.col.symbol')], rows: slices.map(line) }) },
+    shown: { title: t('pf.tab.breakdown'), table: () => getLook().shape === 'gains' ? { head: [t(`pf.group.${getLook().group}`), t('pf.col.total'), t('pf.col.part'), t('pf.col.symbol')], rows: gains.map((g) => [g.name, g.gain, g.part, g.symbols.join(' ')]) } : ({ head: [t(`pf.group.${getLook().group}`), t('pf.col.value'), t('pf.col.share'), t('pf.col.symbol')], rows: slices.map(line) }) },
     destroy: off,
   };
 }

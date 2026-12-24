@@ -93,8 +93,8 @@ func ResolveAdjusted(m *Mapper, symbol, tf, session, adj string) (Series, error)
 	switch adj {
 	case "", "dividends":
 	case AdjSplits:
-		if PaysDividends(s.Symbol) {
-			s.Adj, s.Interval = AdjSplits, s.Interval+adjustedFor
+		if as := AsPaid(s.Symbol, s.Interval); as != s.Interval {
+			s.Adj, s.Interval = AdjSplits, as
 		}
 	case AdjBack:
 		if Rolled(s.Symbol) {
@@ -122,6 +122,20 @@ func FromYahoo(sym string) bool {
 		return slices.ContainsFunc(e.Legs, FromYahoo)
 	}
 	return market.IsYahoo(sym)
+}
+
+// Collected is whether the server keeps the minutes of sym while it is on a
+// watchlist: its source has them for a few days only, and it is not worked out
+// from others.
+func Collected(sym string) bool { return BaseSymbol(sym) == sym && FromYahoo(sym) }
+
+// AsPaid is the interval of sym's bars with the dividends left in them, interval
+// itself where there are none.
+func AsPaid(sym, interval string) string {
+	if PaysDividends(sym) {
+		return interval + adjustedFor
+	}
+	return interval
 }
 
 // SplitsOnly is whether a Series' interval is of prices with the dividends left

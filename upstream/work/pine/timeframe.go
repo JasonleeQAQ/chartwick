@@ -17,7 +17,7 @@ func shortTF(tf string) string {
 // parseTF reads a timeframe: how many of which unit, 0 for minutes.
 func parseTF(tf string) (n int, unit byte, ok bool) {
 	tf = strings.TrimSpace(tf)
-	if tf == "" {
+	if tf == "" || len(tf) > 8 { // a script can write anything, and ask for it in a loop
 		return 0, 0, false
 	}
 	num, u := tf, byte(0)

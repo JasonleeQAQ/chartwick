@@ -89,7 +89,24 @@ func (h *history) finished() int {
 }
 
 func (s *Service) daily(ctx context.Context, symbol string) (*history, error) {
-	r, err := s.Bars.Fetch(ctx, bars.Query{Symbol: symbol, Interval: "1d", Limit: bars.MaxLimit})
+	return s.days(ctx, symbol, "1d", bars.MaxLimit)
+}
+
+// asPaid are the days of a year in the prices they were traded at: with the
+// dividends taken out, the low of the year is one that nobody could buy at. h
+// where there are no others.
+func (s *Service) asPaid(ctx context.Context, symbol string, h *history) *history {
+	const year = 280 // days of trading, and some more
+	if as := provider.AsPaid(symbol, "1d"); as != "1d" {
+		if paid, err := s.days(ctx, symbol, as, year); err == nil && len(paid.bars) >= min(len(h.bars), year) {
+			return paid
+		}
+	}
+	return h
+}
+
+func (s *Service) days(ctx context.Context, symbol, interval string, limit int) (*history, error) {
+	r, err := s.Bars.Fetch(ctx, bars.Query{Symbol: symbol, Interval: interval, Limit: limit})
 	if err != nil {
 		return nil, err
 	}
@@ -124,8 +141,12 @@ func (s *Service) ended(symbol string, day time.Time, loc *time.Location) bool {
 	if err != nil || info.Hours.AllDay || info.Hours.Weekend || len(info.Hours.Regular) == 0 {
 		return false
 	}
-	end := info.Hours.Regular[len(info.Hours.Regular)-1][1]
-	return end != "" && now.Format("15:04") >= end
+	end, err := time.Parse("15:04", info.Hours.Regular[len(info.Hours.Regular)-1][1])
+	if err != nil {
+		return false
+	}
+	_, until, _, trades := info.Hours.Calendar.Cut(now, 0, end.Hour()*60+end.Minute())
+	return !trades || now.Hour()*60+now.Minute() >= until
 }
 
 func dayText(t time.Time) string { return t.Format(time.DateOnly) }
@@ -238,7 +259,7 @@ func (s *Service) Summary(ctx context.Context, symbol string) (Summary, error) {
 	if len(h.dates) > 0 {
 		out.Since = dayText(h.dates[0])
 	}
-	out.Low52, out.High52 = h.range52()
+	out.Low52, out.High52 = s.asPaid(ctx, symbol, h).range52()
 	if symbol != Market {
 		// Without the index there is no beta; the rest does not need it.
 		if m, err := s.daily(ctx, Market); err == nil {

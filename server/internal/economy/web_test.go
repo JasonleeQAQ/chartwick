@@ -142,7 +142,7 @@ func TestWhatIsAsked(t *testing.T) {
 	}))
 	defer srv.Close()
 	h := fetch.New(srv.URL, 0, time.Hour)
-	w := &Web{bank: h, oecd: h, eurostat: h, bis: h, now: func() time.Time { return today }}
+	w := &Web{bank: h, oecd: h, eurostat: h, now: func() time.Time { return today }}
 	ctx := context.Background()
 	if got, err := w.Read(ctx, *byID["gdp"]); err != nil || len(got.Areas) != 3 {
 		t.Errorf("%v %+v", err, got)
@@ -151,14 +151,10 @@ func TestWhatIsAsked(t *testing.T) {
 	if err != nil || got.Areas["GR"].From != Eurostat || !none(at(t, got, Month, "GR", "2025-12")) || at(t, got, Month, "GR", "2026-10") != 3.4 || got.Areas["US"].From != "" {
 		t.Errorf("%v %+v", err, got)
 	}
-	if _, err := w.Read(ctx, *byID["policy"]); err == nil {
-		t.Error("an answer with status 503 was taken")
-	}
 	want := []string{
 		"/v2/en/indicator/NY.GDP.MKTP.CD?downloadformat=csv",
 		"/public/rest/data/OECD.SDD.STES,DSD_KEI@DF_KEI,4.0/.M.CP.GR._Z._Z.GY?startPeriod=1990-01&format=csvfile&dimensionAtObservation=AllDimensions",
 		"/eurostat/api/dissemination/statistics/1.0/data/prc_hicp_minr?format=JSON&lang=EN&unit=RCH_A&coicop18=TOTAL&sinceTimePeriod=1990-01",
-		"/api/v2/data/dataflow/BIS/WS_CBPOL/1.0/M.?format=csv&startPeriod=1990-01",
 	}
 	if strings.Join(asked, "\n") != strings.Join(want, "\n") {
 		t.Errorf("asked\n%s", strings.Join(asked, "\n"))

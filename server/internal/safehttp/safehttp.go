@@ -28,7 +28,7 @@ const (
 	MaxBody      = 64 << 10
 	maxReplyBody = 4 << 10
 	timeout      = 3 * time.Second
-	retryAfter   = 500 * time.Millisecond
+	retryAfter   = 5 * time.Second // between tries
 )
 
 // Classes of failure: all that is said of what went wrong.
@@ -71,7 +71,7 @@ type Config struct {
 	Total   Rate
 	Now     func() time.Time
 	Timeout time.Duration
-	Retry   time.Duration // the pause before the one retry
+	Retry   time.Duration // the pause before each further try
 }
 
 // Client posts to public addresses.
@@ -83,6 +83,9 @@ type Client struct {
 	timeout  time.Duration
 	retry    time.Duration
 }
+
+// mostTries is how often one message is sent to a server that answers 5xx.
+const mostTries = 4
 
 var (
 	errBlocked = errors.New("address not allowed")
@@ -168,7 +171,9 @@ func parseURL(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-// Post sends body to rawURL, and once more if the server answers 5xx.
+// Post sends body to rawURL, up to mostTries times with a pause between them
+// while the server answers 5xx; 504 is not tried again. So whoever answers 5xx
+// after taking a message gets it more than once.
 func (c *Client) Post(ctx context.Context, rawURL, contentType string, body []byte) Result {
 	start := time.Now()
 	res := c.post(ctx, rawURL, contentType, body)
@@ -194,7 +199,8 @@ func (c *Client) post(ctx context.Context, rawURL, contentType string, body []by
 		}
 		res = c.once(ctx, u, http.Header{"Content-Type": {contentType}}, body)
 		res.Attempts = attempt
-		if attempt == 2 || res.Status < 500 {
+		// 504: it may well have come to the one meant.
+		if attempt == mostTries || res.Status < 500 || res.Status == http.StatusGatewayTimeout {
 			return res
 		}
 		select {

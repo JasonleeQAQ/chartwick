@@ -48,8 +48,25 @@ var periodOf = map[string]string{"q": "FQ", "y": "FY", "t": "TTM"}
 var valued = map[string]func(r *Row, x *sheet) (float64, bool){
 	"ps":   func(r *Row, x *sheet) (float64, bool) { return x.priced(r, "TOTAL_REVENUE") },
 	"pb":   func(r *Row, x *sheet) (float64, bool) { return x.priced(r, "TOTAL_EQUITY") },
+	"ptb":  func(r *Row, x *sheet) (float64, bool) { return x.priced(r, "TANGIBLE_EQUITY") },
 	"pfcf": func(r *Row, x *sheet) (float64, bool) { return x.priced(r, "FREE_CASH_FLOW") },
-	"ev":   func(r *Row, x *sheet) (float64, bool) { return x.enterprise(r) },
+	// The P/E the other way round, and below zero with a loss.
+	"earnYield": func(r *Row, x *sheet) (float64, bool) {
+		pe, eps, price := of(r.PE), of(r.EPS), of(r.Price)
+		switch {
+		case price > 0 && (pe > 0 && r.PEFrom == "" && eps > 0 || r.PEWhy == whyLoss && eps < 0):
+			return 100 * eps / price, true
+		case pe > 0:
+			return 100 / pe, true
+		}
+		return 0, false
+	},
+	// What was paid for shares, without what came in for new ones.
+	"buyYield": func(r *Row, x *sheet) (float64, bool) {
+		paid, ok := x.value("TTM", "PURCHASE_OF_STOCK")
+		return 0 - 100*paid/of(r.Cap), ok && paid <= 0 && x.Currency == "USD" && of(r.Cap) > 0
+	},
+	"ev": func(r *Row, x *sheet) (float64, bool) { return x.enterprise(r) },
 	"evEbitda": func(r *Row, x *sheet) (float64, bool) {
 		ev, ok := x.enterprise(r)
 		earned, ok2 := x.value("TTM", "EBITDA")
@@ -135,7 +152,9 @@ type sheet struct {
 	Periods   map[string]spell `json:"periods,omitempty"`
 	// Shares is the quote's number of them when this was read: another one is a
 	// split, and figures a share are of before it.
-	Shares     float64          `json:"shares,omitempty"`
+	Shares float64 `json:"shares,omitempty"`
+	// Has is which figures it was made with: sheetHas, or less for one of an older version.
+	Has        int              `json:"has,omitempty"`
 	SplitsOpen bool             `json:"splitsOpen,omitempty"` // no source told of any
 	Dividends  bool             `json:"dividends,omitempty"`  // they are known, be it that there are none
 	Payments   []events.Payment `json:"payments,omitempty"`   // of the last year
@@ -151,10 +170,13 @@ type spell struct {
 	Values map[string]float64 `json:"values,omitempty"` // by the figures' ids; dropped in memory but for a few
 }
 
+// sheetHas counts up when sheets are to have figures that those on the disk lack.
+const sheetHas = 1
+
 // inUse are the figures that valued columns are made of.
 var inUse = map[string]bool{
 	"TOTAL_REVENUE": true, "TOTAL_EQUITY": true, "FREE_CASH_FLOW": true, "EBITDA": true, "NET_DEBT": true, "NET_INCOME": true,
-	"EARNINGS_PER_SHARE_DILUTED": true, "EARNINGS_PER_SHARE_DILUTED_ONE_YEAR_GROWTH": true,
+	"EARNINGS_PER_SHARE_DILUTED": true, "EARNINGS_PER_SHARE_DILUTED_ONE_YEAR_GROWTH": true, "TANGIBLE_EQUITY": true, "PURCHASE_OF_STOCK": true,
 }
 
 // taken are the figures of the package company that are columns.
@@ -167,7 +189,7 @@ var taken = func() map[string]bool {
 }()
 
 func sheetOf(x company.Latest) *sheet {
-	s := &sheet{Currency: x.Currency, Quarterly: x.Quarterly, SplitsOpen: x.SplitsUnknown, Periods: map[string]spell{}}
+	s := &sheet{Has: sheetHas, Currency: x.Currency, Quarterly: x.Quarterly, SplitsOpen: x.SplitsUnknown, Periods: map[string]spell{}}
 	for period, c := range x.Periods {
 		values := map[string]float64{}
 		for id, v := range c.Values {

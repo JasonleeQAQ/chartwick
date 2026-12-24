@@ -18,11 +18,12 @@ import './panel.css';
 import { paper } from './service';
 import { equityCurve, statsTable } from './stats';
 import { csvTime, saveText, toCsv } from './csv';
-import { fillColumns, journalColumns, ledgerColumns, orderColumns, positionColumns, tradeColumns, type PaperColumn, type TableId } from './tables';
-import type { History, OrderStatus, PaperAccount, PaperOrder, Position } from './types';
+import { fillColumns, journalColumns, ledgerColumns, orderColumns, payoutColumns, positionColumns, tradeColumns, type PaperColumn, type TableId } from './tables';
+import type { History, OrderStatus, PaperAccount, PaperOrder, Payout, Position } from './types';
 
 type TabId = 'positions' | 'orders' | 'history' | 'account' | 'journal';
 const TABS: readonly TabId[] = ['positions', 'orders', 'history', 'account', 'journal'];
+const VIEWS = ['trades', 'fills', 'ledger', 'payouts'] as const;
 type Filter = 'all' | OrderStatus;
 const FILTERS: readonly Filter[] = ['all', 'working', 'filled', 'cancelled', 'rejected', 'expired'];
 
@@ -62,6 +63,10 @@ export function toggleColumn(table: TableId, id: string): void {
 }
 
 const acc = (): PaperAccount => paper.shown() as PaperAccount;
+/** Dividends that are earned and will be booked on their day of payment. */
+const coming = (a: PaperAccount): Child =>
+  a.due?.length ? h('div', { class: 'paper-coming' }, h('h3', null, t('paper.coming')), createTable<Payout>({ columns: payoutColumns(() => a, true), rows: a.due, key: rowKey }).el) : null;
+
 const act = (command: string, tip: string, name: string, arg: unknown): HTMLElement =>
   h(
     'button',
@@ -97,6 +102,7 @@ function makeColumns(table: TableId): Array<PaperColumn<never>> {
     trades: () => tradeColumns(acc),
     fills: () => fillColumns(acc),
     ledger: () => ledgerColumns(acc),
+    payouts: () => payoutColumns(acc),
     journal: () => journalColumns(acc),
   }[table]();
   return list as Array<PaperColumn<never>>;
@@ -108,7 +114,7 @@ export function createPaperPanel(host: HTMLElement): PanelInstance {
   const off = new Disposer();
   let tab: TabId = 'positions';
   let filter: Filter = 'working';
-  let view: 'trades' | 'fills' | 'ledger' = 'trades';
+  let view: (typeof VIEWS)[number] = 'trades';
   let sheet: Sheet | null = null;
   let table: TableHandle<unknown> | null = null;
   let shownRows: readonly unknown[] = [];
@@ -160,7 +166,8 @@ export function createPaperPanel(host: HTMLElement): PanelInstance {
       el: handle.el,
       rows: (list) => {
         rows = list;
-        handle.setRows(list);
+        // Newest first, also of what happened within one second.
+        handle.setRows(time ? [...list].reverse() : list);
       },
       csv: () => {
         const c = cols.filter((x) => x.csv) as unknown as Array<PaperColumn<unknown>>;
@@ -175,8 +182,10 @@ export function createPaperPanel(host: HTMLElement): PanelInstance {
       const tr = p.el.closest?.('tbody tr') as HTMLTableRowElement | null;
       const a = paper.shown();
       if (!a) return null;
-      if (!tr || !sheet) return { target: 'paper.table', data: { id: a.id, account: a.id }, title: accountName(a), chart: charts.active() ?? undefined };
-      const row = shownRows.find((r) => rowKey(r) === tr.dataset.key);
+      const around = { target: 'paper.table', data: { id: a.id, account: a.id }, title: accountName(a), chart: charts.active() ?? undefined } as const;
+      const row = tr && sheet && shownRows.find((r) => rowKey(r) === tr.dataset.key);
+      // The line that says that there are none is no row.
+      if (!row || !sheet) return around;
       if (sheet.id === 'positions' && row) {
         const { symbol } = row as Position;
         return { target: 'positionLine', data: { account: a.id, symbol, kind: 'position' }, title: positionText(a, symbol), chart: charts.active() ?? undefined };
@@ -186,8 +195,9 @@ export function createPaperPanel(host: HTMLElement): PanelInstance {
         return { target: o.status === 'working' ? 'orderLine' : 'paper.row', data: { account: a.id, symbol: o.symbol, order: o.id, time: o.doneAt ?? o.createdAt }, title: orderText(a, o), chart: charts.active() ?? undefined };
       }
       const x = row as { symbol?: string; exitTime?: number; t?: number } | undefined;
-      return x?.symbol ? { target: 'paper.row', data: { account: a.id, symbol: x.symbol, time: x.exitTime ?? x.t }, title: x.symbol } : null;
+      return x?.symbol ? { target: 'paper.row', data: { account: a.id, symbol: x.symbol, time: x.exitTime ?? x.t }, title: x.symbol } : around;
     }),
+    menuTarget(name, () => ((a) => a && ({ target: 'paper.account', data: { id: a.id }, title: accountName(a) } as const))(paper.shown())),
   );
   const setRows = (list: readonly unknown[]): void => {
     shownRows = list;
@@ -211,7 +221,7 @@ export function createPaperPanel(host: HTMLElement): PanelInstance {
     if (tab === 'orders') setRows(orders(a, x));
     else if (tab === 'history') setRows(x[view]);
     else if (tab === 'journal') setRows(x.journal);
-    else body.replaceChildren(h('div', { class: 'paper-account-view' }, equityCurve(x.equity, a.start, paper.figures(a).equity), statsTable(a, x), h('p', { class: 'muted' }, t('paper.rules'))));
+    else body.replaceChildren(h('div', { class: 'paper-account-view' }, equityCurve(a, x.equity, paper.figures(a).equity, x.payouts), coming(a), statsTable(a, x, paper.figures(a).unrealized), h('p', { class: 'muted' }, t('paper.rules'))));
   };
 
   const show = (): void => {
@@ -250,7 +260,7 @@ export function createPaperPanel(host: HTMLElement): PanelInstance {
       items.push(pick(FILTERS, filter, (f) => t(`paper.filter.${f}`), (f) => (filter = f)));
       if (a.orders.length > 0) items.push(btn('paper.cancelAll', 'x', 'paper.cancelAll'));
     }
-    if (tab === 'history') items.push(pick(['trades', 'fills', 'ledger'] as const, view, (v) => t(`paper.view.${v}`), (v) => (view = v)));
+    if (tab === 'history') items.push(pick(VIEWS, view, (v) => t(`paper.view.${v}`), (v) => (view = v)));
     if (sheet) {
       const cols = h('button', { type: 'button', class: 'icon-btn', tip: t('paper.columns'), data: { open: 'columns' }, on: { click: () => openColumns(cols) } }, icon('columns'));
       items.push(cols, h('button', { type: 'button', class: 'icon-btn', tip: t('paper.export'), data: { command: 'paper.export' }, on: { click: () => commands.run('paper.export') } }, icon('export')));
@@ -264,10 +274,13 @@ export function createPaperPanel(host: HTMLElement): PanelInstance {
 
   const drawFigures = (): void => {
     const a = paper.shown();
-    if (!a) return;
+    // A replay that begins has no account for a moment: not the numbers of the one before.
+    name.hidden = figures.hidden = !a;
+    if (!a) return void (goal.hidden = true);
     name.replaceChildren(h('span', null, accountName(a)), icon('chevron-down'));
     const f = paper.figures(a);
-    const item = (key: string, value: string, cls = ''): HTMLElement => h('span', { class: 'paper-figure', data: { figure: key } }, h('span', { class: 'muted' }, t(`paper.${key}`)), h('b', { class: cls }, value));
+    // The currency apart: beside a side panel the first one speaks for all.
+    const item = (key: string, value: string, cls = ''): HTMLElement => h('span', { class: 'paper-figure', data: { figure: key } }, h('span', { class: 'muted' }, t(`paper.${key}`)), h('b', { class: cls }, value.slice(0, -a.currency.length - 1), h('span', null, ` ${a.currency}`)));
     figures.replaceChildren(
       item('balance', money(a.balance, a.currency)),
       item('equity', money(f.equity, a.currency)),
@@ -322,7 +335,7 @@ export function createPaperPanel(host: HTMLElement): PanelInstance {
     paper.events.on('prices', prices),
     workspace.events.on('active', changed),
     options.onUnit(prices),
-    ...(['positions', 'orders', 'trades', 'fills', 'ledger', 'journal'] as const).map((id) => options.onHidden(id, show)),
+    ...(['positions', 'orders', 'trades', 'fills', 'ledger', 'payouts', 'journal'] as const).map((id) => options.onHidden(id, show)),
     () => soon.cancel(),
     () => (current = null),
     () => el.remove(),
@@ -333,8 +346,8 @@ export function createPaperPanel(host: HTMLElement): PanelInstance {
 }
 
 function rowKey(r: unknown): string {
-  const x = r as { id?: string | number; symbol?: string; t?: number; kind?: string; after?: number; args?: Record<string, unknown> };
+  const x = r as { ex?: number; id?: string | number; symbol?: string; t?: number; kind?: string; after?: number; args?: Record<string, unknown> };
   if (x.id !== undefined) return String(x.id);
   if (x.kind !== undefined) return `${x.t}:${x.kind}:${x.after ?? ''}:${x.args?.id ?? ''}`;
-  return x.symbol ?? '';
+  return x.ex ? `${x.symbol}:${x.ex}` : (x.symbol ?? '');
 }

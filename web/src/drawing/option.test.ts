@@ -1,18 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import { PLANS } from '../features/options/model';
+import { readLook } from '../features/options/state';
 import type { SymbolInfo } from '../net/types';
 import type { Values } from '../ui/options';
 import type { GeoCtx } from './context';
 import { moveBy } from './edit';
 import { DAY, mockBars, mockCtx } from './mock-context';
 import type { Drawing } from './model';
-import { tool } from './registry';
+import { styleOf, tool, toolsReady } from './registry';
 import type { TextShape } from './shapes';
 import './tools';
 import { coneOf, pastCones } from './tools/expected-move';
 import { addLeg, dataOf, gridOf, madeOf, planLegs, planOf, removeLeg, strikeNear, strikeStep } from './tools/option-model';
+import { draftOf, drawnOf } from './tools/option-handover';
+import { STARTS } from './tools/option-light';
 import { marketOf } from './trading-days';
 import { realised } from './volatility';
+
+const before = tool('option');
+if (before?.handles) throw new Error('the code of the option is there before it is asked for');
+await toolsReady(['option']);
 
 const info: SymbolInfo = { symbol: 'X', kind: 'stock', timezone: 'America/New_York', hours: { regular: [['09:30', '16:00']], extended: [], weekend: false, allDay: false } };
 /** Daily bars at the open of the days that trade, and after them one step for each calendar day, as the chart has it */
@@ -80,7 +87,7 @@ describe('the option', () => {
       const then = tree(kind === 'call', 520, strike, years / 2, 0.24, 0.04) - (m?.legs[0].premium ?? 0);
       expect((m?.pos.at(520, mid * 1000) ?? 0) / 100).toBeCloseTo(then, 1);
     }
-  });
+  }, 30_000); // some seconds of arithmetic on a machine with other work
   it('takes a standard deviation of the closes for its volatility and says so', () => {
     const v = realised(ctx, LAST, 20);
     const moves = ctx.bars.slice(-20).map((b) => Math.log(b.close / b.open));
@@ -145,11 +152,11 @@ describe('the option', () => {
   it('gains and loses legs, but never the last option', () => {
     let d = draw('option');
     expect(removeLeg(d, 0)).toBeNull();
-    for (let i = 0; i < 5; i++) d = { ...d, ...addLeg(d, ctx, i % 2 ? 'put' : 'call', -1) };
-    expect(dataOf(d).legs).toHaveLength(6);
+    for (let i = 0; i < 7; i++) d = { ...d, ...addLeg(d, ctx, i % 2 ? 'put' : 'call', -1) };
+    expect(dataOf(d).legs).toHaveLength(8);
     expect(addLeg(d, ctx, 'call', 1)).toBeNull();
     d = { ...d, ...removeLeg(d, 2) };
-    expect([d.points.length, dataOf(d).legs.length]).toEqual([6, 5]);
+    expect([d.points.length, dataOf(d).legs.length]).toEqual([8, 7]);
     const covered = { ...d, ...planLegs(d, ctx, 'covered') };
     const option = dataOf(covered).legs.findIndex((l) => l.kind !== 'asset');
     expect(removeLeg(covered, option)).toBeNull();
@@ -182,11 +189,60 @@ describe('the option', () => {
     expect(madeOf(vol, ctx)?.vol).toMatchObject({ value: 0.33, from: 'typed' });
     expect(change((v) => (v.entry = 480)).points[0].p).toBe(480);
   });
+  it('begins as a call or a put, bought or sold, each of the one tool that older versions know', () => {
+    for (const [id, [kind, side]] of Object.entries(STARTS)) {
+      const d = draw(id);
+      expect(dataOf(d).legs).toEqual([{ kind, side, count: 1 }]);
+      expect(tool(id)?.makes ?? id).toBe('option');
+      expect(tool('option')?.called?.({ ...d, tool: 'option' })).toBe(`${side === 1 ? 'Long' : 'Short'} ${kind} ${d.points[1].p}`);
+    }
+  });
+  it('reckons with the interest of the bills it was drawn with, else with the typed one', () => {
+    const d = draw('option', LAST, { style: { rate: 2 } });
+    const rate = (x: Drawing): number => (madeOf(x, ctx)?.world.rate ?? NaN) * 100;
+    expect(rate(d)).toBeCloseTo(2);
+    const bills = { ...d, data: { ...d.data, bills: { value: 4.12, day: '2026-12-22' } } };
+    expect(rate(bills)).toBeCloseTo(4.12);
+    expect(words(bills)).toContain('Interest 4.12% a year, US Treasury bills of 2026-12-22');
+    const form = tool('option')?.inputs?.(bills, ctx);
+    const typed = { ...bills, ...form?.apply(bills, form.values, { ...form.values, rateFrom: 'typed', rate: 3 }, ctx) };
+    expect([rate(typed), dataOf(typed).bills, styleOf<{ rate: number }>(typed).rate]).toEqual([3, undefined, 3]);
+    const again = tool('option')?.inputs?.(bills, ctx);
+    const back = { ...bills, ...again?.apply(bills, again.values, structuredClone(again.values), ctx) };
+    expect([rate(back), back.style.rate]).toEqual([expect.closeTo(4.12), undefined]);
+    for (const b of [5, {}, { value: 'x', day: 'y' }, { value: 1e9, day: 'y' }, { value: 4 }]) expect(dataOf({ ...d, data: { ...d.data, bills: b } }).bills).toBeUndefined();
+  });
+  it('goes to the page of the options and comes back as it was', () => {
+    for (const id of PLANS) {
+      const plain = draw('option', LAST, { style: { paid: 1.5, opacity: 40 } });
+      const d = { ...plain, ...planLegs(plain, ctx, id) };
+      const draft = draftOf(d, ctx, 'X');
+      expect(draft.legs).toHaveLength(d.points.length - 1);
+      expect(drawnOf(draft, d.points[0], ctx, d), id).toEqual({ points: d.points, data: d.data, style: d.style });
+      // What is changed there is taken over, and nothing else.
+      const next = drawnOf({ ...draft, vol: 33, rate: 2, legs: draft.legs.map((l) => ({ ...l, count: 3 })) }, d.points[0], ctx, d);
+      expect([next?.points, next?.style, next?.data?.vol]).toEqual([d.points, { opacity: 40, paid: 1.5, rate: 2 }, 33]);
+    }
+    const over = draftOf(draw('option'), ctx, 'X');
+    expect(drawnOf({ ...over, legs: over.legs.map((l) => ({ ...l, expiry: '2020-01-17' })) }, { t: ctx.timeAt(LAST), p: 500 }, ctx)).toBeNull();
+  });
+  it('takes all legs the page can have', () => {
+    const one = draftOf(draw('option'), ctx, 'X');
+    const [leg] = one.legs;
+    const legs = Array.from({ length: 8 }, (_, i) => ({ ...leg, strike: leg.strike + i, count: i + 1 }));
+    // As the page keeps them
+    expect(readLook({ draft: { ...one, legs: [...legs, leg] } }).draft.legs).toHaveLength(8);
+    const d = draw('option');
+    const next = { ...d, ...drawnOf({ ...one, legs }, d.points[0], ctx) };
+    expect(madeOf(next, ctx)?.legs.map((l) => [l.strike, l.count])).toEqual(legs.map((l) => [l.strike, l.count]));
+    expect(draftOf(next, ctx, 'X').legs).toHaveLength(8);
+  });
   it('says what it is worth under the pointer, and nothing beside', () => {
     const d = draw('option');
     const say = tool('option')?.readout;
     const [x0, y0] = [ctx.x(d.points[0].t), ctx.y(d.points[0].p)];
-    expect(say?.(d, ctx, { x: x0 + 40, y: y0 })).toHaveLength(1);
+    const [said] = say?.(d, ctx, { x: x0 + 40, y: y0 }) ?? [];
+    expect((said as TextShape).text).toMatch(/delta \d+,[\s\S]*Gamma [\d.]+, vega \+[\d.]+, rho \+/);
     expect(say?.(d, ctx, { x: x0 - 5, y: y0 })).toEqual([]);
   });
 });

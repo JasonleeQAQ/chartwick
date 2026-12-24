@@ -9,7 +9,8 @@ import { addToMenu } from '../../panels/watchlist/menus';
 import { toast } from '../../ui/toast';
 import type { ChartController } from '../controller';
 import { indicatorsOf } from '../../indicators/manager';
-import { argOf, chartOf, charts, editSettings, type ChartArg } from '../host';
+import { argOf, chartOf, charts, type ChartArg } from '../host';
+import { editSettings } from '../edit';
 import { MAIN } from '../panes';
 import type { CompareLook, CompareScale, CompareState } from '../state';
 import { MOST_COMPARES } from '../vet';
@@ -124,7 +125,7 @@ const list: Command[] = [
   },
   {
     id: 'compare.removeAll',
-    title: 'cmp.removeAll',
+    title: 'cmp.clear',
     category: 'chart',
     icon: 'trash',
     hidden: true,
@@ -212,17 +213,14 @@ function sections(x: MenuContext): MenuSection[] {
   if (!c || !m || !s) return [];
   const a = { chart: c, ids: x.ids };
   return [
-    { id: 'view', order: 10, items: [cmd('compare.makeMain', a), cmd('symbol.info', { symbol: s.symbol })] },
+    // Alert, settings and remove at the top, as for a drawing and an indicator.
     {
       id: 'alert',
-      order: 30,
-      items: [cmd('alert.create', { chart: c, symbol: s.symbol, price: x.price !== undefined && x.pane === s.pane ? m.view(key)?.priceAt(x.price) : m.lastPrice(key) })],
+      order: 10,
+      items: [cmd('alert.create', { chart: c, symbol: s.symbol, price: x.price !== undefined && x.pane === s.pane ? m.view(key)?.priceAt(x.price) : m.lastPrice(key) }, { label: 'alert.new.on', vars: { symbol: shortSymbol(s.symbol) } })],
     },
-    {
-      id: 'watch',
-      order: 45,
-      items: [addToMenu([s.symbol])],
-    },
+    { id: 'settings', order: 20, items: [cmd('compare.settings', a), cmd('compare.visible', a, s.visible ? {} : { label: 'cmp.show', icon: 'eye' }), cmd('compare.remove', a, { danger: true })] },
+    { id: 'view', order: 30, items: [cmd('compare.makeMain', a), cmd('symbol.info', { symbol: s.symbol }), addToMenu([s.symbol])] },
     {
       id: 'look',
       order: 60,
@@ -248,8 +246,7 @@ function sections(x: MenuContext): MenuSection[] {
       ],
     },
     { id: 'copy', order: 75, items: [cmd('compare.copy', a), cmd('symbol.copy', { chart: c, symbol: s.symbol })] },
-    { id: 'remove', order: 90, items: [cmd('compare.visible', a, s.visible ? {} : { label: 'cmp.show', icon: 'eye' }), cmd('compare.remove', a, { danger: true })] },
-    { id: 'settings', order: 100, items: [panelEntry('objects'), cmd('compare.settings', a)] },
+    { id: 'more', order: 100, items: [panelEntry('objects')] },
   ];
 }
 
@@ -267,7 +264,7 @@ export function registerCompare(): () => void {
       return [
         { id: 'clipboard', order: 40, items: [readClip() && cmd('compare.paste', a, { vars: { name: shortSymbol(readClip()?.symbol ?? '') } })] },
         { id: 'objects', order: 50, items: [cmd('compare.add', a)] },
-        { id: 'remove', order: 90, items: [n > 0 && cmd('compare.removeAll', a, { vars: { n }, danger: true })] },
+        { id: 'remove', order: 90, items: [n > 0 && cmd('compare.removeAll', a, { label: 'cmp.removeAll', vars: { n }, danger: true })] },
       ];
     }, { order: 5 }),
     objectTree.addSource({

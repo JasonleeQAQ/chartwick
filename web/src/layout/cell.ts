@@ -15,8 +15,21 @@ import type { Theme } from '../net/types';
 import { menuTarget } from '../ui/contextmenu';
 import { h } from '../ui/dom';
 import { icon } from '../ui/icons';
+import { toast } from '../ui/toast';
 import { GROUPS, isGroup, type GroupId } from './groups';
 import { newCell, normalizeCell } from './model';
+
+let close: (() => void) | null = null;
+/** It is about a symbol and an interval that are no longer shown. */
+function unsay(): void {
+  close?.();
+  close = null;
+}
+/** Charts that change together would say the same several times. */
+function sayOnce(text: string): void {
+  unsay();
+  close = toast({ title: text, keep: false });
+}
 
 /** One place of the grid: its chart, and what is shown while there is none. */
 export class Cell {
@@ -109,6 +122,9 @@ export class Cell {
         else if (c.data.length === 0) this.failed(null);
         else this.notice.hidden = true;
       }),
+      c.events.on('symbol', unsay),
+      c.events.on('tf', unsay),
+      c.events.on('instead', ({ wanted }) => sayOnce(t('layout.instead', { symbol: shortSymbol(c.symbol), wanted: intervalWords(wanted), tf: intervalWords(c.tf) }))),
       // Not at once: bars that come from memory would make the numbers blink.
       c.events.on('late', (on) => {
         c.root.classList.toggle('late', on);

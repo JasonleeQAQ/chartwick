@@ -1,15 +1,19 @@
 import type { AppState } from '../net/types';
 import { deepEqual } from './equal';
 
-/** What the server does not have yet, kept in the browser so that closing the page while offline loses nothing. */
+/** What the server does not have yet, kept in the browser so that closing the page while offline loses nothing; `takeUnsaved` reads it. */
 export interface Unsaved {
   base: AppState;
   state: AppState;
+  /** When it was kept, in seconds */
+  at?: number;
+  /** The tag it was sent on, when it was on its way over a good connection as the page went; see KeptDoc */
+  sent?: string;
 }
 
-const KEY = 'chartwick.unsaved.';
+export const UNSAVED = 'chartwick.unsaved.';
 
-function read(key: string): Unsaved | null {
+export function readUnsaved(key: string): Unsaved | null {
   try {
     return JSON.parse(localStorage.getItem(key) ?? 'null') as Unsaved | null;
   } catch {
@@ -20,7 +24,7 @@ function read(key: string): Unsaved | null {
 export const unsaved = {
   keep(id: string, u: Unsaved): void {
     try {
-      localStorage.setItem(KEY + id, JSON.stringify(u));
+      localStorage.setItem(UNSAVED + id, JSON.stringify({ ...u, at: Date.now() / 1000 }));
     } catch {
       // No room or no storage: the page still has it.
     }
@@ -28,24 +32,10 @@ export const unsaved = {
   /** `saved` is what the server has now: something done after that stays. */
   drop(id: string, saved?: AppState): void {
     try {
-      if (saved && !deepEqual(read(KEY + id)?.state, saved)) return;
-      localStorage.removeItem(KEY + id);
+      if (saved && !deepEqual(readUnsaved(UNSAVED + id)?.state, saved)) return;
+      localStorage.removeItem(UNSAVED + id);
     } catch {
       // Nothing was kept then either.
     }
-  },
-  /** What pages could not save, this one before signing in again too, each once. */
-  take(): Unsaved[] {
-    const out: Unsaved[] = [];
-    try {
-      for (const k of Object.keys(localStorage).filter((x) => x.startsWith(KEY))) {
-        const u = read(k);
-        localStorage.removeItem(k);
-        if (u?.base?.version === 2 && u.state?.version === 2) out.push(u);
-      }
-    } catch {
-      return out;
-    }
-    return out;
   },
 };

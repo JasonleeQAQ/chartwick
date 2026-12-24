@@ -12,6 +12,8 @@ export interface IndicatorApi {
   subscribe(chart: string, list: IndicatorSubMsg[]): void;
   onUpdate(fn: (m: WSIndicatorUpdateMsg) => void): Unsub;
   onError(fn: (m: WSIndicatorErrorMsg) => void): Unsub;
+  /** The connection is back after a break */
+  onResumed(fn: () => void): Unsub;
 }
 
 /** One indicator of a chart, with its values and what stands on the chart for it */
@@ -33,6 +35,8 @@ export interface Entry {
   error?: string;
   /** The same with its place in the source and among the bars, where the server says so */
   failure?: ScriptError;
+  /** Nobody answered, which says nothing of the script */
+  lost?: boolean;
   abort?: AbortController;
   row: { refresh(): void; remove: Unsub };
 }

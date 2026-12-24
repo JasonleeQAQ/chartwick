@@ -4,6 +4,7 @@ import { getSeriesInfo, getSymbolInfo } from '../net/api';
 import type { SymbolInfo } from '../net/types';
 import { openDialog } from '../ui/dialog';
 import { h } from '../ui/dom';
+import { tradesText } from './lateness';
 
 const known = (key: string, fallback: string): string => (t(key) === key ? fallback : t(key));
 
@@ -23,6 +24,7 @@ export function infoRows(i: SymbolInfo): Array<[string, string]> {
     ['info.source', i.source ?? ''],
     ['info.delay', delay],
     ['info.missing', i.missing === 'today' ? t('late.missingTip') : ''],
+    ['info.trades', tradesText(i)],
   ];
   return rows.filter(([, v]) => v);
 }

@@ -2,7 +2,9 @@ package server_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -10,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/coder/websocket"
 
 	"chartwick/internal/auth"
 )
@@ -100,5 +104,47 @@ func TestSessionsAreListedAndEnded(t *testing.T) {
 	}
 	if code, _ := first("GET", "/api/state", ""); code != 401 {
 		t.Errorf("still in after ending the own one: %d", code)
+	}
+}
+
+// The new password counts, but the disk does not take the new session: the
+// page is told so, and nothing of the old sessions stays open.
+func TestANewPasswordWithoutANewSession(t *testing.T) {
+	e := newTestEnv(t)
+	cookie := e.setupAndCookie(t)
+	page := e.dial(t, context.Background(), cookie)
+	// A directory in its place: nothing can be renamed over it, not even by root.
+	file := filepath.Join(e.dir, "sessions.json")
+	if err := errors.Join(os.Remove(file), os.MkdirAll(filepath.Join(file, "x"), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	const next = "another-Horse-Battery-9"
+	var said struct {
+		Error   string
+		Changed bool
+	}
+	code := e.call(t, cookie, "POST", "/api/password", `{"currentPassword":"very-secure-password-123","newPassword":"`+next+`"}`, &said)
+	if code != 500 || !said.Changed || !strings.Contains(said.Error, "was changed") {
+		t.Errorf("%d %+v", code, said)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), patience)
+	defer cancel()
+	for err := error(nil); err == nil; {
+		if _, _, err = page.Read(ctx); err != nil && websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
+			t.Errorf("the page that was open: %v", err)
+		}
+	}
+	if err := os.RemoveAll(file); err != nil {
+		t.Fatal(err)
+	}
+	if code := e.call(t, cookie, "GET", "/api/state", "", nil); code != 401 {
+		t.Errorf("the old session: %d", code)
+	}
+	browser := e.device(t, testAgent)
+	if code, _ := browser("POST", "/api/login", `{"password":"very-secure-password-123"}`); code != 401 {
+		t.Errorf("the old password: %d", code)
+	}
+	if code, b := browser("POST", "/api/login", `{"password":"`+next+`"}`); code != 200 {
+		t.Errorf("the new password: %d %s", code, b)
 	}
 }

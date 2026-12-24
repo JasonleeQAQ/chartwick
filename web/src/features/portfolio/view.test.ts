@@ -2,7 +2,7 @@
 import { expect, it, vi } from 'vitest';
 import type { Holding, Report, Tx } from './types';
 
-const h = (symbol: string, more: Partial<Holding> = {}): Holding => ({ symbol, short: false, name: `${symbol} Inc`, kind: 'stock', currency: 'USD', point: 1, qty: '10', average: 90, cost: 900, ownCost: 900, price: 100, priceOn: '2026-12-15', traded: false, rate: 1, value: 1000, realised: 5, ownRealised: 5, income: 2, fees: 1, in: 900, out: 0, before: 990, dayIn: 0, dayOut: 0, first: '2026-01-05', last: '2026-01-05', ...more });
+const h = (symbol: string, more: Partial<Holding> = {}): Holding => ({ symbol, short: false, name: `${symbol} Inc`, kind: 'stock', currency: 'USD', point: 1, qty: '10', average: 90, cost: 900, ownCost: 900, price: 100, priceOn: '2026-12-15', traded: false, rate: 1, value: 1000, realised: 5, ownRealised: 5, income: 2, fees: 1, in: 900, out: 0, before: 990, dayIn: 0, dayOut: 0, first: '2026-01-05', last: '2026-01-05', yearly: null, ...more });
 const txs: Tx[] = [
   { id: 't1', type: 'buy', date: '2026-01-05', seq: 1, symbol: 'US:A', qty: '10', price: '90' },
   { id: 't2', type: 'buy', date: '2026-01-05', seq: 2, symbol: 'US:B', qty: '10', price: '90', note: '<b>mine</b>' },
@@ -30,6 +30,12 @@ vi.mock('../../net/api', async (original) => ({
   getSymbolInfos: async (s: string[]) => s.map((symbol) => ({ symbol, currency: 'USD', name: symbol, exchange: 'NYSE', industry: symbol === 'US:A' ? 'Semiconductors' : '' })),
   putDoc: async (_k: string, id: string, _rev: number, data: unknown) => ({ id, rev: 1, updatedAt: 0, data }),
   listDocs: async () => [],
+}));
+
+const soon = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
+vi.mock('../../chart/events/source', async (original) => ({
+  ...(await original<object>()),
+  getEvents: async () => ({ status: 'ok', events: [{ kind: 'earnings', date: soon, forecast: 1.5, expected: true }, { kind: 'dividend', date: soon, paid: soon, amount: 0.25, currency: 'USD' }, { kind: 'split', date: soon, ratio: '2:1' }] }),
 }));
 
 const { createPortfolio } = await import('./view');

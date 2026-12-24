@@ -60,7 +60,7 @@ func (m *Machine) fit(n, from int) {
 		m.buf = make([][]float64, len(s.slots))
 		for j, slot := range s.slots {
 			k := slot.lookback
-			if k != 0 && k != seriesBuffer {
+			if k != 0 && k != seriesBuffer && k != countedBuffer {
 				m.histories = append(m.histories, j)
 			}
 		}

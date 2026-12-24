@@ -15,7 +15,8 @@ import (
 
 // searcher finds symbols the way OpenBar desktop's search does, without its
 // UI: the local tables (CME futures, indices, currency pairs, popular US
-// stocks), Nasdaq's full list of US stocks and ETFs (downloaded once a week),
+// stocks), the large stocks of Hong Kong, China, Tokyo and Seoul, Nasdaq's
+// full list of US stocks and ETFs (downloaded once a week),
 // the crypto exchanges' pairs (Binance and Bitstamp, others when only theirs
 // are asked for, refreshed daily) and
 // Yahoo's search for names.
@@ -26,6 +27,7 @@ type searcher struct {
 	mu        sync.Mutex
 	local     []market.Instrument
 	us        []market.Instrument
+	usEntries []entry // of us, made by the first search
 	usLoading bool
 	usTried   time.Time
 	crypto    map[string]*pairList           // by the exchange's name, ".P" added for perpetuals
@@ -89,7 +91,7 @@ func (s *searcher) loadUS() {
 		s.mu.Lock()
 		s.usLoading = false
 		if list != nil {
-			s.us, s.venues = list, venues
+			s.us, s.usEntries, s.venues = list, nil, venues
 		}
 		s.mu.Unlock()
 	}()
@@ -126,14 +128,15 @@ type hit struct {
 }
 
 func (s *searcher) find(ctx context.Context, query SearchQuery) ([]SearchResult, error) {
-	q := strings.TrimSpace(query.Text)
+	q := plain(query.Text)
 	if q == "" {
 		return []SearchResult{}, nil
 	}
 	s.loadUS()
-	// Yahoo's search runs meanwhile, for names the lists do not hold. It has US stocks only.
+	// Yahoo's search runs meanwhile, for names the lists do not hold, and for an ISIN or a CUSIP. It
+	// has stocks and funds only, and refuses Chinese.
 	yc := make(chan []market.Instrument, 1)
-	if query.usStocks() {
+	if query.stocks() && !market.HasHan(q) {
 		go func() { yc <- s.yahooSearch(ctx, q) }()
 	} else {
 		yc <- nil
@@ -141,7 +144,10 @@ func (s *searcher) find(ctx context.Context, query SearchQuery) ([]SearchResult,
 	crypto := s.cryptoFor(ctx, query)
 
 	s.mu.Lock()
-	local, us, venues := s.local, s.us, s.venues
+	if len(s.usEntries) != len(s.us) {
+		s.usEntries = entriesOf(s.us)
+	}
+	us, venues := s.usEntries, s.venues
 	s.mu.Unlock()
 
 	seen := map[string]int{}
@@ -163,40 +169,72 @@ func (s *searcher) find(ctx context.Context, query SearchQuery) ([]SearchResult,
 		seen[h.r.Symbol] = len(hits)
 		hits = append(hits, h)
 	}
-	for _, in := range local {
-		if r := rankInstrument(in, q); r >= 0 {
-			add(hit{r: resultOf(in), rank: r, pop: in.Rank})
+	meant := abroadOf(q)
+	is := func(id string) bool {
+		return slices.ContainsFunc(meant, func(m market.Instrument) bool { return m.ID == id })
+	}
+	ask := askedOf(q)
+	for i, list := range [][]entry{localEntries(), us, abroadEntries()} {
+		for n := range list {
+			in, r := &list[n].in, list[n].rank(ask)
+			pop := in.Rank
+			switch {
+			case is(in.ID):
+				r = 0
+			case r < 0:
+				continue
+			}
+			switch {
+			case i == 2 && n < 31: // as well known as the popular ones of the US; the code of the last is an index's too
+				pop = 20 + n
+			case i == 2:
+				pop = abroadRank + n
+			case r > 1 && (in.Index || in.Future): // by its name the thing itself comes before the funds on it
+				pop = 1
+			}
+			add(hit{r: resultOf(*in), rank: r, pop: pop})
 		}
 	}
-	for _, in := range spots {
-		if r := rankInstrument(in, q); r >= 0 {
-			add(hit{r: SearchResult{Symbol: in.ID, Code: in.Code, Name: in.Name, Kind: "fx"}, rank: r, pop: 1})
+	for _, e := range entriesOf(spots) {
+		if r := e.rank(ask); r >= 0 {
+			add(hit{r: resultOf(e.in), rank: r, pop: 1000}) // after the futures of an exchange
 		}
 	}
-	for _, in := range us {
-		if r := rankInstrument(in, q); r >= 0 {
-			add(hit{r: resultOf(in), rank: r, pop: in.Rank})
+	coins := map[string]int{}
+	for base, n := range coinEntries() {
+		if r := n.rank(ask); r >= 0 {
+			coins[base] = r
 		}
 	}
 	for _, t := range crypto {
 		code := market.Code(t.Symbol)
-		if r := rankPair(t.Symbol, q); r >= 0 {
-			if market.IsPerp(t.Symbol) {
-				code += ".P"
+		base, _ := pairOf(code)
+		r := rankPair(t.Symbol, ask.code)
+		if r >= 0 { // a stock's code comes before the same one of a pair
+			r++
+		} else if len(coins) > 0 {
+			if named, ok := coins[base]; ok {
+				r = named
 			}
-			add(hit{r: SearchResult{Symbol: t.Symbol, Code: code, Name: exchangeName(t.Symbol), Kind: "crypto"}, rank: r + 1, vol: dollars(market.Code(t.Symbol), t.QuoteVolume)})
+		}
+		if r >= 0 {
+			add(hit{r: pairResult(t.Symbol, code), rank: r, pop: metals[base], vol: dollars(code, t.QuoteVolume)})
 		}
 	}
 	select {
 	case got := <-yc:
 		for i, in := range got {
-			r := rankInstrument(in, q)
+			r := entriesOf(got[i : i+1])[0].rank(ask)
 			if r < 0 {
 				r = 5
 			}
-			add(hit{r: resultOf(in), rank: r, pop: 1000 + i})
+			add(hit{r: resultOf(in), rank: r, pop: abroadRank + i})
 		}
 	case <-ctx.Done():
+	}
+	// A code that no list has may still be one.
+	for _, in := range meant {
+		add(hit{r: resultOf(in), rank: 2, pop: 2 * abroadRank})
 	}
 	slices.SortStableFunc(hits, func(a, b hit) int {
 		if c := cmp.Compare(a.rank, b.rank); c != 0 {
@@ -248,9 +286,50 @@ func exchangeName(id string) string {
 	return ex.Name
 }
 
+// abroadRank is after all US stocks: 0 counts as 999.
+const abroadRank = 1000
+
+// pairResult names a pair of coins: Bitcoin / USDT.
+func pairResult(sym, code string) SearchResult {
+	base, quote := pairOf(code)
+	r := SearchResult{Symbol: sym, Code: code, Name: exchangeName(sym), Kind: "crypto"}
+	if base != "" {
+		r.Name = cmp.Or(coinNames[base], base) + " / " + quote
+		if zh := market.ZhNames[base].Zh; zh != "" {
+			r.NameZh = zh + " / " + quote
+		}
+	}
+	if market.IsPerp(sym) {
+		r.Code += ".P"
+		if base != "" {
+			r.Name += " perpetual"
+		}
+	}
+	return r
+}
+
+// plain turns the letters and signs of a Chinese keyboard into those of codes.
+func plain(q string) string {
+	return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+		switch {
+		case r >= 0xff01 && r <= 0xff5e:
+			return r - 0xff01 + '!'
+		case r == '。':
+			return '.'
+		case r == '、', r == '÷':
+			return '/'
+		case r == '×':
+			return '*'
+		}
+		return r
+	}, q)), " ")
+}
+
 func resultOf(in market.Instrument) SearchResult {
 	kind := "stock"
 	switch {
+	case in.Fund:
+		kind = "fund"
 	case in.Future:
 		kind = "future"
 	case in.Index:
@@ -258,27 +337,22 @@ func resultOf(in market.Instrument) SearchResult {
 	case in.FX:
 		kind = "fx"
 	}
-	name := in.Name
-	if in.Alias != "" && !market.HasHan(in.Alias) && market.HasHan(name) {
-		name = in.Alias // an English name where OpenBar shows a Chinese one
-	}
-	return SearchResult{Symbol: in.ID, Code: in.Code, Name: name, Kind: kind}
+	en, zh := namesOf(in)
+	return SearchResult{Symbol: in.ID, Code: in.Code, Name: cmp.Or(en, zh), NameZh: zh, Kind: kind}
 }
 
 var norm = strings.NewReplacer("/", "", "-", "", " ", "", ".", "")
 
-// rankCode: 0 exact, 1 prefix, 2 contains, -1 no match.
+// rankCode: 0 exact, 1 prefix, 2 contains, -1 no match; both in upper case and without signs.
 func rankCode(code, q string) int {
-	c := strings.ToUpper(norm.Replace(code))
-	qq := strings.ToUpper(norm.Replace(q))
 	switch {
-	case qq == "":
+	case q == "":
 		return -1
-	case c == qq:
+	case code == q:
 		return 0
-	case strings.HasPrefix(c, qq):
+	case strings.HasPrefix(code, q):
 		return 1
-	case len(qq) >= 2 && strings.Contains(c, qq):
+	case len(q) >= 2 && strings.Contains(code, q):
 		return 2
 	}
 	return -1
@@ -287,54 +361,14 @@ func rankCode(code, q string) int {
 // rankPair also takes a perpetual with its ending (BTCUSDT.P) and a pair with
 // its exchange (BITGET:BTC).
 func rankPair(symbol, q string) int {
-	if strings.Contains(q, ":") {
-		return rankCode(symbol, q)
-	}
 	code := market.Code(symbol)
+	if strings.Contains(q, ":") {
+		return rankCode(norm.Replace(symbol), q)
+	}
 	if r := rankCode(code, q); r >= 0 || !market.IsPerp(symbol) {
 		return r
 	}
-	return rankCode(code+".P", q)
-}
-
-// rankInstrument also matches names (a word starting with the query) and
-// Chinese aliases: 3 name start, 4 a later word of the name.
-func rankInstrument(in market.Instrument, q string) int {
-	r := rankCode(in.Code, q)
-	if r == 0 || r == 1 {
-		return r
-	}
-	uq := strings.ToUpper(strings.Join(strings.Fields(q), " "))
-	for _, a := range strings.Fields(in.Alias) {
-		if strings.EqualFold(a, q) {
-			return 1
-		}
-	}
-	if market.HasHan(uq) && (strings.Contains(in.Name, uq) || strings.Contains(in.Alias, uq)) {
-		return 1
-	}
-	if r >= 0 {
-		return r
-	}
-	if len(uq) < 2 {
-		return -1
-	}
-	name := strings.ToUpper(in.Name + " " + in.Alias)
-	for at := 0; at < len(name); {
-		i := strings.Index(name[at:], uq)
-		if i < 0 {
-			return -1
-		}
-		i += at
-		if i == 0 {
-			return 3
-		}
-		if b := name[i-1]; !(b >= 'A' && b <= 'Z' || b >= '0' && b <= '9') {
-			return 4
-		}
-		at = i + 1
-	}
-	return -1
+	return rankCode(code+"P", q)
 }
 
 // known is sym in the lists already loaded.
@@ -342,8 +376,8 @@ func (s *searcher) known(sym string) (market.Instrument, bool) {
 	s.loadUS()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, list := range [][]market.Instrument{s.local, s.us} {
-		if i := slices.IndexFunc(list, func(in market.Instrument) bool { return in.ID == sym }); i >= 0 && list[i].Name != "" {
+	for _, list := range [][]market.Instrument{s.local, s.us, abroadStocks()} {
+		if i := slices.IndexFunc(list, func(in market.Instrument) bool { return in.ID == sym }); i >= 0 && list[i].Name+list[i].Alias != "" {
 			return list[i], true
 		}
 	}

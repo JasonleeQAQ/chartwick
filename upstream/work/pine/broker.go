@@ -179,7 +179,7 @@ func newStrategyState(cfg StrategyConfig, bars int) *strategyState {
 		cfg.InitialCapital = defaultCapital
 	}
 	st := &strategyState{cfg: cfg, cash: cfg.InitialCapital, equityCurve: make([]float64, bars), posSizeHist: make([]float64, bars), point: 1, minTick: 0.01}
-	st.tally.begin(cfg.InitialCapital)
+	st.tally.begin(cfg.InitialCapital, cfg.RiskFreeRate)
 	st.risk.begin()
 	return st
 }
@@ -249,14 +249,21 @@ func (st *strategyState) fee(price, qty float64) float64 {
 
 // openProfit is the open position's profit at mark, less what was paid to
 // open it.
-func (st *strategyState) openProfit(mark float64) float64 {
+func (st *strategyState) openProfit(mark float64) float64 { return st.ahead(mark) - st.posFee }
+
+// ahead is what the position has made with the price at mark, no fee counted.
+func (st *strategyState) ahead(mark float64) float64 {
 	if st.posSide == 0 || !validPrice(mark) {
 		return 0
 	}
-	return (mark-st.posPrice)*float64(st.posSide)*st.posQty*st.point - st.posFee
+	return (mark - st.posPrice) * float64(st.posSide) * st.posQty * st.point
 }
 
-func (st *strategyState) equity(mark float64) float64 { return st.cash + st.openProfit(mark) }
+// settled is the account without what the position is ahead or behind: the
+// fees of its entries are paid.
+func (st *strategyState) settled() float64 { return st.cash - st.posFee }
+
+func (st *strategyState) equity(mark float64) float64 { return st.settled() + st.ahead(mark) }
 
 func (st *strategyState) slip(price float64, buy bool) float64 {
 	if st.cfg.Slippage <= 0 || st.minTick <= 0 {
@@ -496,7 +503,7 @@ func (st *strategyState) arrive(x float64) {
 	if st.posSide != 0 {
 		st.checkMargin(x)
 	}
-	st.tally.see(st.equity(x))
+	st.see(st.settled(), st.ahead(x))
 	st.risk.check(st, x)
 }
 

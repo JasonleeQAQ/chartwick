@@ -88,7 +88,7 @@ plot(math.abs(f) < 8 ? 1 : 0)
 	}
 }
 
-// A script that asks for the trades by price runs, with a warning: it gets na.
+// Without smaller bars a script that asks for the volume by price gets na.
 func TestFootprints(t *testing.T) {
 	src := `//@version=6
 indicator("t")
@@ -110,7 +110,7 @@ f(footprint x) => x.total_volume()
 plot(f(fp))
 `
 	s, m := run(t, src, testBars(5))
-	if m.Err != nil || len(s.Warnings) != 1 || s.Warnings[0].Line != 3 || m.Plots[0][4] == m.Plots[0][4] || m.Plots[2][4] != testBars(5)[4].C {
+	if m.Err != nil || len(s.Warnings) != 0 || m.Plots[0][4] == m.Plots[0][4] || m.Plots[2][4] != testBars(5)[4].C {
 		t.Errorf("%v %v %v", m.Err, s.Warnings, m.Plots)
 	}
 	for _, own := range []string{

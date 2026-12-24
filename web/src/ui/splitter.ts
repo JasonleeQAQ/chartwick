@@ -1,4 +1,7 @@
+import { t } from '../core/i18n';
 import { h } from './dom';
+import { held } from './held';
+import './splitter-messages';
 import './ui.css';
 
 /**
@@ -18,9 +21,10 @@ export function createSplitter(opts: {
     class: `splitter splitter-${axis} ${opts.className ?? ''}`,
     role: 'separator',
     'aria-orientation': axis === 'x' ? 'vertical' : 'horizontal',
+    'aria-label': t('ui.splitter'),
     tabIndex: 0,
   });
-  let start: number | null = null;
+  let start: number | undefined;
   const pos = (ev: PointerEvent): number => (axis === 'x' ? ev.clientX : ev.clientY);
   el.addEventListener('pointerdown', (ev) => {
     if (ev.button !== 0) return;
@@ -29,13 +33,17 @@ export function createSplitter(opts: {
     el.setPointerCapture(ev.pointerId);
     el.classList.add('dragging');
     opts.onStart?.();
+    held.give = () => {
+      opts.onDrag(0, false);
+      end();
+    };
   });
   el.addEventListener('pointermove', (ev) => {
-    if (start !== null) opts.onDrag(pos(ev) - start, ev.shiftKey);
+    if (start !== undefined) opts.onDrag(pos(ev) - start, ev.shiftKey);
   });
   const end = (): void => {
-    if (start === null) return;
-    start = null;
+    if (start === undefined) return;
+    start = held.give = undefined;
     el.classList.remove('dragging');
     opts.onEnd?.();
   };

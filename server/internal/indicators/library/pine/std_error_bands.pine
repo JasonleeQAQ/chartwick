@@ -1,0 +1,24 @@
+//@id std_error_bands
+//@name.en Standard Error Bands
+//@name.zh 标准误差带
+//@short SE Bands
+//@category bands & channels
+//@aliases SEB standard error bands linear regression Andersen 标准误差 线性回归 通道 带
+//@desc.en Bands around the end of a regression line: narrow while price follows a straight trend, wide when it does not.
+//@desc.zh 以回归线终点为中线、标准误差为宽度的带：走势越直越窄，越乱越宽。
+//@formula mid = SMA(end of the least-squares line through 21 values, 3); bands = mid ± 2*SMA(SE, 3), SE = sqrt(sum(residual^2)/(N - 2))
+//@source J. Andersen, "Standard Error Bands", Stocks & Commodities (1996)
+//@version=6
+indicator("Standard Error Bands", "SE Bands", overlay = true)
+len = input.int(21, "Length", minval = 3, maxval = 2000, step = 1)
+src = input.source(close, "Source")
+mult = input.float(2.0, "Standard errors", minval = 0.1, maxval = 50, step = 0.1)
+smooth = input.int(3, "Smoothing", minval = 1, maxval = 200, step = 1)
+r = nz(ta.correlation(src, bar_index, len))
+error_ = ta.stdev(src, len) * math.sqrt(math.max(1 - r * r, 0) * len / (len - 2))
+mid = ta.sma(ta.linreg(src, len, 0), smooth)
+room = mult * ta.sma(error_, smooth)
+plot(mid, "Regression", color = #ff6d00)
+up = plot(mid + room, "Upper", color = #2962ff)
+down = plot(mid - room, "Lower", color = #2962ff)
+fill(up, down, color = color.new(#2962ff, 95), title = "Background")

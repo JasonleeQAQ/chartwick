@@ -49,13 +49,15 @@ export default async function (t) {
   await picture('layout-item', stored('Another layout'));
   const home = (p) => p.evaluate(() => window.__chartwick.workspace.open(window.home));
   await every('layout.item', stored('Another layout'), {
-    'layout.rename': { ...checks['layout.rename'], after: (p) => p.evaluate(() => { const w = window.__chartwick.workspace; return w.rename(w.list().find((l) => l.name === 'Renamed layout').id, 'Another layout'); }) },
+    'layout.rename': { ...checks['layout.rename'], after: (p) => p.evaluate(() => { const w = window.__chartwick.workspace; return window.__chartwick.layoutEdits().renameLayout(w.list().find((l) => l.name === 'Renamed layout').id, 'Another layout'); }) },
     'layout.open': plain(layouts, { after: home }),
   });
   await page.keyboard.press('Escape');
 
   t.expected.push(/status of (400|404|502)/);
-  await page.evaluate(() => window.__chartwick.workspace.setInterval('30s'));
+  const none = (r) => r.fulfill({ status: 400, contentType: 'application/json', body: '{"error":"no bars of this interval"}' });
+  await page.route('**/api/bars?*', none);
+  await page.evaluate(() => window.__chartwick.workspace.setInterval('45m'));
   await page.waitForSelector('.cell-notice.error .chart-error-card');
   await t.step('indicators keep their names without bars', () =>
     page.waitForFunction(() => {
@@ -73,6 +75,7 @@ export default async function (t) {
       after: (p) => p.waitForSelector('.cell-notice.error .chart-error-card'),
     }),
   });
+  await page.unroute('**/api/bars?*', none);
   await page.evaluate(() => window.__chartwick.workspace.setInterval('1h'));
   await ready(page);
 

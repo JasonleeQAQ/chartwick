@@ -6,7 +6,7 @@
 //@aliases RCI ribbon rank correlation three lines 等级相关 三线
 //@desc.en A short, a middle and a long Rank Correlation Index together.
 //@desc.zh 短、中、长三条等级相关指数。
-//@formula RCI(10), RCI(30), RCI(50); RCI = 100*(1 - 6*sum(d^2)/(N*(N^2 - 1)))
+//@formula RCI(10), RCI(30), RCI(50); RCI = 100*(1 - 6*sum(d^2)/(N*(N^2 - 1))), the correlation of the ranks
 //@source C. Spearman (1904), rank correlation; used on prices by Japanese brokers as RCI
 //@version=6
 indicator("RCI Ribbon", "RCI Ribbon", format = format.price, precision = 2)

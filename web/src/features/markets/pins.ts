@@ -96,6 +96,7 @@ export const pinMenu: MenuProvider = (x) => {
   return [
     { id: 'open', order: 10, items: [cmd('markets.screen', arg, { label: 'mkt.pin.open', icon: 'folder', checked: false })] },
     { id: 'screen', order: 20, items: [own && open && now.changed && cmd('markets.save'), own && cmd('markets.renameScreen', arg), own && cmd('markets.copyScreen', arg)] },
+    { id: 'alert', order: 30, items: [own && cmd('markets.alertScreen', arg)] },
     { id: 'place', order: 40, items: [step(key, -1) !== null && cmd('markets.pinMove', { ...arg, by: -1 }), step(key, 1) !== null && cmd('markets.pinMove', { ...arg, by: 1 }, { label: 'mkt.pin.right', icon: 'chevron-right' })] },
     { id: 'remove', order: 90, items: [cmd('markets.pin', arg, { label: 'mkt.pin.off', icon: 'x', checked: false }), own && cmd('markets.deleteScreen', arg, { danger: true })] },
   ];

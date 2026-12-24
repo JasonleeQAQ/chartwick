@@ -21,8 +21,10 @@ len = input.int(10, "Length", minval = 1, maxval = 1000, step = 1)
 emaLen = input.int(14, "Averaging length", minval = 1, maxval = 500, step = 1)
 src = input.source(close, "Source")
 dev = ta.stdev(src, len)
-up = ta.ema(ta.change(src) > 0 ? dev : 0, emaLen)
-down = ta.ema(ta.change(src) > 0 ? 0 : dev, emaLen)
+rising = ta.change(src) > 0
+// Before there is a deviation, a zero for it would count in the first average.
+up = ta.ema(na(dev) ? na : rising ? dev : 0, emaLen)
+down = ta.ema(na(dev) ? na : rising ? 0 : dev, emaLen)
 rvi = 100 * up / (up + down)
 top = hline(80, "Upper band", color = #787b86, linestyle = hline.style_dashed)
 hline(50, "Middle band", color = color.new(#787b86, 50), linestyle = hline.style_dotted)

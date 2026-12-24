@@ -1,4 +1,5 @@
 import { prefs } from '../../core/store';
+import { t } from '../../core/i18n';
 import type { AlertNotify, AlertTrigger } from '../../net/types';
 
 /** How firing alerts make themselves known, on every device. */
@@ -13,6 +14,8 @@ export interface AlertSettings {
 }
 
 export const DEFAULTS: AlertSettings = { volume: 60, mute: false, popupSeconds: 10, system: true };
+
+export const popupChoices = (): Array<{ value: number; label: string }> => [...[5, 10, 20, 30, 60].map((n) => ({ value: n, label: t('alert.span.s', { n }) })), { value: 0, label: 'alert.settings.popup.never' }];
 
 export type SortKey = 'symbol' | 'name' | 'message' | 'created' | 'fired' | 'status';
 export type ListColumn = 'name' | 'message' | 'meta' | 'price';
@@ -75,5 +78,9 @@ export const alertPrefs = {
   },
   seen: (): number => prefs.get<number>('alertsSeen', 0),
   setSeen: (sec: number): void => prefs.set('alertsSeen', sec),
+  /** Up to when the summary after a quiet time has been read */
+  told: (): number => prefs.get<number>('alertsTold', 0),
+  setTold: (sec: number): void => prefs.set('alertsTold', sec),
+  onTold: (fn: () => void) => prefs.on('alertsTold', fn),
   onSeen: (fn: () => void) => prefs.on('alertsSeen', fn),
 };

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SymbolInfo } from '../net/types';
-import { countdownText, SessionClock, usCalendar } from './sessions';
+import { barEnd, countdownText } from './market-time';
+import { SessionClock, usCalendar } from './sessions';
 
 const at = (iso: string): number => Date.parse(iso) / 1000;
 const info = (o: Partial<SymbolInfo>): SymbolInfo => ({ symbol: 'X', ...o }) as SymbolInfo;
@@ -63,31 +64,31 @@ describe('phases', () => {
 
 describe('end of a bar', () => {
   it('is cut at the close', () => {
-    expect(iso(stock.barEnd(at('2026-12-22T14:30Z'), '2h'))).toBe('2026-12-22T16:30');
-    expect(iso(stock.barEnd(at('2026-12-22T20:30Z'), '2h'))).toBe('2026-12-22T21:00');
-    expect(iso(stock.barEnd(at('2026-12-24T17:30Z'), '1h'))).toBe('2026-12-24T18:00');
+    expect(iso(barEnd(stock, at('2026-12-22T14:30Z'), '2h'))).toBe('2026-12-22T16:30');
+    expect(iso(barEnd(stock, at('2026-12-22T20:30Z'), '2h'))).toBe('2026-12-22T21:00');
+    expect(iso(barEnd(stock, at('2026-12-24T17:30Z'), '1h'))).toBe('2026-12-24T18:00');
   });
   it('goes on into late trading only with extended hours', () => {
-    expect(iso(stock.barEnd(at('2026-12-22T20:30Z'), '1h', 'eth'))).toBe('2026-12-22T21:30');
-    expect(stock.barEnd(at('2026-12-22T21:30Z'), '1h', 'rth')).toBeNull();
-    expect(iso(stock.barEnd(at('2026-12-23T00:30Z'), '1h', 'eth'))).toBe('2026-12-23T01:00');
+    expect(iso(barEnd(stock, at('2026-12-22T20:30Z'), '1h', 'eth'))).toBe('2026-12-22T21:30');
+    expect(barEnd(stock, at('2026-12-22T21:30Z'), '1h', 'rth')).toBeNull();
+    expect(iso(barEnd(stock, at('2026-12-23T00:30Z'), '1h', 'eth'))).toBe('2026-12-23T01:00');
   });
   it('of days, weeks and months is their last close', () => {
-    expect(iso(stock.barEnd(at('2026-12-22T14:30Z'), '1D'))).toBe('2026-12-22T21:00');
-    expect(iso(stock.barEnd(at('2026-12-24T14:30Z'), '1D'))).toBe('2026-12-24T18:00');
+    expect(iso(barEnd(stock, at('2026-12-22T14:30Z'), '1D'))).toBe('2026-12-22T21:00');
+    expect(iso(barEnd(stock, at('2026-12-24T14:30Z'), '1D'))).toBe('2026-12-24T18:00');
     // Friday is Christmas, Thursday a short day.
-    expect(iso(stock.barEnd(at('2026-12-21T14:30Z'), '1W'))).toBe('2026-12-24T18:00');
-    expect(iso(stock.barEnd(at('2026-12-01T14:30Z'), '1M'))).toBe('2026-12-31T21:00');
+    expect(iso(barEnd(stock, at('2026-12-21T14:30Z'), '1W'))).toBe('2026-12-24T18:00');
+    expect(iso(barEnd(stock, at('2026-12-01T14:30Z'), '1M'))).toBe('2026-12-31T21:00');
     // Three trading days from Wednesday: 23, 24, 28.
-    expect(iso(stock.barEnd(at('2026-12-23T14:30Z'), '3D'))).toBe('2026-12-28T21:00');
-    expect(iso(coin.barEnd(at('2026-12-19T00:00Z'), '1D'))).toBe('2026-12-20T00:00');
+    expect(iso(barEnd(stock, at('2026-12-23T14:30Z'), '3D'))).toBe('2026-12-28T21:00');
+    expect(iso(barEnd(coin, at('2026-12-19T00:00Z'), '1D'))).toBe('2026-12-20T00:00');
   });
   it('of a future that opened on Sunday evening is on Monday', () => {
-    expect(iso(future.barEnd(at('2026-12-20T23:00Z'), '1D', 'eth'))).toBe('2026-12-21T21:00');
-    expect(iso(future.barEnd(at('2026-12-21T21:30Z'), '1h', 'eth'))).toBe('2026-12-21T22:00');
+    expect(iso(barEnd(future, at('2026-12-20T23:00Z'), '1D', 'eth'))).toBe('2026-12-21T21:00');
+    expect(iso(barEnd(future, at('2026-12-21T21:30Z'), '1h', 'eth'))).toBe('2026-12-21T22:00');
   });
   it('without known hours is just later', () => {
-    expect(iso(unknown.barEnd(at('2026-12-19T00:00Z'), '1h'))).toBe('2026-12-19T01:00');
+    expect(iso(barEnd(unknown, at('2026-12-19T00:00Z'), '1h'))).toBe('2026-12-19T01:00');
   });
   it('is written as a countdown', () => {
     expect(countdownText(1000, 701)).toBe('04:59');

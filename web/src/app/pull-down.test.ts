@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { pushOverlay } from '../ui/overlay';
+import { pushOverlay } from '../ui/overlay-open';
 import { registerPullDown } from './pull-down';
 
 describe('a sheet pulled down by its head', () => {

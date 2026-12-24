@@ -228,6 +228,9 @@ func TestShort(t *testing.T) {
 		equal(t, "value", *h.Value, 2*59.4-72)
 		equal(t, "realised", h.Realised, 39.6-48)
 		equal(t, "income", h.Income, -3)
+		if len(r.Income) != 1 || r.Income[0].Year != 2026 || r.Income[0].Months != [12]float64{1: -3} || r.Income[0].Total != -3 {
+			t.Errorf("income by month %+v", r.Income)
+		}
 		equal(t, "value of all", r.Value, 1000+99-48-72-3)
 	}
 }

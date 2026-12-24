@@ -23,7 +23,7 @@ func vline(at int64) Condition {
 func (b *bench) wait(d time.Duration) []LogEntry {
 	b.t.Helper()
 	before := len(b.Log(0))
-	b.at = b.at.Add(d)
+	b.setClock(b.at.Add(d))
 	b.pass()
 	log := b.Log(0)
 	return log[:len(log)-before]
@@ -93,7 +93,7 @@ func TestTheServerWasOffAtTheTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.Close()
-	b.at = b.at.Add(3*time.Hour + 20*time.Second)
+	b.setClock(b.at.Add(3*time.Hour + 20*time.Second))
 	b.open()
 	fired := b.wait(0)
 	if len(fired) != 2 {
@@ -152,7 +152,7 @@ func TestAVerticalLineIsFollowed(t *testing.T) {
 		t.Errorf("%+v", a)
 	}
 	move := func(to int64) {
-		b.FollowDrawings("main~US:SPY", json.RawMessage(fmt.Sprintf(`{"drawings":[{"id":"v1","tool":"vline","points":[{"t":%d,"p":3}],"style":{}}]}`, to)))
+		b.FollowDrawings("main~US:SPY", 0, json.RawMessage(fmt.Sprintf(`{"drawings":[{"id":"v1","tool":"vline","points":[{"t":%d,"p":3}],"style":{}}]}`, to)), false)
 	}
 	move(at + 3600)
 	if fired := b.wait(time.Hour); len(fired) != 0 {
@@ -171,7 +171,7 @@ func TestAVerticalLineIsFollowed(t *testing.T) {
 	if a = b.get(a.ID); a.Status != StatusActive {
 		t.Errorf("%+v", a)
 	}
-	b.FollowDrawings("main~US:SPY", nil) // deleted: it goes on with the last time
+	b.FollowDrawings("main~US:SPY", 0, nil, false) // deleted: it goes on with the last time
 	if fired := b.wait(10 * time.Minute); len(fired) != 1 || fired[0].DueAt != next {
 		t.Errorf("%+v", fired)
 	}

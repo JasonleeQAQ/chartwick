@@ -17,8 +17,10 @@ import (
 
 // Web asks the offices themselves. None of them wants a key.
 type Web struct {
-	bank, oecd, eurostat, bis *fetch.Host
-	now                       func() time.Time
+	bank, oecd, eurostat *fetch.Host
+	banks                []bank        // the central ones
+	bankTime             time.Duration // for each of them, 0 for the usual
+	now                  func() time.Time
 }
 
 const (
@@ -37,9 +39,14 @@ func NewWeb() *Web {
 		h.Client, h.Patience = &patient, 3
 		return h
 	}
+	central := func(base string) *fetch.Host {
+		h := at(base)
+		h.Most = 12 * time.Hour
+		return h
+	}
 	return &Web{
 		bank: at("https://api.worldbank.org"), oecd: at("https://sdmx.oecd.org"),
-		eurostat: at("https://ec.europa.eu"), bis: at("https://stats.bis.org"), now: time.Now,
+		eurostat: at("https://ec.europa.eu"), banks: banks(central), now: time.Now,
 	}
 }
 
@@ -55,17 +62,8 @@ func (w *Web) Read(ctx context.Context, x Indicator) (Table, error) {
 			return Table{}, fmt.Errorf("%s: %w", w.bank.Name(), err)
 		}
 		return t, nil
-	case BIS:
-		body, err := w.bis.Get(ctx, "/api/v2/data/dataflow/BIS/"+x.Code+"/1.0/M.?format=csv&startPeriod="+since+"-01", mostCSV)
-		if err != nil {
-			return Table{}, err
-		}
-		b := build(x.Step, w.now())
-		if err := parseSDMX(b, body); err != nil {
-			return Table{}, fmt.Errorf("%s: %w", w.bis.Name(), err)
-		}
-		shareEuro(b)
-		return b.table(), nil
+	case CentralBanks:
+		return w.readBanks(ctx, x)
 	case OECD:
 		return w.readOECD(ctx, x)
 	}
@@ -163,7 +161,7 @@ func bankTable(rows *fetch.Rows, now time.Time) (Table, error) {
 	return out, nil
 }
 
-// parseSDMX reads what the OECD and the BIS give: a value in a row.
+// parseSDMX reads what the OECD gives: a value in a row.
 func parseSDMX(b *builder, body []byte) error {
 	rows := fetch.RowsOf(body)
 	head, err := rows.Next()
@@ -238,8 +236,8 @@ func LinkOf(x Indicator) string {
 	switch x.Source {
 	case WorldBank:
 		return "https://data.worldbank.org/indicator/" + url.PathEscape(x.Code)
-	case BIS:
-		return "https://data.bis.org/topics/CBPOL"
+	case CentralBanks: // the list of their own pages
+		return "https://www.bis.org/cbanks.htm"
 	default:
 		return "https://data-explorer.oecd.org/?tm=key%20short-term%20economic%20indicators"
 	}

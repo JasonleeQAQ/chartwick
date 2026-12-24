@@ -13,9 +13,10 @@ import { ChartData, type DataChange } from './data';
 import { Legend } from './legend';
 import { BarLoader, type MarketApi, type ReplayGate } from './loader';
 import { MAIN, PaneManager } from './panes';
-import { morePlugins, type ChartPlugin, type Hit, type HitTester } from './plugins';
+import { morePlugins, type ChartPlugin, type Hit, type HitTester, type InPicture } from './plugins';
 import { PointerRouter, type PointerInfo } from './pointer';
 import { ScaleControl } from './scales';
+import { fitting, isSeconds, likelySeconds } from './seconds';
 import { fullSettings, settingsPatch, type ChartSettings, type SettingsPatch } from './settings';
 import type { ChartCellState, PaneState } from './state';
 import { chartOptions, PALETTES, type Palette } from './theme';
@@ -45,6 +46,8 @@ export interface ChartEvents {
   bars: DataChange;
   symbol: string;
   tf: string;
+  /** The symbol has no bars of the seconds `wanted`: its shortest interval is shown */
+  instead: { wanted: string };
   crosshair: CrosshairInfo | null;
   /** Visible logical range */
   range: { from: number; to: number };
@@ -105,12 +108,13 @@ export class ChartController {
   private full: ChartSettings;
   private def: ChartTypeDef;
   private main: MainSeriesHandle;
-  private readonly loader: BarLoader;
+  readonly loader: BarLoader;
   private readonly plugins = new Map<string, { plugin: ChartPlugin; off: Unsub | void }>();
   private readonly hits: HitTester[] = [];
   private readonly off = new Disposer();
   private decimalsGuess = 2;
-  private quiet = false;
+  /** How many still want it quiet: two in one frame end with their own frames. */
+  private quiet = 0;
   private destroyed = false;
   private cross: CrosshairInfo | null = null;
   /** What of the stored chart is not on the screen; `snapshot()` hands it on. */
@@ -196,7 +200,29 @@ export class ChartController {
     this.changed();
   }
 
+  /**
+   * A view that was set and is not drawn yet. The library takes it with the next frame, by the numbers of the bars, whatever came
+   * meanwhile; in a tab that is not looked at that frame may be hours away.
+   */
+  private aim: { from: number; to: number } | null = null;
+
+  private rememberViews(): void {
+    const ts = this.lwc.timeScale();
+    const set = ts.setVisibleLogicalRange.bind(ts);
+    ts.setVisibleLogicalRange = (r) => {
+      set(r);
+      const aim = (this.aim = { from: Number(r.from), to: Number(r.to) });
+      requestAnimationFrame(() => this.aim === aim && (this.aim = null));
+    };
+  }
+
+  /** The numbers of the bars in view, or of those that are with the next frame. */
+  private inView(): { from: number; to: number } | null {
+    return this.aim ?? this.lwc.timeScale().getVisibleLogicalRange();
+  }
+
   private connect(canvas: HTMLElement): void {
+    this.rememberViews();
     this.data.events.on('change', (c) => this.onData(c));
     this.off.add(
       this.panes.events.on('changed', () => {
@@ -230,13 +256,22 @@ export class ChartController {
     this.off.add(() => resize.disconnect());
     // Lightweight Charts moves pane separators and price scales by itself; what it did is read back here.
     // It learns of a double click from the mouse event, which follows the pointer's.
-    this.off.listen(window, 'pointerup', () =>
+    // Only what was held in the chart can have moved a separator: a click in a menu that adds a pane would else be taken for it.
+    let held = false;
+    this.off.listen(window, 'pointerdown', (e) => (held = canvas.contains(e.target as Node)), { capture: true });
+    this.off.listen(window, 'pointerup', () => {
+      const mine = held;
+      held = false;
       setTimeout(() => {
         if (this.destroyed) return;
-        if (this.panes.readHeights()) this.events.emit('panes', undefined);
+        const was = this.panes.snapshot();
+        if (mine && this.panes.readHeights()) {
+          this.events.emit('panes', undefined);
+          this.panes.events.emit('sized', was);
+        }
         this.scales.readBack();
-      }),
-    );
+      });
+    });
     this.events.on('dblclick', (p) => this.onDblClick(p));
   }
 
@@ -285,10 +320,21 @@ export class ChartController {
   }
 
   /** Away from the newest bar, another interval shows the same time, unless `latest` is asked for. */
-  switchTo(next: { symbol?: string; tf?: string; session?: Session; adj?: Adj }, { latest = false } = {}): Promise<void> {
+  switchTo(next: { symbol?: string; tf?: string; secondsTf?: string; session?: Session; adj?: Adj }, { latest = false } = {}): Promise<void> {
     const prev = this.state;
     const state = { ...prev, ...next };
+    if (next.tf !== undefined) state.secondsTf = next.secondsTf;
+    if (next.tf !== undefined || state.symbol !== prev.symbol) {
+      const { tf, kept } = fitting(state.secondsTf ?? state.tf, this.hasSeconds(state.symbol));
+      state.tf = tf;
+      state.secondsTf = kept;
+    }
+    if (!state.secondsTf) delete state.secondsTf;
+    // Before the way out: who asks for seconds of a share at 1m sees nothing change otherwise.
+    const missing = state.secondsTf !== undefined && state.secondsTf !== prev.secondsTf && !next.secondsTf ? state.secondsTf : undefined;
+    if (missing) queueMicrotask(() => this.state.secondsTf === missing && this.events.emit('instead', { wanted: missing }));
     if (state.symbol === prev.symbol && state.tf === prev.tf && state.session === prev.session && state.adj === prev.adj) {
+      this.state = state;
       return latest && this.data.hasNewer ? this.loader.load({}) : Promise.resolve();
     }
     delete state.range;
@@ -306,6 +352,23 @@ export class ChartController {
     this.applyZone();
     this.changed();
     return this.loader.load(view ? { at: (view.from + view.to) / 2 } : {});
+  }
+
+  private hasSeconds(symbol: string): boolean {
+    return (this.info?.symbol === symbol ? this.info.hasSeconds : undefined) ?? likelySeconds(symbol);
+  }
+
+  /** The server has no bars of these seconds: the chart goes on with the shortest it has. False when it asked for no seconds. */
+  settleFor(shortest: string): boolean {
+    const { tf } = this.state;
+    if (!isSeconds(tf) || isSeconds(shortest)) return false;
+    this.state = { ...this.state, tf: shortest, secondsTf: tf };
+    this.events.emit('tf', shortest);
+    this.applyTimeOptions();
+    this.applyZone();
+    this.changed();
+    this.events.emit('instead', { wanted: tf });
+    return true;
   }
 
   /** The server's own names for what was asked for ('spy' → 'US:SPY'). */
@@ -334,6 +397,11 @@ export class ChartController {
   /** The bars on the chart are not yet those of its symbol and interval. */
   get loading(): boolean {
     return this.loader.busy;
+  }
+
+  /** The bars are there, but the time that was asked for is not in sight yet. */
+  get moving(): boolean {
+    return this.loader.moving;
   }
 
   /** The bars that were asked for take a while; until then there are none, or those of the interval before. */
@@ -396,7 +464,7 @@ export class ChartController {
 
   private fitSpacing(readable: number | undefined, now: number): void {
     const ts = this.lwc.timeScale();
-    const r = ts.getVisibleLogicalRange();
+    const r = this.inView();
     const want = readable ? (now < readable / 1.7 ? readable : null) : this.spacingBefore;
     this.spacingBefore = readable && want ? now : null;
     if (!r || !want) return;
@@ -412,19 +480,29 @@ export class ChartController {
 
   // --- Data -------------------------------------------------------------------
 
+  /** Bars there were with the last change */
+  private count = 0;
+
   private onData(change: DataChange): void {
     const guess = this.data.last;
     if (guess && change.reason !== 'live') this.decimalsGuess = guessDecimals(guess.close);
     const ts = this.lwc.timeScale();
+    const more = this.data.length - this.count;
+    const last = this.count - 1;
+    this.count = this.data.length;
     if (change.reason === 'older') {
-      const r = ts.getVisibleLogicalRange();
+      const r = this.inView();
       this.quietly(() => {
         this.main.setData();
         if (r) ts.setVisibleLogicalRange({ from: r.from + change.prepended, to: r.to + change.prepended });
       });
     } else if (change.reason === 'live' || change.reason === 'newer' || change.reason === 'replay') {
       this.main.update(change.from);
+      // As the library does with a view that is drawn: with the newest bar in sight it goes along.
+      const { aim } = this;
+      if (aim && (more < 0 || (more > 0 && aim.from <= last && aim.to >= last))) ts.setVisibleLogicalRange({ from: aim.from + more, to: aim.to + more });
     } else {
+      if (change.reason === 'load') this.aim = null;
       this.main.setData();
     }
     this.events.emit('bars', change);
@@ -461,7 +539,7 @@ export class ChartController {
 
   /** Did the user scroll, zoom or stretch a scale since the default view? */
   get moved(): boolean {
-    const r = this.lwc.timeScale().getVisibleLogicalRange();
+    const r = this.inView();
     if (!r || this.data.length === 0) return false;
     const home = this.homeRange();
     const zoom = (r.to - r.from) / (home.to - home.from);
@@ -485,12 +563,17 @@ export class ChartController {
 
   goTo = (sec: number): Promise<void> => this.loader.goTo(sec);
   goToFirst = (): Promise<void> => this.loader.goToFirst();
+  /** Has the bars back to a time loaded, without moving the view; false when they did not come */
+  reach = (sec: number): Promise<boolean> => this.loader.reach(sec);
+  /** Those who count from a bar name its time here, so that a chart that lets old bars go keeps it. */
+  readonly holds = new Set<() => Iterable<number>>();
+  held = (): number[] => [...this.holds].flatMap((f) => [...f()]);
   /** `gap`: also shows the empty part before the history, as another chart does. */
   setVisibleTimeRange = (from: number, to: number, gap = false): Promise<void> => this.loader.showRange(from, to, gap);
 
   /** Visible source times, or null without bars. */
   visibleTimeRange(): { from: number; to: number } | null {
-    const r = this.lwc.timeScale().getVisibleLogicalRange();
+    const r = this.inView();
     const from = r && this.time.logicalToTime(r.from);
     const to = r && this.time.logicalToTime(r.to);
     return from === null || to === null ? null : { from, to };
@@ -505,18 +588,18 @@ export class ChartController {
   }
 
   get atLatest(): boolean {
-    const r = this.lwc.timeScale().getVisibleLogicalRange();
+    const r = this.inView();
     return !this.data.hasNewer && (!r || r.to >= this.data.length - 1.5);
   }
 
   /** The view as times, to restore it after the bars were built anew. */
-  private view(): { right: number; bars: number } | null {
-    const r = this.lwc.timeScale().getVisibleLogicalRange();
+  view(): { right: number; bars: number } | null {
+    const r = this.inView();
     const to = r && this.time.logicalToTime(r.to);
     return r && to !== null ? { right: to, bars: r.to - r.from } : null;
   }
 
-  private setView(v: { right: number; bars: number } | null): void {
+  setView(v: { right: number; bars: number } | null): void {
     const to = v && this.time.timeToLogical(v.right);
     if (v && to !== null) this.lwc.timeScale().setVisibleLogicalRange({ from: to - v.bars, to });
   }
@@ -586,7 +669,7 @@ export class ChartController {
   /** Seen at once at the newest bar; elsewhere the chart stays where it is. */
   private applyRightOffset(): void {
     const ts = this.lwc.timeScale();
-    const view = this.atLatest ? null : ts.getVisibleLogicalRange();
+    const view = this.atLatest ? null : this.inView();
     this.lwc.applyOptions({ timeScale: { rightOffset: this.full.scales.rightOffset } });
     if (view) ts.setVisibleLogicalRange(view);
   }
@@ -765,6 +848,8 @@ export class ChartController {
     return this.plugins.get(id)?.plugin as T | undefined;
   }
 
+  inPicture = (): InPicture[] => Array.from(this.plugins.values(), ({ plugin }) => plugin.picture?.() ?? {});
+
   addHitTester(t: HitTester): Unsub {
     this.hits.push(t);
     this.hits.sort((a, b) => a.order - b.order);
@@ -831,12 +916,11 @@ export class ChartController {
 
   /** Runs fn without reporting the range changes it causes as the user's. */
   quietly(fn: () => void): void {
-    const was = this.quiet;
-    this.quiet = true;
+    this.quiet++;
     try {
       fn();
     } finally {
-      requestAnimationFrame(() => (this.quiet = was));
+      requestAnimationFrame(() => this.quiet--);
     }
   }
 

@@ -34,6 +34,7 @@ type Report struct {
 	Sortino    float64 `json:"sortino"` // the same against losing days only
 	ReturnPct  float64 `json:"returnPct"`
 	Commission float64 `json:"commission"`
+	Dividends  float64 `json:"dividends"`
 }
 
 func statsOf(trades []Trade, side string) Stats {
@@ -78,7 +79,7 @@ func statsOf(trades []Trade, side string) Stats {
 
 func (a *Account) report() Report {
 	r := Report{All: statsOf(a.Trades, ""), Long: statsOf(a.Trades, "long"), Short: statsOf(a.Trades, "short"),
-		MaxDD: a.MaxDD, MaxDDPct: a.MaxDDPct, Commission: a.Fees}
+		MaxDD: a.MaxDD, MaxDDPct: a.MaxDDPct, Commission: a.Fees, Dividends: a.Earned}
 	if a.Start > 0 {
 		e, _ := a.totals()
 		r.ReturnPct = (e - a.Start) / a.Start * 100
@@ -87,41 +88,40 @@ func (a *Account) report() Report {
 	return r
 }
 
-// ratios are those of the returns from day to day, over 252 days.
+// ratios are those of the returns from one calendar day to the next, made to
+// those of a year of 365. A day without a point is one without a return: the
+// account was the same at its end.
 func ratios(curve []EquityPoint) (sharpe, sortino float64) {
-	var days []float64
-	last := int64(-1)
+	type close struct {
+		day    int64
+		equity float64
+	}
+	var days []close
 	for _, p := range curve {
-		if d := p.T / 86_400; d != last {
-			days, last = append(days, p.Equity), d
+		if d := p.T / 86_400; len(days) == 0 || d != days[len(days)-1].day {
+			days = append(days, close{d, p.Equity})
 		} else {
-			days[len(days)-1] = p.Equity
+			days[len(days)-1].equity = p.Equity
 		}
 	}
 	if len(days) < 6 {
 		return 0, 0
 	}
-	var sum, sq, down float64
-	n := float64(len(days) - 1)
-	ret := make([]float64, 0, len(days))
+	n := float64(days[len(days)-1].day - days[0].day)
+	sum, sq, down := 0.0, 0.0, 0.0
 	for i := 1; i < len(days); i++ {
-		if days[i-1] <= 0 {
+		if days[i-1].equity <= 0 {
 			return 0, 0
 		}
-		x := days[i]/days[i-1] - 1
-		ret = append(ret, x)
-		sum += x
+		x := days[i].equity/days[i-1].equity - 1
+		sum, sq, down = sum+x, sq+x*x, down+min(x, 0)*min(x, 0)
 	}
 	mean := sum / n
-	for _, x := range ret {
-		sq += (x - mean) * (x - mean)
-		down += min(x, 0) * min(x, 0)
+	if dev := math.Sqrt(max(sq/n-mean*mean, 0)); dev > 1e-12 {
+		sharpe = mean / dev * math.Sqrt(365)
 	}
-	if dev := math.Sqrt(sq / n); dev > 0 {
-		sharpe = mean / dev * math.Sqrt(252)
-	}
-	if dev := math.Sqrt(down / n); dev > 0 {
-		sortino = mean / dev * math.Sqrt(252)
+	if dev := math.Sqrt(down / n); dev > 1e-12 {
+		sortino = mean / dev * math.Sqrt(365)
 	}
 	return sharpe, sortino
 }

@@ -65,6 +65,11 @@ export default async function (t) {
       t.equal(await cells('TOTAL_REVENUE'), s.rows.TOTAL_REVENUE.map(short), `${mode}: revenue`);
       t.equal(await cells('EARNINGS_PER_SHARE_DILUTED'), s.rows.EARNINGS_PER_SHARE_DILUTED.map((v) => (v === null ? '—' : v.toFixed(2))), `${mode}: earnings a share`);
       await t.shot(page, `income-${mode}`);
+      const half = await page.locator(`${BIG} .dt-statement`).evaluate((w) => {
+        const [names, ...rest] = [...w.querySelectorAll('thead th')].map((x) => x.getBoundingClientRect());
+        return rest.filter((r) => r.right > names.right + 2 && r.left < names.right - 2).length;
+      });
+      t.equal(half, 0, `${mode}: a period half hidden behind the names`);
     }
     t.ok((await page.locator(BIG).textContent()).includes('in the shares of today, after 4:1'), 'the split');
     const s = await statements('FY');

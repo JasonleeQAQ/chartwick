@@ -22,6 +22,89 @@ function setUp(side: 'left' | 'right' = 'right') {
   return { scales, list, c: { ...chart, scales } as unknown as ChartController };
 }
 
+describe('a scale that is set by hand', () => {
+  /** One pane's scale as the library has it, with a frame to be drawn by hand. */
+  function chart(scale: object | undefined) {
+    const on: Record<string, (() => void)[]> = {};
+    const now = { range: null as object | null, options: { autoScale: true } as { autoScale: boolean }, values: 0 };
+    const frames: Array<() => void> = [];
+    vi.stubGlobal('requestAnimationFrame', (f: () => void) => frames.push(f));
+    vi.stubGlobal('cancelAnimationFrame', (i: number) => (frames[i - 1] = () => undefined));
+    const one = { options: () => ({ visible: true, priceScaleId: 'right' }), dataByIndex: () => (now.values > 0 ? {} : null) };
+    const c = {
+      panes: { has: () => true, index: () => 0, ids: () => ['main'], rect: () => null, events: { on: vi.fn() } },
+      settings: { get: () => ({ scales: { side: 'right' }, canvas: {} }) },
+      events: { on: (k: string, f: () => void) => (on[k] ??= []).push(f), emit: vi.fn() },
+      changed: vi.fn(),
+      loading: false,
+      moving: false,
+      lwc: {
+        applyOptions: vi.fn(),
+        panes: () => [{ getSeries: () => [one] }],
+        timeScale: () => ({ options: () => ({ barSpacing: 6 }), width: () => 0 }),
+        priceScale: () => ({ applyOptions: (o: object) => Object.assign(now.options, o), options: () => now.options, getVisibleRange: () => now.range, width: () => 0 }),
+      },
+    };
+    const scales = new ScaleControl(c as unknown as ChartController, { scale } as ChartCellState);
+    const draw = (): void => {
+      if (now.options.autoScale) now.range = now.values > 0 ? { from: now.values, to: now.values + 1 } : (now.range ?? { from: -0.5, to: 0.5 });
+      frames.splice(0).forEach((f) => f());
+    };
+    return { c, scales, now, draw, tell: (k: string) => on[k]?.forEach((f) => f()) };
+  }
+  const state = ({ now, scales }: ReturnType<typeof chart>): unknown[] => [now.options.autoScale, scales.get().auto !== false, (now.range as { from: number } | null)?.from];
+
+  it('gets its prices from the bars when the chart is opened, then stands still', () => {
+    const x = chart({ auto: false });
+    // Drawn without bars, as after a request that failed: it goes on waiting, and that is not taken for a scale set to automatic.
+    x.draw();
+    x.scales.readBack();
+    x.tell('bars');
+    x.draw();
+    expect(state(x)).toEqual([true, false, -0.5]);
+    x.now.values = 100;
+    x.tell('bars');
+    // The time that is asked for comes into sight later.
+    x.c.moving = true;
+    x.draw();
+    expect(state(x)).toEqual([true, false, 100]);
+    x.c.moving = false;
+    x.now.values = 200;
+    x.scales.fit();
+    x.draw();
+    expect(state(x)).toEqual([false, false, 200]);
+    x.now.values = 300;
+    x.tell('bars');
+    x.draw();
+    expect(state(x)).toEqual([false, false, 200]);
+  });
+
+  it('gets those of another symbol', () => {
+    const x = chart({ auto: false });
+    x.now.values = 100;
+    x.tell('bars');
+    x.draw();
+    x.c.loading = true;
+    x.tell('symbol');
+    x.draw();
+    x.c.loading = false;
+    x.now.values = 9000;
+    x.tell('bars');
+    x.draw();
+    expect(state(x)).toEqual([false, false, 9000]);
+  });
+
+  it('and an automatic one stays automatic', () => {
+    const x = chart(undefined);
+    x.now.values = 100;
+    for (const k of ['bars', 'symbol', 'bars']) {
+      x.tell(k);
+      x.draw();
+      expect(state(x)).toEqual([true, true, 100]);
+    }
+  });
+});
+
 describe('further scales', () => {
   it('are made of what is on them, from the plot outwards', () => {
     const { scales, list } = setUp();
@@ -61,25 +144,4 @@ describe('further scales', () => {
     expect([pinValue('none', 'right2'), pinValue('none', ''), pinValue('second', 'right2')]).toEqual(['none:right2', 'none', 'second']);
     expect([readPin('none:right2'), readPin('second')]).toEqual([{ scale: 'none', axis: 'right2' }, { scale: 'second', axis: '' }]);
   });
-});
-
-it('fits a manual scale to the bars once, and leaves it manual', () => {
-  const frames: FrameRequestCallback[] = [];
-  vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => frames.push(f));
-  const auto: unknown[] = [];
-  const api = { applyOptions: (o: { autoScale: boolean }) => auto.push(o.autoScale), options: () => ({ autoScale: true }) };
-  const chart = {
-    panes: { has: () => true, index: () => 0, ids: () => ['main'], events: { on: vi.fn() }, anchor: () => ({ priceScale: () => api }), rect: () => null },
-    settings: { get: () => ({ scales: { side: 'right' }, canvas: {} }) },
-    events: { on: vi.fn(), emit: vi.fn() },
-    gone: false, changed: vi.fn(),
-    lwc: { applyOptions: vi.fn(), priceScale: () => ({ ...api, width: () => 0 }), timeScale: () => ({ width: () => 0, options: () => ({ barSpacing: 6 }) }) },
-  };
-  const scales = new ScaleControl(chart as unknown as ChartController, { scale: { auto: false } } as ChartCellState);
-  auto.length = 0;
-  scales.fitOnce();
-  scales.readBack(); // a click meanwhile must not make it automatic for good
-  while (frames.length > 0) frames.shift()?.(0);
-  expect([auto[0], auto.at(-1), scales.get().auto]).toEqual([true, false, false]);
-  vi.unstubAllGlobals();
 });

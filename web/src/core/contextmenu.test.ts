@@ -101,6 +101,15 @@ describe('context menus', () => {
     expect(items.map((i) => i.now?.())).toEqual([true, true, undefined]);
   });
 
+  it('has no tick where an entry says so, also on a command that has one', () => {
+    const { commands, menus } = make();
+    commands.register({ id: 'volume', title: 'Volume', category: 'chart', checked: () => true, run: () => undefined });
+    menus.register('chart.empty', () => [{ id: '1', order: 1, items: [{ command: 'volume' }, { command: 'volume', label: 'Hide', checked: undefined }, { command: 'volume', label: 'Hide', checked: undefined, keepOpen: true }] }]);
+    const items = menus.build(at()).filter(isItem);
+    expect(items.map((i) => i.checked)).toEqual([true, undefined, undefined]);
+    expect(items[2].now?.()).toBeUndefined();
+  });
+
   it('survives a provider that throws, and opens nothing when there is nothing', () => {
     const { commands, menus } = make();
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -114,6 +123,28 @@ describe('context menus', () => {
     menus.register('chart.empty', () => [{ id: 's', order: 1, items: [{ command: 'a' }] }]);
     expect(menus.open(at())).toBe(true);
     expect(show).toHaveBeenCalledOnce();
+    expect(error).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows a shortcut only where the keys would do the same', () => {
+    const { commands, menus } = make();
+    commands.register({ id: 'alert', title: 'Alert', category: 'alert', keys: ['Alt+A'], keysFor: (arg) => arg === undefined || (arg as { symbol: string }).symbol === 'A', run: () => undefined });
+    menus.register('watchlist.row', () => [{ id: 'x', order: 1, items: [{ command: 'alert' }, { command: 'alert', arg: { symbol: 'A' } }, { command: 'alert', arg: { symbol: 'B' } }, { command: 'alert', variant: true }] }]);
+    expect(menus.build(at({ target: 'watchlist.row' })).map((i) => (isItem(i) ? i.keys : null))).toEqual(['Alt+A', 'Alt+A', undefined, undefined]);
+  });
+
+  it('leaves out an entry whose command throws when asked, and keeps the others', () => {
+    const { commands, menus } = make();
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const bad = (): boolean => {
+      throw new Error('broken');
+    };
+    commands.register([
+      { id: 'bad', title: 'Bad', category: 'alert', when: bad, run: () => undefined },
+      { id: 'good', title: 'Good', category: 'alert', run: () => undefined },
+    ]);
+    menus.register('watchlist.row', () => [{ id: 'x', order: 1, items: [{ command: 'bad' }, { label: 'Sub', submenu: [{ command: 'bad' }] }, { command: 'good' }] }]);
+    expect(menus.build(at({ target: 'watchlist.row' })).map((i) => (isItem(i) ? i.id : null))).toEqual(['good']);
     expect(error).toHaveBeenCalledTimes(2);
   });
 });

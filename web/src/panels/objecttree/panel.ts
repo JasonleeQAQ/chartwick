@@ -296,6 +296,9 @@ export function createObjectTree(host: HTMLElement): PanelInstance {
         h('div', { class: 'tree-pane', data: { pane } }, n > 0 ? h('div', { class: 'tree-sep' }) : null, shown.filter((i) => i.pane === pane).map(row)),
       ),
     );
+    // What was drawn over an indicator that has gone is still there; from here it can be put on the chart or removed.
+    const left = shown.filter((i) => !c.panes.has(i.pane) && !c.panes.claimed(i.pane));
+    if (left.length > 0) list.append(h('div', { class: 'tree-pane closed' }, h('div', { class: 'tree-sep' }), h('div', { class: 'tree-note' }, t('tree.closedPane')), left.map(row)));
     if (shown.length === 0) list.append(h('div', { class: 'empty' }, t('tree.empty')));
     foldAll.hidden = groups.length === 0;
     const closed = groups.length > 0 && groups.every((g) => folded.has(g));

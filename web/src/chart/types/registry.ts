@@ -43,7 +43,7 @@ export interface ChartTypeDef {
   create(c: ChartController): MainSeriesHandle;
 }
 
-const types = new Map<ChartTypeId, ChartTypeDef>();
+export const types = new Map<ChartTypeId, ChartTypeDef>();
 
 export function registerChartType(...defs: ChartTypeDef[]): void {
   for (const d of defs) types.set(d.id, d);
@@ -57,12 +57,6 @@ export function chartType(id: ChartTypeId): ChartTypeDef {
   if (!def) throw new Error('no chart types registered');
   return def;
 }
-
-/** In a menu, whenever they were registered */
-const ORDER = ['candles', 'hollow', 'volcandles', 'bars', 'line', 'markers', 'step', 'area', 'hlc', 'baseline', 'columns', 'highlow', 'heikin', 'renko', 'linebreak', 'kagi', 'pnf', 'range', 'footprint', 'tpo', 'svp'];
-const place = (d: ChartTypeDef): number => d.group * 100 + ORDER.indexOf(d.id);
-
-export const chartTypes = (): ChartTypeDef[] => Array.from(types.values()).sort((a, b) => place(a) - place(b));
 
 /** Loads the types the first screen does without when a stored chart is of one of them, or keeps its options. */
 export async function typesFor(stored: unknown): Promise<void> {

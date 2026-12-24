@@ -15,6 +15,8 @@ export interface DrawingLike {
   pane: string;
   points: Array<{ t: number; p: number }>;
   style: Record<string, unknown>;
+  data?: Record<string, unknown>;
+  mod?: number;
 }
 
 /** The chart plugin `drawings`, as far as alerts use it. */
@@ -50,26 +52,48 @@ const SHAPES: Record<string, { shape: NonNullable<AlertDrawing['shape']>; points
   fib: { shape: 'levels', points: 2 },
   fibext: { shape: 'levels', points: 3 },
   vline: { shape: 'time', points: 1 },
+  avwap: { shape: 'vwap', points: 1 },
   long: { shape: 'plan', points: 3 },
   short: { shape: 'plan', points: 3 },
 };
 
+/** Shapes with prices between their points: where those are depends on the scale. */
+const SPACED = ['levels', 'line', 'channel', 'box'];
+/** Whether it is the line itself that is another one on a logarithmic scale */
+export const slopes = (d: AlertDrawing): boolean => d.shape === 'line' || d.shape === 'channel';
+export const onLogScale = (c: ChartController | null): boolean => drawingsOf(c)?.context()?.log === true;
+
 const flag = (v: unknown, dflt = false): boolean => (typeof v === 'boolean' ? v : dflt);
 
+/** What is written at the levels a Fibonacci drawing shows */
+function levelTexts(d: DrawingLike): Pick<AlertDrawing, 'texts'> {
+  const written = d.data?.texts;
+  if (!written || typeof written !== 'object') return {};
+  const { levels = {} } = styleOf<{ levels?: Levels }>(d as Drawing);
+  const texts = Object.entries(levels).flatMap(([id, l]) => {
+    const text = (written as Record<string, unknown>)[id];
+    return l.on && typeof text === 'string' && text.trim() ? [{ v: l.v, text: text.trim() }] : [];
+  });
+  return texts.length ? { texts } : {};
+}
+
 /** A drawing as the right side of an alert; null for tools without a price to cross, and in other panes. */
-export function drawingSource(d: DrawingLike, docId?: string): AlertDrawing | null {
+export function drawingSource(d: DrawingLike, docId?: string, log = false): AlertDrawing | null {
   const s = SHAPES[d.tool];
   if (!s || (d.pane !== MAIN && s.shape !== 'time') || d.points.length < s.points) return null;
   return {
     ...(docId ? { docId } : {}),
     id: d.id,
+    ...(d.mod ? { mod: d.mod } : {}),
     tool: d.tool,
     shape: s.shape,
     points: d.points.slice(0, s.points).map(({ t, p }) => ({ t, p })),
     extendLeft: flag(d.style.extendL, s.left),
     extendRight: flag(d.style.extendR, s.right),
     ...(flag(d.style.reverse) ? { reverse: true } : {}),
-    ...(s.shape === 'levels' ? { level: 0.618 } : {}),
+    ...(s.shape === 'levels' ? { level: 0.618, ...(flag(d.style.logLevels) ? { logLevels: true } : {}), ...levelTexts(d) } : {}),
+    ...(log && SPACED.includes(s.shape) ? { logScale: true } : {}),
+    ...(s.shape === 'vwap' ? { source: typeof d.style.source === 'string' ? d.style.source : 'hlc3', ...(d.style.bandMode === 'percent' ? { percent: true } : {}) } : {}),
   };
 }
 
@@ -89,7 +113,7 @@ export function endOf(d: AlertDrawing | undefined, now: number): number | null {
 export function findDrawing(c: ChartController | null, id: string): AlertDrawing | null {
   const m = c?.plugin<DrawingPlugin>('drawings');
   const d = m?.get?.(id);
-  const s = m && d ? drawingSource(d, m.docOf(d)) : null;
+  const s = m && d ? drawingSource(d, m.docOf(d), m.context()?.log) : null;
   return s?.shape === 'time' && s.points[0].t <= Date.now() / 1000 ? null : s;
 }
 
@@ -105,11 +129,25 @@ export function extendRight(c: ChartController | null, was: AlertDrawing): Alert
   if (!m || !was.id || !canExtend(c, was.id)) return null;
   // Not as a change of its style by hand, which the next drawings would take over.
   m.update([was.id], 'alert.f.extend', (d) => ({ ...d, style: { ...d.style, [backwards(was) ? 'extendL' : 'extendR']: true } }));
-  const d = m.get(was.id);
-  const now = d && drawingSource(d, m.docOf(d));
-  // Which edge or level it waits for is the alert's own.
-  return now ? { ...now, ...(was.edge ? { edge: was.edge } : {}), ...(was.level === undefined ? {} : { level: was.level }) } : null;
+  return asDrawnNow(c, was);
 }
+
+/** A drawing an alert waits at, as it is on the chart now; null where it is not on it. */
+export function asDrawnNow(c: ChartController | null, was: AlertDrawing): AlertDrawing | null {
+  const m = drawingsOf(c);
+  const d = was.id ? m?.get(was.id) : undefined;
+  if (!m || !d) return null;
+  if (was.mod && (d.mod ?? 0) < was.mod) return was; // this page is the one that is behind
+  const now = drawingSource(d, m.docOf(d));
+  if (!now || now.shape !== was.shape) return null;
+  // Which edge, level or band it waits for, and on which scale, is the alert's own.
+  const k = was.band && vwapBands(c, was).find((b) => b.id === was.band)?.k;
+  const own = { edge: was.edge, level: was.level, levels: was.levels && shownLevels(c, was), logScale: was.logScale || undefined, band: was.band, bandSize: k || was.bandSize };
+  return Object.assign(now, Object.fromEntries(Object.entries(own).filter(([, v]) => v !== undefined)));
+}
+
+/** Tells when drawings of a chart have changed, here or on another device. */
+export const watchDrawings = (c: ChartController | null, fn: () => void): (() => void) => drawingsOf(c)?.events.on('changed', fn) ?? (() => undefined);
 
 /** Prices of a drawing that can each have an alert of their own. */
 export function drawingPrices(c: ChartController, id: string): Array<{ name: string; price: number }> {
@@ -133,6 +171,23 @@ export function fibLevels(c: ChartController | null, d: AlertDrawing): number[] 
   return [...new Set(d.level === undefined ? all : [...all, d.level])].sort((a, b) => a - b);
 }
 
-export const twoSided = (d: AlertDrawing | undefined): boolean => (d?.shape === 'channel' || d?.shape === 'box') && !d.edge;
+/** Those it shows now, for an alert on any of them; those the alert has while the drawing is not on this chart */
+export function shownLevels(c: ChartController | null, d: AlertDrawing): number[] {
+  if (d.levels?.length && !(d.id && c?.plugin<DrawingPlugin>('drawings')?.get?.(d.id))) return d.levels;
+  return fibLevels(c, { ...d, level: undefined }).slice(0, MOST_LEVELS);
+}
+
+/** As `maxLevels` in server/internal/alerts/fib.go */
+const MOST_LEVELS = 32;
+
+/** Bands of an anchored VWAP that can be waited for: those it shows, and the one it waits for already. */
+export function vwapBands(c: ChartController | null, d: AlertDrawing): Array<{ id: string; k: number }> {
+  const own = d.id ? c?.plugin<DrawingPlugin>('drawings')?.get?.(d.id) : undefined;
+  const all = own ? styleOf<{ bands?: Record<string, { on: boolean; k: number }> }>(own as Drawing).bands : undefined;
+  const out = Object.entries(all ?? {}).filter(([, b]) => b.on && b.k > 0).map(([id, b]) => ({ id, k: b.k }));
+  return d.band && !out.some((b) => b.id === d.band) ? [...out, { id: d.band, k: d.bandSize ?? 1 }] : out;
+}
+
+export const twoSided = (d: AlertDrawing | undefined): boolean => (d?.shape === 'channel' || d?.shape === 'box' || (d?.shape === 'vwap' && d.band !== undefined)) && !d.edge;
 /** It needs no bars to know where it is. */
-export const isFlat = (d: AlertDrawing): boolean => d.shape !== 'line' && d.shape !== 'channel' && d.shape !== 'box';
+export const isFlat = (d: AlertDrawing): boolean => d.shape !== 'line' && d.shape !== 'channel' && d.shape !== 'box' && d.shape !== 'vwap';

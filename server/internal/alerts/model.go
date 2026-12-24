@@ -39,6 +39,7 @@ const (
 	OpMovingDown    = "moving_down"
 	OpMovingUpPct   = "moving_up_pct"
 	OpMovingDownPct = "moving_down_pct"
+	OpMovingPct     = "moving_pct" // up or down
 	// OpFires goes with what a script says itself: alertcondition(), alert()
 	// and orders of a strategy.
 	OpFires = "fires"
@@ -128,9 +129,13 @@ type Alert struct {
 	Stopped         string `json:"stopped,omitempty"`
 	CreatedAt       int64  `json:"createdAt"`
 	UpdatedAt       int64  `json:"updatedAt"`
-	ArmedAt         int64  `json:"armedAt"` // when it was last switched on
+	PricedAt        int64  `json:"pricedAt,omitempty"` // when its conditions were last changed, where that was not at UpdatedAt
+	ArmedAt         int64  `json:"armedAt"`            // when it was last switched on
 	LastTriggeredAt int64  `json:"lastTriggeredAt,omitempty"`
 	TriggerCount    int    `json:"triggerCount,omitempty"`
+
+	// Split is the one its prices were turned for by themselves.
+	Split *Split `json:"split,omitempty"`
 
 	// Worked out for each reply, never stored.
 	Status  string            `json:"status,omitempty"`
@@ -138,6 +143,7 @@ type Alert struct {
 	Error   *Problem          `json:"error,omitempty"`
 	Symbols map[string]string `json:"symbolErrors,omitempty"` // of a watchlist: the code of each symbol in trouble
 	Hint    *Problem          `json:"hint,omitempty"`         // nothing is wrong, but its maker should know
+	Now     []Side            `json:"now,omitempty"`          // where its conditions stand, one for each
 
 	Legacy
 }
@@ -194,11 +200,14 @@ type Operand struct {
 // Notify is what happens beside the log when an alert fires.
 type Notify struct {
 	Popup   bool     `json:"popup"`
-	Push    bool     `json:"push,omitempty"` // to devices without an open page
+	Push    bool     `json:"push,omitempty"`  // to devices without an open page
+	Email   bool     `json:"email,omitempty"` // where the server has a mail server set
 	Sound   *Sound   `json:"sound,omitempty"`
 	Webhook *Webhook `json:"webhook,omitempty"`
 	// Loud lets it make noise at any time, whatever Quiet says.
 	Loud bool `json:"loud,omitempty"`
+	// Again has one that fires "once" stay on when that was in a quiet time, see again.go.
+	Again bool `json:"again,omitempty"`
 }
 
 // Sound names a tone the page makes.
@@ -258,7 +267,7 @@ func isChannel(op string) bool {
 }
 
 func isMoving(op string) bool {
-	return op == OpMovingUp || op == OpMovingDown || op == OpMovingUpPct || op == OpMovingDownPct
+	return op == OpMovingUp || op == OpMovingDown || op == OpMovingUpPct || op == OpMovingDownPct || op == OpMovingPct
 }
 
 func (a *Alert) typeOf() string {
@@ -285,7 +294,7 @@ func (a *Alert) typeOf() string {
 		return TypeScript
 	case has(SrcDrawing):
 		return TypeDrawing
-	case has(SrcPlot, SrcLevel):
+	case has(SrcPlot, SrcLevel, SrcFootprint):
 		return TypeIndicator
 	}
 	return TypePrice
@@ -324,7 +333,9 @@ func (o Operand) clone() Operand {
 	}
 	if o.Drawing != nil {
 		d := *o.Drawing
-		d.Points = slices.Clone(d.Points)
+		// The points of a move never change.
+		d.Points, d.Levels, d.Moves, d.Splits = slices.Clone(d.Points), slices.Clone(d.Levels), slices.Clone(d.Moves), slices.Clone(d.Splits)
+		d.Texts = slices.Clone(d.Texts)
 		o.Drawing = &d
 	}
 	if o.Event != nil {

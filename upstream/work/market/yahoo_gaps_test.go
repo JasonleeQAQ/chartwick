@@ -89,6 +89,8 @@ func TestYahooFillsAMissingDay(t *testing.T) {
 	filled.T = gapDay * 1000
 	thousands, noVolume := monday, filled
 	thousands.V, noVolume.V = 39083.8, 0
+	fewer := monday
+	fewer.V *= 0.6
 	split := monday
 	split.C /= 2
 	for name, x := range map[string]struct {
@@ -97,6 +99,7 @@ func TestYahooFillsAMissingDay(t *testing.T) {
 	}{
 		"the backup has it":        {&gapBackup{days: []Bar{monday, tuesday}}, []Bar{filled}},
 		"it counts in thousands":   {&gapBackup{days: []Bar{thousands, tuesday}}, []Bar{noVolume}},
+		"it counts other trades":   {&gapBackup{days: []Bar{fewer, tuesday}}, []Bar{noVolume}},
 		"it has not either":        {&gapBackup{days: []Bar{monday}}, nil},
 		"it does not answer":       {&gapBackup{err: errors.New("down")}, nil},
 		"its prices are of before": {&gapBackup{days: []Bar{split, tuesday}}, nil},

@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	hookWorkers = 4
+	hookWorkers = 12 // each may wait a while for a server that answers 5xx
 	hookQueue   = 256
 )
 
@@ -34,7 +34,8 @@ func (m *Manager) fire(r *runner, h hit, now time.Time) firing {
 		a.Enabled, a.Stopped = false, StatusTriggered
 	}
 
-	f := facts{symbol: r.symbol, ticker: m.ticker(r.symbol), interval: a.TF, bar: h.bar, now: now, name: a.Name, plots: h.plots, at: h.at, order: h.order, parts: partNames(h.parts), event: h.event, figure: h.figure}
+	f := facts{symbol: r.symbol, ticker: m.ticker(r.symbol), interval: a.TF, bar: h.bar, now: now, name: a.Name, plots: h.plots, at: h.at, order: h.order, parts: r.partNames(h.parts), event: h.event, figure: h.figure}
+	f.words, f.onLevel = r.levelWords(h.parts)
 	if info, err := provider.StaticInfo(r.symbol); err == nil {
 		f.currency = info.Currency
 		if info.Kind == "crypto" {
@@ -66,10 +67,10 @@ func (m *Manager) fire(r *runner, h hit, now time.Time) firing {
 	notify, quiet := m.hush(a.Notify, now)
 	e := LogEntry{
 		ID: newID("ev"), AlertID: a.ID, Name: a.Name, Type: a.typeOf(), Symbol: r.symbol, TF: a.TF, Message: message,
-		Price: h.bar.C, Parts: partNames(h.parts), BarTime: h.bar.T / 1000, FiredAt: now.Unix(),
+		Price: h.bar.C, Parts: r.partNames(h.parts), BarTime: h.bar.T / 1000, FiredAt: now.Unix(),
 		Kind: a.Kind, Condition: a.Conditions[0].Op, IndicatorID: a.Conditions[0].script(), PlotTitle: a.Legacy.PlotTitle,
 		Note:   cut(message, MaxNoteLen),
-		Notify: &Notify{Popup: notify.Popup, Push: notify.Push, Sound: notify.Sound}, Quiet: quiet,
+		Notify: &Notify{Popup: notify.Popup, Push: notify.Push, Email: notify.Email && m.email != nil, Sound: notify.Sound}, Quiet: quiet,
 	}
 	if finite(h.value) {
 		v := h.value
@@ -84,13 +85,19 @@ func (m *Manager) fire(r *runner, h hit, now time.Time) firing {
 	if at, ok := a.moment(); ok {
 		e.DueAt, e.BarTime = at, at
 	}
+	if h.due > 0 {
+		e.DueAt = h.due
+	}
 	if h.event != nil {
 		e.BarTime, e.URL = h.event.At, h.event.URL
 	}
 	out := firing{}
-	if w := notify.Webhook; w != nil {
+	if w := notify.Webhook; w != nil && !r.hooked(quiet) {
 		e.Webhook = &WebhookResult{Status: webhookPending}
 		out.hook = &hookJob{entry: e.ID, url: w.URL, body: body, format: format}
+	}
+	if e.Notify.Email {
+		e.Email = &WebhookResult{Status: webhookPending}
 	}
 	m.write(e)
 	m.dirtyAlerts, m.dirtyStates = true, true
@@ -155,7 +162,7 @@ var opWords = map[string]string{
 	OpCrossing: "crossing", OpCrossingUp: "crossing up", OpCrossingDown: "crossing down",
 	OpGreater: "greater than", OpLess: "less than",
 	OpEntering: "entering channel", OpExiting: "exiting channel", OpInside: "inside channel", OpOutside: "outside channel",
-	OpMovingUp: "moving up", OpMovingDown: "moving down", OpMovingUpPct: "moving up %", OpMovingDownPct: "moving down %",
+	OpMovingUp: "moving up", OpMovingDown: "moving down", OpMovingUpPct: "moving up", OpMovingDownPct: "moving down", OpMovingPct: "moving up or down",
 }
 
 // describe is the message of an alert without one: "SPX crossing 7123.45".
@@ -183,8 +190,14 @@ func (m *Manager) describe(r *runner, h hit) string {
 	}
 	if len(h.parts) > 0 {
 		var words []string
-		for _, k := range h.parts {
-			words = append(words, planParts[k]+" "+formatNumber(r.conds[0].plan[k].P))
+		for i, name := range r.partNames(h.parts) {
+			words = append(words, name+" "+formatNumber(r.conds[0].plan[h.parts[i]].P))
+		}
+		if r.conds[0].ratios != nil {
+			for i, name := range r.partNames(h.parts) {
+				words[i] = name + " (" + shownPrice(r.symbol, r.conds[0].plan[h.parts[i]].P) + ")"
+			}
+			return code + " crossing Fibonacci level " + strings.Join(words, " and ")
 		}
 		return code + " crossing " + strings.Join(words, " and ") + " of the position"
 	}
@@ -194,10 +207,15 @@ func (m *Manager) describe(r *runner, h hit) string {
 		words := []string{m.operandName(&c.Left, code)}
 		if c.Op != OpFires {
 			words = append(words, opWords[c.Op], m.operandName(c.Right, code))
+			if strings.HasSuffix(c.Op, "_pct") {
+				words[len(words)-1] += "%"
+			}
 			if c.Right2 != nil {
 				words = append(words, "to", m.operandName(c.Right2, code))
 			}
-			if c.Bars > 0 {
+			if c.Bars == 1 {
+				words = append(words, "in 1 bar")
+			} else if c.Bars > 0 {
 				words = append(words, "in", formatNumber(float64(c.Bars)), "bars")
 			}
 		}
@@ -226,6 +244,8 @@ func (m *Manager) operandName(o *Operand, code string) string {
 		return "drawing"
 	case SrcLevel:
 		return levelName(o)
+	case SrcFootprint:
+		return printName(o)
 	}
 	if o.PlotTitle != "" {
 		return o.PlotTitle
@@ -266,11 +286,16 @@ func webhookResult(r safehttp.Result) WebhookResult {
 }
 
 func (m *Manager) hookDone(id string, res WebhookResult) {
+	m.sent(id, func(e *LogEntry) { e.Webhook = &res })
+}
+
+// sent has set write down what became of the entry with id.
+func (m *Manager) sent(id string, set func(*LogEntry)) {
 	m.mu.Lock()
 	var entry *LogEntry
 	for i := range m.log {
 		if m.log[i].ID == id {
-			m.log[i].Webhook = &res // a new one: entries handed out keep theirs
+			set(&m.log[i]) // a new result: entries handed out keep theirs
 			e := m.log[i]
 			entry = &e
 			m.dirtyLog = true
@@ -305,5 +330,8 @@ func (m *Manager) TestWebhook(ctx context.Context, url, message string) (Webhook
 		bar: provider.Bar{T: now.Truncate(time.Minute).UnixMilli(), O: 100, H: 101, L: 99, C: 100.5, V: 1000},
 	}
 	body, format := f.webhookBody(message)
+	// Somebody is waiting: no more than one further try.
+	ctx, cancel := context.WithTimeout(ctx, 9*time.Second)
+	defer cancel()
 	return webhookResult(m.hooks.Post(ctx, url, format, []byte(body))), nil
 }

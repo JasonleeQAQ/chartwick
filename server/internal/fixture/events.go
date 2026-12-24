@@ -144,6 +144,7 @@ func (s EventSource) Events(_ context.Context, symbol string) (events.Found, err
 		return events.Found{Events: plain, Sources: []string{"SEC", "Sina"}, Lacks: []string{"estimates"}}, nil
 	}
 	out = append(out, events.Event{Kind: events.Split, Date: splitDay(now), Ratio: "4:1"})
+	out = append(out, s.Desk.splits(strings.TrimPrefix(symbol, "US:"))...)
 	return events.Found{Events: out, Sources: []string{"Fixture"}}, nil
 }
 

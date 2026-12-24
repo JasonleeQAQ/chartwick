@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -61,6 +62,9 @@ type Table struct {
 	// Updated is the day the office last changed something, "" when it does
 	// not say so.
 	Updated string `json:"updated,omitempty"`
+	// Missing are the areas whose own office did not answer: what is there of
+	// them is from an earlier reading.
+	Missing []string `json:"missing,omitempty"`
 }
 
 const (
@@ -167,6 +171,32 @@ func (b *builder) table() Table {
 		out.Areas[code] = s
 	}
 	return out
+}
+
+// keep puts in what an earlier reading had of the areas that are missing.
+func (t *Table) keep(old Table) {
+	first, gone := t.First, slices.Clone(t.Missing)
+	if slices.Contains(gone, "EA") { // the rate of its members too
+		for code := range euro {
+			gone = append(gone, code)
+		}
+	}
+	for _, code := range gone {
+		if a, ok := old.Areas[code]; ok {
+			first = min(first, old.First+a.At)
+		}
+	}
+	for code, a := range t.Areas {
+		a.At += t.First - first
+		t.Areas[code] = a
+	}
+	t.First = first
+	for _, code := range gone {
+		if a, ok := old.Areas[code]; ok {
+			a.At += old.First - first
+			t.Areas[code] = a
+		}
+	}
 }
 
 // sound is whether a table from the disk can be used as it is.

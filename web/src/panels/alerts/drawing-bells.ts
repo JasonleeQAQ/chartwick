@@ -12,8 +12,10 @@ import { clipLine, type Pt } from '../../drawing/geometry';
 import type { AlertDrawing, AlertItem } from '../../net/types';
 import { drawingsOf, drawingSource } from './drawings';
 import { alertName } from './format';
-import { LABEL_H, LABEL_RIGHT, shown, type Box } from './levels';
-import { drawBell, drawPill, inBox, type Target } from './line-layer';
+import { ratioPrice } from './fib';
+import { justFired, onFired, shown } from './just-fired';
+import { LABEL_H, LABEL_RIGHT, type Box } from './levels';
+import { drawBell, drawPill, inBox, ON_COLOUR, type Target } from './line-layer';
 import './messages';
 import { alerts } from './service';
 
@@ -25,6 +27,7 @@ interface Place {
   y(p: number): number;
   w: number;
   h: number;
+  log?: boolean;
 }
 
 /** Most of the way to the right end of what is seen of a line, off its handles. */
@@ -46,18 +49,16 @@ export function bellAt(d: AlertDrawing, c: Place): Pt | null {
   switch (d.shape) {
     case 'level':
       return flat(a.y, d.extendLeft ? 0 : a.x, c.w);
+    case 'vwap': // where it begins
+      return a.x < 0 || a.x > c.w || a.y < 0 || a.y > c.h ? null : a;
     case 'time':
       return a.x < 0 || a.x > c.w ? null : { x: a.x, y: c.h - LABEL_H / 2 - 4 };
     case 'plan':
       return b ? flat(a.y, Math.min(a.x, b.x), Math.max(a.x, b.x)) : null;
     case 'levels': {
       if (!b || d.level === undefined) return null;
-      const p = d.points.map((x) => x.p);
-      // As `levelPrice` in server/internal/alerts/drawing.go
-      let [from, to] = third ? [p[2], p[2] + p[1] - p[0]] : [p[1], p[0]];
-      if (d.reverse) [from, to] = [to, from];
       const xs = at.map((x) => x.x);
-      return flat(c.y(from + (to - from) * d.level), d.extendLeft ? 0 : Math.min(...xs), d.extendRight ? c.w : Math.max(...xs));
+      return flat(c.y(ratioPrice(d, d.level)), d.extendLeft ? 0 : Math.min(...xs), d.extendRight ? c.w : Math.max(...xs));
     }
     case 'box': {
       if (!b) return null;
@@ -120,7 +121,7 @@ export class DrawingBellsPlugin implements ChartPlugin, ISeriesPrimitive<Time> {
     if (!m || !place) return [];
     return m.drawings(MAIN).flatMap((d) => {
       const mine = this.of.get(d.id);
-      const now = mine && drawingSource(d);
+      const now = mine && drawingSource(d, undefined, place.log);
       if (!now) return [];
       const own = mine[0].conditions.flatMap((c) => [c.right, c.right2]).find((o) => o?.drawing?.id === d.id)?.drawing;
       const at = bellAt({ ...now, edge: own?.edge, level: own?.level ?? now.level }, place);
@@ -139,11 +140,12 @@ export class DrawingBellsPlugin implements ChartPlugin, ISeriesPrimitive<Time> {
       this.bells = this.lay(ctx);
       const p = this.c.palette();
       for (const { box, alerts: mine, drawing } of this.bells) {
-        const colour = mine.some((a) => a.enabled) ? this.c.settings.get().trading.alertColor : p.muted;
-        drawPill(ctx, box, p.bg, colour, this.hot === drawing);
-        drawBell(ctx, box.x + 5.5, box.y + 3.5, colour);
+        const fired = mine.some((a) => justFired(a.id));
+        const colour = fired || mine.some((a) => a.enabled) ? this.c.settings.get().trading.alertColor : p.muted;
+        drawPill(ctx, box, fired ? colour : p.bg, colour, this.hot === drawing);
+        drawBell(ctx, box.x + 5.5, box.y + 3.5, fired ? ON_COLOUR : colour);
         if (mine.length < 2) continue;
-        ctx.fillStyle = p.text;
+        ctx.fillStyle = fired ? ON_COLOUR : p.text;
         ctx.fillText(String(mine.length), box.x + W - 3, box.y + LABEL_H / 2 + 0.5);
       }
       ctx.restore();
@@ -162,6 +164,7 @@ export class DrawingBellsPlugin implements ChartPlugin, ISeriesPrimitive<Time> {
     const off = [
       c.panes.attachPrimitive(MAIN, this),
       alerts.events.on('changed', read),
+      onFired(() => c.symbol, read),
       ...(['symbol', 'settings', 'theme'] as const).map((k) => c.events.on(k, read)),
       c.addHitTester({
         order: HIT.bell,

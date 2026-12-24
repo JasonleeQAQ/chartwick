@@ -36,6 +36,7 @@ export class Feed {
   private readonly map = new Map<string, Entry>();
   private readonly busy = new Set<string>();
   private queue: Job[] = [];
+  private wanted: readonly Job[] = [];
   /** The filings are in at the server: who has no ratio to earnings by then has none. */
   private filed = false;
 
@@ -48,6 +49,7 @@ export class Feed {
 
   /** All that is wanted from now on, the most urgent first; what was wanted before is not asked for any more. */
   want(jobs: readonly Job[]): void {
+    this.wanted = jobs;
     const seen = new Set<string>();
     this.queue = jobs.filter((j) => {
       const key = keyOf(j);
@@ -61,6 +63,11 @@ export class Feed {
   /** Still to come */
   get open(): number {
     return this.queue.length + this.busy.size;
+  }
+
+  /** Of how many symbols something that is wanted was refused the last time: it is missing, or from before. */
+  get refused(): number {
+    return new Set(this.wanted.filter((j) => this.map.get(keyOf(j))?.failed).map((j) => j.symbol)).size;
   }
 
   /** Everything is asked for again the next time it is wanted. */

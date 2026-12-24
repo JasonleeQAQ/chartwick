@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -204,7 +205,7 @@ func TestRolls(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Event{Kind: Roll, Date: "2026-12-14", From: "NQZ2026", To: "NQH2027", Gap: 272.5}
-	if got := s.Get(context.Background(), "CME:NQ"); got.Status != "ok" || len(got.Events) != 1 || got.Events[0] != want {
+	if got := s.Get(context.Background(), "CME:NQ"); got.Status != "ok" || len(got.Events) != 1 || !reflect.DeepEqual(got.Events[0], want) {
 		t.Fatalf("%+v", got)
 	}
 	again := func(date string) {

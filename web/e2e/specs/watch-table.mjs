@@ -40,6 +40,7 @@ const tableChecks = {
     },
   },
   'watchTable.dollars': plain(wide, { after: async (page) => { await setWide(page, { tab: 'price' }); await drawn(page); } }),
+  'watchTable.group': plain(wide, { radio: true, after: async (page) => { await setWide(page, { tab: 'price' }); await drawn(page); } }),
   'watchTable.sort': plain(wide, { after: async (page) => { await setWide(page, { tab: 'price' }); await drawn(page); } }),
   'watchTable.copy': copies((text) => text.split('\n').length > 30 && text.split('\n').every((l) => l.split('\t').length === text.split('\n')[0].split('\t').length)),
   'watchTable.export': {
@@ -60,8 +61,8 @@ export default async function (t) {
     await page.context().route('https://example.com/**', (r) => r.fulfill({ contentType: 'text/html', body: '<title>x</title>' }));
     return page;
   };
-  /** Nothing is on its way any more. */
-  const settled = (page) => until(page, () => /^\d+ (symbols|个品种)$/.test(document.querySelector('.mk-count')?.textContent ?? ''), null, { timeout: 60_000 });
+  /** Nothing is on its way any more; what was refused is told behind the number. */
+  const settled = (page) => until(page, () => /^\d+ (symbols|个品种)( · |$)/.test(document.querySelector('.mk-count')?.textContent ?? ''), null, { timeout: 60_000 });
   const tab = async (page, id) => {
     await page.click(`.wt [data-tab="${id}"]`);
     // The number is that of the tab before until the page has drawn this one.
@@ -150,6 +151,22 @@ export default async function (t) {
     t.equal(await order(), first, 'the order of the list');
   });
 
+  await t.step('under headings: by currency, and in order within them', async () => {
+    const lines = () => page.locator('.wt-scroll').evaluate((el) => [...el.querySelectorAll('.wt-section, .wt-row')].map((e) => (e.classList.contains('wt-section') ? `# ${e.textContent.split(' · ')[0]}` : e.dataset.symbol)));
+    await setWide(page, { tab: 'price', group: 'currency', sort: { price: { col: 'symbol', up: true } } });
+    await until(page, () => [...document.querySelectorAll('.wt-section')].some((e) => e.textContent.startsWith('USD · ')));
+    const now = await lines();
+    const from = now.indexOf('# USD');
+    const usd = now.slice(from + 1).filter((x, i, l) => l.slice(0, i + 1).every((y) => !y.startsWith('#')));
+    t.ok(usd.length > 3, now.join(' '));
+    const codes = await page.locator('.wt-row').evaluateAll((l) => Object.fromEntries(l.map((e) => [e.dataset.symbol, e.querySelector('.mk-code').textContent.toUpperCase()])));
+    t.equal(usd.map((s) => codes[s]), usd.map((s) => codes[s]).sort((a, b) => (a < b ? -1 : 1)), 'in order within the heading');
+    await t.shot(page, 'grouped');
+    t.equal(await page.evaluate(() => window.__chartwick.store.get().prefs['watch.view']?.group ?? 'section'), 'section', 'the panel has its own');
+    await setWide(page, { tab: 'performance' });
+    await drawn(page);
+  });
+
   await t.step('the chosen row leads the panels; keys and a double click', async () => {
     await page.locator('.wt-row[data-symbol="US:TSM"] .wt-first').click();
     await until(page, () => window.__chartwick.chart().symbol === 'US:TSM');
@@ -184,7 +201,8 @@ export default async function (t) {
     t.ok(after[3].endsWith('KRW'), 'no source has this rate');
     t.ok(/^[\d,.]+$/.test(await sum(page, 'mean', 'last')), 'a mean of dollars');
     t.ok(/^\d+\.\d\d$/.test(after[1]), `the decimals of dollars: ${after[1]}`);
-    t.ok((await page.locator('.wt-source').textContent()).includes('No rate for KRW'), 'what is left out is named');
+    // The line below the table is written a frame after the rows: what is left out is named there.
+    await page.locator('.wt-source', { hasText: 'No rate for KRW' }).waitFor();
     await t.shot(page, 'dollars');
     await page.click('.wt [data-act="dollars"]');
     await page.evaluate(() => window.__chartwick.store.update((s) => { s.activeWatchlist = s.watchlists[0].id; s.watchlists = s.watchlists.filter((w) => w.id !== 'world'); }));
@@ -260,6 +278,8 @@ export default async function (t) {
   await t.step('every entry of the menus', async () => {
     const seen = { clicked: [], disabled: [], failures: [] };
     const on = (sel) => async () => {
+      // Another grouping puts the row elsewhere, and only rows near the visible ones are in the page.
+      await page.locator('.wt-scroll').evaluate((el) => { el.scrollTop = 0; });
       await page.locator(sel).first().click({ button: 'right' });
       await page.waitForSelector('.menu-pop');
     };
@@ -296,6 +316,16 @@ export default async function (t) {
     t.ok((await p.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.wt .dt-chip')).paddingLeft))) > 4, 'the tabs have their style without the panel');
     t.equal(await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), 0, 'the page goes sideways');
     await t.shot(p, 'phone');
+    const whole = () => p.evaluate(() => {
+      const right = document.querySelector('.wt-scroll').getBoundingClientRect().right;
+      return [...document.querySelectorAll('.wt-head .wt-cell:not(.wt-first)')].filter((e) => e.getBoundingClientRect().right <= right + 1 && e.getBoundingClientRect().left >= document.querySelector('.wt-first').getBoundingClientRect().right - 1).map((e) => e.dataset.col);
+    });
+    t.equal(await whole(), ['last', 'pct', 'chg'], 'three figures stand beside the symbol');
+    await p.locator('.wt-more').tap();
+    await until(p, () => { const [a, b] = ['.wt-head .wt-first', '.wt-head [data-col="volume"]'].map((x) => document.querySelector(x).getBoundingClientRect()); return b.left >= a.right - 2 && b.right <= window.innerWidth; });
+    await t.shot(p, 'phone-further');
+    await p.evaluate(() => { document.querySelector('.wt-scroll').scrollLeft = 9999; });
+    await p.waitForSelector('.wt-more', { state: 'hidden' });
     await p.evaluate(() => { document.querySelector('.wt-scroll').scrollLeft = 200; });
     await drawn(p);
     const [head, cell] = await p.evaluate(() => ['.wt-head [data-col="pct"]', '.wt-row [data-col="pct"]'].map((s) => document.querySelector(s).getBoundingClientRect().left));

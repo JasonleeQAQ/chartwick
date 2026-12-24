@@ -213,6 +213,15 @@ describe('plotValues', () => {
       { title: 'Down Trend', value: 108, color: '#f44336' },
     ]);
   });
+
+  it('leaves out what has no value on any bar, but for the data window and unless nothing else is left', () => {
+    const base = makeBaseResult();
+    const none = { ...base.plots[0], title: 'Off', values: base.t.map(() => null) };
+    const some = { ...base, plots: [none, base.plots[1]] };
+    expect(plotValues(some, null).map((v) => v.title)).toEqual(['Down Trend']);
+    expect(plotValues(some, null, 'noData').map((v) => v.title)).toEqual(['Off', 'Down Trend']);
+    expect(plotValues({ ...base, plots: [none] }, null).map((v) => v.title)).toEqual(['Off']);
+  });
 });
 
 it('a live update keeps, or renews, what the values are estimated from', () => {

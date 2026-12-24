@@ -73,3 +73,22 @@ export function labelPlaces(ys: ReadonlyArray<number | null>, height: number, si
   }
   return out;
 }
+
+/**
+ * The same middles, but clear of what lies over the chart: a label that `blocks` (from, to) cover goes below them, and
+ * those after it make room. Where there is none below, a label stays where it was.
+ */
+export function clearOf(ys: ReadonlyArray<number | null>, height: number, size: number, blocks: ReadonlyArray<readonly [number, number]>): Array<number | null> {
+  const sorted = [...blocks].sort((a, b) => a[0] - b[0]);
+  const half = size / 2;
+  /** Below the last one that was moved */
+  let edge = -Infinity;
+  return ys.map((y) => {
+    if (y === null) return null;
+    let at = Math.max(y, edge + half);
+    for (const [from, to] of sorted) if (at + half > from && at - half < to) at = to + 1 + half;
+    if (at === y || at + half > height) return y;
+    edge = at + half + 1;
+    return at;
+  });
+}

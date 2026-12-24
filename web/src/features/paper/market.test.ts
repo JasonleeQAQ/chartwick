@@ -85,10 +85,11 @@ describe('what a chart trades', () => {
       const stop = registerPaperMenus();
       const ids = (c: ChartController): string[] => {
         const trade = contextMenus.sections({ target: 'chart.series', chart: c, price: 27000 } as never).find((s) => s.id === 'trade');
-        return (trade?.items ?? []).filter(Boolean).map((x) => (x as { command: string }).command);
+        const of = (items: readonly unknown[]): string[] => (items.filter(Boolean) as Array<{ command: string; submenu?: unknown[] }>).flatMap((x) => (x.submenu ? of(x.submenu) : [x.command]));
+        return of(trade?.items ?? []);
       };
       const c = chart(YEN, { formatPrice: String });
-      expect([priced(c), ids(c)]).toEqual([true, ['paper.at', 'paper.at', 'paper.order']]);
+      expect([priced(c), ids(c)]).toEqual([true, ['paper.at', 'paper.at', 'paper.order', 'paper.pair', 'paper.pair', 'paper.order']]);
       off();
       expect([priced(c), ids(c)]).toEqual([false, []]);
       stop();

@@ -398,7 +398,7 @@ function firstFrom(orders: readonly StrategyOrder[], t: number): number {
 export class StrategyWatchPlugin implements ChartPlugin {
   readonly id = 'strategy-watch';
 
-  constructor(private readonly added: (key: string) => void) {}
+  constructor(private readonly added: (key: string, c: ChartController) => void) {}
 
   attach(c: ChartController): (() => void) | void {
     const m = indicatorsOf(c);
@@ -417,7 +417,7 @@ export class StrategyWatchPlugin implements ChartPlugin {
         if (!known.has(key)) {
           known.add(key);
           tester.select(c, key);
-          this.added(key);
+          this.added(key, c);
         }
         tester.sync();
       }),

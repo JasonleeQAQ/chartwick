@@ -17,6 +17,7 @@ type Extras struct {
 	Tables    []TableObject    `json:"tables,omitempty"`
 	LineFills []LineFillObject `json:"linefills,omitempty"`
 	Polylines []PolylineObject `json:"polylines,omitempty"`
+	Tiles     []TileObject     `json:"tiles,omitempty"`
 	Strategy  *StrategyReport  `json:"strategy,omitempty"`
 }
 
@@ -123,6 +124,7 @@ func extractExtras(s *pine.Script, m *pine.Machine, times []int64) Extras {
 	x := Extras{
 		Candles: extractCandles(s, m, len(times)),
 		Tables:  extractTables(m),
+		Tiles:   extractTiles(m),
 	}
 	for j, bg := range s.Bgs {
 		if j < len(m.BgColors) && m.Shows("bg:"+strconv.Itoa(j), pine.DisplayPane) {
@@ -152,12 +154,12 @@ func extractExtras(s *pine.Script, m *pine.Machine, times []int64) Extras {
 		o := PolylineObject{
 			Curved: pl.Curved, Closed: pl.Closed,
 			LineColor: packFloatToCSS(pl.LineColor, false), FillColor: packFloatToCSS(pl.FillColor, false),
-			LineStyle: lineStyleName(pl.LineStyle), LineWidth: pl.LineWidth, Overlay: pl.Overlay,
-		}
-		if o.LineWidth <= 0 {
-			o.LineWidth = 1
+			LineStyle: lineStyleName(pl.LineStyle), LineWidth: penWidth(pl.LineWidth), Overlay: pl.Overlay,
 		}
 		for _, p := range pl.Points {
+			if !isFinite(p.Price) {
+				continue
+			}
 			t, dx := at.of(p.Bar)
 			o.Points = append(o.Points, PolyPoint{T: t, DX: dx, P: p.Price})
 		}
@@ -240,8 +242,8 @@ func extractTables(m *pine.Machine) []TableObject {
 	for _, t := range m.Tables() {
 		o := TableObject{
 			Position: positionName(t.Position), Cols: t.Cols, Rows: t.Rows,
-			Bg: packFloatToCSS(t.Bg, false), Frame: packFloatToCSS(t.Frame, false), FrameWidth: finite(t.FrameWidth),
-			Border: packFloatToCSS(t.Border, false), BorderWidth: finite(t.BorderWidth),
+			Bg: packFloatToCSS(t.Bg, false), Frame: packFloatToCSS(t.Frame, false), FrameWidth: borderWidth(t.FrameWidth),
+			Border: packFloatToCSS(t.Border, false), BorderWidth: borderWidth(t.BorderWidth),
 			Overlay: t.Overlay, Cells: []TableCell{},
 		}
 		for i, c := range t.Cells {
@@ -269,6 +271,28 @@ func finite(v float64) float64 {
 		return 0
 	}
 	return v
+}
+
+// isFinite is whether JSON has a way to write v.
+func isFinite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
+
+// maxPen is wider than any line one could want.
+const maxPen = 1000
+
+// penWidth is the width w of a line: 1 where a script gives none that is one.
+func penWidth(w float64) float64 {
+	if !(w > 0) || math.IsInf(w, 0) {
+		return 1
+	}
+	return min(w, maxPen)
+}
+
+// borderWidth is penWidth of a border, which can be left out with 0.
+func borderWidth(w float64) float64 {
+	if w <= 0 {
+		return 0
+	}
+	return penWidth(w)
 }
 
 // num marshals NaN and the infinities as null.

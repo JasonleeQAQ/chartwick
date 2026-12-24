@@ -1,40 +1,19 @@
 import type { ChartController } from '../../chart/controller';
 import type { ReplayGate } from '../../chart/loader';
-import type { ChartPlugin } from '../../chart/plugins';
 import { Disposer, Emitter } from '../../core/events';
-import { intervalSeconds } from '../../core/time';
+import { intervalSeconds, isIntraday } from '../../core/time';
+import { ApiError } from '../../net/api';
 import type { Bar } from '../../net/types';
-import { firstTime, grainsOf, ReplayFeed, type FetchBars } from './feed';
-
-export const SPEEDS = [10, 7, 5, 3, 1, 0.5, 0.3, 0.2, 0.1] as const;
-
-/** Everything needed to go on after a reload. */
-export interface ReplayState {
-  layout: string;
-  /** Id of the chart whose bars are the steps */
-  leader: string;
-  all: boolean;
-  symbol: string;
-  tf: string;
-  time: number;
-  start: number;
-  /** Interval of a step, '' for whole bars of the leader */
-  grain: string;
-}
-
-export interface ReplayEvents {
-  /** On, off, playing, speed, interval, which charts */
-  changed: void;
-  /** The present moved from one time to another */
-  time: { from: number; to: number; jump: boolean };
-  notice: { key: string; vars?: Record<string, string | number> };
-}
+import { commonGrain, firstTime, grainsOf, ReplayFeed, stepBefore, type FetchBars } from './feed';
+import type { ReplayEvents, ReplayState } from './state';
 
 interface Seat {
   c: ChartController;
   feed: ReplayFeed;
   gate: ReplayGate;
   off: Disposer;
+  /** The last interval that had bars at the time of the replay, and the step it had */
+  good?: { symbol: string; tf: string; grain: string };
 }
 
 export interface ReplayDeps {
@@ -56,8 +35,11 @@ export class ReplaySession {
   /** Grows with every jump: what was under way before it is void */
   private epoch = 0;
   private toldCoarse = false;
+  private moving: Promise<unknown> | null = null;
   /** Asked before the replay goes back in time or ends: orders may be in the way. */
   guard: ((to: number | null) => Promise<boolean>) | null = null;
+  /** How far the orders of a stored replay are: it may have been stored before its last steps. */
+  reached: ((s: ReplayState) => number) | null = null;
 
   constructor(private readonly deps: ReplayDeps) {}
 
@@ -78,6 +60,21 @@ export class ReplaySession {
   }
   get grain(): string {
     return this.state?.grain ?? '';
+  }
+  get account(): string | undefined {
+    return this.state?.account;
+  }
+  /** The step as it is: the chosen one, or by itself the longest that suits all charts. */
+  get auto(): string {
+    const tfs = this.all ? [...this.seats.values()].map((s) => s.c.tf) : [];
+    return tfs.length > 1 ? commonGrain(tfs) : (this.state?.tf ?? '');
+  }
+  /** What the clock shows: the time, or the day of the last bar where days are the steps. */
+  get shown(): { time: number; days: boolean } {
+    const day = this.lead()?.feed.lastDay(this.time);
+    // Before its bars are read the length of a step has to do.
+    const days = day === undefined ? !isIntraday(this.grain || this.auto) : day !== null;
+    return { time: day ?? (days ? this.time - 1 : this.time), days };
   }
   snapshot = (): ReplayState | null => (this.state ? { ...this.state } : null);
 
@@ -130,18 +127,75 @@ export class ReplaySession {
     }
     const time = own.end(i);
     if (this.on && time < this.time && this.guard && !(await this.guard(time))) return false;
-    const from = this.time;
-    const all = o.all ?? this.all;
-    const again = this.on;
-    this.state = { layout: this.deps.layout(), leader: c.id, all, symbol: c.symbol, tf: c.tf, time, start: again ? this.state!.start : time, grain: this.grainFor(c, this.grain) };
-    this.toldCoarse = false;
-    this.events.emit('time', { from, to: time, jump: true });
-    for (const x of all ? this.deps.charts() : [c]) this.seat(x);
-    // Charts that are not part of it any more
-    for (const s of [...this.seats.values()]) if (!all && s.c !== c) this.unseat(s, true);
-    await Promise.all([...this.seats.values()].map((s) => this.place(s)));
-    this.events.emit('changed', undefined);
+    await this.move(c, { ...(this.state ?? { start: time, grain: '' }), time, all: o.all ?? this.all });
     return true;
+  }
+
+  /** Goes on with a replay that has ended or that another device had, exactly where it was. */
+  async resume(c: ChartController, s: ReplayState): Promise<void> {
+    if (this.on) return;
+    this.epoch++;
+    await this.move(c, { ...s, time: Math.max(s.time, this.reached?.(s) ?? 0) });
+  }
+
+  private async move(c: ChartController, to: Pick<ReplayState, 'time' | 'all' | 'start' | 'grain'>): Promise<void> {
+    const from = this.time;
+    this.state = { ...to, layout: this.deps.layout(), leader: c.id, symbol: c.symbol, tf: c.tf, grain: this.grainFor(c, to.grain) };
+    this.toldCoarse = false;
+    this.events.emit('time', { from, to: to.time, jump: true });
+    const list = to.all ? this.deps.charts() : [c];
+    // Charts that are not part of it any more
+    for (const s of [...this.seats.values()]) if (!list.includes(s.c)) this.unseat(s, true);
+    for (const x of list) this.seat(x);
+    const placed = Promise.all([...this.seats.values()].map((s) => this.place(s, to.time < from)));
+    this.moving = placed;
+    await placed;
+    this.events.emit('changed', undefined);
+  }
+
+  /** The last bar of a chart is that of the clock: after a jump, or with another symbol, it takes a request. */
+  async settled(c: ChartController): Promise<void> {
+    await this.moving;
+    if (!c.loading) return;
+    await new Promise<void>((done) => {
+      const off = c.events.on('status', (x) => {
+        if (x.state === 'loading') return;
+        off();
+        done();
+      });
+    });
+  }
+
+  /** One step back; false when there is none, or the user would rather not. */
+  async back(): Promise<boolean> {
+    const lead = this.lead();
+    if (!this.state || !lead) return false;
+    this.pause();
+    const epoch = ++this.epoch;
+    const { c, feed } = lead;
+    const before = (tf: string): Promise<number | null> => stepBefore(this.fetchOf(c), c.symbol, tf, c.session, this.time);
+    try {
+      // Where there are no small bars the steps were whole ones.
+      const to = (await before(feed.grain)) ?? (feed.grain === c.tf ? null : await before(c.tf));
+      if (epoch !== this.epoch || !this.state) return false;
+      if (to === null) {
+        this.events.emit('notice', { key: 'replay.noBack' });
+        return false;
+      }
+      if (this.guard && !(await this.guard(to))) return false;
+      await this.move(c, { ...this.state, time: to });
+      return true;
+    } catch {
+      this.events.emit('notice', { key: 'replay.failed' });
+      return false;
+    }
+  }
+
+  /** The account its orders go to from now on. */
+  bind(account: string | undefined, since?: number): void {
+    if (!this.state || (this.state.account === account && this.state.since === since)) return;
+    this.state = { ...this.state, account, since };
+    this.events.emit('changed', undefined);
   }
 
   /** Goes on where a stored replay was; its charts come by themselves through `adopt`. */
@@ -155,6 +209,7 @@ export class ReplaySession {
     const s = this.state;
     if (!s || s.layout !== this.deps.layout() || (!s.all && c.id !== s.leader)) return;
     this.seat(c);
+    this.refeed();
   }
 
   /** A chart went away. */
@@ -163,6 +218,7 @@ export class ReplaySession {
     if (!s || s.c !== c) return;
     s.off.dispose();
     this.seats.delete(c.id);
+    if (this.state) this.refeed();
   }
 
   /** Another layout is open, or the charts it was on are gone: nothing on screen has to do with this replay. */
@@ -177,7 +233,7 @@ export class ReplaySession {
 
   private newFeed(c: ChartController): ReplayFeed {
     const s = this.state!;
-    const step = s.grain || s.tf;
+    const step = s.grain || this.auto;
     // Bars longer than a step are built from bars of a step.
     const grain = intervalSeconds(step) < intervalSeconds(c.tf) ? step : c.tf;
     return new ReplayFeed(this.fetchOf(c), c.symbol, c.tf, c.session, grain, this.deps.now, c.adj);
@@ -192,6 +248,7 @@ export class ReplaySession {
       c,
       feed: this.newFeed(c),
       off,
+      good: c.data.length > 0 ? { symbol: c.symbol, tf: c.tf, grain: this.grain } : undefined,
       gate: {
         get time() {
           return session.time;
@@ -211,10 +268,10 @@ export class ReplaySession {
     };
     const anew = (): void => {
       if (c.symbol === seat.feed.symbol && c.tf === seat.feed.tf && c.session === seat.feed.session && c.adj === seat.feed.adj) return;
-      seat.feed = this.newFeed(c);
       const s = this.state;
-      if (!s || c.id !== s.leader) return;
-      this.state = { ...s, symbol: c.symbol, tf: c.tf, grain: this.grainFor(c, s.grain) };
+      if (s && c.id === s.leader) this.state = { ...s, symbol: c.symbol, tf: c.tf, grain: this.grainFor(c, s.grain) };
+      seat.feed = this.newFeed(c);
+      // By itself the step suits all charts: another interval of one may change it for the others.
       this.refeed();
       this.events.emit('changed', undefined);
     };
@@ -223,12 +280,36 @@ export class ReplaySession {
       c.events.on('tf', anew),
       c.events.on('status', (x) => {
         // Time may have gone on while the bars came.
-        if (x.state === 'ready') this.show(seat);
+        if (x.state === 'ready') {
+          this.show(seat);
+          // Only now it is known which day the last bar is.
+          if (seat === this.lead()) this.events.emit('changed', undefined);
+        }
+        if (x.state !== 'loading') this.settle(seat, x.state === 'error' ? x.error : undefined);
       }),
     );
     c.replay = seat.gate;
     this.seats.set(c.id, seat);
     return seat;
+  }
+
+  /** An interval the source has no bars of that long ago would leave an empty chart: it stays with the one it had. */
+  private settle(s: Seat, error: unknown): void {
+    const { c, good } = s;
+    if (c.data.length > 0) {
+      s.good = { symbol: c.symbol, tf: c.tf, grain: this.grain };
+      return;
+    }
+    // No answer is not an answer: that chart can try again.
+    if (error !== undefined && !(error instanceof ApiError && error.status >= 400 && error.status < 500)) return;
+    if (!good || good.symbol !== c.symbol || good.tf === c.tf) return;
+    const { tf } = c;
+    queueMicrotask(() => {
+      if (this.seats.get(c.id) !== s || c.tf !== tf || c.symbol !== good.symbol) return;
+      this.events.emit('notice', { key: 'replay.noBars', vars: { tf, was: good.tf } });
+      void c.setTF(good.tf);
+      if (this.lead() === s && good.grain) this.setGrain(good.grain);
+    });
   }
 
   private unseat(s: Seat, reload: boolean): void {
@@ -240,11 +321,11 @@ export class ReplaySession {
   }
 
   /** Brings a chart to the time of the clock after a jump. */
-  private async place(s: Seat): Promise<void> {
+  private async place(s: Seat, back = false): Promise<void> {
     const { c } = s;
     const bars = c.data.allSourceBars();
     s.feed = this.newFeed(c);
-    const near = bars.length > 0 && bars[0].time < this.time && bars[bars.length - 1].time >= this.time;
+    const near = bars.length > 0 && bars[0].time < this.time && (back || bars[bars.length - 1].time >= this.time);
     const epoch = this.epoch;
     if (near) {
       await s.feed.prepare(this.time).catch(() => undefined);
@@ -314,6 +395,9 @@ export class ReplaySession {
     }
     if (epoch !== this.epoch || !this.state) return false;
     const next = lead.feed.nextTime(from);
+    // While the leader's market is closed another may go on for more bars than were fetched ahead.
+    if (next) await Promise.all(seats.map((s) => s.feed.reach(next.time).catch(() => undefined)));
+    if (epoch !== this.epoch || !this.state) return false;
     if (!next) {
       this.pause();
       this.events.emit('notice', { key: 'replay.end' });
@@ -391,9 +475,13 @@ export class ReplaySession {
     if (!this.state || !lead) return;
     this.state = { ...this.state, all };
     if (all) {
-      const fresh = this.deps.charts().filter((c) => !this.seats.has(c.id));
-      await Promise.all(fresh.map((c) => this.place(this.seat(c))));
-    } else for (const s of [...this.seats.values()]) if (s.c !== lead) this.unseat(s, true);
+      const fresh = this.deps.charts().filter((c) => !this.seats.has(c.id)).map((c) => this.seat(c));
+      this.refeed();
+      await Promise.all(fresh.map((s) => this.place(s)));
+    } else {
+      for (const s of [...this.seats.values()]) if (s.c !== lead) this.unseat(s, true);
+      this.refeed();
+    }
     this.events.emit('changed', undefined);
   }
 
@@ -425,12 +513,3 @@ export class ReplaySession {
 
 const same = (a: Bar, b: Bar | undefined): boolean =>
   b !== undefined && a.time === b.time && a.close === b.close && a.high === b.high && a.low === b.low && a.volume === b.volume;
-
-export class ReplayPlugin implements ChartPlugin {
-  readonly id = 'replay';
-  constructor(private readonly session: ReplaySession) {}
-  attach(c: ChartController): () => void {
-    this.session.adopt(c);
-    return () => this.session.release(c);
-  }
-}

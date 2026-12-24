@@ -5,6 +5,7 @@ import { indicatorsOf } from '../../indicators/manager';
 import type { AlertCondition, AlertItem } from '../../net/types';
 import { isOf } from './draft';
 import { isMoving, lineTitle } from './format';
+import { shown } from './just-fired';
 
 /** A fixed value an alert waits for, as a line on a chart. */
 export interface Level {
@@ -17,9 +18,6 @@ export interface Level {
   title: string;
   decimals?: number;
 }
-
-/** One that has done its work is gone from the chart; one the user paused stays, dimmed, to be resumed. */
-export const shown = (a: AlertItem, onlyActive: boolean): boolean => a.enabled || (!onlyActive && a.status === 'paused');
 
 /** A script that does not name its precision has a negative one. */
 export const decimalsOf = (precision: number | undefined): number | undefined =>

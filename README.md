@@ -10,7 +10,7 @@ browser, on a desktop or a phone.
 - **Your own server, any browser.** One program with everything in one folder. No account and no key; the page talks to your server and to nothing else.
 - **Works on a phone**, with a layout of its own; it can be put on the home screen and sends push messages.
 - **Alerts are judged while the page is closed**, by the server: on prices, drawings, scripts, figures and reports of companies, news.
-- **229 indicators, each checked** against an independent calculation in Python ([how, and with what error](docs/INDICATORS.md)). They are
+- **239 indicators, each checked** against an independent calculation in Python ([how, and with what error](docs/INDICATORS.md)). They are
   Pine Script you can read and change.
 
 > **The data are not part of it.** Your server asks public web addresses, and most of them are not official interfaces: see
@@ -49,7 +49,7 @@ splits, a benchmark ([rules and formulas](docs/PORTFOLIO.md)).
 **Markets.** Screener, small charts and heat map of US shares, funds and coins; market breadth; company figures; a news page with links to the
 stories; calendars of earnings, dividends and economic figures; yields.
 
-**World economy.** 37 figures of countries, as a map, a table and lines, from the World Bank, the OECD, Eurostat and the BIS. They can be put on a chart too.
+**World economy.** 37 figures of countries, as a map, a table and lines, from the World Bank, the OECD, Eurostat and 12 central banks. They can be put on a chart too.
 
 ![The map of the world economy](docs/pictures/economy-light.png)
 
@@ -81,10 +81,12 @@ on, and do not run it for others.
 - **Bars of a minute** reach back a few days, as the sources keep no more. With `CHARTWICK_KEEP_MINUTES=true` the server fetches those of your watchlists
   once a day and keeps them on your disk, so that charts grow longer. It is off at first, as it asks the sources while nobody looks.
 - **On-chain figures of coins** are off until `CHARTWICK_COIN_METRICS=true` or `CHARTWICK_DEFILLAMA=true`; both sources allow non-commercial use only.
+- **Policy rates** come from the central banks themselves, and the page shows the words they ask for. The Swiss National Bank allows non-commercial use only
+  ([bank by bank](docs/THIRD-PARTY.md#figures-of-economies-and-yields-fetched-by-a-running-server)).
 - Option chains are there for bitcoin and ether only, and off until you turn them on. No level 2 of shares, no connection to a broker.
 - Names and events of some sources are Chinese also on the English page.
-- **Logos** of companies and funds are trademarks of their owners. None is in this repository. Your server fetches those of shares and funds for its own
-  cache, from DuckDuckGo's icon service and Wikimedia Commons; `CHARTWICK_LOGOS=false` turns that off, and letters are shown.
+- **Logos** of companies, funds and coins are trademarks of their owners. None is in this repository. Your server fetches those of shares, funds and coins for its own
+  cache, from DuckDuckGo's icon service, Wikimedia Commons, Bitget, Binance and MEXC; `CHARTWICK_LOGOS=false` turns that off, and letters are shown.
 
 ## Based on OpenBar
 

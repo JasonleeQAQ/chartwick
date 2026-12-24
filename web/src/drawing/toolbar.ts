@@ -2,16 +2,15 @@ import { charts } from '../chart/host';
 import { CROSSHAIR_LINES } from '../chart/settings';
 import { commands } from '../core/commands';
 import { t } from '../core/i18n';
+import { menuTarget } from '../ui/contextmenu';
 import { h } from '../ui/dom';
 import { icon } from '../ui/icons';
 import { commandItem, compactItems, openMenu, type MenuItem } from '../ui/menu';
+import { hideEntries, magnetEntries, removeEntries, type BarEntries, type DrawPlace } from './bar-menus';
 import './drawing.css';
-import { drawingsOf, type DrawingManager } from './manager';
 import { openSymbols } from './picker';
 import { GROUPS, tool, toolsOf, type ToolGroupId } from './registry';
 import { session } from './session';
-
-const active = (): DrawingManager | undefined => drawingsOf(charts.active());
 
 /** Entry of a tool, with a star to keep it at hand. */
 const toolItem = (id: string): MenuItem | null => {
@@ -45,32 +44,10 @@ const cursorItems = (): MenuItem[] => {
     ...CROSSHAIR_LINES.map((lines) => chart && commandItem('chart.crosshair.lines', { arg: { chart, lines }, label: `set.crosshairLines.${lines}` })),
   ]);
 };
-const magnetItems = (): MenuItem[] => compactItems([commandItem('drawing.magnet.weak'), commandItem('drawing.magnet.strong'), 'separator', commandItem('drawing.magnet.plots')]);
-
-const hideItems = (): MenuItem[] => {
-  const c = charts.active();
-  return compactItems([
-    commandItem('drawing.hideAll', { label: 'dr.hide.drawings' }),
-    commandItem('indicator.hideAll', { label: 'dr.hide.indicators', arg: { chart: c } }),
-    commands.enabled('paper.hide') && commandItem('paper.hide'),
-    commandItem('drawing.hideBoth'),
-    'separator',
-    commandItem('drawing.showHidden'),
-  ]);
-};
-
-const removeItems = (): MenuItem[] => {
-  const m = active();
-  const n = m?.removable().length ?? 0;
-  const arg = { chart: charts.active() };
-  return compactItems([
-    commandItem('drawing.removeAll', { arg, ...(n > 0 ? { label: t(n === 1 ? 'dr.removeOne' : 'dr.removeCount', { n }) } : {}), danger: true }),
-    commandItem('indicator.removeAll', { arg, danger: true }),
-    commandItem('drawing.removeBoth', { arg, danger: true }),
-    'separator',
-    commandItem('drawing.keepLocked'),
-  ]);
-};
+const itemsOf = (list: BarEntries): MenuItem[] => compactItems(list.map((e) => (e === 'separator' ? e : commandItem(e.command, { arg: e.arg, danger: e.danger, ...(e.label ? { label: t(e.label, e.vars) } : {}) }))));
+const magnetItems = (): MenuItem[] => itemsOf(magnetEntries());
+const hideItems = (): MenuItem[] => itemsOf(hideEntries());
+const removeItems = (): MenuItem[] => itemsOf(removeEntries());
 
 /** All tools and modes as one menu: a sheet on phones. */
 export function openPalette(anchor: HTMLElement): void {
@@ -103,21 +80,22 @@ export function openPalette(anchor: HTMLElement): void {
 export function createToolbar(host: HTMLElement): () => void {
   const marks: Array<() => void> = [];
 
-  const make = (o: { name: string; tip(): string; keys?(): string | undefined; icon(): string; on(): boolean; click(el: HTMLElement): void; menu?(): MenuItem[]; open?(el: HTMLElement): void; title: string }): HTMLElement => {
+  const make = (o: { name: string; tip(): string; keys?(): string | undefined; icon(): string; on(): boolean; click(el: HTMLElement): void; menu?(): MenuItem[]; open?(el: HTMLElement): void; title: string; place?: DrawPlace; corner?: false }): HTMLElement => {
     const btn = h('button', { type: 'button', class: 'draw-btn', data: { draw: o.name } });
     const open = (anchor: HTMLElement): void => o.open ? o.open(anchor) : void openMenu(anchor, o.menu?.() ?? [], { side: 'right', title: t(o.title), className: 'draw-flyout' });
     btn.addEventListener('click', () => o.click(btn));
     const wrap = h('div', { class: 'draw-slot' }, btn);
     if (o.menu || o.open) {
-      const corner = h('button', { type: 'button', class: 'draw-more', 'aria-label': t(o.title), 'aria-haspopup': 'menu' }, icon('chevron-right'));
-      corner.addEventListener('click', () => open(wrap));
-      wrap.append(corner);
-      btn.addEventListener('contextmenu', (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
+      if (o.corner !== false) {
+        const corner = h('button', { type: 'button', class: 'draw-more', 'aria-label': t(o.title), 'aria-haspopup': 'menu' }, icon('chevron-right'));
+        corner.addEventListener('click', () => open(wrap));
+        wrap.append(corner);
+      }
+      menuTarget(wrap, () => {
         open(wrap);
+        return 'shown';
       });
-    }
+    } else menuTarget(wrap, () => ({ target: 'draw.bar', data: o.place, title: o.tip() }));
     let shown = '';
     marks.push(() => {
       const name = o.icon();
@@ -143,6 +121,7 @@ export function createToolbar(host: HTMLElement): () => void {
       on: () => commands.get(id)?.checked?.() ?? false,
       click: () => commands.run(id),
       menu,
+      place: id.startsWith('drawing.tool.') ? { tool: id.replace('drawing.tool.', '') } : { command: id },
     });
 
   const forGroup = (g: ToolGroupId): HTMLElement => {
@@ -175,8 +154,10 @@ export function createToolbar(host: HTMLElement): () => void {
     forCommand('hideAll', 'drawing.hideAll', hideItems),
     forCommand('favbar', 'drawing.favbar'),
     h('div', { class: 'draw-sep' }),
-    make({ name: 'remove', title: 'dr.removeMenu', tip: () => t('dr.removeMenu'), icon: () => 'trash', on: () => false, click: (el) => void openMenu(el.parentElement ?? el, removeItems(), { side: 'right' }) }),
+    make({ name: 'remove', title: 'dr.removeMenu', tip: () => t('dr.removeMenu'), icon: () => 'trash', on: () => false, click: (el) => void openMenu(el.parentElement ?? el, removeItems(), { side: 'right' }), menu: removeItems, corner: false }),
   );
+  // Between the buttons, beside and below them
+  const offMenu = menuTarget(host.parentElement ?? host, () => ({ target: 'draw.bar', title: t('dr.tools') }));
   const zoomBack = host.querySelector<HTMLElement>('[data-draw="zoomBack"]')?.parentElement;
   const favbar = host.querySelector<HTMLElement>('[data-draw="favbar"]')?.parentElement;
   const mark = (): void => {
@@ -185,6 +166,6 @@ export function createToolbar(host: HTMLElement): () => void {
     if (favbar) favbar.hidden = session.favorites().length === 0;
   };
   mark();
-  const off = [session.events.on('tool', mark), session.events.on('modes', mark)];
+  const off = [offMenu, session.events.on('tool', mark), session.events.on('modes', mark)];
   return () => off.forEach((f) => f());
 }

@@ -79,7 +79,10 @@ describe('drawings', () => {
 
   it('become the right side of an alert', () => {
     expect(drawingSource(d, 'doc')).toMatchObject({ id: 'd1', docId: 'doc', shape: 'line', extendLeft: false, extendRight: true });
+    expect(drawingSource({ ...d, mod: 7 })?.mod).toBe(7); // so that no older save is followed
     expect(drawingSource({ ...d, tool: 'fib' })).toMatchObject({ shape: 'levels', level: 0.618 });
+    expect(drawingSource({ ...d, tool: 'fib', style: { logLevels: true } }, undefined, true)).toMatchObject({ logLevels: true, logScale: true });
+    expect(drawingSource({ ...d, tool: 'avwap', style: { bandMode: 'percent' } })).toMatchObject({ shape: 'vwap', source: 'hlc3', percent: true, points: [{ t: 1, p: 2 }] });
     expect(drawingSource({ ...d, tool: 'vline', pane: 'rsi' })).toMatchObject({ shape: 'time', points: [{ t: 1, p: 2 }] });
     expect(drawingSource({ ...d, tool: 'long', points: [...d.points, { t: 3, p: 1 }] })).toMatchObject({ shape: 'plan', points: [{ p: 2 }, { p: 4 }, { p: 1 }] });
   });

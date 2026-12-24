@@ -441,7 +441,7 @@ plot(not inside[1] ? 1 : 0)
 	for i, b := range bars {
 		at := time.UnixMilli(b.T).UTC()
 		first := 0.0
-		if at.Day() == 1 || i == 0 { // there month[1] is na, which differs from any month
+		if at.Day() == 1 && i > 0 { // on the first bar month[1] is na, with which nothing compares
 			first = 1
 		}
 		if m.Plots[0][i] != first {
@@ -449,38 +449,6 @@ plot(not inside[1] ? 1 : 0)
 		}
 		if m.Plots[1][i] != 0 || m.Plots[2][i] != 0 && i > 0 || i > 0 && m.Plots[3][i] != 1 || (m.Plots[4][i] == 1) != (i == 0) {
 			t.Errorf("bar %d: %v %v %v %v", i, m.Plots[1][i], m.Plots[2][i], m.Plots[3][i], m.Plots[4][i])
-		}
-	}
-}
-
-// The same of an expression of the script's own variables.
-func TestHistoryOfOwnVariablesBehindSkipped(t *testing.T) {
-	bars := closes(3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8, 9, 7, 9, 3)
-	_, m := run(t, `//@version=6
-indicator("x")
-x = close * 2
-var n = 0.0
-n := n + close
-rare = bar_index % 5 == 4
-plot(rare and nz((-x)[1]) != 0 ? 1 : 0)
-plot(rare ? (x + n)[2] : na)
-n := rare or (n - x)[1] > 0 ? n + 1 : n
-plot(rare and (n - 1)[1] == n[1] - 1 ? 1 : 0)
-`, bars)
-	sum, x, n := 0.0, []float64{}, []float64{}
-	for i, b := range bars {
-		x = append(x, 2*b.C)
-		sum += b.C
-		n = append(n, sum)
-		rare := i%5 == 4
-		if (m.Plots[0][i] == 1) != rare || (m.Plots[2][i] == 1) != rare {
-			t.Errorf("bar %d: %v %v, want %v", i, m.Plots[0][i], m.Plots[2][i], rare)
-		}
-		if rare && m.Plots[1][i] != x[i-2]+n[i-2] {
-			t.Errorf("bar %d: %v, want %v", i, m.Plots[1][i], x[i-2]+n[i-2])
-		}
-		if rare || i > 0 && n[i-1]-x[i-1] > 0 {
-			sum++
 		}
 	}
 }

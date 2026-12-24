@@ -50,7 +50,15 @@ None of them is in this repository. The page names the office below each picture
 | [World Bank](https://data.worldbank.org), World Development Indicators | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | [Eurostat](https://ec.europa.eu/eurostat/help/copyright-notice) | CC BY 4.0; for non-commercial use only where the figures are of countries outside the EU, EFTA and the candidates |
 | [OECD](https://www.oecd.org/en/about/terms-conditions.html), Key short-term economic indicators | not checked: the page of the terms refused to be read |
-| [BIS](https://www.bis.org/terms_conditions.htm), policy rates of central banks | non-commercial use |
+| Policy rates: | the page shows the words each bank asks for, in `web/src/features/economy/bank-words.ts`; read on 2026-12-24 |
+| [Federal Reserve Bank of New York](https://www.newyorkfed.org/privacy/termsofuse) | free, by programs too; its notice is shown |
+| Bank of Japan, [Time-Series Data Search](https://www.stat-search.boj.or.jp/) | a sentence that the page shows. **It asks who releases a service that uses its interface to the public to tell it by e-mail**; this project offers no service, who does so with it should write |
+| [Swiss National Bank](https://www.snb.ch/en/srv/disclaimer_copyright) | **non-commercial use only** |
+| Sveriges Riksbank, [Norges Bank](https://www.norges-bank.no/en/disclaimer/), [Czech National Bank](https://www.cnb.cz/en/privacy-statement-and-disclaimer/disclaimer-copyright/) | free; the bank is named, the figures are not changed |
+| [Hong Kong Monetary Authority](https://www.hkma.gov.hk/eng/other-information/terms-and-conditions-of-use/) | free; it is named as the owner, and its terms hold for who uses the figures |
+| Banco Central do Brasil | [ODbL](https://opendatacommons.org/licenses/odbl/1-0/) |
+| Narodowy Bank Polski | not checked: the page of the terms refused to be read |
+| European Central Bank, Bank of England, Bank of Canada | as for the yields below |
 | European Central Bank, yield curves | free; the ECB is named, and changes are stated |
 | Deutsche Bundesbank, yields | not checked: they point to terms for ESCB statistics that were not read |
 | [Bank of England](https://www.bankofengland.co.uk/legal), yield curves | Open Government Licence for its database; otherwise personal, non-commercial use |

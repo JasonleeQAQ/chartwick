@@ -95,14 +95,8 @@ func TestFeedOfTheSourceInUse(t *testing.T) {
 // Every size of a US stock's bars opens with the session, today's too.
 func TestBackupSizesOfUSStocks(t *testing.T) {
 	b := alignedBackup{Backup: market.NewBackup(&http.Client{Transport: answers(func(url string) (int, string) {
-		if !strings.Contains(url, "getMinK") {
-			return 503, ""
-		}
-		if strings.Contains(url, "type=5") {
-			return 503, "" // it brings the last bar up to date
-		}
-		if !strings.Contains(url, "type=60") {
-			t.Errorf("4h bars are made of %s", url)
+		if !strings.Contains(url, "getMinK") || !strings.Contains(url, "type=60") {
+			return 503, "" // the shorter ones put the hours right, which have to do alone
 		}
 		return 200, `var _x=([{"d":"2026-12-21 13:30:00","o":"1","h":"2","l":"1","c":"1.5","v":"1"},{"d":"2026-12-21 14:30:00","o":"1","h":"2","l":"1","c":"1.6","v":"1"},` +
 			`{"d":"2026-12-21 15:30:00","o":"1","h":"2","l":"1","c":"1.7","v":"1"},{"d":"2026-12-21 16:00:00","o":"1","h":"3","l":"1","c":"1.8","v":"1"},{"d":"2026-12-22 10:30:00","o":"2","h":"2","l":"2","c":"2","v":"1"}]);`

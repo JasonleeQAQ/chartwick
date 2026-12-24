@@ -191,7 +191,7 @@ export function createSettingsPanel(host: HTMLElement): PanelInstance {
     const was = now;
     const tab = was?.view.tab();
     setDocked(false);
-    if (was) openIndicatorSettings(was.c, was.key, tab);
+    if (was) void openIndicatorSettings(was.c, was.key, tab);
   };
 
   // The menu of the indicator itself, without the entry that leads here.

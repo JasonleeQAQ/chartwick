@@ -32,7 +32,7 @@ type AbroadQuote struct {
 	Yield   float64 `json:",omitempty"` // dividends of a year, percent; not of Tokyo
 	High52  float64 `json:",omitempty"`
 	Low52   float64 `json:",omitempty"`
-	VolRate float64 `json:",omitempty"` // the volume a minute against that of the five days before; not of Tokyo
+	VolRate float64 `json:",omitempty"` // the volume a minute against that of the five days before, 1 for as much; not of Tokyo
 	// Changes over sessions, over the calendar year so far and over one year (of
 	// Shanghai and Shenzhen only), percent; dividends and splits are taken out.
 	Pct5   *float64 `json:",omitempty"`
@@ -76,6 +76,17 @@ func abroadCode(id string) string {
 	return ""
 }
 
+// abroadAsk is what a stock is asked for by. Hong Kong's plain codes answer 15
+// minutes late, those with the mark in front as it trades; the lines are the
+// same (24 December 2026). Shanghai and Shenzhen are of now by their plain codes,
+// of Tokyo there is only one that is about 20 minutes late.
+func abroadAsk(code string) string {
+	if strings.HasPrefix(code, "hk") {
+		return "r_" + code
+	}
+	return code
+}
+
 // AbroadQuotes asks for up to AbroadBatch stocks at once. Those the source does
 // not know, or has no price of, are not among the answers.
 func (b Backup) AbroadQuotes(ctx context.Context, ids []string) ([]AbroadQuote, error) {
@@ -87,7 +98,7 @@ func (b Backup) AbroadQuotes(ctx context.Context, ids []string) ([]AbroadQuote, 
 	for _, id := range ids {
 		if code := abroadCode(id); code != "" && by[code] == "" {
 			by[code] = id
-			codes = append(codes, code)
+			codes = append(codes, abroadAsk(code))
 		}
 	}
 	if len(codes) == 0 {
@@ -106,6 +117,7 @@ func (b Backup) AbroadQuotes(ctx context.Context, ids []string) ([]AbroadQuote, 
 			continue
 		}
 		lines++
+		code = strings.TrimPrefix(code, "r_")
 		if id := by[code]; id != "" {
 			if q, ok := abroadQuote(id, code, strings.SplitN(strings.TrimSuffix(rest, `";`), "~", 100)); ok {
 				out = append(out, q)

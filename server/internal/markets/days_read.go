@@ -260,6 +260,13 @@ func (s *Store) readsDays(now time.Time, over usDay) bool {
 	return resting || running && s.toRead(now, over) > 0
 }
 
+// ReadsDays is whether the histories of this table are still to be read, or
+// their source is left alone: work on others from there waits for it.
+func (s *Store) ReadsDays() bool {
+	now := s.now()
+	return s.readsDays(now, lastOver(now))
+}
+
 const indexPause = 10 * time.Minute // between two looks for a day of the index that is not there yet
 
 // readIndex has the days of the index up to the last one that is over. They are

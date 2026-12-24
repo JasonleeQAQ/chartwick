@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { IndicatorInstance } from '../chart/state';
+import { getLang, setLang } from '../core/i18n';
+import { prefs } from '../core/store';
 import type { IndicatorRunResult, InputSpec } from '../net/types';
 import { barColors } from './bar-colors';
-import { changedInputs, changedSources, inputOption, readSession, writeSession } from './inputs-tab';
+import { changedInputs, changedSources, higherIntervals, inputOption, readSession, writeSession } from './inputs-tab';
+import { lacksLibraryNames, loadLibraryNames, settingName } from './library-names';
 import { dependents, makesLoop, PRICES, renamed, sourceRefs, symbolKey, withoutKeys } from './sources';
 import { inSpans } from './spans';
 import { readSpans, spanValues } from './spans-form';
@@ -31,6 +34,38 @@ const res: IndicatorRunResult = {
   cached: false,
   computeMs: 0,
 };
+
+describe('names of inputs in Chinese', () => {
+  it('are those of the library only, and what has none stays as it is', async () => {
+    const lang = getLang();
+    try {
+      expect(lacksLibraryNames(), 'in English there is nothing to fetch').toBe(false);
+      setLang('zh');
+      expect(lacksLibraryNames()).toBe(true);
+      await loadLibraryNames();
+      expect(lacksLibraryNames()).toBe(false);
+      expect(settingName('lib:ema', 'Length')).toBe('周期');
+      expect([settingName('lib:chandelier', 'Both'), settingName('lib:strat_macd', 'Both')], 'one word with two meanings').toEqual(['两侧', '双向']);
+      expect(settingName('lib:ema', 'Something new')).toBe('Something new');
+      for (const id of ['user:abc', 'upstream:supertrend', undefined]) expect(settingName(id, 'Length')).toBe('Length');
+      const name = (v: string): string => settingName('lib:ema', v);
+      const o = inputOption({ id: 'Source', title: 'Source', kind: 'source', default: 'close', options: ['close', 'hl2'], group: 'Smoothing', tooltip: 'Not known' } as InputSpec, 0, { name });
+      expect(o).toMatchObject({ label: '数据源', group: '平滑', tooltip: 'Not known', choices: [{ value: 'close', label: '收盘价' }, { value: 'hl2', label: '(高+低)/2' }] });
+      setLang('en');
+      expect(settingName('lib:ema', 'Length')).toBe('Length');
+    } finally {
+      setLang(lang);
+    }
+  });
+});
+
+describe('longer intervals', () => {
+  it('has own ones with a star, by length, and the one that is set', () => {
+    prefs.set('intervals', ['1m', '90m', '8h']);
+    expect(higherIntervals('1h')).toEqual(['90m', '2h', '3h', '4h', '8h', '1D', '3D', '1W', '1M', '3M', '6M', '12M']);
+    expect(higherIntervals('1M', '7h')).toEqual(['7h', '3M', '6M', '12M']);
+  });
+});
 
 describe('styles', () => {
   it('keeps nothing when the form is as the script wants it', () => {
@@ -61,6 +96,8 @@ describe('inputs', () => {
     const a = spec({ inline: 'x' });
     expect(inputOption(spec({ inline: 'x' }), 1, {}, a).inline).toBe(true);
     expect(inputOption(spec({ inline: 'y' }), 1, {}, a).inline).toBeUndefined();
+    expect(inputOption(spec({ inline: 'x' }), 1, {}, a)).toMatchObject({ named: true, label: 'Len' });
+    expect(inputOption(spec({ inline: 'x', title: 'Len 2', untitled: true }), 1, {}, a)).toMatchObject({ named: false, label: 'Len 2' });
     expect(inputOption(spec({ inline: 'x', group: 'g' }), 1, {}, a).inline).toBeUndefined();
   });
   it('keeps plots of other indicators apart from values', () => {

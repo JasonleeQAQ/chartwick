@@ -1,6 +1,7 @@
 package portfolio
 
 import (
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -33,6 +34,7 @@ type Report struct {
 	Series    Series     `json:"series"`
 	Spans     []Span     `json:"spans"`
 	Years     []Year     `json:"years"`
+	Income    []Income   `json:"income"`
 
 	Rates    []Rate    `json:"rates"`
 	Problems []Problem `json:"problems"`
@@ -83,6 +85,9 @@ type Holding struct {
 	DayOut      float64 `json:"dayOut"`
 	First       string  `json:"first"`
 	Last        string  `json:"last"`
+	// Yearly is the money-weighted return a year, null before there is a year
+	// from the first transaction to the last day it was held.
+	Yearly *float64 `json:"yearly"`
 }
 
 // Benchmark is what the portfolio is compared with. Converted says that it is
@@ -118,6 +123,8 @@ type Span struct {
 	Benchmark *float64 `json:"benchmark"`
 	Deviation *float64 `json:"deviation"` // of a year
 	Sharpe    *float64 `json:"sharpe"`
+	Sortino   *float64 `json:"sortino"`
+	Beta      *float64 `json:"beta"`    // against the benchmark, from one of its closes to the next
 	PerYear   int      `json:"perYear"` // days with returns in a year
 	Fall      *Fall    `json:"fall"`
 }
@@ -129,6 +136,13 @@ type Fall struct {
 	Peak   string  `json:"peak"`
 	Bottom string  `json:"bottom"`
 	End    string  `json:"end"`
+}
+
+// Income is a year of dividends less their tax, in the portfolio's currency.
+type Income struct {
+	Year   int         `json:"year"`
+	Months [12]float64 `json:"months"`
+	Total  float64     `json:"total"`
 }
 
 // Year is a row of returns: twelve months, null where there was nothing.
@@ -164,7 +178,7 @@ func fine(f float64) float64 { return math.Round(f*1e6) / 1e6 }
 func (h *run) report(benchmark *Closes, about *Benchmark) *Report {
 	r := &Report{
 		Currency: h.doc.Currency, Cash: h.doc.Cash, Benchmark: about,
-		Holdings: []Holding{}, Spans: []Span{}, Years: []Year{}, Rates: []Rate{}, Offers: []Offer{},
+		Holdings: []Holding{}, Spans: []Span{}, Years: []Year{}, Income: []Income{}, Rates: []Rate{}, Offers: []Offer{},
 		Problems: []Problem{}, Gaps: append([]*Gap{}, h.gaps...), MoreGaps: h.moreGaps,
 		Pending: []string{}, Failed: []string{}, Unsplit: []string{}, Lowered: []string{}, Sources: []string{},
 		Series: Series{Dates: []string{}, Value: []float64{}, Invested: []float64{}, Growth: []*float64{}, Benchmark: []*float64{}},
@@ -196,6 +210,7 @@ func (h *run) report(benchmark *Closes, about *Benchmark) *Report {
 		r.Holdings = append(r.Holdings, h.holding(h.book.sides[k], last))
 	}
 	h.rates(r, last)
+	r.Income = h.book.incomes()
 
 	var levels []float64
 	if about != nil && benchmark != nil && len(benchmark.Days) > 0 {
@@ -222,7 +237,7 @@ func (h *run) report(benchmark *Closes, about *Benchmark) *Report {
 		}
 	}
 	r.Invested = invested
-	r.Spans, r.Years = h.spans(levels), h.years(levels)
+	r.Spans, r.Years = h.spans(benchmark, levels), h.years(levels)
 	return r
 }
 
@@ -248,6 +263,7 @@ func (h *run) holding(s *side, last int) Holding {
 		out.Rate = real(rate.Float())
 	}
 	if s.qty.Sign() == 0 {
+		out.Yearly = s.yearly(s.last, 0)
 		return out
 	}
 	out.Average = s.cost.Div(s.qty.Mul(h.known.point(s.symbol))).Float()
@@ -261,8 +277,20 @@ func (h *run) holding(s *side, last int) Holding {
 	}
 	if v, ok := h.last[s.key]; ok && !s.noRate {
 		out.Value = real(v)
+		out.Yearly = s.yearly(last, v)
 	}
 	return out
+}
+
+func (s *side) yearly(until int, value float64) *float64 {
+	if s.noRate || until-s.first < daysOfYear {
+		return nil
+	}
+	y, ok := moneyWeighted(append(slices.Clone(s.flows), flow{until, value}))
+	if !ok {
+		return nil
+	}
+	return real(y)
 }
 
 // rates names the pair behind every currency that was converted.
@@ -293,7 +321,7 @@ func (h *run) rates(r *Report, last int) {
 
 // spans begin at the close of the last day up to theirs; "All" before the
 // first transaction.
-func (h *run) spans(levels []float64) []Span {
+func (h *run) spans(benchmark *Closes, levels []float64) []Span {
 	n := len(h.days)
 	last := h.days[n-1]
 	end := time.Unix(int64(last)*secondsOfDay, 0).UTC()
@@ -304,9 +332,9 @@ func (h *run) spans(levels []float64) []Span {
 	out := []Span{}
 	add := func(id string, from int) {
 		if i, found := slices.BinarySearch(h.days, from); found {
-			out = append(out, h.span(id, i, levels))
+			out = append(out, h.span(id, i, benchmark, levels))
 		} else if i > 0 {
-			out = append(out, h.span(id, i-1, levels))
+			out = append(out, h.span(id, i-1, benchmark, levels))
 		}
 	}
 	add("1M", back(1))
@@ -316,11 +344,30 @@ func (h *run) spans(levels []float64) []Span {
 	add("1Y", back(12))
 	add("3Y", back(36))
 	add("5Y", back(60))
-	return append(out, h.span("All", -1, levels))
+	return append(out, h.span("All", -1, benchmark, levels))
+}
+
+// beside are the returns after place a from one close of the benchmark to the
+// next, its own beside them. What a coin does at a weekend counts to Monday;
+// days on which nothing was held are left out.
+func (h *run) beside(a int, benchmark *Closes, levels []float64) (own, other []float64) {
+	growth, was, active := 1.0, levels[a+1], false
+	for i := a + 1; i < len(h.days); i++ {
+		growth *= h.factors[i]
+		active = active || h.active[i]
+		if _, traded := slices.BinarySearch(benchmark.Days, h.days[i]); !traded {
+			continue
+		}
+		if x := levels[i+1]/was - 1; active && !math.IsNaN(x) {
+			own, other = append(own, growth-1), append(other, x)
+		}
+		growth, was, active = 1, levels[i+1], false
+	}
+	return own, other
 }
 
 // span measures from the end of the day at place a, -1 for the beginning.
-func (h *run) span(id string, a int, levels []float64) Span {
+func (h *run) span(id string, a int, benchmark *Closes, levels []float64) Span {
 	n := len(h.days)
 	start, value := h.days[0], 0.0
 	if a >= 0 {
@@ -377,6 +424,14 @@ func (h *run) span(id string, a int, levels []float64) Span {
 			s.Sharpe = real(q)
 		}
 	}
+	if q, ok := sortino(returns, float64(s.PerYear), h.doc.RiskFree); ok {
+		s.Sortino = real(q)
+	}
+	if levels != nil {
+		if b, ok := beta(h.beside(a, benchmark, levels)); ok {
+			s.Beta = real(b)
+		}
+	}
 	if f := deepest(factors); f.Depth < 0 {
 		date := func(i int) string {
 			if a+1+i < 0 {
@@ -390,6 +445,21 @@ func (h *run) span(id string, a int, levels []float64) Span {
 		}
 	}
 	return s
+}
+
+// incomes are the years with dividends, the newest first.
+func (b *book) incomes() []Income {
+	out := []Income{}
+	total := Dec{}
+	for _, m := range slices.Backward(slices.Sorted(maps.Keys(b.income))) {
+		if n := len(out); n == 0 || out[n-1].Year != m/12 {
+			out, total = append(out, Income{Year: m / 12}), Dec{}
+		}
+		y := &out[len(out)-1]
+		total = total.Add(b.income[m])
+		y.Months[m%12], y.Total = b.income[m].Float(), total.Float()
+	}
+	return out
 }
 
 func (h *run) years(levels []float64) []Year {

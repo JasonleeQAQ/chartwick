@@ -6,7 +6,7 @@
 //@aliases RCI rank correlation index Spearman 等级相关 斯皮尔曼
 //@desc.en Whether the last N values came in rising (100) or falling (-100) order.
 //@desc.zh 最近 N 个数值是按上升（100）还是下降（−100）的次序出现。
-//@formula RCI = 100*(1 - 6*sum(d^2)/(N*(N^2 - 1))), d = rank in time - rank in price; equal prices share the mean rank
+//@formula RCI = 100*(1 - 6*sum(d^2)/(N*(N^2 - 1))), d = rank in time - rank in price; with equal prices, which share the mean rank, the correlation of the ranks
 //@source C. Spearman (1904), rank correlation; used on prices by Japanese brokers as RCI
 //@version=6
 indicator("Rank Correlation Index", "RCI", format = format.price, precision = 2)

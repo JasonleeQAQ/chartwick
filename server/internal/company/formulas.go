@@ -131,6 +131,9 @@ var (
 	// Of companies with several classes of shares only the mean is told.
 	perShare = both(just("equity"), above(either(just("outstanding"), just("shares"))), ratio)
 	quick    = both(cash, just("receivable"), plus)
+	// What is left of the owners' part without what cannot be sold by itself. Where
+	// a company does not tell one of them it is not known whether it has any.
+	tangible = both(both(just("equity"), just("goodwill"), minus), just("intangible"), minus)
 )
 
 // formulas are the figures there are, by their ids in Pine.
@@ -168,6 +171,7 @@ var formulas = map[string]formula{
 	"ACCOUNTS_RECEIVABLES_NET":             just("receivable"),
 	"TOTAL_INVENTORY":                      just("inventory"),
 	"GOODWILL":                             just("goodwill"),
+	"TANGIBLE_EQUITY":                      tangible, // no id of Pine
 	"TOTAL_NON_CURRENT_ASSETS":             both(just("assets"), just("currentAssets"), minus),
 	"TOTAL_NON_CURRENT_LIABILITIES":        both(owed, just("currentDebts"), minus),
 	"NET_DEBT":                             both(debt, cash, minus),

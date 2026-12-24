@@ -71,6 +71,9 @@ var moreTags = map[string][]string{
 	"receivable":    {"us-gaap:AccountsReceivableNetCurrent", "us-gaap:ReceivablesNetCurrent", "ifrs-full:TradeAndOtherCurrentReceivables"},
 	"inventory":     {"us-gaap:InventoryNet", "ifrs-full:Inventories"},
 	"goodwill":      {"us-gaap:Goodwill", "ifrs-full:Goodwill"},
+	"intangible":    {"us-gaap:IntangibleAssetsNetExcludingGoodwill"},
+	"finite":        {"us-gaap:FiniteLivedIntangibleAssetsNet"}, // the parts of the one above: see intangibles
+	"endless":       {"us-gaap:IndefiniteLivedIntangibleAssetsExcludingGoodwill"},
 	"longDebt":      {"us-gaap:LongTermDebtNoncurrent", "us-gaap:LongTermDebtAndCapitalLeaseObligations", "us-gaap:LongTermNotesAndLoans", "us-gaap:ConvertibleDebtNoncurrent"},
 	"dueDebt":       {"us-gaap:LongTermDebtCurrent", "us-gaap:LongTermDebtAndCapitalLeaseObligationsCurrent", "us-gaap:NotesPayableCurrent", "us-gaap:ConvertibleDebtCurrent"},
 	"allLong":       {"us-gaap:LongTermDebt", "us-gaap:LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities"},
@@ -93,7 +96,7 @@ var (
 var atDay = map[string]bool{
 	"assets": true, "debts": true, "equity": true, "money": true, "paper": true, "outstanding": true, "currentAssets": true, "currentDebts": true,
 	"receivable": true, "inventory": true, "goodwill": true, "longDebt": true, "dueDebt": true, "allLong": true, "nowDebt": true, "loans": true,
-	"allEquity": true,
+	"allEquity": true, "intangible": true,
 }
 
 // statements puts the figures of all quarters and years together.
@@ -130,6 +133,7 @@ func (all facts) statements() Statements {
 	}
 	for _, m := range []map[string]series{first, last} {
 		all.fromCovers(m["outstanding"].days, quarters)
+		intangibles(m)
 	}
 	for name, a := range first {
 		b := last[name]
@@ -187,6 +191,25 @@ func fiscalYears(revenue, income series) map[string]bool {
 		}
 	}
 	return out
+}
+
+// intangibles adds up what a company has beside goodwill, patents that wear and
+// names that do not, where it gives no sum. One that has told of names at another
+// time and not on that day leaves it open.
+func intangibles(m map[string]series) {
+	all, finite, endless := m["intangible"].days, m["finite"].days, m["endless"].days
+	for day, f := range finite {
+		if _, ok := all[day]; ok {
+			continue
+		}
+		e, ok := endless[day]
+		if !ok && len(endless) > 0 {
+			continue
+		}
+		all[day] = figure{v: f.v + e.v, filed: max(f.filed, e.filed)}
+	}
+	delete(m, "finite")
+	delete(m, "endless")
 }
 
 // fromCovers adds the shares on the cover of a report, which are of some weeks

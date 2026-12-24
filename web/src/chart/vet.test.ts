@@ -3,7 +3,7 @@ import './setup';
 import './types';
 import { putBack, stillLeft, type Left } from '../core/left';
 import { fullSettings } from './settings';
-import { chartTypes } from './types/registry';
+import { chartTypes } from './types/menu';
 import { vetChart, vetIndicators, vetLook } from './vet';
 
 const dflt = { symbol: 'TVC:SPX', tf: '1D' };

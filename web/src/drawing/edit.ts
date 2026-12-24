@@ -13,6 +13,16 @@ export function handlesOf(d: Drawing, ctx: GeoCtx): Handle[] {
   return d.points.map((p, i) => ({ id: `p${i}`, ...(def.exact ? { x: ctx.xf(p.t), y: ctx.y(p.p) } : toPt(ctx, p)) }));
 }
 
+/** Anchors whose own scale is gone, in the middle of this one: upside up, flat stays flat. */
+export function midway(points: readonly Anchor[], ctx: GeoCtx): Anchor[] {
+  const ps = points.map((a) => a.p);
+  const [low, high] = [Math.min(...ps), Math.max(...ps)];
+  return points.map((a) => {
+    const p = ctx.p(ctx.h * (high > low ? 0.7 - (0.4 * (a.p - low)) / (high - low) : 0.5));
+    return Number.isFinite(p) ? { t: a.t, p } : a;
+  });
+}
+
 export interface Snap {
   /** Turns a place on the screen into an anchor: magnet, whole bars, whole ticks */
   anchor(p: Pt, exact: boolean): Anchor;

@@ -4,7 +4,7 @@ import { CANDLE_SIDES, CANDLES, candlesIn, gradeOf, TECHNICAL_GROUP_IDS, TECHNIC
 import './technical-messages';
 import './compare-messages';
 import { isNumberText, type Op } from './compare';
-import { colName, market } from './market';
+import { colName, market, mt } from './market';
 import type { StockReply, StockRow } from './types';
 import { dayText, whenText } from './when';
 
@@ -21,13 +21,14 @@ const isRange = (c: Pick<Condition, 'from' | 'to'>, [a, b]: readonly [number, nu
 const GRADES = [['strongBuy', 0.5, undefined], ['buyMore', 0.1, undefined], ['neutral', -0.1, 0.1], ['sellMore', undefined, -0.1], ['strongSell', undefined, -0.5]] as const;
 
 /** '> SMA 50', '< 30 or > 70', 'crosses above 30 (3 days)' */
-function comparisonText(op: Op, right: string, bars: number | undefined, kind: NumberKind): string {
+function comparisonText(op: Op, right: string, bars: number | undefined, by: string | undefined, kind: NumberKind): string {
   // The decimals of a small number stay as written: they say how exactly "equal" is meant.
   const one = (x: string): string => (!isNumberText(x) ? colName(x) : Math.abs(Number(x)) >= 1e4 ? numberWith(Number(x), kind) : x + numberWith(0, kind).slice(1));
   if (op === 'out') {
     const [a, b] = right.split(',');
     return t('mkt.op.out.text', { a: one(a), b: one(b) });
   }
+  if (by) return t(`mkt.op.${op}.by`, { x: one(right), n: by });
   const text = t(`mkt.op.${op}.text`, { x: one(right) });
   return bars && bars > 1 ? `${text} ${t('mkt.op.bars.text', { n: bars })}` : text;
 }
@@ -35,7 +36,7 @@ function comparisonText(op: Op, right: string, bars: number | undefined, kind: N
 /** A condition's range in words, where numbers would say nothing. */
 export function conditionText(c: Condition): string {
   const kind = kindOf(c.col);
-  if (c.op && c.right !== undefined) return comparisonText(c.op, c.right, c.bars, kind);
+  if (c.op && c.right !== undefined) return comparisonText(c.op, c.right, c.bars, c.by, kind);
   if (kind === 'candles') {
     const side = SIDES.find((s) => isRange(c, CANDLE_SIDES[s]));
     const one = CANDLES.find(([code]) => isRange(c, [code, code]));
@@ -73,8 +74,8 @@ export function technicalNotice(r: StockReply): string {
   const x = r.technical;
   if (!x?.left) return '';
   const vars = { n: x.stocks.toLocaleString('en-US'), left: x.left.toLocaleString('en-US') };
-  if (x.next) return t('mkt.tech.refused', { ...vars, time: whenText(x.next) });
-  return x.until ? t('mkt.tech.reading', { ...vars, time: whenText(x.until) }) : '';
+  if (x.next) return mt('mkt.tech.refused', { ...vars, time: whenText(x.next) });
+  return x.until ? mt('mkt.tech.reading', { ...vars, time: whenText(x.until) }) : '';
 }
 
 /** Within so many seconds the page asks again as it does while the table fills. */

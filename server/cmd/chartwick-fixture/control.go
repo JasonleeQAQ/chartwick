@@ -15,17 +15,18 @@ import (
 	"time"
 
 	"chartwick/internal/fixture"
+	"chartwick/internal/mail/mailtest"
 	"chartwick/internal/safehttp"
 )
 
 // control adds what a test steers the fixture with, under /__fixture/ and
 // without signing in: POST price {symbol, price}, POST clock {advance} and POST
 // feed {symbol, source, delay, missing} and POST news {about, title, paper, url,
-// zh} or {code, form, title, items} or {code, report}, in effect when the reply comes, and
-// GET hooks and push, the webhooks and push messages received. GET profile/NAME
-// is a profile of the server for "go tool pprof", heap after a collection, and
+// zh}, {code, form, title, items}, {code, report} or {code, split}, in effect
+// when the reply comes, and GET hooks and push, the webhooks and push messages
+// received. GET profile/NAME is a profile of the server for "go tool pprof", heap after a collection, and
 // profile/memory what the runtime counts.
-func control(app http.Handler, prov *fixture.Provider, desk *fixture.NewsDesk, hooks *hookSink, pushes *pushSink) http.Handler {
+func control(app http.Handler, prov *fixture.Provider, desk *fixture.NewsDesk, hooks *hookSink, pushes *pushSink, mails *mailtest.Server) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/", app)
 	mux.HandleFunc("POST /__fixture/price", func(w http.ResponseWriter, r *http.Request) {
@@ -70,7 +71,7 @@ func control(app http.Handler, prov *fixture.Provider, desk *fixture.NewsDesk, h
 	mux.HandleFunc("POST /__fixture/news", func(w http.ResponseWriter, r *http.Request) {
 		var in fixture.Published
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.About == "" && in.Code == "" {
-			http.Error(w, "want {about, title, paper, url, zh} or {code, form, title, items} or {code, report}", http.StatusBadRequest)
+			http.Error(w, "want {about, title, paper, url, zh}, {code, form, title, items}, {code, report} or {code, split}", http.StatusBadRequest)
 			return
 		}
 		desk.Publish(in)
@@ -81,6 +82,9 @@ func control(app http.Handler, prov *fixture.Provider, desk *fixture.NewsDesk, h
 	})
 	mux.HandleFunc("GET /__fixture/push", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, map[string]any{"messages": pushes.list()})
+	})
+	mux.HandleFunc("GET /__fixture/mail", func(w http.ResponseWriter, _ *http.Request) {
+		reply(w, map[string]any{"messages": mails.Messages()})
 	})
 	return mux
 }

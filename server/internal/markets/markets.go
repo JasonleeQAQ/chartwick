@@ -108,6 +108,7 @@ type Store struct {
 	days   *daily  // nil when the source has none
 	papers *papers // nil without Reports
 
+	beats    beats
 	trails   map[string]*trail // the stocks that are followed
 	trailing bool              // their quotes are being read
 }
@@ -506,6 +507,7 @@ func (s *Store) take(got []market.StockQuote) {
 	now := s.now().UnixMilli()
 	for _, q := range got {
 		s.kept.Quotes[q.Symbol] = Quote{StockQuote: q, Got: now, ExtBase: q.Price}
+		s.beats.add(s.kept.Quotes[q.Symbol])
 	}
 }
 
@@ -526,5 +528,6 @@ func (s *Store) drop() {
 		in[sym] = true
 	}
 	maps.DeleteFunc(s.kept.Quotes, func(sym string, _ Quote) bool { return !in[sym] })
+	s.beats.drop(in)
 	maps.DeleteFunc(s.kept.Counts, func(sym string, _ Count) bool { return !in[sym] })
 }

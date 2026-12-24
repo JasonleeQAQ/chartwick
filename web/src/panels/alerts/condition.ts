@@ -2,7 +2,10 @@ import type { ChartController } from '../../chart/controller';
 import { t } from '../../core/i18n';
 import { INTERVAL_GROUPS } from '../../core/time-input';
 import { changedInputs, inputOption } from '../../indicators/inputs-tab';
-import type { AlertCondition, AlertLevels, AlertOp, AlertOperand } from '../../net/types';
+import { plotName } from '../../indicators/plot-names';
+import type { AlertCondition, AlertLevels, AlertOp, AlertOperand, AlertTrigger } from '../../net/types';
+import '../../chart/types/messages';
+import '../../chart/profile/messages';
 import { settingsDialog } from '../../ui/dialog';
 import { h, type Child } from '../../ui/dom';
 import { icon } from '../../ui/icons';
@@ -14,12 +17,15 @@ import { companyWhat, companyWith } from './company-form';
 import { changeOp, MOST_BARS, needsBars, ofScript, opsFor, scriptOf, settle, sourceKey, speaks } from './draft';
 import { eventLines } from './event';
 import { momentLine } from './moment';
-import { fibLevels, twoSided } from './drawings';
+import { fibLevels, shownLevels, twoSided, vwapBands } from './drawings';
 import { isFacts, type FactsState } from './facts';
-import { indicatorName, isChannel, isMoving, planOf, timeOf } from './format';
+import { anyLevels } from './fib';
+import { isPrint, isPrintPrice, PRINT_DEFAULTS, PRINT_EVENTS, PRINT_NUMBERS, PRINT_PRICES, printInputs, withPrint, type PrintFigure } from './footprint';
+import { bandName, indicatorName, isChannel, isMoving, planOf, timeOf } from './format';
 import { isLevel, levelInputs, whenText, withLevel, type LevelKind } from './level-text';
 import { kindsOf, valueText } from './profile-level';
 import type { Source, SourceGroup } from './sources';
+import { crossesAtOpen, volumeHint } from './volume-hint';
 
 export interface ConditionHost {
   chart: ChartController | null;
@@ -31,6 +37,7 @@ export interface ConditionHost {
   price(): number;
   /** Interval of the alert, for conditions with their own */
   tf(): string;
+  trigger(): AlertTrigger;
   count(): number;
   /** Is it for a whole list? */
   many(): boolean;
@@ -44,8 +51,20 @@ export interface ConditionHost {
 
 const text = (s: string): HTMLElement => h('span', { class: 'muted' }, s);
 
+/** What is typed does not draw the form anew: each of its fields has to know what was typed into the others. */
+export function asTyped(host: ConditionHost, given: AlertCondition): { c: AlertCondition; x: ConditionHost } {
+  const c = { ...given };
+  const change = (next: AlertCondition, quiet?: boolean): void => {
+    for (const k of Object.keys(c)) delete c[k as keyof AlertCondition];
+    Object.assign(c, next);
+    host.change({ ...next }, quiet);
+  };
+  return { c, x: { ...host, change } };
+}
+
 /** One condition as rows of controls: what is watched, how it compares, and with what. */
-export function conditionRows(x: ConditionHost, c: AlertCondition, n: number): HTMLElement {
+export function conditionRows(host: ConditionHost, given: AlertCondition, n: number): HTMLElement {
+  const { c, x } = asTyped(host, given);
   const name = (part: string): string => `c${n}.${part}`;
   const put = (next: AlertCondition): void => x.change(settle(next, x.price()));
 
@@ -53,7 +72,9 @@ export function conditionRows(x: ConditionHost, c: AlertCondition, n: number): H
     const o = c[part] ?? { type: 'value' as const };
     const joined = x.count() > 1;
     const fits = (s: Source): boolean => {
-      if (part === 'left') return !/^(drawing|level):/.test(s.key);
+      if (part === 'left') return !/^(drawing|level):/.test(s.key) && s.key !== 'footprint:price';
+      if (s.key === 'footprint' || isPrint(c.left)) return false;
+      if (s.key === 'footprint:price' && (c.left.type !== 'price' || x.many())) return false;
       if (s.key.startsWith('level:') && (c.left.type !== 'price' || x.many())) return false;
       if (s.key === 'time' || s.key.startsWith('event:') || (s.key === 'price' && c.left.type === 'price')) return false;
       const side = s.make();
@@ -99,12 +120,13 @@ export function conditionRows(x: ConditionHost, c: AlertCondition, n: number): H
     }
     if (o.type === 'drawing') return drawingDetail(part, o);
     if (isLevel(o)) return levelDetail(part, o);
+    if (isPrint(o)) return printDetail(part, o);
     const facts = x.facts(o, c.tf);
     if (facts === 'loading') return text(t('common.loading'));
     if (!isFacts(facts)) return h('span', { class: 'alert-bad' }, t('alert.plots.failed', { error: facts.error }));
-    const groups: ChoiceGroup[] = [{ label: '', items: facts.plots.map((p) => ({ value: `plot:${p.index}`, label: p.title })) }];
+    const groups: ChoiceGroup[] = [{ label: '', items: facts.plots.map((p) => ({ value: `plot:${p.index}`, label: plotName(o.indicatorId, p.title) })) }];
     if (part === 'left') {
-      groups.push({ label: t('alert.src.conditions'), items: facts.conditions.map((k) => ({ value: `condition:${k.index}`, label: k.title })) });
+      groups.push({ label: t('alert.src.conditions'), items: facts.conditions.map((k) => ({ value: `condition:${k.index}`, label: plotName(o.indicatorId, k.title) })) });
       const says: Choice[] = [];
       const alone = x.count() > 1;
       if (facts.alertCalls || o.type === 'alert') says.push({ value: 'alert', label: t('alert.src.alerts'), disabled: alone });
@@ -140,7 +162,22 @@ export function conditionRows(x: ConditionHost, c: AlertCondition, n: number): H
     const set = (more: Partial<typeof d>): void => put({ ...c, [part]: { type: 'drawing', drawing: { ...d, ...more } } });
     if (d.shape === 'levels') {
       const levels = fibLevels(x.chart, d).map((v) => ({ value: String(v), label: String(v) }));
-      return select(name(`${part}.level`), t('alert.f.level'), plain(levels), String(d.level ?? ''), (v) => set({ level: Number(v) }));
+      if (part === 'right' && c.left.type === 'price' && x.count() === 1) levels.unshift({ value: 'any', label: t('alert.f.anyLevel') });
+      return select(name(`${part}.level`), t('alert.f.level'), plain(levels), anyLevels(d) ? 'any' : String(d.level ?? ''), (v) => set(v === 'any' ? { levels: shownLevels(x.chart, d) } : { level: Number(v), levels: undefined }));
+    }
+    if (d.shape === 'vwap') {
+      const bands = vwapBands(x.chart, d);
+      const lines: Choice[] = [
+        { value: '', label: t('alert.shape.vwap') },
+        ...bands.flatMap((b) =>
+          (part === 'right' ? (['upper', 'lower', 'both'] as const) : (['upper', 'lower'] as const)).map((e) => ({ value: `${b.id}:${e}`, label: bandName({ ...d, bandSize: b.k }, e) })),
+        ),
+      ];
+      return select(name(`${part}.band`), t('alert.f.plot'), plain(lines), d.band ? `${d.band}:${d.edge ?? 'both'}` : '', (v) => {
+        const [band, e] = v.split(':');
+        const k = bands.find((b) => b.id === band)?.k;
+        set({ band: band || undefined, bandSize: k, edge: e === 'upper' || e === 'lower' ? e : undefined });
+      });
     }
     if (d.shape !== 'channel' && d.shape !== 'box') return null;
     const edges = [
@@ -159,6 +196,52 @@ export function conditionRows(x: ConditionHost, c: AlertCondition, n: number): H
     return [
       select(name(`${part}.back`), t('alert.f.when'), plain([0, 1].map((n) => ({ value: String(n), label: whenText(o, n) }))), String(i.back ?? 0), (v) => set({ back: Number(v) })),
       select(name(`${part}.level`), t('alert.f.level'), plain(kinds), i.level, (v) => set({ level: v as LevelKind }), 'grow'),
+    ];
+  };
+
+  /** Which number, event or price of the footprint, and the options it is worked out with. */
+  const printDetail = (part: 'left' | 'right' | 'right2', o: AlertOperand): Child => {
+    const i = printInputs(o);
+    const set = (p: Partial<typeof i>): void => put({ ...c, [part]: withPrint(o, p) });
+    const items = (list: readonly PrintFigure[]): Choice[] => list.map((value) => ({ value, label: t(`alert.print.${value}`) }));
+    const pick = (groups: ChoiceGroup[], done: (v: PrintFigure) => void): HTMLElement => select(name(`${part}.figure`), t('alert.print.what'), groups, i.figure, (v) => done(v as PrintFigure), 'grow');
+    const open = (): void => {
+      settingsDialog({
+        title: t('alert.print.options'),
+        tabs: [
+          {
+            id: 'inputs',
+            title: 'ind.inputs',
+            specs: [
+              { kind: 'int', key: 'imbalance', label: 'footprint.opt.imbalance', min: 110, max: 2000, step: 10 },
+              { kind: 'int', key: 'stack', label: 'footprint.opt.stack', min: 2, max: 20 },
+              { kind: 'range', key: 'valueArea', label: 'profile.opt.valueArea', min: 5, max: 100 },
+            ],
+          },
+        ],
+        values: { ...PRINT_DEFAULTS, imbalance: i.imbalance ?? PRINT_DEFAULTS.imbalance, stack: i.stack ?? PRINT_DEFAULTS.stack, valueArea: i.valueArea ?? PRINT_DEFAULTS.valueArea },
+        defaults: { ...PRINT_DEFAULTS },
+        onOk: (v) => set({ imbalance: Number(v.imbalance), stack: Number(v.stack), valueArea: Number(v.valueArea) }),
+      });
+    };
+    const gear = (PRINT_NUMBERS as readonly string[]).includes(i.figure) ? null : h('button', { type: 'button', class: 'icon-btn sm', tip: t('alert.inputs'), data: { f: name(`${part}.inputs`) }, on: { click: open } }, icon('settings'));
+    if (isPrintPrice(o)) {
+      return [
+        select(name(`${part}.back`), t('alert.f.when'), plain([0, 1].map((n) => ({ value: String(n), label: t(`alert.print.back.${n}`) }))), String(i.back ?? 0), (v) => set({ back: Number(v) })),
+        pick(plain(items(PRINT_PRICES)), (figure) => set({ figure })),
+        gear,
+      ];
+    }
+    return [
+      pick(
+        [
+          { label: t('alert.print.numbers'), items: items(PRINT_NUMBERS) },
+          { label: t('alert.print.events'), items: items(PRINT_EVENTS) },
+        ],
+        // Another number has another size: its value is chosen again.
+        (figure) => x.change({ left: withPrint(o, { figure }), op: c.op, ...(isMoving(c.op) ? { right: c.right, bars: c.bars } : {}) }),
+      ),
+      gear,
     ];
   };
 
@@ -198,7 +281,7 @@ export function conditionRows(x: ConditionHost, c: AlertCondition, n: number): H
       : select(
           name('op'),
           t('alert.f.condition'),
-          [['crossing', 'crossing_up', 'crossing_down', 'greater', 'less'], ['entering', 'exiting', 'inside', 'outside'], ['moving_up', 'moving_down', 'moving_up_pct', 'moving_down_pct']]
+          [['crossing', 'crossing_up', 'crossing_down', 'greater', 'less'], ['entering', 'exiting', 'inside', 'outside'], ['moving_up', 'moving_down', 'moving_up_pct', 'moving_down_pct', 'moving_pct']]
             .map((list, i) => ({ label: i === 0 ? '' : t(i === 1 ? 'alert.ops.channel' : 'alert.ops.moving'), items: list.filter((o) => ops.includes(o as AlertOp)).map((o) => ({ value: o, label: t(`alert.op.${o}`) })) }))
             .filter((g) => g.items.length > 0),
           c.op,
@@ -208,11 +291,13 @@ export function conditionRows(x: ConditionHost, c: AlertCondition, n: number): H
 
   const wide = c.right?.type === 'drawing' && twoSided(c.right.drawing);
   const compare = (): Child[] => {
-    if (speaks(c.left)) return [];
+    const spread = [c.left, c.right, c.right2].some((o) => o && isPrint(o) && !(PRINT_NUMBERS as readonly string[]).includes(printInputs(o).figure));
+    const said = spread ? h('div', { class: 'alert-line muted', data: { hint: 'print' } }, t('alert.print.hint')) : null;
+    if (speaks(c.left)) return [said];
     if (c.left.type === 'event') return eventLines(c, name('event'), (next, quiet) => x.change(next, quiet));
     if (isCompany(c.left)) return [companyWith(c, `c${n}`, (next, quiet) => x.change(next, quiet)), x.company.lines(c, x.sample(), x.many())];
     if (c.left.type === 'time') return [momentLine(x, c, name('right'))];
-    if (planOf(c.right)) return [row('right'), h('div', { class: 'alert-line muted', data: { hint: 'plan' } }, t('alert.f.plan'))];
+    if (planOf(c.right)) return [row('right'), h('div', { class: 'alert-line muted', data: { hint: 'plan' } }, t(anyLevels(c.right?.drawing) ? 'alert.f.anyLevel.about' : 'alert.f.plan'))];
     if (isMoving(c.op)) {
       return [
         h(
@@ -227,13 +312,13 @@ export function conditionRows(x: ConditionHost, c: AlertCondition, n: number): H
       ];
     }
     const moves = [c.right, c.right2].some((o) => o && isLevel(o) && !levelInputs(o).back);
-    return [row('right'), isChannel(c.op) && !wide ? row('right2') : null, moves && h('div', { class: 'alert-line muted', data: { hint: 'moves' } }, t('alert.f.level.moves'))];
+    return [row('right'), isChannel(c.op) && !wide ? row('right2') : null, moves && h('div', { class: 'alert-line muted', data: { hint: 'moves' } }, t('alert.f.level.moves')), crossesAtOpen(c, x.trigger()) && volumeHint(name('greater'), () => x.change(changeOp(c, 'greater', x.price()))), said];
   };
 
   // Its own interval only makes sense beside other conditions, and only for something judged on bars.
   const tfs = INTERVAL_GROUPS.flatMap((g) => g.items);
   const own =
-    x.count() > 1 && needsBars([c])
+    x.count() > 1 && needsBars([c]) && ![c.left, c.right, c.right2].some((o) => o && isPrint(o))
       ? h(
           'div',
           { class: 'alert-line' },

@@ -1,10 +1,13 @@
+import { panels } from '../registry';
 import { contextMenus, type ContextEntry, type MenuContext, type MenuProvider } from '../../core/contextmenu';
+import { shaped, WATCH_COLUMN, WATCH_LIST, WATCH_LIST_TOUCH, WATCH_ROW, WATCH_ROW_TOUCH } from '../../chart/menu-shape';
 import { shortSymbol } from '../../core/format';
 import { TECHNICAL_GROUP_IDS, TECHNICAL_GROUPS } from '../../features/markets/technical';
 import '../../features/markets/technical-messages';
 import '../../layout/menu-messages';
 import { workspace } from '../../layout/workspace';
 import { quotes } from '../../net/market';
+import { isTouch } from '../../ui/dom';
 import { toMenuItems } from '../../ui/context-view';
 import { commandItem, compactItems, openMenu, type MenuEntry, type MenuItem } from '../../ui/menu';
 import { t } from '../../core/i18n';
@@ -19,7 +22,8 @@ import { favorites, recent } from './lists';
 import { isBare } from './model';
 import { picked } from './picked';
 import { GROUPS } from './arrange';
-import { COLOUR, COLOURS, isFlagList, isHotList, watchlists } from './service';
+import { COLOURS, isFlagList, isHotList, watchlists } from './service';
+import { COLOUR } from './colours';
 import { FUNDAMENTALS, isFigure, PARTS, PRICES, viewSettings, type ColumnId } from './settings';
 
 const cmd = (command: string, arg?: unknown, look: object = {}): ContextEntry => ({ command, arg, ...look });
@@ -27,8 +31,8 @@ const nameOf = (w: Watchlist): string => w.name || 'watch.unnamed';
 /** Its key works in the list only, so no command owns it; a finger has no use for it. */
 const flagKey = (): string | undefined => (window.matchMedia('(hover: none)').matches ? undefined : 'Alt+Enter');
 
-/** Lists a menu names; the dialog has them all. */
-const MOST = 10;
+/** Lists a menu names, so that it needs no scrolling; the dialog has them all. */
+const MOST = 7;
 
 const fixed = (id?: string): boolean => isHotList(watchlists.get(id)?.id);
 
@@ -82,6 +86,13 @@ export const addToMenu = (symbols: string[], display?: string): ContextEntry => 
   ],
 });
 
+/** The other lists: there a symbol comes, and here it goes. */
+const moveToMenu = (symbols: string[]): ContextEntry | false => {
+  const open = watchlists.active()?.id;
+  const others = watchlists.all().filter((w) => w.id !== open);
+  return !fixed() && !isFlagList(open) && others.length > 0 && { label: 'watch.moveTo', icon: 'folder', submenu: others.map((w) => cmd('watchlist.moveTo', { id: w.id, symbols }, { label: nameOf(w) })) };
+};
+
 const sectionsMenu = (symbols: string[]): ContextEntry | false => {
   const w = watchlists.active();
   return (
@@ -120,12 +131,15 @@ const rowMenu: MenuProvider = (x) => {
   const { symbol, section } = x.data as { symbol: string; section: number };
   const a = { symbol, section };
   const own = !isFlagList(watchlists.active()?.id) && !fixed();
+  const touch = x.origin === 'touch';
   return [
     { id: 'flag', order: 5, items: [cmd('watchlist.flag', { symbol }, { hint: flagKey() }), flagMenu([symbol])] },
     { id: 'open', order: 10, items: [cmd('watchlist.open', a), chartsMenu(symbol), cmd('layout.openInNewCell', a), cmd('symbol.openTab', a), cmd('symbol.info', a), symbol.startsWith('US:') && cmd('details.enlarge', { symbol, block: 'financials' }, { label: 'watch.financials', icon: 'info' })] },
-    { id: 'alert', order: 30, items: [cmd('alert.create', { symbol, price: quotes.get(symbol)?.last }), cmd('watchlist.compare', a)] },
-    { id: 'place', order: 40, items: [sectionsMenu([symbol]), placeMenu([symbol]), addToMenu([symbol])] },
-    { id: 'edit', order: 50, items: [own && cmd('watchlist.label', a), cmd('symbol.copy', { symbol }), cmd('watchlist.select', a)] },
+    { id: 'alert', order: 30, items: [cmd('alert.create', { symbol, price: quotes.get(symbol)?.last }, { label: 'alert.new.on', vars: { symbol: shortSymbol(symbol) } }), cmd('watchlist.compare', a)] },
+    { id: 'place', order: 40, items: [sectionsMenu([symbol]), placeMenu([symbol]), addToMenu([symbol]), moveToMenu([symbol])] },
+    { id: 'edit', order: 50, items: [own && cmd('watchlist.label', a), cmd('symbol.copy', { symbol }), !touch && cmd('watchlist.select', a)] },
+    // A finger has no other way to choose several.
+    { id: 'touch', order: 55, items: [touch && cmd('watchlist.select', a)] },
     { id: 'list', order: 60, items: [!fixed() && cmd('watchlist.addSymbol', { after: symbol, section }), own && cmd('watchlist.section.here', a), sortMenu()] },
     { id: 'remove', order: 90, items: [!fixed() && cmd('watchlist.remove', a, { danger: true })] },
   ];
@@ -137,7 +151,7 @@ const hitMenu: MenuProvider = (x) => {
   const a = { symbol };
   return [
     { id: 'open', order: 10, items: [cmd('watchlist.open', a), chartsMenu(symbol), cmd('layout.openInNewCell', a), cmd('symbol.openTab', a), cmd('symbol.info', a)] },
-    { id: 'alert', order: 30, items: [cmd('alert.create', { symbol, price: quotes.get(symbol)?.last }), cmd('watchlist.compare', a)] },
+    { id: 'alert', order: 30, items: [cmd('alert.create', { symbol, price: quotes.get(symbol)?.last }, { label: 'alert.new.on', vars: { symbol: shortSymbol(symbol) } }), cmd('watchlist.compare', a)] },
     { id: 'place', order: 40, items: [addToMenu([symbol], display), flagMenu([symbol])] },
     { id: 'edit', order: 50, items: [cmd('symbol.copy', a)] },
   ];
@@ -149,7 +163,8 @@ const rowsMenu: MenuProvider = (x) => {
   return [
     { id: 'flag', order: 5, items: [cmd('watchlist.flag', { symbols }, { hint: flagKey() }), flagMenu(symbols)] },
     { id: 'alert', order: 30, items: [cmd('watchlist.compare', { symbols })] },
-    { id: 'place', order: 40, items: [sectionsMenu(symbols), placeMenu(symbols), addToMenu(symbols)] },
+    { id: 'place', order: 40, items: [sectionsMenu(symbols), placeMenu(symbols), addToMenu(symbols), moveToMenu(symbols)] },
+    { id: 'edit', order: 50, items: [cmd('watchlist.copySymbols', { symbols }, { vars })] },
     { id: 'select', order: 60, items: [cmd('watchlist.selectAll'), cmd('watchlist.selectNone')] },
     { id: 'remove', order: 90, items: [!fixed() && cmd('watchlist.remove', { symbols }, { danger: true, label: 'watch.remove.many', vars })] },
   ];
@@ -210,9 +225,17 @@ export const listItems = (id?: string): Array<ContextEntry | false> => [
   !isFlagList(watchlists.get(id)?.id) && !fixed(id) && cmd('watchlist.delete', { id }, { danger: true }),
 ];
 
-const headerMenu: MenuProvider = () => [
-  { id: 'add', order: 10, items: fixed() ? [] : [cmd('watchlist.add'), cmd('watchlist.addSymbol'), !isFlagList(watchlists.active()?.id) && cmd('watchlist.section.add')] },
-  { id: 'view', order: 50, items: [...viewItems(), ordering.get() && cmd('watchlist.order.reset'), Object.keys(viewSettings.get().widths).length > 0 && cmd('watchlist.widths')] },
+/** Of the column whose head was meant */
+const columnMenu = (column: string | undefined): Array<ContextEntry | false> =>
+  viewSettings.get().cols.some((c) => c === column)
+    ? [cmd('watchlist.column.move', { column, by: -1 }, { icon: 'arrow-left' }), cmd('watchlist.column.move', { column, by: 1 }, { icon: 'arrow-right', label: 'watch.column.right' }), cmd('watchlist.column.hide', { column })]
+    : [];
+
+const headerMenu: MenuProvider = (x) => [
+  { id: 'column', order: 5, items: columnMenu((x.data as { column?: string } | undefined)?.column) },
+  { id: 'add', order: 10, items: fixed() ? [] : [cmd('watchlist.add'), cmd('watchlist.addSymbol'), cmd('watchlist.paste'), !isFlagList(watchlists.active()?.id) && cmd('watchlist.section.add')] },
+  // Whoever clicks the name of the list means lists; how this one looks is behind the button beside it.
+  { id: 'view', order: 50, items: (x.data as { lists?: boolean } | undefined)?.lists ? [] : [...viewItems(), ordering.get() && cmd('watchlist.order.reset'), Object.keys(viewSettings.get().widths).length > 0 && cmd('watchlist.widths')] },
   { id: 'list', order: 60, items: [sortMenu(), cmd('watchlist.section.closeAll'), cmd('watchlist.section.openAll'), cmd('watchlist.selectAll')] },
   { id: 'edit', order: 70, items: listItems() },
   { id: 'lists', order: 80, items: [cmd('watchlist.openDialog'), cmd('watchlist.new'), cmd('watchlist.import'), hotMenu(), watchlists.flagged().length > 0 && cmd('watchlist.unflagAll')] },
@@ -236,20 +259,20 @@ export function openListMenu(anchor: HTMLElement): void {
       actions: [{ icon: starred ? 'star-full' : 'star', title: starred ? 'watch.favorite.off' : 'watch.favorite', run: () => commands.run('watchlist.favorite', { id: w.id }) }],
     });
   };
-  const stars = favorites.list();
+  const stars = favorites.list().slice(0, MOST);
   const others = recent.list().filter((w) => !favorites.has(w.id) && !isFlagList(w.id) && !isHotList(w.id));
   // Lists nobody has opened yet on this server come last, as long as there is room.
   const flagged = watchlists.flagged().filter((w) => !favorites.has(w.id));
   const rest = watchlists.all().filter((w) => !stars.includes(w) && !others.includes(w));
-  const lists = [...others, ...rest].slice(0, Math.max(3, MOST - stars.length));
-  const about: MenuContext = { target: 'watchlist.header', title: watchlists.active()?.name, x: 0, y: 0, origin: 'mouse' };
+  const lists = [...others, ...rest].slice(0, Math.max(2, MOST - stars.length));
+  const few = flagged.length === 0 || stars.length + lists.length + flagged.length <= MOST;
+  const about: MenuContext = { target: 'watchlist.header', data: { lists: true }, title: watchlists.active()?.name, x: 0, y: 0, origin: 'mouse' };
   const items: Array<MenuItem | null | false> = [
     stars.length > 0 && { header: 'watch.favorites' },
     ...stars.map(entry),
     lists.length > 0 && { header: 'watch.recent' },
     ...lists.map(entry),
-    flagged.length > 0 && { header: 'watch.flags' },
-    ...flagged.map(entry),
+    ...(few ? [flagged.length > 0 && { header: 'watch.flags' }, ...flagged.map(entry)] : [{ label: 'watch.flags', icon: 'flag', submenu: compactItems(flagged.map(entry)) }]),
     'separator',
     ...toMenuItems(contextMenus.build(about)),
   ];
@@ -258,6 +281,8 @@ export function openListMenu(anchor: HTMLElement): void {
 
 export function registerWatchMenus(): () => void {
   const off = [
+    contextMenus.shape('watchlist.row', (l) => shaped(isTouch() ? WATCH_ROW_TOUCH : WATCH_ROW, l)),
+    contextMenus.shape('watchlist.header', (l) => shaped(l.some((s) => s.id === 'column' && s.items.some(Boolean)) ? WATCH_COLUMN : isTouch() ? WATCH_LIST_TOUCH : WATCH_LIST, l)),
     contextMenus.register('watchlist.row', rowMenu),
     contextMenus.register('watchlist.rows', rowsMenu),
     contextMenus.register('search.hit', hitMenu),
@@ -265,6 +290,15 @@ export function registerWatchMenus(): () => void {
     contextMenus.register('watchlist.group', groupMenu),
     contextMenus.register('watchlist.header', headerMenu),
     contextMenus.register('watchlist.item', itemMenu),
+    // The button of the panel leads to another list at once.
+    contextMenus.register('panel.tab', (x) => {
+      const lists = x.ids?.[0] === 'watchlist' && !panels.isOpen('watchlist') ? watchlists.all().slice(0, 8) : [];
+      if (lists.length === 0) return [];
+      return [
+        { id: 'watch.lists', order: 5, items: lists.length > 1 ? lists.map((w) => cmd('watchlist.switch', { id: w.id, show: true }, { label: w.name, icon: 'list' })) : [] },
+        { id: 'watch.add', order: 6, items: [cmd('watchlist.add'), cmd('watchlist.addSymbol')] },
+      ];
+    }),
     contextMenus.register(['chart.empty', 'chart.series', 'legend.symbol'], (x) => [{ id: 'watch', order: 45, items: [x.chart && addToMenu([x.chart.symbol])] }]),
   ];
   return () => off.forEach((f) => f());

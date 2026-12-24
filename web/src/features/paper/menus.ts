@@ -1,6 +1,7 @@
 import { charts } from '../../chart/host';
 import { MAIN } from '../../chart/panes';
 import { onMainScale } from '../../chart/target';
+import { ownMenu } from '../../panels/own-menu';
 import { commands } from '../../core/commands';
 import { contextMenus, type ContextEntry, type MenuContext, type MenuSection } from '../../core/contextmenu';
 import { drawingsOf } from '../../drawing/manager';
@@ -8,12 +9,12 @@ import { positionFacts, type PositionStyle } from '../../drawing/tools/position'
 import { styleOf } from '../../drawing/registry';
 import { shortSymbol } from '../../core/format';
 import { t } from '../../core/i18n';
-import { atVars, classOf, lastPrice, orderAt } from './actions';
+import { atVars, classOf, lastPrice, orderAt, pairAt } from './actions';
 import { subject, type FromPosition } from './commands';
-import { accountName, fillText, orderText, pnlText, positionText, priceText, signedMoney } from './format';
+import { accountName, fillText, formatQty, orderText, pnlText, positionText, priceText, signedMoney } from './format';
 import { ALIGN, type PaperLineData } from './items';
 import { priced } from './market';
-import { clean, QTY_STEP } from './math';
+import { clean, pairable, partnerOf, partOf, QTY_STEP, type PairKind } from './math';
 import { options, type PnlUnit } from './options';
 import { paper } from './service';
 import type { TableId } from './tables';
@@ -29,7 +30,7 @@ function fromDrawing(x: MenuContext): ContextEntry | null {
   const c = x.chart;
   const [d, ...more] = drawingsOf(c)?.many(x.ids ?? []) ?? [];
   if (!c || !d || more.length > 0 || (d.tool !== 'long' && d.tool !== 'short') || d.pane !== MAIN || !priced(c)) return null;
-  const f = positionFacts(d);
+  const f = positionFacts(d, undefined, c.info?.point);
   const step = QTY_STEP[classOf(c)];
   const units = f.quantity * styleOf<PositionStyle>(d).lot;
   const arg: FromPosition = { chart: c, side: f.target > f.entry ? 'long' : 'short', entry: f.entry, stop: f.stop, target: f.target, qty: Math.max(step, clean(Math.floor(units / step + 1e-9) * step)) };
@@ -55,7 +56,18 @@ function atPrice(x: MenuContext): Array<ContextEntry | null | false> {
       }
     );
   };
-  return [one('buy'), one('sell'), priced(c) && { command: 'paper.order', arg: { chart: c, price }, label: 'paper.ticketAt', vars: { price: c.formatPrice(price) } }];
+  return [one('buy'), one('sell'), priced(c) && { command: 'paper.order', arg: { chart: c, price }, label: 'paper.ticketAt', vars: { price: c.formatPrice(price) } }, pairs(c, price)];
+}
+
+/** Two orders around the last price, as far from it as the pointer is: one cancels the other. */
+function pairs(c: NonNullable<MenuContext['chart']>, price: number): ContextEntry | null {
+  const kinds = (['breakout', 'range'] as PairKind[]).flatMap((kind): ContextEntry[] => {
+    const r = priced(c) ? pairAt(c, kind, price) : null;
+    const f = r && paper.forChart(c)?.facts[r.symbol];
+    const at = (o: { limit?: number; stop?: number } | undefined): string => priceText(f || undefined, o?.limit ?? o?.stop ?? 0);
+    return r ? [{ command: 'paper.pair', arg: { chart: c, kind, price }, label: `paper.oco.${kind}`, vars: { buy: at(r), sell: at(r.oco) } }] : [];
+  });
+  return kinds.length ? { label: 'paper.oco.menu', icon: 'link', submenu: [...kinds, { command: 'paper.order', arg: { chart: c, price, pair: true }, label: 'paper.oco.ticket' }] } : null;
 }
 
 const look = (x: MenuContext): ContextEntry => ({
@@ -118,6 +130,8 @@ function positionMenu(x: MenuContext): MenuSection[] {
   const last = paper.price(a, symbol);
   const arg = { chart: x.chart, data: x.data };
   const has = a.orders.some((o) => o.symbol === symbol);
+  // Of one share there is no quarter, and of three a quarter is none.
+  const parts = [25, 50, 75].map((percent) => [percent, partOf(Math.abs(p.qty), percent, f?.class)] as const).filter(([, qty]) => qty > 0);
   return [
     summary(`${positionText(a, symbol)}${last ? `  ${pnlText(a, f, p.qty, p.avg, last)}` : ''}`),
     {
@@ -126,7 +140,7 @@ function positionMenu(x: MenuContext): MenuSection[] {
       items: [
         { command: 'paper.protect', arg },
         { command: 'paper.reverse', arg },
-        { label: 'paper.closePart', icon: 'part', submenu: [...[25, 50, 75].map((percent) => ({ command: 'paper.closePart', arg: { ...arg, percent }, label: 'paper.closePart.of', vars: { n: percent } })), { command: 'paper.closePart', arg }] },
+        { label: 'paper.closePart', icon: 'part', submenu: [...parts.map(([percent, qty]) => ({ command: 'paper.closePart', arg: { ...arg, percent }, label: 'paper.closePart.of', vars: { n: percent }, hint: formatQty(qty) })), { command: 'paper.closePart', arg }] },
         { command: 'paper.close', arg, danger: true },
       ],
     },
@@ -153,6 +167,8 @@ function orderMenu(x: MenuContext): MenuSection[] {
   const { level, field } = s.data;
   const exit = level !== undefined && (field === 'tp' || field === 'sl');
   const whole = { chart: x.chart, data: { ...(x.data as PaperLineData), level: undefined, field: undefined } };
+  const other = exit ? undefined : partnerOf(a, o);
+  const free = exit ? [] : pairable(a, o);
   const price = exit ? o.levels?.[level]?.[field] : (o.limit ?? o.stop);
   return [
     summary(exit ? `${t(`paper.${field}`)} ${priceText(a.facts[symbol], price)} · ${orderText(a, o)}` : orderText(a, o)),
@@ -163,7 +179,10 @@ function orderMenu(x: MenuContext): MenuSection[] {
         { command: 'paper.modify', arg: whole },
         !o.role && !o.levels?.length && { command: 'paper.modify', arg: whole, label: 'paper.addExits', icon: 'protect' },
         !exit && (o.type === 'stop' || o.type === 'trailing') && { command: 'paper.trailing', arg, label: o.type === 'trailing' ? 'paper.toFixed' : 'paper.toTrailing' },
+        free.length > 0 && { label: 'paper.oco.link', icon: 'link', submenu: free.map((x) => ({ command: 'paper.link', arg: { ...whole, other: x.id }, label: orderText(a, x, false) })) },
+        other && { command: 'paper.unlink', arg: whole, vars: { order: orderText(a, other, false) } },
         exit ? { command: 'paper.cancel', arg, label: 'common.remove', danger: true } : { command: 'paper.cancel', arg, danger: true },
+        other && { command: 'paper.cancelPair', arg: whole, danger: true },
       ],
     },
     {
@@ -225,6 +244,7 @@ export function registerPaperMenus(): () => void {
         { id: 'look', order: 60, items: [look(x), unitMenu(), { command: 'paper.export' }] },
       ];
     }),
+    ownMenu('paper', 'paper.table', () => ({ id: paper.shown()?.id })),
     contextMenus.register('paper.quick', quickMenu),
     contextMenus.register('paper.header', (x) => {
       const { table } = x.data as { table: TableId };

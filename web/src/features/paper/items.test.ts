@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { toCsv, toTabs } from './csv';
 import { errorText } from './format';
-import { labelPlaces, lineItems } from './items';
+import { clearOf, labelPlaces, lineItems } from './items';
 import { sizeOf } from './math';
 import type { PaperAccount, PaperOrder } from './types';
 
@@ -35,6 +35,17 @@ describe('lines of an account', () => {
   it('leaves out what is switched off', () => {
     expect(lineItems(a, 'A', { orders: false, positions: true })).toHaveLength(1);
     expect(lineItems(a, 'B', both).map((l) => l.key)).toEqual(['o4']);
+  });
+});
+
+describe('labels where the legend and the buttons lie over the chart', () => {
+  it('go below what covers them, and the next one makes room', () => {
+    expect(clearOf([50, 60], 400, 20, [[0, 80]])).toEqual([91, 112]);
+    expect(clearOf([90, null, 200], 400, 20, [[0, 80]])).toEqual([90, null, 200]);
+  });
+  it('pass two blocks one after the other, and stay where there is no room', () => {
+    expect(clearOf([40], 400, 20, [[70, 120], [30, 60]])).toEqual([131]);
+    expect(clearOf([90], 100, 20, [[80, 99]])).toEqual([90]);
   });
 });
 

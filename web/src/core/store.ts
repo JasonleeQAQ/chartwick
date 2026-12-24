@@ -4,6 +4,8 @@ import type { Unsub } from './events';
 import type { mergeState } from './merge';
 import { debounce } from './scheduler';
 import { unsaved } from './unsaved';
+import type { takeUnsaved } from './unsaved-left';
+import { waiting } from './waiting';
 
 export type { AppState };
 
@@ -15,6 +17,8 @@ export interface StateApi {
   put(state: AppState, base: string): Promise<ServerState | undefined>;
   /** This page, for what it keeps in the browser while it cannot save */
   id?: string;
+  /** Whether this state is on its way and very probably arrives, also when the page is closed now */
+  arrives?(state: AppState): boolean;
   /** The server does not take the state, for this reason */
   refused?(why: string): void;
 }
@@ -30,6 +34,8 @@ const EMPTY: AppState = {
 const SAVE_MS = 250;
 const RETRY_MS = 4000;
 const RETRY_MOST_MS = 60_000;
+/** Its name among what waits to be sent */
+const PART = 'state';
 
 /** Whether `next` is a later state than the one with the tag `now`. Tags of two starts of the server cannot be compared. */
 function later(next: string, now: string): boolean {
@@ -48,6 +54,8 @@ export class Store {
   /** What the server has, as far as this tab knows. */
   private base: AppState = EMPTY;
   private tag = '';
+  /** Of the state this page began with */
+  private first = '';
   private subs = new Set<{ sel: (s: AppState) => unknown; last: unknown; fn: (v: never) => void }>();
   private api: StateApi | null = null;
   private sending = false;
@@ -59,12 +67,13 @@ export class Store {
   private wait = RETRY_MS;
   /** Loaded after the first picture; until then what another device saves waits. */
   private merge: typeof mergeState | null = null;
+  private left: typeof takeUnsaved | null = null;
   private readonly save = debounce(() => void this.push(), SAVE_MS);
 
   /** Starts working on a state just read from the server, with what earlier pages could not save. */
   init(state: ServerState, api: StateApi | null): void {
     this.api = api;
-    this.tag = state.tag ?? '';
+    this.tag = this.first = state.tag ?? '';
     const next = normalizeState(state);
     this.base = next;
     this.commit(next);
@@ -72,8 +81,9 @@ export class Store {
   }
 
   /** From now on states of other devices, and what earlier pages could not save, are merged. */
-  useMerge(merge: typeof mergeState): void {
+  useMerge(merge: typeof mergeState, left: typeof takeUnsaved): void {
     this.merge = merge;
+    this.left = left;
     if (this.api) this.recover();
     const { waiting } = this;
     if (!waiting || this.sending) return;
@@ -84,8 +94,8 @@ export class Store {
   private recover(): void {
     const { merge } = this;
     if (!merge || !this.api?.id) return;
-    const left = unsaved.take();
-    if (left.length === 0) return;
+    const left = this.left?.(this.first);
+    if (!left?.length) return;
     this.commit(shareStructure(this.state, left.reduce((s, u) => merge(normalizeState(u.base), normalizeState(u.state), s), this.state)));
     this.settle();
   }
@@ -131,9 +141,11 @@ export class Store {
 
   /** Sends a waiting change now (page is being closed, or before log-out). */
   flush(): void {
-    if (this.api && this.dirty) this.keep();
+    const waits = this.api && this.dirty;
     this.save();
     this.save.flush();
+    // Kept after it was sent: only then can it be said whether it arrives.
+    if (waits) this.keep(true);
   }
 
   /** Sends what is not saved and waits until it is, at most this long: after signing out nothing should stay in the browser. */
@@ -168,8 +180,11 @@ export class Store {
     }
   }
 
-  private keep(): void {
-    if (this.api?.id) unsaved.keep(this.api.id, { base: this.base, state: this.state });
+  /** `goes`: it may be on its way */
+  private keep(goes = false): void {
+    const { api, base, state } = this;
+    const sent = goes && !this.waiting && !waiting.parts.has(PART) && api?.arrives?.(state) ? this.tag : undefined;
+    if (api?.id) unsaved.keep(api.id, { base, state, sent });
   }
 
   /** Takes over a state of the server and does on it what was done here since. */
@@ -219,6 +234,7 @@ export class Store {
       this.base = sent;
       this.doubts = [];
       this.wait = RETRY_MS;
+      waiting.set(PART, null);
       if (saved && this.state === sent) this.exactly(saved);
       else if (saved) this.adopt(saved);
     } catch (err) {
@@ -228,11 +244,13 @@ export class Store {
       else {
         again = false;
         this.keep();
-        if (status !== undefined && status < 500) {
+        if (status !== undefined && status < 500 && status !== 429) {
           // It would be refused again; the next change may put it right.
+          waiting.set(PART, null);
           if (status !== 401) api.refused?.(message ?? '');
         } else {
           if (!this.doubts.includes(sent)) this.doubts = [sent, ...this.doubts].slice(0, 5);
+          waiting.set(PART, err);
           this.retry = setTimeout(() => void this.push(), this.wait);
           this.wait = Math.min(this.wait * 2, RETRY_MOST_MS);
         }

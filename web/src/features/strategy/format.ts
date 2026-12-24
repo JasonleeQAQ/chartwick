@@ -19,10 +19,13 @@ export function percent(v: Num, signed = false): string {
   return `${signed && v > 0 ? '+' : ''}${minus(formatPrice(v, 2))}%`;
 }
 
-/** A ratio or an average */
-export const ratio = (v: Num, digits = 3): string => (missing(v) ? DASH : minus(formatPrice(v, digits)));
+/** Rounded to nothing there is no minus: 0.00, not −0.00 */
+const rounded = (v: number, digits: number): string => minus(formatPrice(v, digits).replace(/^-(?=[0.,]*$)/, ''));
 
-export const count = (v: Num): string => (missing(v) ? DASH : minus(formatPrice(v, 0)));
+/** A ratio or an average */
+export const ratio = (v: Num, digits = 3): string => (missing(v) ? DASH : rounded(v, digits));
+
+export const count = (v: Num): string => (missing(v) ? DASH : rounded(v, 0));
 
 /** A quantity or a price as exact as it is, without the noise of the last digits */
 export function plain(v: Num): string {

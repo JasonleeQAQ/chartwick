@@ -13,6 +13,7 @@ import { askLine, drawLine } from '../markets/line';
 import type { View } from '../markets/page';
 import type { Status } from '../markets/status';
 import { feed } from '../watchtable/feed';
+import { refusedText } from '../watchtable/text';
 import { registerWorldMenus } from './menus';
 import { COLS, isSilent, ordered, type ColId, type SortId } from './model';
 import { GROUP_IDS, regionsOf, symbolsOf } from './places';
@@ -164,7 +165,7 @@ export function createWorld(status: Status): View {
     silent.hidden = quiet.length === 0 || shown.length === 0;
     setText(silent, t('world.silent', { names: quiet.map(nameOf).join(', ') }));
     const left = all.filter((s) => feed.get('stats', s) === undefined).length;
-    status.plain([t('world.count', { n: shown.length }), left > 0 && t('world.reading', { n: left })].filter(Boolean).join(' · '));
+    status.plain([t('world.count', { n: shown.length }), left > 0 ? t('world.reading', { n: left }) : refusedText()].filter(Boolean).join(' · '));
   });
 
   const listen = (): void => {
@@ -213,6 +214,7 @@ export function createWorld(status: Status): View {
   draw();
   return {
     el,
+    place: () => view.get().group,
     refresh: () => {
       feed.forget();
       draw();

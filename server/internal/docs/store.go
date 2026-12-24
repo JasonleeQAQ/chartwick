@@ -102,6 +102,8 @@ type Store struct {
 	// gone remembers the last revision of deleted documents, so one made
 	// again under the same id does not repeat a revision a tab still holds.
 	gone map[key]int64
+	// floor is the highest of those that gone had no room for any more.
+	floor int64
 }
 
 // Config configures a Store.
@@ -284,6 +286,9 @@ func Check(kind, id string, data json.RawMessage) (json.RawMessage, error) {
 	return buf.Bytes(), nil
 }
 
+// mostGone is how many deleted documents are remembered one by one.
+const mostGone = 10_000
+
 // Put stores data under kind/id if rev is the document's current revision (0
 // for a new one). With ErrConflict it returns the current document, or a zero
 // Doc when there is none.
@@ -324,7 +329,7 @@ func (s *Store) put(kind, id string, rev *int64, data json.RawMessage) (Doc, err
 	}
 	d := Doc{ID: id, Rev: cur.Rev + 1, UpdatedAt: s.now().Unix(), Data: data}
 	if !exists {
-		d.Rev = s.gone[key{kind, id}] + 1
+		d.Rev = max(s.gone[key{kind, id}], s.floor) + 1
 	}
 	if err := fsutil.WriteFileAtomic(s.path(kind, id), d.encode()); err != nil {
 		return Doc{}, fmt.Errorf("write document: %w", err)
@@ -361,7 +366,10 @@ func (s *Store) Delete(kind, id string) (int64, error) {
 	}
 	delete(s.index[kind], id)
 	s.total -= int64(cur.Size)
-	if len(s.gone) > 10_000 {
+	if len(s.gone) >= mostGone {
+		for _, rev := range s.gone {
+			s.floor = max(s.floor, rev)
+		}
 		clear(s.gone)
 	}
 	s.gone[key{kind, id}] = cur.Rev + 1

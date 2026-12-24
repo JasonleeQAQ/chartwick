@@ -352,17 +352,21 @@ func (k *kept[T]) list() []T {
 }
 
 type objects struct {
-	next      int
-	labels    kept[Label]
-	lines     kept[Segment]
-	boxes     kept[Box]
-	fills     kept[lineFillRef]
-	polylines kept[polylineRef]
-	tables    kept[Table]
-	points    kept[point]
-	udts      kept[inst]
-	mats      kept[*matrix]
-	dicts     kept[*dict]
+	next       int
+	labels     kept[Label]
+	lines      kept[Segment]
+	boxes      kept[Box]
+	fills      kept[lineFillRef]
+	polylines  kept[polylineRef]
+	tables     kept[Table]
+	tiles      []int // by the number of the tile, see tile.go
+	tileTables kept[tileTable]
+	tileCharts kept[tileChart]
+	tilePlots  kept[tilePlot]
+	points     kept[point]
+	udts       kept[inst]
+	mats       kept[*matrix]
+	dicts      kept[*dict]
 }
 
 func (o *objects) checkpoint(restore bool) {
@@ -374,6 +378,10 @@ func (o *objects) checkpoint(restore bool) {
 	o.points.checkpoint(restore)
 	o.tables.cloneValue = cloneTable
 	o.tables.checkpoint(restore)
+	o.tileTables.cloneValue, o.tileCharts.cloneValue, o.tilePlots.cloneValue = cloneTileTable, cloneTileChart, cloneTilePlot
+	o.tileTables.checkpoint(restore)
+	o.tileCharts.checkpoint(restore)
+	o.tilePlots.checkpoint(restore)
 	o.udts.cloneValue = cloneInst
 	o.udts.checkpoint(restore)
 	o.mats.cloneValue, o.dicts.cloneValue = cloneMatrix, cloneDict
@@ -888,6 +896,9 @@ func (c *compiler) objCall(kind, name string, recv *cx, raw []argv, t token) (cx
 		for i, v := range a {
 			if kind == "" && i == 0 {
 				continue // which kind shows only as it runs
+			}
+			if nothing(v) {
+				return cx{}, noValue(v.tok, fn, params[i])
 			}
 			if err := noEnum(fn, params[i], v); err != nil {
 				return cx{}, err

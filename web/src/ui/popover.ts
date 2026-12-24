@@ -1,5 +1,5 @@
 import { h, type Child } from './dom';
-import { isInsideOrAbove, pushOverlay } from './overlay';
+import { isInsideOrAbove, pushOverlay } from './overlay-open';
 import './ui.css';
 
 export type Anchor = HTMLElement | { x: number; y: number };

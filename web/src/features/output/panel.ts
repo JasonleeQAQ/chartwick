@@ -5,6 +5,7 @@ import { Disposer } from '../../core/events';
 import { t } from '../../core/i18n';
 import { indicatorsOf } from '../../indicators/manager';
 import { tableKey } from '../../indicators/draw/table';
+import * as edits from '../../indicators/edits';
 import { workspace } from '../../layout/workspace';
 import type { PanelInstance } from '../../panels/registry';
 import { parseColor, type Rgba } from '../../ui/color';
@@ -18,12 +19,14 @@ import './output.css';
 import './panel-messages';
 import { outputsOf, picked, type Output, type OutputView } from './source';
 import { TableView } from './table-view';
+import { TilesView } from './tiles/view';
 
 /** What a script has in the panel: made when it is first shown, gone with the script */
 interface Room {
   log: LogView;
   tables: TableView[];
   sorts: Map<string, Sort | null>;
+  tiles?: TilesView;
 }
 
 /** The tables and the logs of the scripts on the active chart, a tab for each script. */
@@ -36,15 +39,16 @@ export function createOutputPanel(host: HTMLElement): PanelInstance {
 
   const tabs = createTabs({ items: [], active: '', className: 'out-tabs', onSelect: (key) => now && picked.set(now.c.id, key) });
   let titles = '';
-  const segments = (['table', 'log'] as const).map((id) => h('button', { type: 'button', class: 'segment', data: { view: id }, on: { click: () => now && picked.set(now.c.id, now.it.key, id) } }, t(`output.view.${id}`)));
+  const segments = (['tiles', 'table', 'log'] as const).map((id) => h('button', { type: 'button', class: 'segment', data: { view: id }, on: { click: () => now && picked.set(now.c.id, now.it.key, id) } }, t(`output.view.${id}`)));
   const views = h('div', { class: 'segments out-views', role: 'group' }, segments);
   const held = h('span', { class: 'out-held', role: 'status', hidden: true }, t('output.held'));
   const arg = (): object => ({ chart: now?.c, ids: now ? [now.it.key] : [], ...(now && { shown: rooms.get(roomKey(now.c, now.it.key))?.tables }) });
   const act = (id: string, icn: string, tip: string, more: object = {}): HTMLElement =>
     h('button', { type: 'button', class: 'icon-btn sm', tip: t(tip), data: { command: id }, on: { click: () => commands.run(id, { ...arg(), ...more }) } }, icon(icn));
-  const tableTools = h('div', { class: 'out-tools' }, held, act('output.copy', 'copy', 'output.copy'), act('output.export', 'download', 'output.export'), act('output.place', 'chart', 'output.back', { to: 'chart' }), act('indicator.settings', 'settings', 'output.settings'));
+  const tableTools = h('div', { class: 'out-tools' }, act('output.copy', 'copy', 'output.copy'), act('output.export', 'download', 'output.export'), act('output.place', 'chart', 'output.back', { to: 'chart' }), act('indicator.settings', 'settings', 'output.settings'));
+  const tileTools = h('div', { class: 'out-tools' }, act('indicator.settings', 'settings', 'output.settings'));
   const tools = h('div', { class: 'out-side' });
-  const head = h('div', { class: 'panel-head out-head' }, tabs.el, views, h('span', { class: 'spacer' }), tools);
+  const head = h('div', { class: 'panel-head out-head' }, tabs.el, views, h('span', { class: 'spacer' }), held, tools);
   const body = h('div', { class: 'out-body' });
   host.classList.add('out');
   host.append(head, body);
@@ -53,6 +57,8 @@ export function createOutputPanel(host: HTMLElement): PanelInstance {
     const it = list.find((x) => x.key === key);
     return it && now ? { target: 'script.tab', chart: now.c, ids: [it.key], title: it.title } : null;
   });
+  // Around the tables, and beside the tabs: the script that is shown
+  for (const el of [body, head]) menuTarget(el, () => now && { target: 'script.tab', chart: now.c, ids: [now.it.key], title: now.it.title });
 
   const roomKey = (c: ChartController, key: string): string => `${c.id}/${key}`;
   const room = (c: ChartController, key: string): Room => {
@@ -61,6 +67,9 @@ export function createOutputPanel(host: HTMLElement): PanelInstance {
     if (!r) rooms.set(id, (r = { log: new LogView({ goTo: (line) => commands.run('output.source', { chart: c, ids: [key], line }) }), tables: [], sorts: new Map() }));
     return r;
   };
+
+  /** What everything here stands on */
+  const paper = (): Rgba => parseColor(getComputedStyle(host.closest('.dock') ?? host).backgroundColor) ?? { r: 22, g: 26, b: 37, a: 1 };
 
   const drawTabs = (): void => {
     const names = list.map((o, i) => {
@@ -73,15 +82,22 @@ export function createOutputPanel(host: HTMLElement): PanelInstance {
     if (now && tabs.active() !== now.it.key) tabs.select(now.it.key);
   };
 
+  const drawTiles = (c: ChartController, it: Output): void => {
+    const r = room(c, it.key);
+    r.tiles ??= new TilesView(c, it);
+    show(r.tiles.el);
+    r.tiles.update(it.tiles, paper());
+  };
+
   const drawTables = (c: ChartController, it: Output): void => {
     const r = room(c, it.key);
+    const panel = paper();
     const keys = it.tables.map(tableKey);
     if (keys.join() !== r.tables.map((v) => v.key).join()) {
       r.tables = keys.map(
         (k) => r.tables.find((v) => v.key === k) ?? new TableView(k, c, it, r.sorts.get(k) ?? null, (s) => void r.sorts.set(k, s)),
       );
     }
-    const panel: Rgba = parseColor(getComputedStyle(host.closest('.dock') ?? host).backgroundColor) ?? { r: 22, g: 26, b: 37, a: 1 };
     it.tables.forEach((x, i) => {
       r.tables[i].setCaption(keys.length > 1 ? t(`output.at.${x.position}`) : '');
       r.tables[i].update(x, panel);
@@ -117,16 +133,18 @@ export function createOutputPanel(host: HTMLElement): PanelInstance {
     timer = frame = 0;
     if (!shown) return;
     const c = charts.active();
-    const tables = now && now.view === 'table' ? (rooms.get(roomKey(now.c, now.it.key))?.tables ?? []) : [];
+    const here = now ? rooms.get(roomKey(now.c, now.it.key)) : undefined;
+    const marked = now?.view === 'tiles' ? Boolean(here?.tiles?.marked) : now?.view === 'table' && Boolean(here?.tables.some((v) => v.marked));
     const wanted = c && picked.key(c.id);
     // Text that is marked holds the values, but not the user's own changes.
-    const same = now !== null && now.c === c && (!wanted || wanted === now.it.key) && (picked.view(now.c.id, now.it.key) ?? now.view) === now.view && indicatorsOf(c)?.tablesAt(now.it.key) === 'below';
-    held.hidden = !(same && tables.some((v) => v.marked));
+    const m = indicatorsOf(c);
+    const same = now !== null && now.c === c && (!wanted || wanted === now.it.key) && (picked.view(now.c.id, now.it.key) ?? now.view) === now.view && (now.view !== 'table' || (m !== undefined && edits.tablesAt(m, now.it.key) === 'below'));
+    held.hidden = !(same && marked);
     if (!held.hidden) return;
 
     const start = performance.now();
     const written = outputsOf(c);
-    list = written.filter((o) => o.tables.length > 0 || o.place === 'below' || o.logs.length > 0);
+    list = written.filter((o) => o.tiles.length > 0 || o.tables.length > 0 || o.place === 'below' || o.logs.length > 0);
     const it = list.find((o) => o.key === wanted) ?? list[0];
     head.hidden = !it;
     if (!c || !it) {
@@ -134,24 +152,27 @@ export function createOutputPanel(host: HTMLElement): PanelInstance {
       drawTabs();
       return showOffer(c, written, true);
     }
-    const [hasTable, hasLog] = [it.place === 'below', it.logs.length > 0];
+    const [hasTiles, hasTable, hasLog] = [it.tiles.length > 0, it.place === 'below', it.logs.length > 0];
     // Who takes the table away while looking at it is offered to have it back.
     const asked = picked.view(c.id, it.key) ?? (now?.c === c && now.it.key === it.key && now.view === 'table' ? 'table' : undefined);
-    const view: OutputView = asked === 'log' && hasLog ? 'log' : hasTable || (it.place && asked === 'table') ? 'table' : 'log';
+    const view: OutputView = asked === 'log' && hasLog ? 'log' : hasTiles && !(asked === 'table' && it.place) ? 'tiles' : hasTable || (it.place && asked === 'table') ? 'table' : 'log';
     now = { c, it, view };
     drawTabs();
-    views.hidden = !(it.place && hasLog);
+    const sides = { tiles: hasTiles, table: it.place !== null, log: hasLog };
+    views.hidden = Object.values(sides).filter(Boolean).length < 2;
     for (const s of segments) {
       const on = s.dataset.view === view;
+      s.hidden = !sides[s.dataset.view as OutputView];
       s.classList.toggle('active', on);
       s.setAttribute('aria-pressed', String(on));
     }
     const r = room(c, it.key);
-    const side = view === 'log' ? r.log.tools : tableTools;
+    const side = view === 'log' ? r.log.tools : view === 'tiles' ? tileTools : tableTools;
     if (view === 'table' && !hasTable) tools.replaceChildren();
     else if (side.parentElement !== tools) tools.replaceChildren(side);
     if (view === 'table' && !hasTable) showOffer(c, [it], false);
     else if (view === 'table') drawTables(c, it);
+    else if (view === 'tiles') drawTiles(c, it);
     else {
       show(r.log.el);
       r.log.set(it.logs);
@@ -178,7 +199,10 @@ export function createOutputPanel(host: HTMLElement): PanelInstance {
     if (c && m) {
       watched.add(
         m.events.on('changed', () => {
-          for (const k of rooms.keys()) if (k.startsWith(`${c.id}/`) && !m.get(k.slice(c.id.length + 1))) rooms.delete(k);
+          for (const k of rooms.keys()) if (k.startsWith(`${c.id}/`) && !m.get(k.slice(c.id.length + 1))) {
+            rooms.get(k)?.tiles?.destroy();
+            rooms.delete(k);
+          }
           drawSoon();
         }),
         m.events.on('updated', (key) => key === now?.it.key && drawSoon()),
@@ -203,6 +227,7 @@ export function createOutputPanel(host: HTMLElement): PanelInstance {
       shown = false;
       window.clearTimeout(timer);
       cancelAnimationFrame(frame);
+      rooms.forEach((r) => r.tiles?.destroy());
       off.dispose();
     },
   };

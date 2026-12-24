@@ -37,6 +37,7 @@ type LogEntry struct {
 
 	Notify  *Notify        `json:"notify,omitempty"` // for the page; the webhook's address is left out
 	Webhook *WebhookResult `json:"webhook,omitempty"`
+	Email   *WebhookResult `json:"email,omitempty"`   // the same of the e-mail; Code is what the mail server said
 	Quiet   bool           `json:"quiet,omitempty"`   // it fired at a quiet time: Notify is what was left
 	Problem *Problem       `json:"problem,omitempty"` // it did not fire: its script fails
 
@@ -59,7 +60,7 @@ type WebhookResult struct {
 	Status string `json:"status"`          // pending, ok, failed
 	Code   int    `json:"code,omitempty"`  // the HTTP status of the reply
 	Error  string `json:"error,omitempty"` // a class of safehttp's
-	Tries  int    `json:"tries,omitempty"` // 2 when the first was answered 5xx
+	Tries  int    `json:"tries,omitempty"` // up to 4 when it is answered 5xx
 	Ms     int64  `json:"ms,omitempty"`    // how long it took
 }
 
@@ -220,11 +221,11 @@ func (m *Manager) ClearLog() error {
 // WriteCSV writes entries as a table, times in UTC.
 func WriteCSV(w io.Writer, entries []LogEntry) error {
 	out := csv.NewWriter(w)
-	_ = out.Write([]string{"time", "alert_id", "name", "type", "symbol", "tf", "message", "price", "value", "level", "bar_time", "webhook", "webhook_code", "webhook_error"})
+	_ = out.Write([]string{"time", "alert_id", "name", "type", "symbol", "tf", "message", "price", "value", "level", "bar_time", "webhook", "webhook_code", "webhook_error", "email", "email_error"})
 	for _, e := range entries {
 		row := []string{
 			csvTime(e.FiredAt), e.AlertID, csvText(e.Name), e.Type, e.Symbol, e.TF, csvText(e.Message),
-			formatNumber(e.Price), "", formatNumber(e.Level), csvTime(e.BarTime), "", "", "",
+			formatNumber(e.Price), "", formatNumber(e.Level), csvTime(e.BarTime), "", "", "", "", "",
 		}
 		if e.Value != nil {
 			row[8] = formatNumber(*e.Value)
@@ -234,6 +235,9 @@ func WriteCSV(w io.Writer, entries []LogEntry) error {
 			if h.Code > 0 {
 				row[12] = strconv.Itoa(h.Code)
 			}
+		}
+		if h := e.Email; h != nil {
+			row[14], row[15] = h.Status, h.Error
 		}
 		_ = out.Write(row)
 	}

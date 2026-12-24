@@ -1,4 +1,5 @@
 .dt {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden auto;
@@ -48,6 +49,27 @@
   color: var(--text-strong);
   font-size: 13px;
   font-weight: 600;
+}
+
+.dt > .dt-block .dt-title {
+  cursor: grab;
+  /* Text chosen by a drag would be dragged itself the next time. */
+  user-select: none;
+}
+
+.dt > .dt-block.dragged {
+  opacity: 0.5;
+}
+
+/* Where a block goes that is dragged by its title */
+.dt-drop {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  left: 0;
+  height: 2px;
+  background: var(--accent);
+  pointer-events: none;
 }
 
 .dt-large-btn {

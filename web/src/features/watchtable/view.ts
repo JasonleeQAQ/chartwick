@@ -23,6 +23,7 @@ import { hasColumns, TABS, type TableTab } from './model';
 import { createNews } from './news';
 import { tableSettings } from './settings';
 import { createShares } from './shares';
+import { refusedText } from './text';
 import './watchtable.css';
 
 /** One of the tables, the news or the pictures */
@@ -49,7 +50,7 @@ export function createWatchTable(status: Status): View & { part(): Part | null }
   let part: Part | null = null;
   let shown: TableTab | null = null;
   const make = (tab: TableTab): Part => (tab === 'news' ? createNews() : tab === 'share' ? createShares() : new Grid(tab));
-  const say = (): void => status.plain(feed.open > 0 ? t('wt.reading', { n: feed.open }) : t('wt.symbols', { n: watchlists.symbols().length }));
+  const say = (): void => status.plain(feed.open > 0 ? t('wt.reading', { n: feed.open }) : [t('wt.symbols', { n: watchlists.symbols().length }), refusedText()].filter(Boolean).join(' · '));
   const draw = perFrame(() => {
     const s = tableSettings.get();
     setText(name.firstElementChild as HTMLElement, watchlists.active()?.name || t('watch.unnamed'));
@@ -100,6 +101,7 @@ export function createWatchTable(status: Status): View & { part(): Part | null }
   draw();
   return {
     el,
+    place: () => `${tableSettings.get().tab} ${watchlists.active()?.id ?? ''}`,
     part: () => part,
     refresh: () => {
       feed.forget();

@@ -39,7 +39,7 @@ export interface DataChange {
   reason: DataReason;
   /** First display index whose bar differs from before; everything after it may differ too. */
   from: number;
-  /** Bars put in front of the old first one */
+  /** Bars put in front of the old first one; less than none when the oldest were let go */
   prepended: number;
 }
 
@@ -137,6 +137,14 @@ export class ChartData {
     if (add.length === 0) return 0;
     this.source = add.concat(this.source);
     return this.rebuild('older', true);
+  }
+
+  /** Lets the n oldest bars go: they can be had again like any older ones. */
+  trim(n: number): void {
+    if (n <= 0 || n >= this.source.length) return;
+    this.source = this.source.slice(n);
+    this.more = true;
+    this.rebuild('older', true);
   }
 
   /** Adds a newer page, or refreshes the tail after a break in the connection. */
@@ -268,7 +276,8 @@ export class ChartData {
       // A transform may build the first bars differently with more history; later ones are the same,
       // so what is on screen stays in place when counted from the right.
       const settled = !this.transform || sameValues(old[old.length >> 1], next[next.length - old.length + (old.length >> 1)]);
-      prepended = settled ? next.length - old.length : Math.max(0, this.indexAt(old[old.length >> 1].time) - (old.length >> 1));
+      const moved = (): number => this.indexAt(old[old.length >> 1].time) - (old.length >> 1);
+      prepended = settled ? next.length - old.length : next.length < old.length ? moved() : Math.max(0, moved());
     }
     this.events.emit('change', { reason, from, prepended });
     return prepended;

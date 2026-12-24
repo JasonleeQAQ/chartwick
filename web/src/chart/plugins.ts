@@ -13,6 +13,15 @@ export interface ChartPlugin {
   attach(c: ChartController): void | Unsub;
   /** Fields of the stored chart state this plugin owns */
   snapshot?(): Partial<ChartCellState>;
+  /** Called before the chart is drawn as a picture */
+  picture?(): InPicture;
+}
+
+/** What a plugin adds to a picture of the chart; what it takes out of it comes back with `done`. */
+export interface InPicture {
+  /** In pixels of the page, from the corner of the chart */
+  paint?(ctx: CanvasRenderingContext2D): void;
+  done?(): void;
 }
 
 const factories: Array<() => ChartPlugin> = [];

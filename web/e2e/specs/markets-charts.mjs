@@ -65,7 +65,38 @@ export default async function (t) {
     await page.click('.mk-tilebar .mk-pick:text-is("3M")');
     await drawn(page);
     await t.shot(page, 'candles');
-    t.equal(await pref(page, 'charts'), { on: true, span: '3M', shape: 'candles' }, 'kept');
+    t.equal(await pref(page, 'charts'), { on: true, span: '3M', shape: 'candles', with: ['volume', 'sma.50', 'sma.200'], across: 0, down: 0 }, 'kept');
+  });
+
+  await t.step('averages and volume, how many beside each other, and this year', async () => {
+    t.ok(/lines=sma\.50%2Csma\.200|lines=sma\.50,sma\.200/.test(asked.at(-1).search) && /volume=1/.test(asked.at(-1).search), asked.at(-1).search);
+    t.ok(await page.locator('.mk-bars path.average').count(), 'averages are drawn');
+    await page.click('.mk-tilebar [data-part="with"]');
+    await page.click('.menu-item:has-text("EMA 50")');
+    await until(page, () => window.__chartwick.store.get().prefs['markets.charts'].with.includes('ema.50'));
+    await t.shot(page, 'indicators-menu');
+    await closeMenus(page);
+    await drawn(page);
+    t.ok(/ema\.50/.test(asked.at(-1).search), 'asked for');
+    await page.click('.mk-tilebar [data-part="tiles"]');
+    await page.click('.menu-item:has-text("3") >> nth=0');
+    await closeMenus(page);
+    await drawn(page);
+    const per = await page.evaluate(() => { const tops = [...document.querySelectorAll('.mk-tile')].map((x) => x.getBoundingClientRect().top); return tops.filter((y) => y === Math.min(...tops)).length; });
+    t.equal(per, 3, 'three beside each other');
+    await page.click('.mk-tilebar .mk-pick:text-is("YTD")');
+    await drawn(page);
+    t.ok(/days=ytd/.test(asked.at(-1).search), asked.at(-1).search);
+    for (const shape of ['Area', 'Bars']) {
+      await page.click(`.mk-tilebar .mk-pick:text-is("${shape}")`);
+      await drawn(page);
+      await t.shot(page, `shape-${shape}`);
+    }
+    await run(page, 'markets.chartsTiles', { across: 0, down: 0 });
+    await run(page, 'markets.chartsWith', { id: 'ema.50' });
+    await run(page, 'markets.chartsSpan', { span: '3M' });
+    await run(page, 'markets.chartsShape', { shape: 'candles' });
+    await drawn(page);
   });
 
   await t.step('the order, from the head of the tiles', async () => {

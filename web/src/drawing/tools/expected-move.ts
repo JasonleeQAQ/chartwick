@@ -1,15 +1,14 @@
 import { t } from '../../core/i18n';
 import { withAlpha } from '../../ui/color';
-import type { OptionSpec, Values } from '../../ui/options';
+import type { Values } from '../../ui/options';
 import type { GeoCtx } from '../context';
 import type { Pt } from '../geometry';
-import { activeLevels, levelProps, makeLevels, type Levels } from '../levels';
+import { activeLevels, type Levels } from '../levels';
 import type { Anchor, Drawing } from '../model';
 import '../option-messages';
-import { defineTools, strokeOf, styleOf, type Handle, type Style, type ToolAction, type ToolInputs } from '../registry';
+import { strokeOf, styleOf, type Handle, type Style, type ToolAction, type ToolDef, type ToolInputs } from '../registry';
 import { beside, inPane, line, poly, text, type Shape } from '../shapes';
 import { percent } from '../stats';
-import { BLUE, fillDefaults, lineDefaults, lineProps, ORANGE, PURPLE } from '../style';
 import { aheadOf, daysBetween, daysOf, daysPerBar, typedVol, volAt, volText, type Vol } from '../volatility';
 import { readVol, volInputs } from './option-inputs';
 
@@ -23,12 +22,6 @@ export interface MoveStyle extends Style {
   past: boolean;
   showPrices: boolean;
 }
-
-const levels = makeLevels([
-  [1, true, BLUE],
-  [2, true, PURPLE],
-  [3, true, ORANGE],
-]);
 
 export interface Cone {
   from: number;
@@ -299,44 +292,7 @@ function menu(d: Drawing): ToolAction[] {
   ];
 }
 
-const props: OptionSpec[] = [
-  { key: 'volBars', label: 'dr.vol.bars', tooltip: 'dr.vol.bars.tip', kind: 'int', min: 10, max: 1000, group: 'dr.inputs' },
-  { key: 'start', label: 'dr.em.start', kind: 'select', group: 'dr.inputs', choices: ['close', 'price'].map((v) => ({ value: v, label: `dr.em.start.${v}` })) },
-  { key: 'past', label: 'dr.em.showPast', kind: 'bool', group: 'dr.inputs' },
-  ...levelProps(levels, { group: 'dr.em.deviations' }),
-  ...lineProps.map((p, i) => ({ ...p, ...(i === 0 ? { label: 'dr.em.middle', group: 'dr.look' } : {}) })),
-  { key: 'fill', label: 'dr.background', kind: 'bool' },
-  { key: 'opacity', label: 'dr.opacity', kind: 'range', min: 0, max: 100, inline: true, when: (v) => v.fill === true },
-  { key: 'labels', label: 'dr.pos.labels', kind: 'bool' },
-  { key: 'showPrices', label: 'dr.showPrice', kind: 'bool' },
-  { key: 'textColor', label: 'dr.text', kind: 'color', opacity: true, allowEmpty: true },
-  { key: 'fontSize', label: 'dr.fontSize', kind: 'fontSize', inline: true },
-];
-
-defineTools({
-  id: 'expectedmove',
-  title: 'tool.expectedmove',
-  icon: 'draw-expectedmove',
-  group: 'forecast',
-  section: 'dr.section.options',
-  points: 1,
-  mainOnly: true,
-  quietAxis: true,
-  defaults: {
-    ...lineDefaults('#787b86', 1),
-    ...fillDefaults(''),
-    levels,
-    opacity: 10,
-    volBars: 20,
-    start: 'close',
-    labels: true,
-    past: true,
-    showPrices: false,
-    textColor: '',
-    fontSize: 12,
-  },
-  props,
-  reach: () => ({ sides: 460 }),
+export const expectedMove: Partial<ToolDef> = {
   complete: ([a], ctx): Anchor[] => {
     const p = ctx.bars[ctx.index(a.t)]?.close ?? a.p;
     return [{ t: a.t, p }, { t: ctx.timeAt(aheadOf(ctx, a.t, 30 * 86_400)), p }];
@@ -361,4 +317,4 @@ defineTools({
   },
   menu,
   inputs,
-});
+};

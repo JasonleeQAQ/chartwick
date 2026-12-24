@@ -1,4 +1,5 @@
 import { writeFileSync } from 'node:fs';
+import { count } from '../count.mjs';
 import { ready } from '../lib.mjs';
 
 /** As the service runs: see cmd/chartwick/main.go. */
@@ -9,41 +10,6 @@ const ROUNDS = Number(process.env.CHARTWICK_ROUNDS ?? 6);
 const WARM = 3;
 /** What a round may leave behind on average. A leak leaves the same with every round; caches and compiled code end. */
 const MOST = { nodes: 3, listeners: 1, timers: 0.2, page: 0.2, observers: 0.4 };
-
-/** Counts what the browser does not: timers that repeat, listeners of the window and the document, observers. */
-const count = () => {
-  const n = (window.__n = { timers: new Set(), page: new Map(), observers: new Set(), fetched: [], sent: 0, got: 0 });
-  const { setInterval: set, clearInterval: clear } = window;
-  window.setInterval = (fn, ms, ...a) => { const id = set(fn, ms, ...a); n.timers.add(id); return id; };
-  window.clearInterval = (id) => { n.timers.delete(id); clear(id); };
-  for (const [what, el] of [['window', window], ['document', document]]) {
-    const { addEventListener: add, removeEventListener: remove } = el;
-    const key = (type, opts) => `${what} ${type} ${Boolean(typeof opts === 'object' ? opts?.capture : opts)}`;
-    const of = (k) => n.page.get(k) ?? n.page.set(k, new Set()).get(k);
-    el.addEventListener = (type, fn, opts) => {
-      add.call(el, type, fn, opts);
-      if (typeof opts === 'object' && opts?.once) return;
-      of(key(type, opts)).add(fn);
-      opts?.signal?.addEventListener('abort', () => of(key(type, opts)).delete(fn));
-    };
-    el.removeEventListener = (type, fn, opts) => { remove.call(el, type, fn, opts); of(key(type, opts)).delete(fn); };
-  }
-  for (const name of ['ResizeObserver', 'MutationObserver', 'IntersectionObserver']) {
-    const Real = window[name];
-    window[name] = class extends Real {
-      #me = new WeakRef(this); // the browser drops one whose elements are gone
-      observe(...a) { n.observers.add(this.#me); super.observe(...a); }
-      disconnect() { n.observers.delete(this.#me); super.disconnect(); }
-    };
-  }
-  const real = window.fetch;
-  window.fetch = (...a) => { n.fetched.push(String(a[0]?.url ?? a[0])); return real(...a); };
-  const Socket = window.WebSocket;
-  window.WebSocket = class extends Socket {
-    constructor(...a) { super(...a); this.addEventListener('message', () => n.got++); }
-    send(x) { n.sent++; super.send(x); }
-  };
-};
 
 export default async function (t) {
   const page = await t.open();

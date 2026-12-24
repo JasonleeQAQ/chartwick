@@ -49,7 +49,8 @@ export default async function (t) {
   await u.click(A);
   await u.move(mid);
   await u.click(B);
-  await habit('an alert on the line just drawn', 2, async () => { await u.click('[data-bar="alert"]'); await page.waitForSelector('.alert-dialog'); await t.shot(page, 'alert-on-line'); await u.key('Enter'); }, closed);
+  // The line has ended: such an alert could never go off, and the button that extends it stands beside the reason.
+  await habit('an alert on the line just drawn', 3, async () => { await u.click('[data-bar="alert"]'); await page.waitForSelector('.alert-dialog'); await t.shot(page, 'alert-on-line'); await u.click('.alert-dialog [data-f="extend"]'); await u.key('Enter'); }, closed);
   await made(had + 3);
   t.ok(/rend line/.test(JSON.stringify((await alerts()).map((a) => a.name ?? a))) || (await alerts()).some((a) => JSON.stringify(a.conditions).includes('drawing')), 'the third watches the line');
   await u.key('Escape');

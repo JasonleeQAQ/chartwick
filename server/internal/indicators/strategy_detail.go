@@ -225,7 +225,7 @@ func (s *strategySource) account(times []int64, equity, hold []float64, all []St
 		MaxRunup: num(r.MaxRunupIntrabar), MaxRunupPct: num(r.MaxRunupIntrabarPct), MaxRunupClose: num(r.MaxRunup), MaxRunupClsPct: num(r.MaxRunupPct),
 		NetToDrawdown: num(over(r.All.NetProfit, r.MaxDrawdownIntrabar)), CAGR: num(math.NaN()),
 	}
-	sharpe, sortino, basis, periods := ratios(times, equity, r.InitialCapital, s.cfg.RiskFreeRate, s.loc)
+	sharpe, sortino, basis, periods := ratios(r, times, equity, s.cfg.RiskFreeRate, s.loc)
 	a.Sharpe, a.Sortino, a.RatioBasis, a.RatioPeriods = num(sharpe), num(sortino), basis, periods
 	if n > 0 {
 		held := hold[n-1] - r.InitialCapital

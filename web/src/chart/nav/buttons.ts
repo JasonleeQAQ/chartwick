@@ -10,6 +10,8 @@ import './nav.css';
 const ZONE = 130;
 /** Room for the event marks under the buttons */
 const LIFT = 30;
+/** In a lower pane they would lie on the names and buttons of its study. */
+const LOW = 110;
 
 /** Zoom and scroll buttons low on the chart, and the way back to the newest bar. */
 export class NavButtonsPlugin implements ChartPlugin {
@@ -39,7 +41,8 @@ export class NavButtonsPlugin implements ChartPlugin {
       const last = rects.at(-1);
       if (!last) return;
       const below = c.root.clientHeight - last.top - last.height;
-      bar.style.bottom = `${below + LIFT}px`;
+      const tall = rects.slice().reverse().find((r) => r.height >= LOW) ?? last;
+      bar.style.bottom = `${c.root.clientHeight - tall.top - tall.height + LIFT}px`;
       bar.style.left = `${last.left + last.width / 2}px`;
       latest.style.bottom = `${below + LIFT}px`;
       latest.style.right = `${c.root.clientWidth - last.left - last.width + 10}px`;

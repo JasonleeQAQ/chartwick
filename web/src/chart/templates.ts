@@ -2,7 +2,8 @@ import { commands } from '../core/commands';
 import { docs, type Doc } from '../core/docs';
 import { t } from '../core/i18n';
 import { isObj, type Left } from '../core/left';
-import { argOf, chartOf, charts, editValue } from './host';
+import { argOf, chartOf, charts } from './host';
+import { editValue } from './edit';
 import type { ChartController } from './controller';
 import { fullSettings, settingsPatch, type SettingsPatch } from './settings';
 import type { ChartTypeId } from './types/registry';
@@ -54,6 +55,17 @@ function apply(c: ChartController, tpl: Omit<ChartTemplate, 'name'>, label: stri
   editValue(c, label, () => take(c), put, () => put(tpl));
 }
 
+/** The way back after one was replaced or deleted. When that fails it says so, and is there once more. */
+async function putBack(id: string, data: ChartTemplate): Promise<void> {
+  try {
+    await docs.put<ChartTemplate>('chart_template', id, data);
+  } catch (err) {
+    const { toast } = await import('../ui/toast');
+    const again = [{ label: t('common.retry'), run: () => void putBack(id, data) }];
+    toast({ title: t('tpl.notBack', { name: data.name }), body: (err as Error).message, kind: 'error', timeout: 0, actions: again });
+  }
+}
+
 export function registerTemplateCommands(): () => void {
   const reload = (): void => void templates.load().catch(() => undefined);
   reload();
@@ -75,7 +87,8 @@ export function registerTemplateCommands(): () => void {
           const id = same?.id ?? `tpl-${Date.now().toString(36)}`;
           await docs.put<ChartTemplate>('chart_template', id, { name, ...take(c) });
           const { toast } = await import('../ui/toast');
-          toast({ title: t('tpl.saved', { name }), timeout: 2500 });
+          const back = same && [{ label: t('cmd.undo'), run: () => void putBack(id, same.data) }];
+          toast({ title: t(same ? 'tpl.replaced' : 'tpl.saved', { name }), timeout: back ? 8000 : 2500, ...(back && { actions: back }) });
         },
       },
       {
@@ -120,7 +133,13 @@ export function registerTemplateCommands(): () => void {
         title: 'tpl.delete',
         category: 'chart',
         hidden: true,
-        run: (arg) => docs.del('chart_template', argOf<{ id: string }>(arg).id ?? ''),
+        run: async (arg) => {
+          const tpl = list.find((d) => d.id === argOf<{ id: string }>(arg).id);
+          if (!tpl) return;
+          await docs.del('chart_template', tpl.id);
+          const { toast } = await import('../ui/toast');
+          toast({ title: t('tpl.deleted', { name: tpl.data.name }), timeout: 8000, actions: [{ label: t('cmd.undo'), run: () => void putBack(tpl.id, tpl.data) }] });
+        },
       },
     ]),
   ];

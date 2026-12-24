@@ -1,5 +1,6 @@
 import type { ChartController } from '../../chart/controller';
-import { argOf, chartOf, editValue, type ChartArg } from '../../chart/host';
+import { argOf, chartOf, type ChartArg } from '../../chart/host';
+import { editValue } from '../../chart/edit';
 import type { ProfileHit } from '../../chart/profile/layer';
 import type { PeriodView } from '../../chart/profile/view';
 import { chartType } from '../../chart/types/registry';
@@ -8,6 +9,7 @@ import { commands, type Command } from '../../core/commands';
 import { contextMenus, type ContextEntry, type MenuContext, type MenuSection } from '../../core/contextmenu';
 import { t } from '../../core/i18n';
 import type { Values } from '../../ui/options';
+import * as edits from '../edits';
 import { indicatorsOf } from '../manager';
 import { optionItems } from './profile-items';
 import { isNative, nativeValues } from './registry';
@@ -47,7 +49,7 @@ function targetOf(raw: unknown): { c: ChartController; arg: Arg; o: Target } | n
   const m = indicatorsOf(c);
   const inst = m?.get(key);
   if (!m || !inst || !isNative(inst.id)) return null;
-  return { c, arg, o: { values: nativeValues(inst.id, inst.inputs), view: m.nativeView(key), set: (p) => m.setOptions(key, p) } };
+  return { c, arg, o: { values: nativeValues(inst.id, inst.inputs), view: m.nativeView(key), set: (p) => edits.setOptions(m, key, p) } };
 }
 
 const patchOf = ({ arg, o }: { arg: Arg; o: Target }): Values =>

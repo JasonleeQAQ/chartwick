@@ -31,6 +31,11 @@ describe('the bell of a drawing', () => {
   it('is on the level of a retracement', () => {
     expect(at('levels', [[100, 100], [600, 200]], { level: 0.25 })?.y).toBe(400 - 175);
     expect(at('levels', [[100, 100], [600, 200]], { level: 0.25, reverse: true })?.y).toBe(400 - 125);
+    expect(at('levels', [[100, 100], [600, 400]], { level: 0.5, logLevels: true, logScale: true })?.y).toBe(400 - 200);
+  });
+  it('is where a VWAP begins', () => {
+    expect(at('vwap', [[100, 100]])).toEqual({ x: 100, y: 300 });
+    expect(at('vwap', [[-1, 100]])).toBeNull();
   });
 });
 

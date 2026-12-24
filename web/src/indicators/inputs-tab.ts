@@ -5,7 +5,8 @@ import { commands } from '../core/commands';
 import { deepEqual } from '../core/equal';
 import { shortSymbol } from '../core/format';
 import { t } from '../core/i18n';
-import { toInputDateTime } from '../core/time';
+import { prefs } from '../core/store';
+import { intervalSeconds, readInterval, toInputDateTime } from '../core/time';
 import { INTERVAL_GROUPS } from '../core/time-input';
 import type { InputSpec } from '../net/types';
 import { h } from '../ui/dom';
@@ -13,6 +14,7 @@ import { icon } from '../ui/icons';
 import type { FormControl, OptionSpec, SelectChoice, Values } from '../ui/options';
 import type { IndicatorManager } from './manager';
 import { isNative } from './native/registry';
+import { plotName } from './plot-names';
 import { makesLoop, PRICES, symbolKey, symbolOf } from './sources';
 import './settings-messages';
 
@@ -24,7 +26,7 @@ export interface InputHelp {
   plots?: SelectChoice[];
   /** What a script makes of an empty timeframe where that is not the chart's */
   empty?: string;
-  /** What to call an option or an input */
+  /** What to call an option, an input or its group, and its tip */
   name?(value: string): string;
   /** Is this input greyed out by the script now? */
   inactive?(id: string): boolean;
@@ -39,21 +41,30 @@ export function readPlotValue(v: unknown): { key: string; plot: number } | null 
   return m ? { key: m[1], plot: Number(m[2]) } : null;
 }
 
-const TF_CHOICES = (): SelectChoice[] => [{ value: '', label: 'ind.chartInterval' }, ...INTERVAL_GROUPS.flatMap((g) => g.items).map(choice)];
+/** Those of the menu, the owner's own with a star and `more`, by length */
+const intervals = (...more: string[]): string[] => {
+  const own = [...prefs.get<readonly string[]>('intervals', []), ...more].filter(readInterval);
+  return [...new Set([...INTERVAL_GROUPS.flatMap((g) => g.items), ...own])].sort((a, b) => intervalSeconds(a) - intervalSeconds(b));
+};
+/** What an indicator on a chart of `tf` can be worked out on; `now` stays on offer when the chart has a longer one since. */
+export const higherIntervals = (tf: string, now = ''): string[] => intervals(now).filter((x) => x === now || intervalSeconds(x) > intervalSeconds(tf));
+
+const TF_CHOICES = (): SelectChoice[] => [{ value: '', label: 'ind.chartInterval' }, ...intervals().map(choice)];
 
 /** A script input as a form option. Keys are positions: input ids may hold any character. */
 export function inputOption(s: InputSpec, i: number, help: InputHelp = {}, before?: InputSpec): OptionSpec {
   const inline = Boolean(s.inline) && s.inline === before?.inline && (s.group ?? '') === (before?.group ?? '');
+  const say = (text: string | undefined): string | undefined => text && (help.name?.(text) ?? text);
   const base = {
     key: `i${i}`,
-    label: (s.title && help.name?.(s.title)) || s.title || s.id,
-    group: s.group ?? '',
-    tooltip: s.tooltip,
-    ...(inline ? { inline: true, named: Boolean(s.title) } : {}),
+    label: say(s.title) || s.id,
+    group: say(s.group) ?? '',
+    tooltip: say(s.tooltip),
+    ...(inline ? { inline: true, named: Boolean(s.title) && !s.untitled } : {}),
     disabled: help.inactive && (() => help.inactive?.(s.id) ?? false),
   };
   if (s.kind === 'source') {
-    const prices = (s.options ?? ['open', 'high', 'low', 'close', 'hl2', 'hlc3', 'ohlc4', 'hlcc4']).map(choice);
+    const prices = (s.options ?? ['open', 'high', 'low', 'close', 'hl2', 'hlc3', 'ohlc4', 'hlcc4']).map((v) => ({ ...choice(v), label: say(v) ?? v }));
     return { ...base, kind: 'select', choices: [...prices, ...(help.plots ?? [])] };
   }
   if (s.options?.length || s.numOptions?.length) {
@@ -200,7 +211,7 @@ export function plotChoices(c: ChartController, m: IndicatorManager, key: string
       const plots = m.raw(i.key)?.plots ?? [];
       const name = m.label(i.key);
       const twin = list.filter((x) => m.label(x.key) === name).length > 1 ? ` (${i.key.replace('ind-', '#')})` : '';
-      return plots.map((p) => ({ value: plotValue({ key: i.key, plot: p.index }), label: plots.length === 1 ? name + twin : `${name}${twin}: ${p.title || `${t('ind.plot')} ${p.index + 1}`}` }));
+      return plots.map((p) => ({ value: plotValue({ key: i.key, plot: p.index }), label: plots.length === 1 ? name + twin : `${name}${twin}: ${plotName(i.id, p.title) || `${t('ind.plot')} ${p.index + 1}`}` }));
     });
   return [...plots, ...prices];
 }

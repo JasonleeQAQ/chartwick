@@ -6,7 +6,7 @@ import { toTabs } from '../paper/csv';
 import { createGrid, type GridColumn } from '../strategy/grid';
 import { filter } from './actions';
 import { byDay } from './model';
-import { exact, problemText, txText, typeText } from './text';
+import { exact, priceExact, problemText, txText, typeText } from './text';
 import type { Problem, Tx } from './types';
 import type { Scene, TabView } from './view';
 
@@ -32,7 +32,7 @@ export function createTransactions(): TabView {
       return [
         { id: 'date', title: t('pf.col.date'), width: 100, sortable: true, cell: (x) => [h('span', null, x.date), h('small', { class: `pf-type ${x.type}` }, typeText(x.type), mark(x))] },
         { ...what, cell: (x) => [h('span', null, x.symbol ? shortSymbol(x.symbol) : '—'), h('small', { class: 'muted' }, x.note ?? '')] },
-        { ...right('quantity', 130, () => ''), cell: (x) => [h('span', null, main(x) || exact(x.amount)), h('small', { class: 'muted' }, x.price ? `× ${exact(x.price)}` : (x.currency ?? ''))] },
+        { ...right('quantity', 130, () => ''), cell: (x) => [h('span', null, main(x) || priceExact(x.amount)), h('small', { class: 'muted' }, x.price ? `× ${priceExact(x.price)}` : (x.currency ?? ''))] },
       ];
     }
     return [
@@ -40,9 +40,9 @@ export function createTransactions(): TabView {
       { id: 'type', title: t('pf.col.type'), width: 120, sortable: true, cell: (x) => h('span', { class: `pf-type ${x.type}` }, typeText(x.type), mark(x)) },
       what,
       right('quantity', 110, (x) => main(x) || '—'),
-      right('price', 110, (x) => exact(x.price)),
-      right('amount', 110, (x) => exact(x.amount)),
-      right('fee', 80, (x) => exact(x.fee)),
+      right('price', 110, (x) => priceExact(x.price)),
+      right('amount', 110, (x) => priceExact(x.amount)),
+      right('fee', 80, (x) => priceExact(x.fee)),
       { id: 'currency', title: t('pf.col.currency'), width: 80, sortable: false, cell: (x) => x.currency ?? scene?.report?.holdings.find((y) => y.symbol === x.symbol)?.currency ?? (x.symbol ? '—' : (scene?.data.currency ?? '')) },
       right('rate', 90, (x) => exact(x.rate)),
       { id: 'note', title: t('pf.col.note'), width: 160, sortable: false, cell: (x) => h('span', { class: 'pf-cut', tip: x.note }, x.note ?? '') },

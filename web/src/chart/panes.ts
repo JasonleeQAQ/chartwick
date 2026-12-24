@@ -37,7 +37,7 @@ export interface PaneRect {
  * positions. Heights are shares; collapsed panes keep a fixed height.
  */
 export class PaneManager {
-  readonly events = new Emitter<{ changed: void }>();
+  readonly events = new Emitter<{ changed: void; /** By hand; with the heights of before */ sized: PaneState[] | undefined }>();
   private panes = new Map<string, Pane>();
   private primitives = new Map<string, Set<ISeriesPrimitive<Time>>>();
   private maximised: string | null = null;
@@ -83,6 +83,9 @@ export class PaneManager {
     this.claims.set(owner, claim);
     return () => this.claims.delete(owner);
   }
+
+  /** Something of the chart belongs into this pane, also while it is still on its way */
+  claimed = (id: string): boolean => Array.from(this.claims.values()).some((x) => Array.from(x.panes()).includes(id));
 
   /** Removes the panes made for one indicator or compared symbol that nothing is in any more. */
   prune(): void {

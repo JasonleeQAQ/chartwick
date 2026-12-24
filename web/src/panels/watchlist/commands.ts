@@ -4,8 +4,9 @@ import { shortSymbol } from '../../core/format';
 import { t } from '../../core/i18n';
 import type { WatchSymbol } from '../../net/types';
 import { confirmDialog, promptDialog } from '../../ui/dialog';
+import { writeText } from '../../ui/clipboard';
 import { saveFile } from '../../ui/download';
-import { h, isPhone } from '../../ui/dom';
+import { h } from '../../ui/dom';
 import { toast } from '../../ui/toast';
 import { panels } from '../registry';
 import { displayCommands } from './display-commands';
@@ -18,6 +19,7 @@ import { favorites } from './lists';
 import { openListMenu, registerWatchMenus } from './menus';
 import { isBare } from './model';
 import type { Place } from './moves';
+import { addText } from './paste';
 import { picked } from './picked';
 import { quotesOf } from './quotes';
 import { holds, isFlagList, isHotList, labelOf, watchlists } from './service';
@@ -39,6 +41,8 @@ export interface WatchArg {
   place: Place;
   id: string;
   key: SortKey;
+  /** Names of symbols, as in a file */
+  text: string;
   desc: boolean;
   anchor: HTMLElement;
 }
@@ -71,13 +75,11 @@ const headed = (): number[] => {
   return w ? w.sections.flatMap((_, i) => (isBare(w, i) ? [] : [i])) : [];
 };
 
+const saying = (symbols: readonly string[], n: number, list: string): string =>
+  symbols.length === 1 ? t('watch.addTo.done', { symbol: shortSymbol(symbols[0]), name: list }) : t('watch.addTo.many', { n, name: list });
 const told = (symbols: readonly string[], n: number, list: string): void => {
   if (n < 0) return;
-  const title =
-    symbols.length === 1
-      ? t('watch.addTo.done', { symbol: shortSymbol(symbols[0]), name: list })
-      : t('watch.addTo.many', { n, name: list });
-  toast({ title, timeout: 2000 });
+  toast({ title: saying(symbols, n, list), timeout: 2000 });
 };
 
 const listCommands: Command[] = [
@@ -105,7 +107,10 @@ const listCommands: Command[] = [
     category: 'panel',
     hidden: true,
     checked: (raw) => read(raw).id === watchlists.active()?.id,
-    run: (raw) => edits.open(read(raw).id ?? ''),
+    run: (raw) => {
+      edits.open(read(raw).id ?? '');
+      if ((raw as { show?: boolean } | undefined)?.show) panels.open('watchlist');
+    },
   },
   {
     id: 'watchlist.favorite',
@@ -230,7 +235,7 @@ const rowCommands: Command[] = [
       if (!symbol) return;
       charts.host?.setSymbol(symbol);
       // There the list lies over the chart that was asked for.
-      if (isPhone()) panels.close('right');
+      panels.uncover();
     },
   },
   {
@@ -239,6 +244,7 @@ const rowCommands: Command[] = [
     category: 'panel',
     icon: 'plus',
     keys: ['Alt+W'],
+    keysFor: (raw) => read(raw).section === undefined && orChart(raw).join() === charts.active()?.symbol,
     when: (raw) => changeable(raw) && orChart(raw).some((s) => !watchlists.has(s)),
     run: (raw) => {
       const symbols = orChart(raw);
@@ -268,7 +274,52 @@ const rowCommands: Command[] = [
       const symbols = orChart(raw);
       const w = watchlists.get(read(raw).id ?? '');
       if (!w || symbols.every((s) => holds(w, s))) return;
-      told(symbols, edits.add(symbols.map((s) => ({ ...entry(s), display: read(raw).display ?? entry(s).display })), { id: w.id }), w.name);
+      // Into a list that is not seen: so it can be taken back there.
+      edits.add(symbols.map((s) => ({ ...entry(s), display: read(raw).display ?? entry(s).display })), { id: w.id, offer: (n) => saying(symbols, n, w.name) });
+    },
+  },
+  {
+    id: 'watchlist.moveTo',
+    title: 'watch.moveTo',
+    category: 'panel',
+    hidden: true,
+    when: (raw) => ownList(undefined) && read(raw).id !== watchlists.active()?.id && symbolsOf(raw).some(watchlists.has),
+    run: (raw) => {
+      const gone = new Set(symbolsOf(raw));
+      edits.transfer(gone, read(raw).id ?? '');
+      picked.replace(picked.list().filter((s) => watchlists.has(s)));
+    },
+  },
+  {
+    id: 'watchlist.copySymbols',
+    title: 'watch.copySymbols',
+    category: 'panel',
+    icon: 'copy',
+    hidden: true,
+    when: (raw) => symbolsOf(raw).length > 0,
+    run: async (raw) => {
+      const symbols = symbolsOf(raw);
+      // As a file has them; without an answer the names of this program, which are read back as well.
+      const known = await facts.of(symbols).catch(() => []);
+      await writeText(symbols.map((s, i) => known[i]?.ticker ?? s).join(','));
+      toast({ title: t('watch.copied', { list: symbols.length > 3 ? `${symbols.slice(0, 3).map(shortSymbol).join(', ')} … (${symbols.length})` : symbols.map(shortSymbol).join(', ') }), timeout: 1500 });
+    },
+  },
+  {
+    id: 'watchlist.paste',
+    title: 'watch.paste',
+    category: 'panel',
+    icon: 'paste',
+    when: () => changeable(undefined),
+    run: async (raw) => {
+      const { section, after } = read(raw);
+      let { text } = read(raw);
+      try {
+        text ??= await navigator.clipboard.readText();
+      } catch {
+        return void toast({ title: t('watch.paste.blocked') });
+      }
+      await addText(text, { section, after });
     },
   },
   {

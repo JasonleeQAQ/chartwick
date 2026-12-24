@@ -25,7 +25,8 @@ describe('alert texts', () => {
   it('puts conditions in words', () => {
     expect(conditionText(crossing)).toBe('Crossing 7,123.45');
     expect(conditionText({ left: rsi, op: 'greater', right: value(70), tf: '1h' })).toMatch(/RSI Greater Than 70(\.00)? \(1h\)$/);
-    expect(conditionText({ left: { type: 'price' }, op: 'moving_up_pct', right: value(5), bars: 10 })).toMatch(/^Moving Up % 5(\.00)?% in 10 bars$/);
+    expect(conditionText({ left: { type: 'price' }, op: 'moving_up_pct', right: value(5), bars: 10 })).toMatch(/^Moving Up 5(\.00)?% in 10 bars$/);
+    expect(conditionText({ left: { type: 'price' }, op: 'moving_pct', right: value(5), bars: 1 })).toMatch(/^Moving Up or Down 5(\.00)?% in 1 bar/);
     expect(conditionText({ left: { type: 'price' }, op: 'entering', right: value(1), right2: value(2) })).toMatch(/^Entering Channel 1(\.00)? – 2(\.00)?$/);
   });
 
@@ -84,6 +85,15 @@ describe('alert texts', () => {
     expect(firedNote({ parts: ['stop'], firedAt: 1 } as never)).toHaveLength(1);
     expect(firedNote({ dueAt: 100, firedAt: 160 } as never)).toEqual([]);
     expect(firedNote({ dueAt: 100, firedAt: 7300 } as never)[0]).toContain('2 h');
+  });
+
+  it('names any level of a Fibonacci drawing, the nearest one and which was reached', () => {
+    const drawing = { shape: 'levels' as const, points: [{ t: 1, p: 100 }, { t: 2, p: 200 }], level: 0.618, levels: [0, 0.5, 1] };
+    const any: AlertCondition = { left: { type: 'price' }, op: 'crossing', right: { type: 'drawing', drawing } };
+    expect(conditionText(any)).toBe('Crossing any Fibonacci level');
+    expect(conditionText({ ...any, right: { type: 'drawing', drawing: { ...drawing, levels: undefined } } })).toContain('0.618');
+    expect([190, 160, 90].map((p) => nearestLevel({ ...price, conditions: [any] }, p))).toEqual([200, 150, 100]);
+    expect(firedNote({ parts: ['0.5', '1'], firedAt: 1 } as never)[0]).toMatch(/Fibonacci level 0\.5.*Fibonacci level 1/);
   });
 
   it('sends no server fields back', () => {

@@ -206,7 +206,7 @@ func (c *compiler) requested(q *request, ex expr, sc *scope) (v cx, confirmed bo
 	sub := newScript(c.s.src)
 	sub.declared, sub.Version = true, c.s.Version
 	cc := &compiler{s: sub, mod: c.mod, types: c.types, enums: c.enums, libs: c.libs, files: c.files, strHist: map[int]int{},
-		preludeAt: c.preludeAt, from: c, globs: map[*module]*scope{}, inlined: c.inlined, spent: c.spent, inside: c.inside, stop: c.stop, depth: 0}
+		preludeAt: c.preludeAt, from: c, globs: map[*module]*scope{}, inlined: c.inlined, spent: c.spent, inside: c.inside, stop: c.stop, depth: 0, asks: ex.at()}
 	if c.requests++; c.requests > 200 || c.nested() > 8 {
 		return cx{}, false, errAt(ex.at(), "脚本里的 request.* 太多了")
 	}

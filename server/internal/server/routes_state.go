@@ -41,7 +41,7 @@ func (s *Server) handlePutState(w http.ResponseWriter, r *http.Request) {
 	}
 	if errors.Is(err, state.ErrNotWritten) { // the page tries again after a 5xx
 		log.Print(err)
-		writeError(w, http.StatusInternalServerError, state.ErrNotWritten.Error())
+		writeNotStored(w, err, state.ErrNotWritten.Error())
 		return
 	}
 	if err != nil {

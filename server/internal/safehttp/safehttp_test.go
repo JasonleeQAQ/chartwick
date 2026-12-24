@@ -280,7 +280,9 @@ func TestReplies(t *testing.T) {
 		{"permanent redirect", status(308), Result{Status: 308, Error: ClassRedirect, Attempts: 1}, 1},
 		{"not found", status(404), Result{Status: 404, Error: ClassStatus, Attempts: 1}, 1},
 		{"better the second time", status(503, 200), Result{OK: true, Status: 200, Attempts: 2}, 2},
-		{"broken for good", status(500), Result{Status: 500, Error: ClassStatus, Attempts: 2}, 2},
+		{"better the last time", status(500, 502, 503, 200), Result{OK: true, Status: 200, Attempts: 4}, 4},
+		{"broken for good", status(500), Result{Status: 500, Error: ClassStatus, Attempts: 4}, 4},
+		{"it may have come through", status(504), Result{Status: 504, Error: ClassStatus, Attempts: 1}, 1},
 	} {
 		hits.Store(0)
 		w := newWorld(t, tc.h, false, nil)

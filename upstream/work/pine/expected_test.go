@@ -82,7 +82,7 @@ func TestWordsOfErrors(t *testing.T) {
 		{"label.new(bar_index, high, \"a\", style = \"foo\")", "3:41-46 label.new's argument style cannot be \"foo\": write a constant, as label.style_label_down | label.new 的参数 style 不能是 \"foo\"，要写常量，如 label.style_label_down"},
 		{"plotshape(close > open, text = str.tostring(close))", "3:32-44 plotshape's argument text must be fixed text, which changes neither from bar to bar nor with a setting | plotshape 的参数 text 要是固定的文字，不能随 K 线或设置变"},
 		{"alertcondition(close > open, \"t\", \"x\" + str.tostring(close))", "3:39-40 alertcondition's argument message must be fixed text, which changes neither from bar to bar nor with a setting | alertcondition 的参数 message 要是固定的文字，不能随 K 线或设置变"},
-		{"tile.new(\"a\")", "3:1-9 Chartwick has no tiles (tile.*) yet: table.new draws a table on the chart | Chartwick 还没有磁贴（tile.*）；表格可以用 table.new 画在图上"},
+		{"tile.new(\"a\")", "3:1-9 Chartwick does not know the function tile.new | Chartwick 不认识函数 tile.new"},
 		{"m = map.new<string>()", "3:12-13 write the types of map.new as map.new<key type, value type>() | map.new 的类型要写成 map.new<键的类型, 值的类型>()"},
 		{"strategy(\"t\")\nstrategy.entry(\"L\", \"long\")", "3:21-27 strategy.entry's argument direction must be strategy.long or strategy.short | strategy.entry 的参数 direction 要写 strategy.long 或 strategy.short"},
 		{"indicator(\"t\", overlays = true)", "2:16-24 indicator has no argument named overlays: is it overlay? | indicator 没有叫 overlays 的参数，是不是 overlay？"},

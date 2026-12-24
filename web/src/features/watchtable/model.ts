@@ -5,6 +5,7 @@ import { priceNow } from '../../panels/details/price';
 import { peAt } from '../../panels/details/ratio';
 import type { Coin, Corporate, Financials, Known, MarketFacts, Period, Rating, Stats } from '../../panels/details/api';
 import type { QuoteItem, SymbolInfo } from '../../net/types';
+import { GROUPS, type Group } from '../../panels/watchlist/arrange';
 import type { Want } from './feed';
 
 export const TABS = ['price', 'financials', 'performance', 'risk', 'technical', 'earnings', 'dividends', 'news', 'share'] as const;
@@ -242,6 +243,8 @@ export interface TableSettings {
   dollars: boolean;
   /** Of each table; without it the rows are as in the list */
   sort: Partial<Record<TableTab, { col: string; up: boolean }>>;
+  /** What the rows stand under. The user's sections are for the order of the list: put in order by a column, all rows are one table. */
+  group: Group;
 }
 
 /** What is stored may come from another version. */
@@ -252,5 +255,5 @@ export function readTable(raw: unknown): TableSettings {
     const s = (o.sort as Partial<Record<string, { col?: unknown; up?: unknown } | null>> | null | undefined)?.[tab];
     if (s && hasColumns(tab) && (s.col === 'symbol' || TABLES[tab].some((c) => c.id === s.col))) sort[tab] = { col: s.col as string, up: s.up === true };
   }
-  return { tab: TABS.find((x) => x === o.tab) ?? 'price', dollars: o.dollars === true, sort };
+  return { tab: TABS.find((x) => x === o.tab) ?? 'price', dollars: o.dollars === true, sort, group: GROUPS.find((g) => g === o.group) ?? 'section' };
 }

@@ -14,7 +14,8 @@ export const codeOf = (symbol: string): string => (/:\d+$/.test(symbol) ? symbol
 export const valuesNow = (symbol: string): Values => valuesOf(quotes.get(symbol), feed.get('stats', symbol));
 
 export function cellText(symbol: string, col: ColId, v: number | undefined): string {
-  if (v === undefined) return '—';
+  // Not read yet is not the same as that there is none.
+  if (v === undefined) return feed.get('stats', symbol) === undefined ? '…' : '—';
   // Another market's decimals are not known until the server has told them.
   const decimals = facts.get(symbol)?.decimals ?? guessDecimals(valuesNow(symbol).last ?? v);
   if (col === 'last') return formatPrice(v, decimals);
