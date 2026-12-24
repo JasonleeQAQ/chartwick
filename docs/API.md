@@ -118,7 +118,7 @@ Bodies up to 16 KB. The setup code is in `<data>/setup-code`. A password has at 
 
 `GET /api/search?q=nvid&limit=30` → `{"query":"nvid","results":[{"symbol":"US:NVDA","code":"NVDA","name":"NVIDIA Corporation","kind":"stock","exchange":"Nasdaq"}]}`
 (limit 50 at most; `kind` as below; no `exchange` for an expression). `kind=`, `exchange=` and `source=` limit it to those, before the limit cuts the list; expressions
-are not found then. The pairs of a crypto exchange other than Binance and Bitstamp are found only with `exchange=` or `source=` of it: the first such search asks it for them.
+are not found then. The pairs of a crypto exchange other than Binance, Bitstamp and Bitget are found only with `exchange=` or `source=` of it: the first such search asks it for them.
 
 `GET /api/search/places` → `{"exchanges":[{"name":"NYSE","kind":"stock"}],"sources":[{"name":"Yahoo Finance","kind":""}]}`: what `exchange` and `source` may be.
 `kind` is `""` where their symbols are of several; a source that is an exchange itself is among the exchanges only.
@@ -299,7 +299,7 @@ from outside: never put them into a page as HTML.
 `GET /api/logo/{symbol}` (`/api/logo/US%3AAAPL`) → a PNG of 96 × 96, opaque, made to be cut to a circle: the logo of a listed company, or of the house that runs a fund
 
 - `ETag` and `private, max-age=604800`. 204 without a body where there is none: with `max-age=86400` when that is known, with `no-store` when it is still
-  being fetched after 8 seconds or a source rests, so ask another time. Everything but shares and funds is 204 at once. A malformed symbol is 400.
+  being fetched after 8 seconds or a source rests, so ask another time. Everything but shares, funds and coins is 204 at once. A malformed symbol is 400.
 - Where they come from and how to turn them off: docs/THIRD-PARTY.md.
 
 ## Markets

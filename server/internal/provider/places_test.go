@@ -32,7 +32,7 @@ func testSearcher(t *testing.T) (*searcher, chan string) {
 	}
 	s.venues = map[string]string{"US:SOFI": "Nasdaq", "US:SO": "NYSE", "US:SOXX": "Nasdaq"}
 	now := time.Now()
-	for name, syms := range map[string][]string{"Binance": {"SOLIDR", "SOLUSDT", "SOLBTC"}, "Bitstamp": {"BITSTAMP:SOLUSD"}, "Binance.P": {"SOLUSDT.P"}, "Bitstamp.P": nil} {
+	for name, syms := range map[string][]string{"Binance": {"SOLIDR", "SOLUSDT", "SOLBTC"}, "Bitstamp": {"BITSTAMP:SOLUSD"}, "Binance.P": {"SOLUSDT.P"}, "Bitstamp.P": nil, "Bitget": {"BITGET:DOGEUSDT"}, "Bitget.P": {"BITGET:DOGEUSDT.P"}} {
 		l := &pairList{tried: now}
 		for _, sym := range syms {
 			l.list = append(l.list, market.Ticker{Symbol: sym, QuoteVolume: float64(1000 - 100*len(l.list))})
@@ -70,6 +70,9 @@ func TestSearchIsLimitedToAPlace(t *testing.T) {
 		{SearchQuery{Text: "sol", Exchange: "Binance", Kind: "stock"}, nil},
 		// The limit cuts what is left, not what was found first.
 		{SearchQuery{Text: "so", Kind: "crypto", Limit: 1}, []string{"BITSTAMP:SOLUSD"}},
+		{SearchQuery{Text: "dogeusdt", Kind: "crypto"}, []string{"BITGET:DOGEUSDT", "BITGET:DOGEUSDT.P"}},
+		{SearchQuery{Text: "dogeusdt.p", Kind: "crypto"}, []string{"BITGET:DOGEUSDT.P"}},
+		{SearchQuery{Text: "bitget:doge", Kind: "crypto"}, []string{"BITGET:DOGEUSDT", "BITGET:DOGEUSDT.P"}},
 		{SearchQuery{Text: "gc", Exchange: "CME Group", Source: "Yahoo Finance"}, []string{"CME:GC"}},
 	} {
 		got := find(c.q)

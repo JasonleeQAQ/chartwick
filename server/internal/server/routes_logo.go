@@ -25,8 +25,8 @@ func (s *Server) logo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a := logos.Answer{State: logos.None}
-	// Indices, futures, currencies and coins are drawn by the page itself.
-	if info, err := provider.StaticInfo(symbol); err == nil && info.Kind == "stock" && s.deps.Logos != nil {
+	// Indices, futures and currencies are drawn by the page itself.
+	if info, err := provider.StaticInfo(symbol); err == nil && (info.Kind == "stock" || info.Kind == "crypto") && s.deps.Logos != nil {
 		ctx, cancel := context.WithTimeout(r.Context(), logoWait)
 		defer cancel()
 		a = s.deps.Logos.Logo(ctx, symbol)

@@ -175,7 +175,7 @@ func (s *searcher) find(ctx context.Context, query SearchQuery) ([]SearchResult,
 	}
 	for _, t := range crypto {
 		code := market.Code(t.Symbol)
-		if r := rankCode(code, q); r >= 0 {
+		if r := rankPair(t.Symbol, q); r >= 0 {
 			if market.IsPerp(t.Symbol) {
 				code += ".P"
 			}
@@ -277,6 +277,19 @@ func rankCode(code, q string) int {
 		return 2
 	}
 	return -1
+}
+
+// rankPair also takes a perpetual with its ending (BTCUSDT.P) and a pair with
+// its exchange (BITGET:BTC).
+func rankPair(symbol, q string) int {
+	if strings.Contains(q, ":") {
+		return rankCode(symbol, q)
+	}
+	code := market.Code(symbol)
+	if r := rankCode(code, q); r >= 0 || !market.IsPerp(symbol) {
+		return r
+	}
+	return rankCode(code+".P", q)
 }
 
 // rankInstrument also matches names (a word starting with the query) and

@@ -121,6 +121,9 @@ function coin(code: string): Made {
   return one ?? (METAL[base] ? thing(METAL[base]) : flagOf(base));
 }
 
+/** What Bitget's perpetuals have besides coins and shares */
+const BITGET = table({ oil: 'CL BZ', gas: 'NATGAS', copper: 'COPPER', sp: 'SP500', nasdaq: 'NDX100', dollar: 'DXY', '@jp': 'JP225', '@hk': 'HSI', '@kr': 'KR200' });
+
 /** Two currencies, a metal in one, an index or a raw material by its name */
 function other(code: string): string[] {
   const name = code.replace(/_X\d+$/, '');
@@ -151,8 +154,13 @@ export function picturesOf(symbol: string): string[] {
     case 'BYBIT':
     case 'MEXC':
     case 'BITGET':
-    case 'HYPERLIQUID':
-      return one(coin(code));
+    case 'HYPERLIQUID': {
+      const made = (prefix === 'BITGET' && code.endsWith('.P') ? make(BITGET.get(code.replace(/USDT\.P$/, ''))) : undefined) ?? coin(code);
+      if (made) return [made];
+      // The server has the pictures of coins.
+      const pair = code.replace(/\.P$/, '');
+      return pair.replace(QUOTE, '') !== '' && QUOTE.test(pair) ? share : [];
+    }
     case 'CME':
       return one(make(FUTURES.get(code.replace(/\d!$|(?<=..)[FGHJKMNQUVXZ]\d{1,4}$/, ''))));
     case 'SHFE':

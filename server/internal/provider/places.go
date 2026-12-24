@@ -191,7 +191,7 @@ func (s *searcher) fetchPairs(l *pairList, feed market.Crypto) {
 	l.ready = nil
 }
 
-// cryptoFor are the pairs to look through: those of Binance and Bitstamp, and
+// cryptoFor are the pairs to look through: those of Binance, Bitstamp and Bitget, and
 // of a single exchange all it has.
 func (s *searcher) cryptoFor(ctx context.Context, q SearchQuery) []market.Ticker {
 	if q.Kind != "" && q.Kind != "crypto" {
@@ -210,10 +210,31 @@ func (s *searcher) cryptoFor(ctx context.Context, q SearchQuery) []market.Ticker
 		wg.Wait()
 		return slices.Concat(out, perps)
 	}
+	// The first search after a start waits for the lists, all at once.
+	type ask struct {
+		ex   market.Exchange
+		perp bool
+	}
+	var asks []ask
+	var wg sync.WaitGroup
 	for _, ex := range market.Exchanges {
-		if ex.Name == "Binance" || ex.Name == "Bitstamp" {
-			out = append(out, s.pairs(ctx, ex, false, false)...)
+		if ex.Name != "Binance" && ex.Name != "Bitstamp" && ex.Name != "Bitget" {
+			continue
 		}
+		for _, perp := range []bool{false, true} {
+			if perp && ex.Name != "Bitget" {
+				continue
+			}
+			asks = append(asks, ask{ex, perp})
+		}
+	}
+	lists := make([][]market.Ticker, len(asks))
+	for i, a := range asks {
+		wg.Go(func() { lists[i] = s.pairs(ctx, a.ex, a.perp, true) })
+	}
+	wg.Wait()
+	for _, l := range lists {
+		out = append(out, l...)
 	}
 	return out
 }

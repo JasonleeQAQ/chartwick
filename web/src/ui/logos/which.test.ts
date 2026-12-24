@@ -32,9 +32,10 @@ describe('pictures of a symbol', () => {
     expect(new Set([gold, silver, oil, grain]).size).toBe(4);
   });
 
-  it('has a letter for coins, whose pictures are not here', () => {
-    expect(['BITSTAMP:BTCUSD', 'BTCUSDT', 'BYBIT:ETHUSDT.P', '1000PEPEUSDT.P', 'HYPERLIQUID:kPEPEUSDC.P', 'RENDERUSDT', 'ETHBTC', '1INCHUSDT', 'EURUSDT'].map(show)).toEqual(['', '', '', '', '', '', '', '', 'flags/eu']);
-    expect(['XYZUSDT', 'BTC', 'BTCDOMUSDT', 'USDT', ''].map(show)).toEqual(['', '', '', '', '']);
+  it('asks our server about coins, but draws currencies and raw materials', () => {
+    for (const c of ['BITSTAMP:BTCUSD', 'BTCUSDT', 'BYBIT:ETHUSDT.P', '1000PEPEUSDT.P', 'HYPERLIQUID:kPEPEUSDC.P', 'BITGET:AAPLUSDT.P']) expect(picturesOf(c)).toEqual([`/api/logo/${encodeURIComponent(c)}`]);
+    expect(['EURUSDT', 'BITGET:CLUSDT.P', 'BITGET:SP500USDT.P', 'BITGET:XAUUSDT.P'].map(show)).toEqual(['flags/eu', oil, '500', gold]);
+    expect(['BTC', ''].map(show)).toEqual(['', '']);
   });
 
   it('shows both currencies of a pair, or the letter where one flag is missing', () => {
