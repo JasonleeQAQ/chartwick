@@ -14,7 +14,7 @@ the terms of each provider.** Any of them can change, slow down or refuse at any
 | Tencent (`qt.gtimg.cn`, `web.ifzq.gtimg.cn`) | daily bars, a second opinion on dividends and market values, tables of shares of Hong Kong, China and Tokyo | no |
 | Eastmoney (`push2`, `push2his`, `datacenter-web.eastmoney.com`, …) | Chinese shares, dividends | no |
 | Binance, Bitstamp, Bybit, Bitget, MEXC, Hyperliquid, Deribit | coins: bars, streams, order books, open interest, funding | yes, under each exchange's terms |
-| Cboe (`cdn.cboe.com`), NSE (`nsearchives.nseindia.com`), biquote.io | history of volatility indices, Indian shares, currencies | no |
+| Cboe (`cdn.cboe.com`), NSE (`nsearchives.nseindia.com`), biquote.io | history of volatility indices, Indian shares, currencies and metals | no |
 
 Where two sources stand in for each other the server says on the chart which it is and how late. Yahoo answers many data centres with 429; from
 such an address the program runs on the others. Dividends are taken where two of three sources agree, otherwise the mark says that they differ.

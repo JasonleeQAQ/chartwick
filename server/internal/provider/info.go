@@ -276,8 +276,8 @@ func (info *Info) crypto(sym string) {
 		info.Exchange, info.Source = "biquote", "biquote"
 		info.Hours = Hours{Regular: [][2]string{}, Extended: [][2]string{}}
 		info.HasVolume = false
-		if in, ok := market.InstrumentOf(sym); ok {
-			info.Name = in.Name
+		if in, ok := spotOf(sym); ok {
+			info.Kind, info.Code, info.Name, info.Currency = "fx", in.Code, in.Name, "USD"
 			info.SetTick(in.Tick)
 		}
 		return

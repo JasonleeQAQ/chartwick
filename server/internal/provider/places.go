@@ -79,6 +79,7 @@ func Places() (exchanges, sources []Place) {
 		}
 		sources = put(sources, source, kind)
 	}
+	exchanges = put(exchanges, "biquote", "fx")
 	for _, ex := range market.Exchanges {
 		exchanges = put(exchanges, ex.Name, "crypto")
 	}

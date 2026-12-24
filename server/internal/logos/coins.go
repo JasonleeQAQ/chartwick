@@ -61,7 +61,9 @@ var readers = map[string]func(*Service, context.Context) (map[string]string, err
 var notShares = map[string]bool{"CL": true, "BZ": true, "BYD": true, "ANT": true, "LT": true, "ITC": true, "TCS": true, "KIA": true}
 
 // isCoin is whether symbol is a pair or a perpetual of a crypto exchange.
-func isCoin(symbol string) bool { return !market.IsListed(symbol) }
+func isCoin(symbol string) bool {
+	return !market.IsListed(symbol) && !market.IsBiquote(symbol) && !market.IsOanda(symbol)
+}
 
 // find goes through the steps of a symbol up to the first that has a picture.
 func (s *Service) find(ctx context.Context, symbol string) ([]string, error) {

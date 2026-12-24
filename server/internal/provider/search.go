@@ -168,6 +168,11 @@ func (s *searcher) find(ctx context.Context, query SearchQuery) ([]SearchResult,
 			add(hit{r: resultOf(in), rank: r, pop: in.Rank})
 		}
 	}
+	for _, in := range spots {
+		if r := rankInstrument(in, q); r >= 0 {
+			add(hit{r: SearchResult{Symbol: in.ID, Code: in.Code, Name: in.Name, Kind: "fx"}, rank: r, pop: 1})
+		}
+	}
 	for _, in := range us {
 		if r := rankInstrument(in, q); r >= 0 {
 			add(hit{r: resultOf(in), rank: r, pop: in.Rank})

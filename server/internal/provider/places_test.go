@@ -73,6 +73,8 @@ func TestSearchIsLimitedToAPlace(t *testing.T) {
 		{SearchQuery{Text: "dogeusdt", Kind: "crypto"}, []string{"BITGET:DOGEUSDT", "BITGET:DOGEUSDT.P"}},
 		{SearchQuery{Text: "dogeusdt.p", Kind: "crypto"}, []string{"BITGET:DOGEUSDT.P"}},
 		{SearchQuery{Text: "bitget:doge", Kind: "crypto"}, []string{"BITGET:DOGEUSDT", "BITGET:DOGEUSDT.P"}},
+		{SearchQuery{Text: "xauusd"}, []string{"Biquote:XAUUSD"}},
+		{SearchQuery{Text: "黄金", Kind: "fx"}, []string{"Biquote:XAUUSD"}},
 		{SearchQuery{Text: "gc", Exchange: "CME Group", Source: "Yahoo Finance"}, []string{"CME:GC"}},
 	} {
 		got := find(c.q)
@@ -125,6 +127,11 @@ func TestPlaces(t *testing.T) {
 	for name, kind := range map[string]string{"NYSE": "stock", "CME Group": "future", "Forex": "fx", "Binance": "crypto", "Hyperliquid": "crypto"} {
 		if kinds[name] != kind {
 			t.Errorf("%s: %q, want %q", name, kinds[name], kind)
+		}
+	}
+	for _, in := range spots {
+		if info, err := StaticInfo(in.ID); err != nil || info.Kind != "fx" || info.Code != in.Code || info.Currency != "USD" || kinds[info.Exchange] != "fx" {
+			t.Errorf("%s: %+v %v", in.ID, info, err)
 		}
 	}
 	t.Log(exchanges, sources)
