@@ -531,6 +531,11 @@ func TestInstrumentOf(t *testing.T) {
 			t.Errorf("%s: %+v %v", id, in, ok)
 		}
 	}
+	for id, tick := range map[string]float64{"FX:EURCNY": 0.0001, "FX:EURCNH": 0.00001} {
+		if in, ok := InstrumentOf(id); !ok || !in.FX || in.Ticker != id[3:]+"=X" || in.Tick != tick {
+			t.Errorf("%s: %+v %v", id, in, ok)
+		}
+	}
 	for _, id := range []string{"BTCUSDT", "CME:XX", "US:", "NASDAQ:AAPL"} {
 		if _, ok := InstrumentOf(id); ok {
 			t.Errorf("%s is a market", id)

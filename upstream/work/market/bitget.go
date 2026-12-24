@@ -90,7 +90,7 @@ const bitgetHistoryPage = 200
 // the window is capped here and the loop pages back with a fresh window.
 const bitgetHistoryWindow = 89 * 24 * time.Hour
 
-// Klines returns up to limit (at most 1000) bars opening at or before end,
+// Klines returns up to limit bars opening at or before end,
 // oldest first, as Binance.Klines. Bitget's spot and its perpetuals take
 // different names for the same sizes, so each asks for its own and the rest
 // are grouped.
@@ -109,7 +109,7 @@ func (b Bitget) Klines(ctx context.Context, symbol, interval string, end int64, 
 	q := url.Values{
 		"symbol":      {b.code(symbol)},
 		"granularity": {bitgetGranularity(interval, b.perp())},
-		"limit":       {strconv.Itoa(limit)},
+		"limit":       {strconv.Itoa(min(limit, 1000))}, // more is refused with 40053
 	}
 	if end > 0 {
 		q.Set("endTime", strconv.FormatInt(end, 10))

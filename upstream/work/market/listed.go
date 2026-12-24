@@ -98,6 +98,8 @@ var Forex = []Instrument{
 	fx("CHF", "JPY", "瑞郎/日元", "rui lang ri yuan"),
 	fx("USD", "CNH", "美元/离岸人民币", "mei yuan li an ren min bi"),
 	fx("USD", "CNY", "美元/人民币", "mei yuan ren min bi"),
+	fx("EUR", "CNY", "欧元/人民币", "ou yuan ren min bi"),
+	fx("EUR", "CNH", "欧元/离岸人民币", "ou yuan li an ren min bi"),
 	fx("USD", "HKD", "美元/港元", "mei yuan gang yuan"),
 }
 

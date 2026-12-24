@@ -1019,7 +1019,12 @@ func (y Yahoo) Search(ctx context.Context, query string) ([]Instrument, error) {
 	}
 	got, err := y.search(ctx, query)
 	if y.failedOver(ctx, err) {
-		y.failed()
+		// Yahoo answers 400 to words it cannot search for, Chinese ones for
+		// instance. That is no outage: its prices are as good as before.
+		var se *StatusError
+		if !errors.As(err, &se) || se.Code != http.StatusBadRequest {
+			y.failed()
+		}
 		return y.Backup.Search(ctx, query)
 	}
 	if err == nil {

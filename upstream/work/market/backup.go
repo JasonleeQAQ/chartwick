@@ -1028,8 +1028,9 @@ func (b Backup) sinaFXMinutes(ctx context.Context, m backupMarket, iv Interval) 
 		return "", nil, &NoBarsError{Interval: iv.Key(), Finest: "5m"}
 	}
 	minutes := int(ms / 60_000)
+	// Unlike the days, the minutes want the name of the quote: fx_seurusd.
 	u := "https://vip.stock.finance.sina.com.cn/forex/api/jsonp.php/var%20_x=/NewForexService.getMinKline?symbol=" +
-		url.QueryEscape(m.code) + "&scale=" + strconv.Itoa(minutes) + "&datalen=1000"
+		url.QueryEscape(m.quote) + "&scale=" + strconv.Itoa(minutes) + "&datalen=1000"
 	rows, err := b.sinaRows(ctx, u)
 	if err != nil {
 		return "", nil, err

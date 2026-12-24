@@ -369,6 +369,53 @@ func TestYahooUsesBackupSearchOnFailure(t *testing.T) {
 	_ = stub
 }
 
+// Words Yahoo cannot search for are no outage: charts and quotes stay with it.
+func TestYahooBadSearchIsNotAnOutage(t *testing.T) {
+	status := http.StatusBadRequest
+	y := Yahoo{
+		Base: "https://yahoo.test",
+		HTTP: backupClient(t, func(r *http.Request) (*http.Response, error) {
+			return backupReply(status, []byte(`{"finance":{"error":{"description":"Invalid Search Query"}}}`)), nil
+		}),
+		rest: &yahooRest{},
+	}
+	y.Backup = &yahooStub{}
+	if _, err := y.Search(context.Background(), "人民币"); err != nil {
+		t.Fatal(err)
+	}
+	if y.Resting() {
+		t.Error("a query Yahoo cannot read sends every chart to the backup")
+	}
+	status = http.StatusServiceUnavailable
+	if _, err := y.Search(context.Background(), "AAPL"); err != nil {
+		t.Fatal(err)
+	}
+	if !y.Resting() {
+		t.Error("an outage must still send the charts to the backup")
+	}
+}
+
+// Sina's minutes of a pair go by the name of its quote; to the bare pair it
+// answers "ticktime is null".
+func TestBackupFXMinuteBars(t *testing.T) {
+	b := Backup{HTTP: backupClient(t, func(r *http.Request) (*http.Response, error) {
+		if r.URL.Query().Get("symbol") != "fx_seurcny" {
+			return backupReply(200, []byte("ticktime is null")), nil
+		}
+		return backupReply(200, []byte(`var _x=([{"d":"2026-12-24 08:00:00","o":"7.1","l":"7.0","h":"7.3","c":"7.2"},`+
+			`{"d":"2026-12-24 09:00:00","o":"7.2","l":"7.1","h":"7.4","c":"7.3"}]);`)), nil
+	})}
+	bars, err := b.Klines(context.Background(), "FX:EURCNY", "1h", 0, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Stamped at its end in Beijing: 09:00 is the bar that opened at 08:00.
+	want := time.Date(2026, 12, 24, 8, 0, 0, 0, shanghai).UnixMilli()
+	if len(bars) != 2 || bars[1].T != want || bars[1].H != 7.4 || bars[1].L != 7.1 || bars[1].C != 7.3 {
+		t.Fatalf("bars %+v, want the last to open at %d", bars, want)
+	}
+}
+
 func TestBackupSPXDailyIntradayAndQuotes(t *testing.T) {
 	client := backupClient(t, func(r *http.Request) (*http.Response, error) {
 		switch {
