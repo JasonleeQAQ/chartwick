@@ -1,7 +1,7 @@
 import { t } from '../core/i18n';
 import { store } from '../core/store';
 import { unsent } from '../core/unsent';
-import { getAuthStatus, postLogout, postLogoutAll, setUnauthorizedHandler } from '../net/api';
+import { askEarly, getAuthStatus, postLogout, postLogoutAll, setUnauthorizedHandler } from '../net/api';
 import { socket } from '../net/market';
 import type { AuthStatus } from '../net/types';
 import { closeAllOverlays } from '../ui/overlay';
@@ -95,6 +95,8 @@ export const session = {
     root = el;
     applyCachedLook();
     setUnauthorizedHandler(() => void lost());
+    askEarly();
+    void import('./boot').catch(() => undefined); // `enter` says so when it cannot be loaded
     return enter();
   },
   remount: enter,

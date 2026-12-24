@@ -5,6 +5,7 @@ const auth = { needsSetup: false, authenticated: true };
 let silent: boolean[] = []; // for each question to come, whether nobody answers
 const unauthorized: { tell: () => void } = { tell: () => undefined };
 vi.mock('../net/api', () => ({
+  askEarly: vi.fn(),
   getAuthStatus: () => (silent.shift() ? Promise.reject(new Error('offline')) : Promise.resolve({ ...auth })),
   postLogout: vi.fn(),
   postLogoutAll: vi.fn(),

@@ -69,8 +69,50 @@ async function send(url: string, init: RequestInit): Promise<Response> {
   }
 }
 
+/** Answers asked for before the program that needs them is there, by address. */
+const early = new Map<string, Promise<Response>>();
+const EARLY_MS = 10_000;
+const LAST_BARS = 'cw.bars';
+
+/** Asks at once for what the page will need first, instead of one after the other. Each answer is used once, and soon. */
+export function askEarly(): void {
+  let bars: string | null = null;
+  try {
+    bars = localStorage.getItem(LAST_BARS);
+  } catch {
+    // Without a storage nobody was here before.
+  }
+  if (!bars?.startsWith('/api/bars?')) return;
+  for (const url of ['/api/state', '/api/docs/layout?full=1', bars]) {
+    const answer = fetch(url, { credentials: 'same-origin' });
+    answer.catch(() => undefined);
+    early.set(url, answer);
+  }
+  setTimeout(() => early.clear(), EARLY_MS);
+}
+
+/** The first bars of a chart, to be asked for early the next time. */
+export function rememberBars(url: string): void {
+  try {
+    localStorage.setItem(LAST_BARS, url);
+  } catch {
+    // Then the next start takes a little longer.
+  }
+}
+
+async function first(url: string, init: RequestInit): Promise<Response> {
+  const known = (init.method ?? 'GET') === 'GET' ? early.get(url) : undefined;
+  if (known) {
+    early.delete(url);
+    const res = await known.catch(() => null);
+    init.signal?.throwIfAborted();
+    if (res?.ok) return res;
+  }
+  return send(url, init);
+}
+
 export async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await send(url, {
+  const res = await first(url, {
     credentials: 'same-origin',
     ...init,
     headers: {
@@ -198,6 +240,7 @@ export function getBars(symbol: string, tf: string, q: BarsQuery = {}): Promise<
   if (q.session) qs.set('session', q.session);
   if (q.adj) qs.set('adj', q.adj);
   const url = `/api/bars?${qs.toString()}`;
+  if (q.limit === 500 && !q.before && !q.from && !q.to) rememberBars(url);
   let entry = barsInFlight.get(url);
   if (!entry) {
     const abort = new AbortController();
