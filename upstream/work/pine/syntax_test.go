@@ -378,6 +378,38 @@ plot(not inside[1] ? 1 : 0)
 	}
 }
 
+// The same of an expression of the script's own variables.
+func TestHistoryOfOwnVariablesBehindSkipped(t *testing.T) {
+	bars := closes(3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8, 9, 7, 9, 3)
+	_, m := run(t, `//@version=6
+indicator("x")
+x = close * 2
+var n = 0.0
+n := n + close
+rare = bar_index % 5 == 4
+plot(rare and nz((-x)[1]) != 0 ? 1 : 0)
+plot(rare ? (x + n)[2] : na)
+n := rare or (n - x)[1] > 0 ? n + 1 : n
+plot(rare and (n - 1)[1] == n[1] - 1 ? 1 : 0)
+`, bars)
+	sum, x, n := 0.0, []float64{}, []float64{}
+	for i, b := range bars {
+		x = append(x, 2*b.C)
+		sum += b.C
+		n = append(n, sum)
+		rare := i%5 == 4
+		if (m.Plots[0][i] == 1) != rare || (m.Plots[2][i] == 1) != rare {
+			t.Errorf("bar %d: %v %v, want %v", i, m.Plots[0][i], m.Plots[2][i], rare)
+		}
+		if rare && m.Plots[1][i] != x[i-2]+n[i-2] {
+			t.Errorf("bar %d: %v, want %v", i, m.Plots[1][i], x[i-2]+n[i-2])
+		}
+		if rare || i > 0 && n[i-1]-x[i-1] > 0 {
+			sum++
+		}
+	}
+}
+
 func TestTimeZoneArgument(t *testing.T) {
 	bars := closes(1)
 	bars[0].T = time.Date(2024, 1, 1, 3, 30, 5, 0, time.UTC).UnixMilli()

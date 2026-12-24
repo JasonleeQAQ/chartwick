@@ -140,6 +140,9 @@ type compiler struct {
 	next  int                  // the base of the next
 	pre   []instr              // what each bar starts with: the libraries' globals
 	errs  []*Error
+	// ahead is what the statement being compiled at the top level of the script
+	// needs to have run before it; nil elsewhere.
+	ahead *[]instr
 
 	resolve   Resolver
 	asked     int // the libraries looked for
@@ -389,13 +392,20 @@ func (c *compiler) block(body []stmt, sc *scope) []instr {
 		if len(c.errs) > maxErrors {
 			break
 		}
+		var ahead []instr
+		was := c.ahead
+		if c.ahead = nil; c.local == 0 && c.depth == 0 {
+			c.ahead = &ahead
+		}
 		f, err := c.stmt(st, sc)
+		c.ahead = was
 		sc.at++
 		if err != nil {
 			c.report(err)
 			c.poison(st, sc)
 			continue
 		}
+		out = append(out, ahead...)
 		if !f.idle() {
 			f.pos = c.pos(st)
 			out = append(out, f)
@@ -1583,6 +1593,10 @@ func (c *compiler) index(x *indexX, sc *scope) (cx, error) {
 		if c.timeless(x.x, sc) { // year[1]: known on every bar, even where this is passed over
 			c.pre = append(c.pre, puts(at, base))
 			buf, hist = at, bufHist(at)
+		} else if c.ahead != nil && c.local == 0 && c.depth == 0 && c.plain(x.x) {
+			// (-x)[1] behind an and that is passed over: x is known by now on every bar
+			*c.ahead = append(*c.ahead, puts(at, base))
+			buf, hist = at, bufHist(at)
 		} else {
 			eval := base.f
 			buf, hist = -1, func(m *Machine, k int) float64 {
@@ -1661,6 +1675,20 @@ func (c *compiler) timeless(x expr, sc *scope) bool {
 			_, builtin := builtinVars[n.t.text]
 			ok = ok && builtin && c.find(sc, n.t.text) == nil
 		case *numLit, *boolLit, *naLit, *binaryX, *unaryX, *ternaryX:
+		default:
+			ok = false
+		}
+	})
+	return ok
+}
+
+// plain is whether x is made of nothing but names, constants and operators:
+// working it out changes nothing, and is over before the statement it is in.
+func (c *compiler) plain(x expr) bool {
+	ok := true
+	visit(x, func(node any) {
+		switch node.(type) {
+		case *nameRef, *numLit, *boolLit, *naLit, *binaryX, *unaryX, *ternaryX:
 		default:
 			ok = false
 		}

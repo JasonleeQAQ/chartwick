@@ -10,7 +10,7 @@ from the definition, not from the engine. "Partly" says what differs. The tester
 | Versions 1–6 by `//@version` | yes | Scripts of versions 1 to 5 run as pasted, see “Older versions” below. Without a version line a script is of version 1; one with `indicator(`, `ta.`, `request.` … may use old and new names side by side |
 | Types int float bool string color, qualifiers | partly | Qualifiers are read; a series value where a simple one is asked for is an error only where the engine needs a fixed one. An argument of a wrong type is a warning with line and column, and the script runs |
 | v6: bool never na, lazy `and`/`or`, `5 / 2 = 2.5`, dynamic requests | yes | Lenient: a number as a condition and `na(bool)` are accepted |
-| History `x[n]`, `var`, `varip` | partly | Expressions of built-in variables keep a bar-by-bar history behind a skipped operand; a value that a user function computes there has the last computed one, as documented. Arrays and objects declared `varip` are rolled back on the newest bar |
+| History `x[n]`, `var`, `varip` | partly | Expressions of variables and operators outside of blocks, and those of built-in variables anywhere, keep a bar-by-bar history behind a skipped operand; a value that a user function computes there has the last computed one, as documented. Arrays and objects declared `varip` are rolled back on the newest bar |
 | if, switch, for (`by`, bound read each time in v6), for…in, while, break, continue, once | yes | |
 | Functions, tuples, overloads, default arguments, methods on every type | yes | |
 | type (UDT), enum, `copy`, history of objects | yes | |
