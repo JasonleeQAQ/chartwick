@@ -1,14 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
-import table from '../../../server/internal/alerts/testdata/hours.json';
 import type { SymbolInfo } from '../net/types';
 import { barEnd, marketText } from './market-time';
 import './messages';
 import { Openings } from './openings';
 import { clockOf } from './sessions';
 
-const utc = (s: string): number => Date.parse(s) / 1000;
-const infos = table.infos as unknown as Record<string, SymbolInfo>;
 type Is = { state: string; closes: string | null; bars?: number };
+interface Table {
+  first: string;
+  infos: Record<string, SymbolInfo>;
+  moments: Array<{ at: string; what: string; is: Record<string, Is> }>;
+}
+// Not a plain import: the Docker build checks the types of web/ alone, where this file is not there.
+const files = import.meta.glob('../../../server/internal/alerts/testdata/hours.json', { eager: true, import: 'default' });
+const table = Object.values(files)[0] as Table;
+const infos = table.infos;
+const utc = (s: string): number => Date.parse(s) / 1000;
 
 /** The server's alerts are tested with the same file (hours_test.go), so that both know the same. */
 describe('hours around holidays', () => {
@@ -18,7 +25,7 @@ describe('hours around holidays', () => {
     const openings = Openings.of(info, '15m', undefined, utc(table.first));
     const wrong: string[] = [];
     for (const m of table.moments) {
-      const want = (m.is as Record<string, Is>)[symbol];
+      const want = m.is[symbol];
       const at = utc(m.at);
       const state = clock.state(at);
       const end = state === 'regular' ? barEnd(clock, at, '1D') : null;
