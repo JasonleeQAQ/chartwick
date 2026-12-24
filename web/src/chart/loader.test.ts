@@ -29,7 +29,7 @@ describe('while the bars of another symbol are on their way', () => {
     const c = {
       id: 'c', symbol: 'US:B', tf: '1D', session: undefined, adj: undefined, replay: null, info: null, data,
       events: new Emitter<Record<string, unknown>>(),
-      adopt: (symbol: string) => (c.symbol = symbol), quietly: (f: () => void) => f(), showLatest: vi.fn(), setInfo: vi.fn(), blank: vi.fn(),
+      adopt: (symbol: string) => (c.symbol = symbol), quietly: (f: () => void) => f(), showLatest: vi.fn(), setInfo: vi.fn(), blank: vi.fn(), scales: { fitOnce: vi.fn() },
     };
     const api = {
       onBar: (f: typeof live) => ((live = f), () => undefined),
@@ -53,6 +53,7 @@ describe('while the bars of another symbol are on their way', () => {
     reply('US:B');
     await done;
     expect(loader.stale).toBe(false);
+    expect(c.scales.fitOnce).toHaveBeenCalledOnce();
     tick('US:B');
     expect(data.applyLive).toHaveBeenCalledOnce();
     c.symbol = 'US:C';

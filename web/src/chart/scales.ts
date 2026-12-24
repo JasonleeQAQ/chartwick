@@ -276,11 +276,34 @@ export class ScaleControl {
     this.settle();
   }
 
+  private fitting = 0;
+
+  /**
+   * A manual scale has no prices of its own when a chart is opened, and those of another symbol after a change: the
+   * bars would be out of sight. It is fitted to them once, and is manual again as soon as that is drawn.
+   */
+  fitOnce(): void {
+    const manual = this.names().filter((s) => this.get(s).auto === false);
+    if (manual.length === 0) return;
+    const turn = ++this.fitting;
+    for (const s of manual) this.applyOne(s);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (turn !== this.fitting) return;
+        this.fitting = 0;
+        if (this.c.gone) return;
+        for (const s of this.names()) this.applyOne(s);
+        this.spacing = 0;
+        this.keepRatio();
+      }),
+    );
+  }
+
   private applyOne(scale: string): void {
     const s = this.get(scale);
     const { marginTop, marginBottom } = this.c.settings.get().canvas;
     this.api(scale)?.applyOptions({
-      autoScale: s.auto !== false,
+      autoScale: this.fitting > 0 || s.auto !== false,
       mode: MODES[s.mode ?? 'normal'],
       invertScale: s.invert ?? false,
       scaleMargins:
@@ -292,6 +315,7 @@ export class ScaleControl {
 
   /** Dragging or double-clicking the axis switches the automatic scale; take note of it. */
   readBack(): void {
+    if (this.fitting > 0) return;
     for (const scale of this.names()) {
       const auto = this.api(scale)?.options().autoScale;
       if (auto === undefined || auto === (this.get(scale).auto !== false)) continue;

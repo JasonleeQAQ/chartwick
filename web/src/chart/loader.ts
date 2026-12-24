@@ -151,6 +151,7 @@ export class BarLoader {
       if (abort.signal.aborted) return;
       this.served = res.session;
       this.adj = res.adj;
+      const other = this.stale;
       c.adopt(res.symbol, res.tf);
       this.of = c.symbol;
       this.busy = false;
@@ -160,6 +161,7 @@ export class BarLoader {
         if (!o.keepSpacing) c.showLatest();
         else c.lwc.timeScale().scrollToRealTime();
       });
+      if (other) c.scales.fitOnce();
       this.settle();
       c.events.emit('status', { state: 'ready' });
       if (o.at) await this.goTo(o.at);

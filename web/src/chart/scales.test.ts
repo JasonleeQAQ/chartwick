@@ -62,3 +62,24 @@ describe('further scales', () => {
     expect([readPin('none:right2'), readPin('second')]).toEqual([{ scale: 'none', axis: 'right2' }, { scale: 'second', axis: '' }]);
   });
 });
+
+it('fits a manual scale to the bars once, and leaves it manual', () => {
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => frames.push(f));
+  const auto: unknown[] = [];
+  const api = { applyOptions: (o: { autoScale: boolean }) => auto.push(o.autoScale), options: () => ({ autoScale: true }) };
+  const chart = {
+    panes: { has: () => true, index: () => 0, ids: () => ['main'], events: { on: vi.fn() }, anchor: () => ({ priceScale: () => api }), rect: () => null },
+    settings: { get: () => ({ scales: { side: 'right' }, canvas: {} }) },
+    events: { on: vi.fn(), emit: vi.fn() },
+    gone: false, changed: vi.fn(),
+    lwc: { applyOptions: vi.fn(), priceScale: () => ({ ...api, width: () => 0 }), timeScale: () => ({ width: () => 0, options: () => ({ barSpacing: 6 }) }) },
+  };
+  const scales = new ScaleControl(chart as unknown as ChartController, { scale: { auto: false } } as ChartCellState);
+  auto.length = 0;
+  scales.fitOnce();
+  scales.readBack(); // a click meanwhile must not make it automatic for good
+  while (frames.length > 0) frames.shift()?.(0);
+  expect([auto[0], auto.at(-1), scales.get().auto]).toEqual([true, false, false]);
+  vi.unstubAllGlobals();
+});
