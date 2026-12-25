@@ -6,58 +6,81 @@ import (
 )
 
 // usHoliday is whether the New York stock exchanges stay closed on a day that
-// is no weekend, by their standing rules (one-off closures are not in it), and
-// usEarly whether they close at 13:00.
+// is no weekend, by the rules of its year (one-off closures are not in it), and
+// usEarly whether they close at 13:00, by the rules of today. The page has the
+// same rules (chart/sessions.ts); testdata/nyse-closed.txt holds both to the
+// days since 1928.
 func usHoliday(d time.Time) bool {
 	y, m, n := d.Date()
 	nth := func(wd time.Weekday, k int) bool { return d.Weekday() == wd && (n-1)/7+1 == k }
-	// One on a Saturday is kept on Friday, one on a Sunday on Monday.
-	kept := func(month time.Month, day int) bool {
-		h := time.Date(y, month, day, 0, 0, 0, 0, time.UTC)
+	// One on a Sunday is kept on Monday, one on a Saturday on Friday, but not
+	// before the year fridays.
+	kept := func(day, fridays int) bool {
+		h := time.Date(y, m, day, 0, 0, 0, 0, time.UTC)
 		switch h.Weekday() {
 		case time.Saturday:
+			if y < fridays {
+				return false
+			}
 			h = h.AddDate(0, 0, -1)
 		case time.Sunday:
 			h = h.AddDate(0, 0, 1)
 		}
-		return h.Year() == y && h.Month() == m && h.Day() == n
+		return h.Month() == m && h.Day() == n
 	}
-	// New Year's Day on a Saturday is not made up for: the Friday is the last
-	// day of the year, which h.Year() above leaves out.
 	switch m {
 	case time.January:
-		return kept(time.January, 1) || nth(time.Monday, 3)
-	case time.February:
-		return nth(time.Monday, 3)
+		// New Year's Day on a Saturday is not made up for: the Friday is the
+		// last day of the year, which h.Month() above leaves out.
+		return kept(1, 1954) || y >= 1998 && nth(time.Monday, 3)
+	case time.February: // Washington's and, once, Lincoln's Birthday
+		if y >= 1971 {
+			return nth(time.Monday, 3)
+		}
+		return kept(22, 1964) || y < 1954 && kept(12, 1954)
 	case time.March, time.April:
 		em, ed := easter(y)
 		f := time.Date(y, em, ed-2, 0, 0, 0, 0, time.UTC)
 		return f.Month() == m && f.Day() == n
 	case time.May:
-		return d.Weekday() == time.Monday && n+7 > 31
+		if y >= 1971 {
+			return d.Weekday() == time.Monday && n+7 > 31
+		}
+		return y < 1970 && kept(30, 1964) // the Saturday of 1970 was not made up for
 	case time.June:
-		return y >= 2022 && kept(time.June, 19)
+		return y >= 2022 && kept(19, 1954)
 	case time.July:
-		return kept(time.July, 4)
+		return kept(4, 1954)
 	case time.September:
 		return nth(time.Monday, 1)
-	case time.November:
-		return nth(time.Thursday, 4)
+	case time.October: // Columbus Day
+		return y < 1954 && kept(12, 1954)
+	case time.November: // elections, Armistice Day, Thanksgiving
+		return d.Weekday() == time.Tuesday && n > 1 && n < 9 && (y < 1969 || y <= 1980 && y%4 == 0) ||
+			y >= 1934 && y < 1954 && kept(11, 1954) || n == thanksgiving(y)
 	case time.December:
-		return kept(time.December, 25)
+		return kept(25, 1954)
 	}
 	return false
 }
 
 func usEarly(d time.Time) bool {
 	_, m, n := d.Date()
-	switch {
-	case m == time.July && n == 3, m == time.December && n == 24:
-		return true
-	case m == time.November && d.Weekday() == time.Friday:
-		return (n-2)/7+1 == 4 && n > 1 // the day after the fourth Thursday
+	y, before, thursday := d.AddDate(0, 0, -1).Date() // the day after Thanksgiving was in December in 1933
+	return m == time.July && n == 3 || m == time.December && n == 24 || before == time.November && thursday == thanksgiving(y)
+}
+
+// thanksgiving is its day in November: the fourth Thursday, before 1939 the last
+// one, and the last but one in the three years between.
+func thanksgiving(y int) int {
+	first := 1 + int(time.Thursday-time.Date(y, time.November, 1, 0, 0, 0, 0, time.UTC).Weekday()+7)%7
+	switch five := first < 3; {
+	case y < 1939 && five:
+		return first + 28
+	case y >= 1939 && y < 1942 && !five:
+		return first + 14
 	}
-	return false
+	return first + 21
 }
 
 // easter is Easter Sunday (Gregorian, after Butcher).

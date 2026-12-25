@@ -18,7 +18,7 @@ type Row struct {
 	Venue    string `json:"venue,omitempty"`
 	Sector   string `json:"sector,omitempty"`
 	Industry string `json:"industry,omitempty"`
-	Index    string `json:"index,omitempty"`
+	Index    string `json:"index,omitempty"`   // several with commas, in the tables of other countries
 	NDX      bool   `json:"ndx,omitempty"`     // in the Nasdaq-100
 	Country  string `json:"country,omitempty"` // of the headquarters, ISO 3166
 
@@ -85,6 +85,16 @@ func (r *Row) code() string {
 		return abroadCodeOf(r.Symbol)
 	}
 	return codeOf(r.Symbol)
+}
+
+// isIn is whether the row is in one of the indices.
+func (r *Row) isIn(indices []string) bool {
+	for id := range strings.SplitSeq(r.Index, ",") {
+		if slices.Contains(indices, id) {
+			return true
+		}
+	}
+	return false
 }
 
 // numbers are the columns that can be sorted and filtered by.
@@ -427,7 +437,7 @@ func (q Query) choose(rows []Row) (_ []Row, unknown, not []string) {
 	fits := func(r *Row) (is, known bool) {
 		if q.Only != nil && !only[r.Symbol] ||
 			len(q.Sectors) > 0 && !slices.Contains(q.Sectors, cmp.Or(r.Sector, "other")) ||
-			len(q.Index) > 0 && !slices.Contains(q.Index, r.Index) && !(r.NDX && slices.Contains(q.Index, "ndx")) ||
+			len(q.Index) > 0 && !r.isIn(q.Index) && !(r.NDX && slices.Contains(q.Index, "ndx")) ||
 			len(q.Countries) > 0 && !slices.Contains(q.Countries, cmp.Or(r.Country, "other")) ||
 			len(q.Industries) > 0 && !slices.Contains(q.Industries, cmp.Or(r.Industry, "other")) ||
 			len(q.Venues) > 0 && !slices.Contains(q.Venues, r.Venue) ||

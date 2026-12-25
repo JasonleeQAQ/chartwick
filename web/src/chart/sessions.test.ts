@@ -14,6 +14,8 @@ const future = new SessionClock(
 const coin = new SessionClock(info({ kind: 'crypto', timezone: 'UTC', hours: { regular: [['00:00', '24:00']], extended: [], weekend: true, allDay: true } }));
 const unknown = new SessionClock(null);
 const iso = (sec: number | null): string | null => (sec === null ? null : new Date(sec * 1000).toISOString().slice(0, 16));
+// Not a plain import: see hours.test.ts.
+const files = import.meta.glob('../../../upstream/work/market/testdata/nyse-closed.txt', { eager: true, query: '?raw', import: 'default' });
 const days = (set: Set<number>): string[] => Array.from(set, (d) => new Date(d * 86_400_000).toISOString().slice(0, 10)).sort();
 
 describe('US exchange calendar', () => {
@@ -28,6 +30,16 @@ describe('US exchange calendar', () => {
     expect(days(usCalendar(2025).early)).toEqual(['2025-07-03', '2025-11-28', '2025-12-24']);
     expect(days(usCalendar(2022).closed)).not.toContain('2021-12-31');
     expect(days(usCalendar(2027).closed)).toEqual(expect.arrayContaining(['2027-03-26', '2027-07-05', '2027-12-24']));
+  });
+  it('has the short day after a Thanksgiving on the last of November', () => {
+    // The server has the same days (uscalendar_test.go).
+    expect(days(usCalendar(1933).early)).toEqual(['1933-07-03', '1933-12-01']);
+    expect(days(usCalendar(1939).early)).toEqual(['1939-07-03', '1939-11-24']);
+  });
+  it('has the holidays of every year since 1928', () => {
+    const years = (Object.values(files)[0] as string).split('\n').filter((l) => /^\d/.test(l)).map((l) => l.split(' '));
+    expect(years).toHaveLength(98);
+    for (const [y, ...all] of years) expect(days(usCalendar(Number(y)).closed), y).toEqual(all.filter((d) => !d.endsWith('*')).map((d) => `${y}-${d}`));
   });
 });
 

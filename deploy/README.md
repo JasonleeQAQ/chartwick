@@ -20,5 +20,14 @@ An example: one container with the program, one with [Caddy](https://caddyserver
 made anew if it is missing; `data/cache` can be deleted. The network `172.30.99.0/28` in `docker-compose.yml` is only between the two
 containers; if it is taken on your server, change it in all four places.
 
+**A new version.** Put the new `chartwick` here, and the new `docker-compose.yml` and `chartwick.sh` as well: a setting of a new version does
+nothing while an old `docker-compose.yml` does not hand it on. Then `./chartwick.sh update`. An alert whose level was touched while the program
+was off is told of after the start, from the minutes in between.
+
+**A second copy**, to try a version beside the first with a copy of the data: another folder, in its `docker-compose.yml` another `name:`,
+image, port and network, and in its `.env` `CHARTWICK_SILENT=true` and `CHARTWICK_INSTANCE=` with a name. Browsers share cookies between the
+ports of one host: with a name of its own the copy does not touch the sign-in of the first. Without `CHARTWICK_SILENT` both would send every
+alert.
+
 The program is made for one person. It has a password, a limit on wrong tries and secure cookies, but keep it to yourself all the same: the data
 it shows are not yours to publish.

@@ -11,6 +11,8 @@ import { tool, toolsReady } from './registry';
 const KEY = 'chartwick.drawings';
 /** Marks our text on the system clipboard */
 const TAG = 'chartwick-drawings';
+/** Such a mark, whatever the program is called that has written it: it may be made from this one. */
+const MARK = /^[a-z]{1,30}-drawings$/;
 
 export interface Clip {
   type: typeof TAG;
@@ -38,10 +40,10 @@ function groupsAround(items: readonly Drawing[], raw: unknown): DrawingGroup[] {
 }
 
 export function parseClip(text: string | null): Clip | null {
-  if (!text?.includes(TAG)) return null;
+  if (!text?.includes('-drawings"')) return null;
   try {
-    const raw = JSON.parse(text) as Partial<Clip>;
-    if (raw.type !== TAG || !Array.isArray(raw.items)) return null;
+    const raw = JSON.parse(text) as Partial<Omit<Clip, 'type'>> & { type?: string };
+    if (!MARK.test(String(raw.type)) || !Array.isArray(raw.items)) return null;
     const items = raw.items.map(normalizeDrawing).filter((d): d is Drawing => d !== null && tool(d.tool) !== undefined);
     const groups = groupsAround(items, raw.groups);
     return items.length > 0 ? { type: TAG, v: 1, symbol: String(raw.symbol ?? ''), items, ...(groups.length > 0 && { groups }) } : null;

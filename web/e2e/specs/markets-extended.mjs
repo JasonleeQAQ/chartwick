@@ -118,6 +118,8 @@ export default async function (t) {
   await t.step('on a phone, in Chinese, light, by long press', async () => {
     const zh = await t.open({ viewport: PHONE, touch: true, lang: 'zh-CN', theme: 'light' });
     await run(zh, 'markets.screener');
+    // The page before was closed at once, so the server may not have its last columns.
+    await run(zh, 'markets.columnSet', { set: 'overview' });
     await calm(zh);
     await clickEvery(t, zh, 'markets.header, long press', async () => {
       const b = await zh.locator('.mk-head [data-col="price"]').boundingBox();

@@ -18,7 +18,7 @@ export interface Preset {
   exitUnit: ExitUnit;
   tp?: number;
   sl?: number;
-  /** Several of them, or one that trails; 0.10.0 takes the first pair and leaves these alone */
+  /** Several of them, or one that trails; an older page takes the first pair and leaves these alone */
   levels?: Distance[];
 }
 

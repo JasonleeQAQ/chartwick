@@ -1,4 +1,5 @@
 import type { DocKind } from '../net/types';
+import { one } from './names';
 
 /** A document that the server does not have as it is here */
 export interface KeptDoc {
@@ -16,7 +17,7 @@ export interface KeptDoc {
   sent?: number;
 }
 
-export const KEY = 'chartwick.unsent.doc.';
+export const KEY = one('unsent.doc.');
 const place = (page: string, d: Pick<KeptDoc, 'kind' | 'id'>): string => `${KEY}${page}/${d.kind}/${d.id}`;
 
 /** Documents that did not reach the server, in the browser: closing the page while there is no connection loses nothing. */

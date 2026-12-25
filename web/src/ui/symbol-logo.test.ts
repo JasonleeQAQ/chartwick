@@ -20,9 +20,15 @@ const rest = (): void => void vi.advanceTimersByTime(100);
 const img = (l: SymbolLogo): HTMLImageElement | null => l.el.querySelector('img');
 const painted = (l: SymbolLogo): boolean => l.el.classList.contains('painted');
 
+// Each copy of the painter asks for the added pictures. Nobody answers: a refused question would be asked again, in the middle of a later test.
+const noAnswer = (): Promise<Response> => new Promise(() => undefined);
 // The first reading of the modules takes seconds, on a busy machine more than a hook may.
-beforeAll(() => import('./logos/painter'), 60_000);
+beforeAll(() => {
+  vi.stubGlobal('fetch', noAnswer);
+  return import('./logos/painter');
+}, 60_000);
 beforeEach(async () => {
+  vi.stubGlobal('fetch', noAnswer);
   vi.useFakeTimers();
   vi.stubGlobal('IntersectionObserver', Observer);
   vi.resetModules();
@@ -147,6 +153,31 @@ describe('logo of a symbol', () => {
     rest();
     img(all[1])?.dispatchEvent(new Event('error'));
     expect(asked(all[5])).toBe(true);
+  });
+
+  it('takes the pictures that were added to the server as soon as it knows of them', async () => {
+    vi.resetModules();
+    let answer: (r: Response) => void = () => undefined;
+    const asked = vi.fn((_url: string) => new Promise<Response>((ok) => (answer = ok)));
+    vi.stubGlobal('fetch', asked);
+    const { symbolLogo } = await import('./symbol-logo');
+    await import('./logos/painter');
+    expect(asked.mock.calls.map(([url]) => url)).toEqual(['/api/logos']);
+    const [coin, share, other] = [symbolLogo(), symbolLogo(), symbolLogo()];
+    document.body.append(coin.el, share.el, other.el);
+    coin.set('BTCUSDT', 'BTCUSDT');
+    share.set('US:AAPL', 'AAPL');
+    other.set('US:MSFT', 'MSFT');
+    for (const l of [coin, share, other]) see(l.el);
+    rest();
+    expect([img(coin), img(share)?.getAttribute('src')]).toEqual([null, '/api/logo/US%3AAAPL']);
+    img(share)?.dispatchEvent(new Event('load'));
+    answer(new Response(JSON.stringify({ pictures: { BTC: 'b1', 'US:AAPL': 'a1' } }), { headers: { 'content-type': 'application/json' } }));
+    await vi.waitFor(() => expect(painted(share)).toBe(false));
+    for (const l of [coin, share, other]) see(l.el);
+    rest();
+    expect([coin, share, other].map((l) => img(l)?.getAttribute('src'))).toEqual(['/api/logo/BTC?v=b1', '/api/logo/US%3AAAPL?v=a1', '/api/logo/US%3AMSFT']);
+    vi.unstubAllGlobals();
   });
 
   it('shows two flags when both are there', () => {

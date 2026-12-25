@@ -113,7 +113,7 @@
   font-size: 11px;
 }
 
-.ind-badge.kind-seed,
+.ind-badge.kind-extra,
 .ind-badge.kind-user {
   background: var(--accent-soft);
   color: var(--accent-text);

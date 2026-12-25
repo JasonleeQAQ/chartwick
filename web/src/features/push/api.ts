@@ -26,7 +26,7 @@ export interface PushResult {
 
 const device = (id: string): string => `/api/push/${encodeURIComponent(id)}`;
 
-export const getPush = (): Promise<{ key: string; devices: PushDevice[] }> => request('/api/push');
+export const getPush = (): Promise<{ key: string; devices: PushDevice[]; silent?: boolean }> => request('/api/push');
 
 /** With `resume` only what was on is renewed; 404 when nothing was. */
 export function putPush(s: PushSubscription, lang: string, resume: boolean): Promise<unknown> {

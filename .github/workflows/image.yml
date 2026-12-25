@@ -26,11 +26,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: The tag is the version in the Makefile
+      - name: The tag is the version in server/VERSION
         id: version
         run: |
           version="${GITHUB_REF_NAME#v}"
-          grep -qxF "VERSION ?= $version" Makefile || { echo "::error::Makefile has another version than $GITHUB_REF_NAME"; exit 1; }
+          [ "$(cat server/VERSION)" = "$version" ] || { echo "::error::server/VERSION has another version than $GITHUB_REF_NAME"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -45,7 +45,6 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          build-args: VERSION=${{ steps.version.outputs.version }}
           tags: |
             ${{ steps.version.outputs.image }}:${{ steps.version.outputs.version }}
             ${{ steps.version.outputs.image }}:latest

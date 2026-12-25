@@ -22,6 +22,7 @@ import { BARS, type OrderStep } from './order';
 import './native/defs';
 import { axisChoices, axisName } from '../chart/axes/menu';
 import { selectedTarget } from '../chart/target';
+import { sameId } from './other-names';
 import { isNative } from './native/registry';
 import { readVariant } from './variants';
 import { isPoint, ON_MAIN, symbolKey, symbolOf } from './sources';
@@ -101,7 +102,7 @@ function spread({ c, m }: On, keys: string[]): void {
     let added = false;
     for (const key of keys) {
       const inst = m.get(key);
-      if (!inst?.id || to.list().some((i) => i.id === inst.id && deepEqual(i.inputs, inst.inputs))) continue;
+      if (!inst?.id || to.list().some((i) => sameId(i.id, inst.id) && deepEqual(i.inputs, inst.inputs))) continue;
       const { key: _key, pane: _pane, ...rest } = inst;
       added = edits.add(to, { id: inst.id, name: m.title(key) }, rest) !== null || added;
     }

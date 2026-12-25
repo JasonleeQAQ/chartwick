@@ -105,5 +105,5 @@ The check found two faults of the engine: levels in ticks missed by a binary fra
 ([UPSTREAM.md](UPSTREAM.md)). The reference's own rounding and its look at the price after a fill were put right in the same step.
 
 What this cannot show: both have the same author and follow the same reading of the public documentation, so a misreading would be in both. No run of the original platform was available to
-compare with. That was so once: before 0.9 both took the deviation of Sortino from 0, the peak of the drawdown from open profit too, and the months from the equity. The example
+compare with. That was so once: both took the deviation of Sortino from 0, the peak of the drawdown from open profit too, and the months from the equity. The example
 of page 43000681690 is a test of its own now (`TestDrawdownOfTheHelpPage`).

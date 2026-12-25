@@ -1,6 +1,7 @@
-import { getLang } from '../core/i18n';
+import { getLang, t } from '../core/i18n';
 import type { IndicatorInfo } from '../net/types';
 import { favorites, recent } from './chosen';
+import { currentId } from './other-names';
 
 // Apart from catalog.ts, which is loaded before the first picture: only the lists of indicators need these.
 
@@ -9,7 +10,13 @@ export const titleOf = (i: IndicatorInfo): string => (getLang() === 'zh' && i.na
 
 export const describe = (i: IndicatorInfo): string => (getLang() === 'zh' && i.descZh) || i.desc || '';
 
-const FIRST = ['favorites', 'recent', 'Featured', 'User Scripts', 'Moving Averages', 'Channels', 'Trend', 'Oscillators', 'Volatility', 'Volume', 'Patterns', 'Financials'];
+/** A category as it is shown; one that somebody made up keeps its name. */
+export const categoryTitle = (name: string): string => {
+  const key = `ind.cat.${name}`;
+  return t(key) === key ? name || t('ind.other') : t(key);
+};
+
+const FIRST = ['favorites', 'recent', 'Featured', 'User Scripts', 'Extra Scripts', 'Moving Averages', 'Channels', 'Trend', 'Oscillators', 'Volatility', 'Volume', 'Patterns', 'Financials'];
 
 /** The ones on most charts, most used first: they come before others that fit what was typed as well. */
 const USUAL = [
@@ -17,7 +24,8 @@ const USUAL = [
   'donchian', 'vwma', 'wma', 'hma', 'ma_ribbon', 'ma_cross', 'vwap_auto', 'pivots_standard', 'auto_fib_retracement', 'zigzag', 'gaps', 'cmf', 'momentum', 'roc', 'linreg_channel', 'historical_volatility',
 ];
 const usual = new Map(USUAL.map((id, i) => [`lib:${id}`, i]));
-const own = (i: IndicatorInfo): boolean => i.kind === 'user';
+/** Scripts of the user, and those somebody added to the server: they are known by name here. */
+const own = (i: IndicatorInfo): boolean => i.kind === 'user' || i.kind === 'extra';
 
 /**
  * How well an indicator is meant by what was typed: 0 is its very name or short name, 5 a word somewhere in its description.
@@ -60,7 +68,7 @@ export function groupIndicators(all: readonly IndicatorInfo[], query: string): A
 function grouped(all: readonly IndicatorInfo[], query: string): Array<[string, IndicatorInfo[]]> {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const groups = new Map<string, IndicatorInfo[]>();
-  const last = recent.list();
+  const last = recent.list().map(currentId);
   for (const i of all) {
     const hay = `${i.id} ${i.name} ${i.short} ${i.category} ${i.alias ?? ''} ${i.nameZh ?? ''} ${i.desc ?? ''} ${i.descZh ?? ''}`.toLowerCase();
     if (!words.every((w) => hay.includes(w))) continue;

@@ -20,6 +20,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"chartwick/internal/outgoing"
 )
 
 const (
@@ -44,6 +46,7 @@ const (
 	ClassStatus    = "http_status"
 	ClassNetwork   = "network"
 	ClassTooLarge  = "too_large"
+	ClassSilent    = "silent" // nothing is sent from this installation, see package outgoing
 )
 
 // Result is what became of a request.
@@ -76,6 +79,7 @@ type Config struct {
 
 // Client posts to public addresses.
 type Client struct {
+	door     *outgoing.Door
 	http     *http.Client
 	resolver Resolver
 	dial     func(ctx context.Context, network, addr string) (net.Conn, error)
@@ -93,8 +97,8 @@ var (
 	errConnect = errors.New("cannot connect")
 )
 
-// New makes a Client.
-func New(cfg Config) *Client {
+// New makes a Client that sends through door.
+func New(door *outgoing.Door, cfg Config) *Client {
 	if cfg.Resolver == nil {
 		cfg.Resolver = net.DefaultResolver
 	}
@@ -118,6 +122,7 @@ func New(cfg Config) *Client {
 		cfg.Retry = retryAfter
 	}
 	c := &Client{
+		door:     door,
 		resolver: cfg.Resolver, dial: cfg.Dial, timeout: cfg.Timeout, retry: cfg.Retry,
 		limit: newLimiter(cfg.PerHost, cfg.Total, cfg.Now),
 	}
@@ -128,7 +133,7 @@ func New(cfg Config) *Client {
 	c.http = &http.Client{
 		Transport: &http.Transport{
 			Proxy:                  nil, // none from the environment: it would do the connecting, unchecked
-			DialContext:            c.dialPublic,
+			DialContext:            door.Through(c.dialPublic),
 			TLSClientConfig:        tlsConfig,
 			TLSHandshakeTimeout:    cfg.Timeout,
 			DisableKeepAlives:      true,
@@ -182,6 +187,9 @@ func (c *Client) Post(ctx context.Context, rawURL, contentType string, body []by
 }
 
 func (c *Client) post(ctx context.Context, rawURL, contentType string, body []byte) (res Result) {
+	if c.door.Shut() { // no place in the limits, no second try
+		return Result{Error: ClassSilent}
+	}
 	u, err := parseURL(rawURL)
 	if err != nil {
 		return Result{Error: ClassURL}
@@ -216,6 +224,8 @@ func (c *Client) Send(ctx context.Context, rawURL string, header http.Header, bo
 	start := time.Now()
 	u, err := parseURL(rawURL)
 	switch {
+	case c.door.Shut():
+		return Result{Error: ClassSilent}
 	case err != nil:
 		return Result{Error: ClassURL}
 	case len(body) > MaxBody:
@@ -263,6 +273,8 @@ func classOf(ctx context.Context, err error) string {
 		alert   tls.AlertError
 	)
 	switch {
+	case errors.Is(err, outgoing.ErrShut):
+		return ClassSilent
 	case errors.Is(err, errBlocked):
 		return ClassBlocked
 	case ctx.Err() != nil, errors.As(err, &netErr) && netErr.Timeout():

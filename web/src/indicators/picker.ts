@@ -11,7 +11,7 @@ import { icon } from '../ui/icons';
 import { moreEdges } from '../ui/more-edges';
 import { catalog } from './catalog';
 import { favorites } from './chosen';
-import { describe, groupIndicators, titleOf } from './catalog-groups';
+import { categoryTitle, describe, groupIndicators, titleOf } from './catalog-groups';
 import './indicators.css';
 import { indicatorsOf } from './manager';
 import { nativeInfos } from './native/infos';
@@ -112,16 +112,12 @@ export function openIndicatorPicker(c: ChartController, { query = '', on, choose
     return el;
   };
 
-  const catTitle = (name: string): string => {
-    const key = `ind.cat.${name}`;
-    return t(key) === key ? name || t('ind.other') : t(key);
-  };
   /** Chips to see one category only; a search always goes through all of them. */
   const drawCats = (names: string[]): void => {
     if (only !== null && !names.includes(only) && !input.value.trim()) only = null;
     const chip = (name: string | null, text: string): HTMLElement =>
       h('button', { type: 'button', class: `chip${only === name ? ' active' : ''}`, role: 'tab', 'aria-selected': String(only === name), on: { click: () => ((only = name), draw(), void (list.scrollTop = 0)) } }, text);
-    cats.replaceChildren(chip(null, t('ind.cat.all')), ...names.map((n) => chip(n, catTitle(n))));
+    cats.replaceChildren(chip(null, t('ind.cat.all')), ...names.map((n) => chip(n, categoryTitle(n))));
     // On a phone the row is longer than the dialog, and one may be picked from outside.
     requestAnimationFrame(() => cats.querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'center' }));
     cats.hidden = Boolean(input.value.trim());
@@ -136,7 +132,7 @@ export function openIndicatorPicker(c: ChartController, { query = '', on, choose
     if (groups.length === 0) return empty(t('common.noMatches'));
     list.replaceChildren(
       ...groups.flatMap(([name, items]) => {
-        return [h('div', { class: 'ind-cat' }, catTitle(name)), ...items.map(row)];
+        return [h('div', { class: 'ind-cat' }, categoryTitle(name)), ...items.map(row)];
       }),
     );
     mark(select);

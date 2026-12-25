@@ -1,6 +1,7 @@
 import { h } from '../dom';
 import { setPainter } from '../symbol-logo';
-import { picturesOf } from './which';
+import { request } from '../../net/api-first';
+import { picturesOf, setAdded } from './which';
 
 /** A row that passes by while the list is scrolled asks for nothing. */
 const REST_MS = 60;
@@ -14,6 +15,8 @@ const AT_ONCE = 4;
 
 interface Shown {
   symbol: string;
+  /** Of which set of added pictures its addresses are */
+  set: number;
   urls: string[];
   imgs: HTMLImageElement[];
 }
@@ -21,6 +24,7 @@ const shown = new WeakMap<Element, Shown>();
 const have = new Set<string>();
 const missed = new Map<string, { until: number; wait: number }>();
 
+let set = 0;
 let busy = 0;
 const queue: Array<() => void> = [];
 function next(): void {
@@ -117,11 +121,11 @@ function clear(el: HTMLElement, s: Shown): void {
 
 export function paint(el: HTMLElement, symbol: string): void {
   let s = shown.get(el);
-  if (s?.symbol !== symbol) {
+  if (s?.symbol !== symbol || s.set !== set) {
     if (s) clear(el, s);
     observer.unobserve(el);
     seen.delete(el);
-    s = { symbol, urls: picturesOf(symbol), imgs: [] };
+    s = { symbol, set, urls: picturesOf(symbol), imgs: [] };
     shown.set(el, s);
   }
   if (s.urls.length === 0 || s.imgs.length > 0) return;
@@ -129,4 +133,17 @@ export function paint(el: HTMLElement, symbol: string): void {
   else if (!s.urls.some((u) => (missed.get(u)?.until ?? 0) > Date.now())) observer.observe(el);
 }
 
+/** Asked for once. Most servers have none, and nothing waits for the answer: what is on the page by then is painted again. */
+async function readAdded(): Promise<void> {
+  const { pictures } = await request<{ pictures: Record<string, string> }>('/api/logos');
+  if (Object.keys(pictures).length === 0) return;
+  setAdded(pictures);
+  set++;
+  for (const el of document.querySelectorAll<HTMLElement>('.logo')) {
+    const s = shown.get(el);
+    if (s) paint(el, s.symbol);
+  }
+}
+
 setPainter(paint);
+void readAdded().catch(() => undefined);

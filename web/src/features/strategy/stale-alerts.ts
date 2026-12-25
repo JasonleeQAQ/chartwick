@@ -1,12 +1,13 @@
 import { deepEqual } from '../../core/equal';
 import type { IndicatorInstance } from '../../chart/state';
+import { sameId } from '../../indicators/other-names';
 import type { AlertCondition, AlertItem, AlertOperand } from '../../net/types';
 import type { StrategyProps } from './types';
 
 type Of = Pick<IndicatorInstance, 'id' | 'inputs' | 'strategy'>;
 
 const differs = (o: AlertOperand | undefined, i: Of): boolean =>
-  o?.indicatorId === i.id && deepEqual(o.inputs ?? {}, i.inputs ?? {}) && !deepEqual(o.strategy ?? {}, i.strategy ?? {});
+  o !== undefined && sameId(o.indicatorId, i.id) && deepEqual(o.inputs ?? {}, i.inputs ?? {}) && !deepEqual(o.strategy ?? {}, i.strategy ?? {});
 
 /** Alerts on this strategy, with its inputs, that are judged with other properties than the report. */
 export const staleAlerts = (list: readonly AlertItem[], i: Of, symbol: string): AlertItem[] =>

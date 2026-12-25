@@ -231,4 +231,6 @@ export const ABROAD_ZH: Record<string, string> = {
   'Wholesale Trade': '批发',
 };
 
-export const industryName = (name: string | undefined): string => (name && getLang() === 'zh' ? (INDUSTRIES_ZH[name] ?? ABROAD_ZH[name] ?? name) : (name ?? ''));
+/** Whether it is one that has a Chinese name here; that of a list of the server's owner may be any text. */
+export const isIndustry = (name: string): boolean => Object.hasOwn(INDUSTRIES_ZH, name) || Object.hasOwn(ABROAD_ZH, name);
+export const industryName = (name: string | undefined): string => (name && getLang() === 'zh' && isIndustry(name) ? (INDUSTRIES_ZH[name] ?? ABROAD_ZH[name] ?? name) : (name ?? ''));

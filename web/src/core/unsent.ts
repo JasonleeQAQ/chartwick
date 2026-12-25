@@ -1,22 +1,23 @@
+import { bare, one } from './names';
 import { tooOld } from './too-old';
 
 /** What is entered here and the server does not have yet lies in the browser under these names. */
-const PORTFOLIOS = 'chartwick.portfolio.unsent.';
-const NAMES = ['chartwick.unsaved.', 'chartwick.unsent.doc.', 'chartwick.unsent.text.', PORTFOLIOS] as const;
+const PORTFOLIOS = one('portfolio.unsent.');
+const NAMES = [one('unsaved.'), one('unsent.doc.'), one('unsent.text.'), PORTFOLIOS];
 
 /** How this browser shows the page. Everything else says something about whoever was signed in. */
 const LOOK = [
-  'chartwick.theme',
-  'chartwick.lang',
-  'chartwick.panels',
-  'chartwick.details',
-  'chartwick.indicatorSettings',
-  'chartwick.pine.look',
-  'chartwick.calendar.tab',
-  'chartwick.markets.tab',
-  'chartwick.markets.market',
-  'chartwick.markets.every',
-  'chartwick.tabColor',
+  'theme',
+  'lang',
+  'panels',
+  'details',
+  'indicatorSettings',
+  'pine.look',
+  'calendar.tab',
+  'markets.tab',
+  'markets.market',
+  'markets.every',
+  'tabColor',
 ];
 
 /** A part that sends what it has before the user signs out; it gives up after a while. False, or an error, when something may be left. */
@@ -60,7 +61,10 @@ export const unsent = {
   forget(): void {
     try {
       for (const kept of [localStorage, sessionStorage]) {
-        for (const k of Object.keys(kept)) if (k.startsWith('chartwick.') && !LOOK.includes(k)) kept.removeItem(k);
+        for (const k of Object.keys(kept)) {
+          const name = bare(k);
+          if (name !== undefined && !LOOK.includes(name)) kept.removeItem(k);
+        }
       }
     } catch {
       // Then nothing was kept either.

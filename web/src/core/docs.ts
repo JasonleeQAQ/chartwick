@@ -14,17 +14,17 @@ export interface DocsApi {
 
 const serverApi: DocsApi = { list: listDocs, revs: listDocRevs, get: getDoc, put: putDoc, del: deleteDoc };
 
-/** Decides what to store when another tab saved first. */
-export type MergeFn<T> = (server: T, mine: T) => T;
+/** Decides what to store when another tab saved first. `base`: what the server had when the changes in `mine` began. */
+export type MergeFn<T> = (server: T, mine: T, base?: T) => T;
 
 export interface PutOptions<T> {
   debounceMs?: number;
   merge?: MergeFn<T>;
-  /** What the server had when the changes began, as the merge by a later page (`Recover`) wants it */
+  /** What the server had when the changes began, for `merge` and for the one by a later page (`Recover`) */
   base?: unknown;
 }
 
-type AnyMerge = (server: unknown, mine: unknown) => unknown;
+type AnyMerge = (server: unknown, mine: unknown, base?: unknown) => unknown;
 
 interface Pending {
   kind: DocKind;
@@ -42,8 +42,8 @@ export type Failed = Pick<Pending, 'kind' | 'id' | 'data' | 'merge' | 'base'> & 
 
 /** Sends again what failed, and has it lie in the browser meanwhile: `Resender` in docs-later.ts. */
 export interface Keeper {
-  /** The page may be closed before the server has it, or has answered. It was made on this revision. */
-  keep(d: Omit<Failed, 'error'>, rev: number): void;
+  /** The page may be closed before the server has it, or has answered. It was made on this revision; missing when that is refused for certain. */
+  keep(d: Omit<Failed, 'error'>, rev?: number): void;
   failed(key: string, f: Failed): void;
   /** The server has it, or nobody wants it any more. */
   settled(key: string, d: Pick<Failed, 'kind' | 'id'>): void;
@@ -51,7 +51,8 @@ export interface Keeper {
   stop(): void;
 }
 
-type Change = { id: string; rev: number; remote: boolean; deleted: boolean };
+/** `mine`: what this page had given to `put`, now that the server has it, merged or not */
+type Change = { id: string; rev: number; remote: boolean; deleted: boolean; mine?: unknown };
 
 /** These are stored by themselves: nobody waits in front of a dialog to see that it did not work. */
 const byItself = (kind: DocKind): boolean => kind === 'layout' || kind === 'drawings';
@@ -64,6 +65,8 @@ const byItself = (kind: DocKind): boolean => kind === 'layout' || kind === 'draw
 export class DocStore {
   /** By kind/id, as far as this page has heard; docs-later.ts compares them after a break. */
   readonly revs = new Map<string, number>();
+  /** The revision before one that was merged on its way, see `merged`. */
+  private unshown = new Map<string, number>();
   private pending = new Map<string, Pending>();
   /** Layouts and drawings whose last write the server did not take. What else fails is said where it was entered, and still on screen there. */
   readonly failed = new Map<string, Failed>();
@@ -109,10 +112,15 @@ export class DocStore {
   }
 
   async get<T>(kind: DocKind, id: string): Promise<Doc<T> | null> {
+    const doc = await this.peek<T>(kind, id);
+    if (doc) this.seen(kind, doc);
+    return doc;
+  }
+
+  /** Read, but not taken over yet: until `seen` a write is refused as made on an older one, so that it gets merged. */
+  async peek<T>(kind: DocKind, id: string): Promise<Doc<T> | null> {
     try {
-      const doc = await this.api.get<T>(kind, id);
-      this.seen(kind, doc);
-      return doc;
+      return await this.api.get<T>(kind, id);
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) return null;
       throw err;
@@ -120,10 +128,28 @@ export class DocStore {
   }
 
   /** What waits to be sent does not know of this revision: it must run into the 409, so that it gets merged. */
-  private seen(kind: DocKind, d: Doc<unknown>): void {
+  seen(kind: DocKind, d: Doc<unknown>): void {
     const key = `${kind}/${d.id}`;
     if (this.failed.has(key) || (kind === 'layout' && this.pending.has(key))) return;
     this.revs.set(key, d.rev);
+  }
+
+  /**
+   * It was merged with what others had stored, as `rev`, and is not on screen yet. What is changed there before does not
+   * know of it: made on the revision before, it runs into the 409 and is merged as well.
+   */
+  merged(kind: DocKind, id: string, rev: number): void {
+    const key = `${kind}/${id}`;
+    this.revs.set(key, rev - 1);
+    this.unshown.set(key, rev - 1);
+  }
+
+  /** What failed goes on from what the server has now, as whoever shows it does from here on. */
+  rebase(kind: DocKind, id: string, server: unknown): void {
+    const f = this.failed.get(`${kind}/${id}`);
+    if (!f?.merge || f.base === undefined) return;
+    Object.assign(f, { data: f.merge(server, f.data, f.base), base: server });
+    this.keeper?.keep(f);
   }
 
   put<T>(kind: DocKind, id: string, data: T, opts: PutOptions<T> = {}): Promise<Doc<T>> {
@@ -173,8 +199,8 @@ export class DocStore {
   }
 
   /** `remote`: another tab made the change. A deleted document has rev 0. */
-  onChange(kind: DocKind, fn: (id: string, rev: number, remote: boolean) => void): Unsub {
-    return this.events.on(kind, (c) => fn(c.id, c.deleted ? 0 : c.rev, c.remote));
+  onChange(kind: DocKind, fn: (id: string, rev: number, remote: boolean, mine?: unknown) => void): Unsub {
+    return this.events.on(kind, (c) => fn(c.id, c.deleted ? 0 : c.rev, c.remote, c.mine));
   }
 
   /** Feed for the WebSocket's doc_changed messages. */
@@ -201,7 +227,8 @@ export class DocStore {
         jobs.push(this.send(key, p));
       }
       // Kept after it was sent: only then can it be said whether it arrives.
-      if (byItself(p.kind)) this.keeper?.keep(p, this.revs.get(key) ?? 0);
+      const rev = this.revs.get(key) ?? 0;
+      if (byItself(p.kind)) this.keeper?.keep(p, this.unshown.get(key) === rev ? undefined : rev);
     }
     return Promise.all(jobs);
   }
@@ -231,6 +258,7 @@ export class DocStore {
     for (const p of this.pending.values()) if (p.timer) clearTimeout(p.timer);
     this.pending.clear();
     this.revs.clear();
+    this.unshown.clear();
     this.events.clear();
   }
 
@@ -249,7 +277,7 @@ export class DocStore {
     let doc: Doc<unknown> | null = null;
     let error: unknown;
     try {
-      doc = await this.write(key, p.kind, p.id, data, merge);
+      doc = await this.write(key, p.kind, p.id, data, merge, base);
       this.revs.set(key, doc.rev);
     } catch (err) {
       error = err;
@@ -270,12 +298,16 @@ export class DocStore {
       }
       // Written to again while this one was under way; that does not know yet what this one was merged with.
       if (p.waiters.length > 0) {
-        if (doc && doc.data !== data && p.merge && byItself(p.kind)) p.data = p.merge(doc.data, p.data);
+        if (doc && p.kind === 'layout') {
+          // It goes on from this one. The `base` of drawings is no document, and they are merged without it.
+          p.base = data;
+          if (doc.data !== data) this.merged(p.kind, p.id, doc.rev);
+        } else if (doc && doc.data !== data && p.merge && byItself(p.kind)) p.data = p.merge(doc.data, p.data);
         this.arm(key, p, 0);
       } else this.pending.delete(key);
     }
     if (doc) {
-      this.events.emit(p.kind, { id: p.id, rev: doc.rev, remote: false, deleted: false });
+      this.events.emit(p.kind, { id: p.id, rev: doc.rev, remote: false, deleted: false, mine: data });
       waiters.forEach((w) => w.resolve(doc as Doc<never>));
     } else {
       waiters.forEach((w) => w.reject(error));
@@ -294,13 +326,14 @@ export class DocStore {
     id: string,
     data: unknown,
     merge: AnyMerge | undefined,
+    base: unknown,
   ): Promise<Doc<unknown>> {
     try {
       return { ...(await this.api.put(kind, id, this.revs.get(key) ?? 0, data)), data };
     } catch (err) {
       const theirs = conflictDoc(err);
       if (!theirs) throw err;
-      const merged = theirs.data !== null && merge ? merge(theirs.data, data) : data;
+      const merged = theirs.data !== null && merge ? merge(theirs.data, data, base) : data;
       return { ...(await this.api.put(kind, id, theirs.rev, merged)), data: merged };
     }
   }

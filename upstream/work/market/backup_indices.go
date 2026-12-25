@@ -18,6 +18,12 @@ var batchIndices = map[string]string{
 	"TVC:DJI": ".DJI", "TVC:IXIC": ".IXIC", "TVC:UKX": ".FTSE", "BMFBOVESPA:IBOV": ".BVSP", "BSE:SENSEX": ".BSESN",
 }
 
+// sharedIndex is whether that answer has id too. The S&P 500 and the VIX have one
+// of their own, which is asked for when one of them is wanted alone.
+func sharedIndex(id string) bool {
+	return batchIndices[id] != "" || id == "TVC:SPX" || id == "CBOE:VIX"
+}
+
 // sinaIndices are Sina's quotes of New York's indices.
 var sinaIndices = map[string]string{"TVC:SPX": "gb_$inx", "TVC:DJI": "gb_$dji", "TVC:IXIC": "gb_ixic"}
 
@@ -67,6 +73,13 @@ func (b Backup) batchSessions(ctx context.Context, markets []backupMarket) ([]se
 	for _, m := range left {
 		if code := sinaIndices[m.id]; code != "" {
 			bySina[code] = m
+		} else if batchIndices[m.id] == "" {
+			q, serr := b.naverSession(ctx, m)
+			if serr != nil {
+				err = errors.Join(err, serr)
+				continue
+			}
+			out = append(out, q)
 		}
 	}
 	if len(bySina) > 0 {

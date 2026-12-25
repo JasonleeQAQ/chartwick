@@ -20,6 +20,7 @@ import (
 	"chartwick"
 	"chartwick/internal/app"
 	"chartwick/internal/auth"
+	"chartwick/internal/extras"
 	"chartwick/internal/fixture"
 	"chartwick/internal/mail"
 	"chartwick/internal/mail/mailtest"
@@ -30,6 +31,7 @@ func main() {
 	listen := flag.String("listen", "127.0.0.1:0", "listen address, port 0 for a free one")
 	dataDir := flag.String("data", "", "data directory (required); the setup code is in its file setup-code")
 	seedDir := flag.String("seed", "", "seed directory, empty for the embedded seed")
+	extrasDir := flag.String("extras", "", "folder of extras, as that of chartwick; empty for none")
 	now := flag.Int64("now", fixture.DefaultNow.Unix(), "where the market clock begins, Unix seconds")
 	tick := flag.Duration("tick", time.Second, "real time between ticks, each a second on the market clock; 0 stops it")
 	paperEvery := flag.Duration("paper-every", 0, "real time between two looks at the bars and dividends of paper accounts; 0 for a minute")
@@ -37,6 +39,8 @@ func main() {
 	contact := flag.String("sec-contact", "fixture", "as that of chartwick: empty for a server without segments")
 	withMail := flag.Bool("mail", false, "with a mail server set, which keeps what it gets")
 	tied := flag.Bool("tied", false, "end when standard input closes, as it does when the program that started this one is gone")
+	instance := flag.String("instance", "", "as that of chartwick: cookies of its own beside another server on this host")
+	silent := flag.Bool("silent", false, "as that of chartwick: nothing is sent")
 	flag.Parse()
 	log.SetFlags(log.LstdFlags)
 	if *dataDir == "" {
@@ -69,6 +73,10 @@ func main() {
 	if *withMail {
 		mailing = mails.Config()
 	}
+	added, err := extras.Open(*extrasDir)
+	if err != nil {
+		log.Print(err)
+	}
 	prov := fixture.New(time.Unix(*now, 0), *tick)
 	desk := &fixture.NewsDesk{P: prov}
 	a, err := app.New(app.Options{
@@ -78,6 +86,7 @@ func main() {
 		Events:       fixture.EventSource{P: prov, Desk: desk},
 		Company:      fixture.CompanySource{P: prov, Desk: desk, NoReports: *contact == ""},
 		Logos:        &fixture.LogoSource{},
+		Extras:       added,
 		Economy:      fixture.MacroSource{P: prov},
 		Markets:      fixture.StockSource{P: prov},
 		Coins:        fixture.StockSource{P: prov},
@@ -91,13 +100,14 @@ func main() {
 		OldRates:     fixture.OldRates,
 		MarketsPause: -1,
 		PaperEvery:   *paperEvery,
-		Auth:         auth.Config{SecureCookies: false},
+		Auth:         auth.Config{SecureCookies: false, Instance: *instance},
 		WebFS:        webFS,
 		Now:          prov.Now,
 		Derivs:       fixture.Derivs{},
-		Webhooks:     hooks.client(),
-		Push:         pushes.client(),
+		Webhooks:     hooks.config(),
+		Push:         pushes.config(),
 		Mail:         mailing,
+		Silent:       *silent,
 	})
 	if err != nil {
 		log.Fatal(err)

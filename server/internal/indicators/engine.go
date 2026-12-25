@@ -16,6 +16,7 @@ import (
 	"candle/pine"
 
 	"chartwick/internal/bars"
+	"chartwick/internal/extras"
 	"chartwick/internal/provider"
 )
 
@@ -54,6 +55,7 @@ func loadLocation(name string) *time.Location {
 // Config configures the indicator Engine.
 type Config struct {
 	UpstreamFS      fs.FS
+	Extras          *extras.Folder // its scripts are read by NewEngine, nil for none
 	MaxBars         int
 	MaxCacheEntries int
 	MaxCacheBytes   int64 // about what kept runs may take
@@ -96,6 +98,10 @@ type Engine struct {
 	derivs  DerivSource
 	settler *settler
 	catalog func() catalog // read when it is first needed, see Prepare
+	extras  []*extraScript
+
+	names      map[string]string // as they are in the file, see readNames
+	otherNames func() map[string]string
 
 	maxBars       int
 	maxCache      int
@@ -159,6 +165,8 @@ func NewEngine(barStore *bars.Store, mapper *provider.Mapper, scripts *ScriptSto
 		catalog: sync.OnceValue(func() catalog {
 			return loadCatalog(cfg.UpstreamFS, engineHas(cfg))
 		}),
+		extras:        readExtraScripts(cfg.Extras),
+		names:         readNames(cfg.Extras),
 		maxBars:       cfg.MaxBars,
 		maxCache:      cfg.MaxCacheEntries,
 		maxCacheBytes: cfg.MaxCacheBytes,
@@ -179,6 +187,7 @@ func NewEngine(barStore *bars.Store, mapper *provider.Mapper, scripts *ScriptSto
 		lru:           list.New(),
 		refused:       map[runCacheKey]time.Time{},
 	}
+	e.otherNames = sync.OnceValue(func() map[string]string { return e.usable(e.names, cfg.Extras) })
 	e.memory = newGuard(e.letGo)
 	// From the clock, so that a restart does not give a page's number to
 	// another result.
@@ -186,20 +195,38 @@ func NewEngine(barStore *bars.Store, mapper *provider.Mapper, scripts *ScriptSto
 	return e
 }
 
-// Prepare reads the catalog, half a second's work, for whoever asks first. A
-// start does not wait for it.
-func (e *Engine) Prepare() { e.catalog() }
+// Prepare reads the catalog, half a second's work, for whoever asks first, and
+// compiles the listed scripts of the extras, so that the log names those that
+// do not compile. A start does not wait for it.
+func (e *Engine) Prepare() {
+	e.catalog()
+	for _, x := range e.extras {
+		if !x.unlisted {
+			x.ready(e.scripts)
+		}
+	}
+	e.otherNames()
+}
 
 // Scripts returns the user ScriptStore managed by the engine.
 func (e *Engine) Scripts() *ScriptStore { return e.scripts }
 
-// ListIndicators returns all indicators: built in, of OpenBar's, and the user's.
+// ListIndicators returns all indicators: built in, of OpenBar's, of the extras,
+// and the user's.
 func (e *Engine) ListIndicators(query string) []IndicatorInfo {
 	list := e.catalog().list
 	out := make([]IndicatorInfo, 0, len(list)+16)
 	for _, entry := range list {
 		if MatchQuery(entry.info, query) {
 			out = append(out, entry.info)
+		}
+	}
+	for _, x := range e.extras {
+		if x.unlisted {
+			continue
+		}
+		if info := x.ready(e.scripts).info; MatchQuery(info, query) {
+			out = append(out, info)
 		}
 	}
 	if e.scripts != nil {
@@ -212,16 +239,22 @@ func (e *Engine) ListIndicators(query string) []IndicatorInfo {
 	return out
 }
 
-// entry is the script of the catalog with this id, or nil. A script of the
-// user's need not wait for the others.
-func (e *Engine) entry(id string) *catalogEntry {
+// named is the script of the catalog or of the extras with this id, or nil.
+// Those of the extras and of the user need not wait for the others.
+func (e *Engine) named(id string) *catalogEntry {
 	if id == "" || strings.HasPrefix(id, "user:") {
+		return nil
+	}
+	if strings.HasPrefix(id, extraPrefix) {
+		if x := e.extra(id); x != nil {
+			return x.ready(e.scripts)
+		}
 		return nil
 	}
 	return e.catalog().byID[id]
 }
 
-// GetSource returns the name and Pine source for any indicator ID (builtin, upstream, or user).
+// GetSource returns the name and Pine source for any indicator ID (builtin, upstream, extra, or user).
 func (e *Engine) GetSource(id string) (name, source string, ok bool) {
 	if entry := e.entry(id); entry != nil {
 		return entry.info.Name, entry.source, true

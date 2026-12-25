@@ -251,7 +251,7 @@ func (m *Manager) CheckOrigin(r *http.Request) bool {
 	}
 
 	// Cookie-authenticated state-changing requests must present Origin or Referer.
-	if c, err := r.Cookie(m.SessionCookieName()); err == nil && c.Value != "" {
+	if len(m.Tokens(r)) > 0 {
 		return false
 	}
 	// Non-browser unauthenticated clients (e.g. curl to /api/setup) may omit Origin/Referer.

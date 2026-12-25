@@ -6,6 +6,8 @@ import (
 	"slices"
 	"time"
 
+	venues "candle/market"
+
 	"chartwick/internal/provider"
 )
 
@@ -84,8 +86,9 @@ func movedBy(old, got []provider.Bar) move {
 
 // moved are the bars of old from before got's first, moved as those they share
 // were: by a ratio, or by a sum as one of the sources adjusts for dividends. A
-// split changes the volumes too.
-func moved(old, got []provider.Bar) []provider.Bar {
+// split changes the volumes too. An index of symbol has neither: another source counts
+// its volumes in another way, and its prices stay as they are.
+func moved(symbol string, old, got []provider.Bar) []provider.Bar {
 	m := movedBy(old, got)
 	if len(got) == 0 || m.bars < 2 {
 		return nil
@@ -94,6 +97,9 @@ func moved(old, got []provider.Bar) []provider.Bar {
 	r, d := 1+(m.low+m.high)/2, 0.0
 	if m.highStep-m.lowStep < (m.high-m.low)*m.at {
 		r, d = 1, (m.lowStep+m.highStep)/2
+	}
+	if in, ok := venues.InstrumentOf(symbol); ok && in.Index {
+		r, d = 1, 0
 	}
 	out, shares := slices.Clone(old[:n]), m.shares()
 	for i := range out {

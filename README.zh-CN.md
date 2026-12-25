@@ -29,6 +29,8 @@ docker compose exec chartwick cat /data/setup-code   # 第一次打开网页时�
 不用 Docker 的话，需要 Go 1.27.3、Node.js 22.12 或更新的版本，以及 make：运行 `make run`，再在另一个终端运行 `cat data/setup-code`。
 程序在 Linux 上编译和测试。
 
+**没有测试过：** Safari 和 iPhone（测试用的是 Chromium），以及经过真实服务发出的推送和邮件（测试里用的是模拟服务）。
+
 ## 功能
 
 **图表。** 21 种图表类型，包括平均 K 线、Renko、Kagi、点数图、足迹图和成交量分布；一个布局 1 到 16 张图，品种、周期、十字线可以联动；
@@ -64,7 +66,7 @@ docker compose exec chartwick cat /data/setup-code   # 第一次打开网页时�
 **谁运行 Chartwick，谁就要自己遵守各家的条款**，并确认自己所在国家对数据权利的规定。不要转发数据，也不要替别人运行。
 
 - 部分美股价格最多延迟 15 分钟，网页知道的地方会标出来。雅虎拒绝很多机房的地址，这时服务器改用其他来源，周期和历史会少一些。
-- **港股、A 股和日股**用搜索找。选股器里没有它们的列表，因为我们知道的名单都不允许转发（[说明](docs/DATA-SOURCES.md#shares-of-hong-kong-china-and-tokyo)）。
+- **港股、A 股和日股**用搜索找。选股器里没有它们的列表，因为我们知道的名单都不允许转发（[说明](docs/DATA-SOURCES.md#shares-of-hong-kong-china-and-tokyo)）。放入你自己的名单后就有（[做法](docs/EXTRAS.md)）。
 - **美国公司的分部收入**默认关闭。SEC 要求下载财报的程序说明是谁在请求，把 `CHARTWICK_SEC_CONTACT` 设成你自己的联系地址后才会开启；
   这个地址只发给 `www.sec.gov`。
 - **新闻**一开始只有央行的新闻稿和美国公司的公告。设 `CHARTWICK_NEWS=true` 后，新闻页、新闻警报和品种详情里的标题才会去问 Google News、雅虎的标题、
@@ -77,6 +79,7 @@ docker compose exec chartwick cat /data/setup-code   # 第一次打开网页时�
 - 部分来源的名称和事件在英文界面里也是中文。
 - 公司和基金的 **logo** 是各自所有者的商标，仓库里没有。股票和基金的 logo 由你的服务器从 DuckDuckGo 图标服务和维基共享资源取，只放在自己的缓存里；
   设 `CHARTWICK_LOGOS=false` 可以关掉，改为显示字母。
+- **自己的内容**（图标、Pine 脚本、初始自选列表）可以放进一个文件夹，服务器启动时读取：[docs/EXTRAS.md](docs/EXTRAS.md)（英文）。
 
 ## 基于 OpenBar
 

@@ -96,7 +96,7 @@ func CheckMigration(w io.Writer, dataDir string, mapper *provider.Mapper) (ok bo
 	for run := range after {
 		m := newManager(Config{DataDir: tmp, Mapper: mapper})
 		m.cancel() // nothing is to be judged
-		if err := m.load("", nil); err != nil {
+		if err := m.load(Config{}); err != nil {
 			return false, err
 		}
 		for i, a := range m.alerts {

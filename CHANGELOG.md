@@ -2,6 +2,42 @@
 
 The newest version is at the top. Dates are year-month-day.
 
+## 0.12.0 - 2026-12-26
+
+Two lines of development have been joined in this version, so its number is higher than both. That is why there is no 0.5 to 0.11 here.
+
+### New
+
+- Indices whose sources have one price a minute (the S&P 500, the VIX and six more while Yahoo does not answer, shares and indices of Hong Kong while Eastmoney does not): the chart says that highs within the day are too low and lows too high, and a script that uses them warns of it. The same for futures from Sina, whose prices within the day are smoothed and are no trades
+- Better highs and lows for these eight indices: while one is followed, by a chart, a watchlist or an alert, the prices seen every 5 seconds go into its bars, and the chart says from which day on. With `CHARTWICK_KEEP_MINUTES=true` those on your watchlists are followed with no page open. `CHARTWICK_INDEX_RANGES=false` turns it off ([more, and its known limits](docs/DATA-SOURCES.md#indices-within-the-day-one-price-a-minute))
+- Screener, heat map and movers of Hong Kong, China and Japan for who has a list of their shares, and names of your own for the search: both are read from the folder of extras ([docs/EXTRAS.md](docs/EXTRAS.md))
+- A folder of extras for a server of your own: pictures of symbols, scripts for everybody who signs in, share lists, names for the search, and the lists and alerts a new server begins with. It is off until `CHARTWICK_EXTRAS` names it ([docs/EXTRAS.md](docs/EXTRAS.md))
+- Panels, sizes and other settings that lie only in the browser can be saved to a file and read by another one: "Back up and restore", "This browser"
+- A second copy beside the first, to try something: `CHARTWICK_INSTANCE` gives it a sign-in of its own, `CHARTWICK_SILENT=true` keeps it from sending anything ([deploy/README.md](deploy/README.md))
+- The compose files hand on all settings, those for mail too
+
+### Changed
+
+- An alert at the close of a bar waits longer where Tencent stands in for New York's indices: its last price changed after the next bar had begun.
+- The version is in `server/VERSION` alone; `make VERSION=…` has no effect any more.
+- After a new password, and after signing out everywhere, no browser counts as a known device any more but the one in use.
+- Pages on another port of the same host, and pages of other sites, get no answer from `/api/` where the browser says that it is them.
+
+### Repaired
+
+- **Two devices that changed the same layout at about the same time could lose one of the changes**, most easily in the first second of a page. Now both are kept, and the page stays at the place one looks at.
+- A change made just before autosave was turned off is stored; before, it waited for "Save".
+- The buttons to buy and sell could lie over a row of the legend after an indicator had changed its pane.
+- Holidays of New York's exchange before 1998 follow the rules of their year: 332 days since 1928 were wrong, and `time_close` of a daily bar could be a day late.
+- The Docker build could stop at a test that read a file outside of its folder, or in the install script of a package.
+- Found by, or in part taken from, pull requests [2](https://github.com/mjykxz17/chartwick/pull/2), [3](https://github.com/mjykxz17/chartwick/pull/3) and [4](https://github.com/mjykxz17/chartwick/pull/4): a test that failed behind a proxy, autosave, the buttons to buy and sell, the holidays, the two devices, and the browser tests that GitHub now runs at every push.
+- Six companies of Tokyo were in the lists with a code that does not exist (`18130` for `1813`), and had neither a price nor a logo.
+
+### Known, and not tested
+
+- After opening another layout and loading the page again within about 0.3 seconds, while another tab is saving, the layout from before can be the one that opens. Neither of the two is lost.
+- All tests of the page ran in Chromium on Linux. Not tested: Safari and the iPhone, icons on a home screen, and push messages and mail through real services (the tests have stand-ins for them).
+
 ## 0.4.0 - 2026-12-24
 
 ### New

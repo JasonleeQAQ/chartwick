@@ -155,6 +155,7 @@ func (m *Manager) StartSecond(session, password, account string) (secret, uri st
 	if session == "" {
 		return "", "", ErrNoPending
 	}
+	pass := m.passNow()
 	if err := m.checkPassword(session, password); err != nil {
 		return "", "", err
 	}
@@ -164,6 +165,9 @@ func (m *Manager) StartSecond(session, password, account string) (secret, uri st
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.pass != pass {
+		return "", "", ErrBadCredential
+	}
 	if m.second != nil {
 		return "", "", ErrSecondOn
 	}
@@ -202,11 +206,15 @@ func (m *Manager) ConfirmSecond(session, code string) ([]string, error) {
 
 // RenewRecovery replaces the recovery codes, those that are left too.
 func (m *Manager) RenewRecovery(session, password, code string) ([]string, error) {
+	pass := m.passNow()
 	if err := m.checkPassword(session, password); err != nil {
 		return nil, err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.pass != pass {
+		return nil, ErrBadCredential
+	}
 	if err := m.takeCodeLocked(code, true); err != nil {
 		return nil, err
 	}
@@ -226,11 +234,15 @@ func (m *Manager) RenewRecovery(session, password, code string) ([]string, error
 // StopSecond turns the second factor off. It takes the password and a code, so
 // that a page left open is not enough.
 func (m *Manager) StopSecond(session, password, code string) error {
+	pass := m.passNow()
 	if err := m.checkPassword(session, password); err != nil {
 		return err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.pass != pass {
+		return ErrBadCredential
+	}
 	if err := m.takeCodeLocked(code, true); err != nil {
 		return err
 	}
@@ -239,6 +251,15 @@ func (m *Manager) StopSecond(session, password, code string) error {
 	}
 	m.second = nil
 	return nil
+}
+
+// passNow is for who looks at a password without m.mu: what follows a right one
+// counts only while m.pass is still this one, as another may have been set
+// meanwhile.
+func (m *Manager) passNow() *passwordFile {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.pass
 }
 
 // checkPassword is for somebody who is signed in.

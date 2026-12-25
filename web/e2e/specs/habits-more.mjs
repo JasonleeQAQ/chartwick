@@ -1,6 +1,6 @@
 import { hands, habits } from '../hands.mjs';
 import { until } from '../lib.mjs';
-import { spot } from '../menus.mjs';
+import { drawn, spot } from '../menus.mjs';
 
 /**
  * The second half of an ordinary day on a desktop: alerts, comparing, indicators, four charts, replay, pictures, and
@@ -118,6 +118,8 @@ export default async function (t) {
   await t.shot(page, 'pane-alone');
   await habit('and another gives all back', 1, async () => u.double(await pane()), () => window.__chartwick.chart().panes.rects().length === 2);
   t.equal(await page.locator('.paper-quick-box:visible').count(), 1, 'buy and sell are back');
+  // The panes have their heights with the next picture.
+  await drawn(page);
   const edge = await page.evaluate(() => { const c = window.__chartwick.chart(); const r = c.panes.rects(); return { y: c.root.getBoundingClientRect().top + r[1].top - 1, h: r[1].height }; });
   await habit('the line between the panes is dragged', 1, () => u.drag({ x: 500, y: edge.y }, { x: 500, y: edge.y - 80 }), (h) => window.__chartwick.chart().panes.rects()[1].height > h + 50, edge.h);
 

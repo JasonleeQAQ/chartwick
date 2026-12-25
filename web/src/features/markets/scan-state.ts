@@ -2,6 +2,7 @@ import { deepEqual } from '../../core/equal';
 import { Emitter, type Unsub } from '../../core/events';
 import { prefs } from '../../core/store';
 import { catalog } from '../../indicators/catalog';
+import { keyOf } from '../../indicators/other-names';
 import { ApiError, isAbort, request } from '../../net/api';
 import { NO_LOOK, readLook, readSetup, type ScanColumn, type ScanLook, type ScanReply, type ScanRow, type ScanSetup } from './scan-model';
 
@@ -19,12 +20,13 @@ const stored = (): Stored => prefs.get<Stored | undefined>(KEY, undefined) ?? {}
 export const scanSetup = {
   get: (): ScanSetup => readSetup(stored().setup),
   set: (part: Partial<ScanSetup>): void => prefs.set(KEY, { ...stored(), setup: { ...scanSetup.get(), ...part } }),
-  look: (id = scanSetup.get().id): ScanLook => (id ? readLook(stored().looks?.[id]) : NO_LOOK),
+  look: (id = scanSetup.get().id): ScanLook => (id ? readLook(stored().looks?.[keyOf(stored().looks ?? {}, id)]) : NO_LOOK),
   setLook(part: Partial<ScanLook>): void {
     const { id } = scanSetup.get();
     if (!id) return;
-    const { [id]: _old, ...others } = stored().looks ?? {};
-    const looks = Object.entries({ ...others, [id]: { ...scanSetup.look(id), ...part } }).slice(-LOOKS);
+    const key = keyOf(stored().looks ?? {}, id);
+    const { [key]: _old, ...others } = stored().looks ?? {};
+    const looks = Object.entries({ ...others, [key]: { ...scanSetup.look(id), ...part } }).slice(-LOOKS);
     prefs.set(KEY, { ...stored(), looks: Object.fromEntries(looks) });
   },
   on: (fn: () => void): Unsub => prefs.on(KEY, fn),

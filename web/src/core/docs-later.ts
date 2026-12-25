@@ -17,8 +17,6 @@ const hopeless = (err: unknown): boolean => [400, 413].includes((err as Partial<
 export class Resender implements Keeper {
   private again: ReturnType<typeof setTimeout> | undefined;
   private pause = AGAIN_MS;
-  /** Merged with what others had stored, which whoever shows it may not have read yet */
-  private readonly unread = new Set<string>();
 
   /** `arrives`: whether this is on its way and very probably arrives, also when the page is closed now */
   constructor(
@@ -26,11 +24,9 @@ export class Resender implements Keeper {
     private readonly arrives: (data: unknown) => boolean = () => false,
   ) {}
 
-  keep({ kind, id, data, base }: Omit<Failed, 'error'>, rev: number): void {
-    const key = `${kind}/${id}`;
-    // Without a revision it is refused, and nobody is left to merge it.
-    const blind = this.unread.has(key) && !this.docs.revs.has(key);
-    const goes = !blind && !this.docs.failed.has(key) && this.arrives(data);
+  keep({ kind, id, data, base }: Omit<Failed, 'error'>, rev?: number): void {
+    // What is refused does not arrive: nobody is left to merge it.
+    const goes = rev !== undefined && !this.docs.failed.has(`${kind}/${id}`) && this.arrives(data);
     keptDocs.keep(this.docs.clientId, { kind, id, data, base, sent: goes ? rev : undefined });
   }
 
@@ -61,9 +57,7 @@ export class Resender implements Keeper {
         // Whoever shows it was told that it failed. What is changed there before it has read the merged one does not have
         // what others did: it must run into the 409.
         (d) => {
-          const key = `${f.kind}/${f.id}`;
-          this.unread.add(key);
-          this.docs.revs.delete(key);
+          this.docs.merged(f.kind, f.id, d.rev);
           this.docs.tell(f.kind, f.id, d.rev);
         },
         () => undefined,

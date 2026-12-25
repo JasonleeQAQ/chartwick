@@ -1,5 +1,6 @@
 import type { AppState } from '../net/types';
 import { deepEqual } from './equal';
+import { one } from './names';
 
 /** What the server does not have yet, kept in the browser so that closing the page while offline loses nothing; `takeUnsaved` reads it. */
 export interface Unsaved {
@@ -11,7 +12,7 @@ export interface Unsaved {
   sent?: string;
 }
 
-export const UNSAVED = 'chartwick.unsaved.';
+export const UNSAVED = one('unsaved.');
 
 export function readUnsaved(key: string): Unsaved | null {
   try {

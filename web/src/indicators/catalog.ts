@@ -1,6 +1,7 @@
 import { Emitter } from '../core/events';
 import { getIndicators } from '../net/api-first';
 import type { IndicatorInfo } from '../net/types';
+import { currentId, setOtherNames } from './other-names';
 import { FINANCIALS } from './option-names';
 
 /** The list of indicators and scripts that exist, read once and again after a script changed. */
@@ -11,7 +12,8 @@ class Catalog {
 
   load(): Promise<IndicatorInfo[]> {
     if (!this.list) {
-      this.list = getIndicators().then(async (l) => {
+      this.list = getIndicators().then(async ({ indicators: l = [], names }) => {
+        setOtherNames(names);
         if (l.some((i) => i.id === FINANCIALS)) await import('./offers').catch(() => undefined);
         return l;
       });
@@ -31,7 +33,7 @@ class Catalog {
 
   /** What is known without asking */
   get(id: string): IndicatorInfo | undefined {
-    return this.known.get(id);
+    return this.known.get(currentId(id));
   }
 
   /** The user's own scripts, as far as they are known */

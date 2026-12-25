@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strings"
 )
 
 // Saved is an alert in a backup file: what was set, not what came of it.
@@ -48,7 +49,7 @@ func (m *Manager) fromSaved(s Saved, existing *Alert, later func(id string) bool
 	now := m.now().Unix()
 	in := s.UpsertInput
 	in.Conditions = (&Alert{Conditions: in.Conditions}).clone().Conditions // checking writes to them
-	in.later = later
+	in.later = func(id string) bool { return later != nil && later(id) || m.elsewhere(id) }
 	on := in.Enabled == nil || *in.Enabled
 	stopped := s.Stopped
 	at, timed := (&Alert{Conditions: in.Conditions}).moment()
@@ -74,6 +75,18 @@ func (m *Manager) fromSaved(s Saved, existing *Alert, later func(id string) bool
 	}
 	a.setLegacy()
 	return a, nil
+}
+
+// elsewhere is whether id is an indicator that another installation has: an
+// alert on it is kept, and says that it is missing until it is there. A script
+// of the user's would have come with the file.
+func (m *Manager) elsewhere(id string) bool {
+	kind, name, _ := strings.Cut(id, ":")
+	if kind == "" || kind == "user" || name == "" || len(id) > 200 {
+		return false
+	}
+	_, _, here := m.ind.GetSource(id)
+	return !here
 }
 
 // SavedState is what putting an alert of a file back would do.

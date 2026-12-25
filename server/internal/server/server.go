@@ -7,6 +7,7 @@ import (
 	"context"
 	"io/fs"
 	"net/http"
+	"strings"
 	"sync"
 
 	"chartwick/internal/alerts"
@@ -66,6 +67,7 @@ type Dependencies struct {
 	Stats      *stats.Service
 	Company    *company.Service
 	Logos      logos.Source // nil for none
+	Pictures   *logos.Added // of the folder of extras, before those
 	Calendar   *calendar.Service
 	News       *news.Service
 	Yields     *yields.Book
@@ -80,6 +82,7 @@ type Dependencies struct {
 	Backup     *backup.Keeper
 	Push       *push.Manager
 	Mail       *mail.Manager // nil where no mail server is set
+	Silent     bool          // nothing is sent to anybody, and the page says so
 	WebFS      fs.FS         // optional embedded static assets (web/dist)
 }
 
@@ -142,6 +145,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// rebinding. Local /api/health probes remain exempt for container healthchecks.
 	if r.URL.Path != "/api/health" && !s.deps.Auth.CheckHost(r) {
 		writeError(w, http.StatusForbidden, "host not allowed")
+		return
+	}
+
+	// A page of another site has nothing to read here, nor has one on another
+	// port of this host, which the browser gives the cookies too.
+	if from := r.Header.Get("Sec-Fetch-Site"); (from == "same-site" || from == "cross-site") && strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/health" {
+		writeError(w, http.StatusForbidden, "origin not allowed")
 		return
 	}
 

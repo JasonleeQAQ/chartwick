@@ -420,6 +420,34 @@ describe('Books', () => {
     vi.useRealTimers();
   });
 
+  it('nor does what was drawn while the last write that arrived was on its way', async () => {
+    const { server, a, b } = await both();
+    const many = Array.from({ length: 900 }, (_, i) => d(`n${i}`));
+    a.commit(many.map(add));
+    await settle();
+    const go = server.hold();
+    b.commit([add(d('b1'))]);
+    await vi.advanceTimersByTimeAsync(800);
+    b.commit([add(d('b2'))]);
+    go();
+    while (!server.ids().includes('b1')) await Promise.resolve();
+    server.down = true;
+    await settle();
+    expect(kept()).toHaveLength(1);
+    server.tabs[1].reset();
+    b.reset();
+    server.down = false;
+    a.commit(many.map((x) => ({ doc: 'x', id: x.id, before: x, after: null })));
+    await settle();
+    const c = server.tab('c');
+    c.open('x');
+    await settle();
+    await recover(server.tabs[2], { drawings: recoverDrawings });
+    await settle();
+    expect([server.ids(), kept()]).toEqual([['b1', 'b2'], []]);
+    vi.useRealTimers();
+  });
+
   it('what is sent again after a break is what is on the chart by then, without what others have removed', async () => {
     const { server, a, b } = await both();
     const c = server.tab('c');

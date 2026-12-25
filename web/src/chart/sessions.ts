@@ -42,34 +42,44 @@ function easter(y: number): number {
 
 const calendars = new Map<number, { closed: Set<number>; early: Set<number>; shut: Set<number> }>();
 
-/** Full holidays and 13:00 closes of the US stock exchanges by their standing rules; one-off closures are not in it. */
+/** Thanksgiving: the fourth Thursday of November, before 1939 the last one, and the last but one in the three years between. */
+const thanksgivingOf = (y: number): number => (y >= 1942 ? nth(y, 11, 4, 4) : last(y, 11, 4) - (y < 1939 ? 0 : 7));
+
+/**
+ * Full holidays of the US stock exchanges by the rules of the year, and 13:00 closes by those of today; one-off closures are not
+ * in it. The same rules as `usHoliday` of the server (market/uscalendar.go); nyse-closed.txt there holds both to the days since 1928.
+ */
 export function usCalendar(y: number): { closed: Set<number>; early: Set<number>; shut: Set<number> } {
   let cal = calendars.get(y);
   if (cal) return cal;
-  // A holiday on a Saturday is kept on Friday, one on a Sunday on Monday.
-  const observed = (d: number): number => d + (weekday(d) === 6 ? -1 : weekday(d) === 0 ? 1 : 0);
-  const newYear = dayOf(y, 1, 1);
-  const thanksgiving = nth(y, 11, 4, 4);
-  const july4 = dayOf(y, 7, 4);
-  const christmas = dayOf(y, 12, 25);
+  // One on a Sunday is kept on Monday, one on a Saturday on Friday, but not before the year `fridays`.
+  const kept = (month: number, day: number, fridays = 1954): number[] => {
+    const d = dayOf(y, month, day);
+    return weekday(d) !== 6 ? [d + (weekday(d) === 0 ? 1 : 0)] : y < fridays ? [] : [d - 1];
+  };
+  const thanksgiving = thanksgivingOf(y);
   /** Those on which nothing at all trades, futures neither */
   const shut = new Set([
     // On a Saturday it is not made up for: the Friday is the last day of the year.
-    ...(weekday(newYear) === 6 ? [] : [observed(newYear)]),
+    ...kept(1, 1, Infinity),
     easter(y) - 2,
-    observed(christmas),
+    ...kept(12, 25),
   ]);
   const closed = new Set([
     ...shut,
-    nth(y, 1, 1, 3),
-    nth(y, 2, 1, 3),
-    last(y, 5, 1),
-    ...(y >= 2022 ? [observed(dayOf(y, 6, 19))] : []),
-    observed(july4),
+    ...(y >= 1998 ? [nth(y, 1, 1, 3)] : []),
+    // The Saturday of Memorial Day in 1970 was not made up for.
+    ...(y >= 1971 ? [nth(y, 2, 1, 3), last(y, 5, 1)] : [...kept(2, 22, 1964), ...(y < 1970 ? kept(5, 30, 1964) : [])]),
+    ...(y >= 2022 ? kept(6, 19) : []),
+    ...kept(7, 4),
     nth(y, 9, 1, 1),
     thanksgiving,
+    // Lincoln's Birthday, Columbus Day, Armistice Day, elections
+    ...(y < 1954 ? [...kept(2, 12), ...kept(10, 12)] : []),
+    ...(y >= 1934 && y < 1954 ? kept(11, 11) : []),
+    ...(y < 1969 || (y <= 1980 && y % 4 === 0) ? [nth(y, 11, 1, 1) + 1] : []),
   ]);
-  const early = new Set([july4 - 1, thanksgiving + 1, christmas - 1].filter((d) => weekday(d) > 0 && weekday(d) < 6 && !closed.has(d)));
+  const early = new Set([dayOf(y, 7, 3), thanksgiving + 1, dayOf(y, 12, 24)].filter((d) => weekday(d) > 0 && weekday(d) < 6 && !closed.has(d)));
   cal = { closed, early, shut };
   calendars.set(y, cal);
   return cal;

@@ -2,7 +2,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({
-  listAlerts: vi.fn(async () => ({ alerts: [] as unknown[], email: false })),
+  listAlerts: vi.fn(async () => ({ alerts: [] as unknown[], email: false, silent: false })),
   getAlertsLog: vi.fn(async () => ({ entries: [] as unknown[], total: 0 })),
   getQuiet: vi.fn(async (): Promise<unknown> => ({ on: true, loud: [], quiet: true, now: 0 })),
 }));

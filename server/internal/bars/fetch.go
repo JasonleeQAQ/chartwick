@@ -105,6 +105,7 @@ func (s *Store) fetch(ctx context.Context, q Query) (Result, error) {
 		}
 		if q.From == 0 {
 			n := main.count(q.To)
+			main.hold()
 			tries := 4 // the first may only close the gap up to q.To
 			if ofSeconds(q.Interval) {
 				tries = 1
@@ -200,6 +201,7 @@ func (s *Store) latest(ctx context.Context, key cacheKey, limit int) (*cacheEntr
 	if e == nil || len(e.bars) == 0 {
 		return s.loadLatest(ctx, key, limit)
 	}
+	e.hold()
 	if now.Sub(e.updatedAt) >= refreshTTL(key.interval) || now.Sub(e.fetchedAt) >= recheck {
 		last := lastT(e)
 		page := PageLimit(key.interval)
@@ -215,16 +217,17 @@ func (s *Store) latest(ctx context.Context, key cacheKey, limit int) (*cacheEntr
 			ask = max(ask, DefaultLimit) // to see what became of the older ones too
 		}
 		if !e.inShares && venues.IsUSStock(key.symbol) && !key.isMinutes() {
-			ask = page // a file from before 0.11: a split among them shows in the oldest
+			ask = page // an older file: a split among them shows in the oldest
 		}
 		got, err := s.prov.Klines(ctx, key.symbol, key.interval, 0, min(ask, page))
 		if err == nil {
 			got = sortAndDedupe(got)
 			// Not of days: theirs are the source's own, and what it corrects the next
-			// morning is right. Nor those of a file from before 0.11.
+			// morning is right. Nor those of an older file.
 			if e.inShares && venues.IsUSStock(key.symbol) && provider.IntervalMs(key.interval) < 86_400_000 {
 				keepTrades(got, e.bars)
 			}
+			s.keepSeen(key, got, e.bars, e.over(), e.updatedAt)
 			if key.interval == "1d" && provider.Rolled(key.symbol) {
 				keepOpens(got, e.bars)
 			}
@@ -264,7 +267,7 @@ func (s *Store) loadLatest(ctx context.Context, key cacheKey, limit int) (*cache
 	if err != nil {
 		return nil, err
 	}
-	e := &cacheEntry{key: key, bars: sortAndDedupe(got), atStart: len(got) < ask, inShares: true, updatedAt: now, fetchedAt: now, diskAt: now}
+	e := &cacheEntry{key: key, bars: sortAndDedupe(got), atStart: len(got) < ask, inShares: true, ungrown: true, updatedAt: now, fetchedAt: now, diskAt: now}
 	if len(got) > 0 {
 		e.gotAt = now
 	}
@@ -276,7 +279,7 @@ func (s *Store) loadLatest(ctx context.Context, key cacheKey, limit int) (*cache
 // reload is loadLatest for a series whose older bars have other prices now. Of
 // minutes the source has only the last weeks: those from before are kept.
 func (s *Store) reload(ctx context.Context, old *cacheEntry, limit int) (*cacheEntry, error) {
-	key, before, atStart, right := old.key, slices.Clone(old.bars), old.atStart, old.inShares && venues.IsUSStock(old.key.symbol)
+	key, before, over, asked, atStart, right := old.key, slices.Clone(old.bars), old.over(), old.updatedAt, old.atStart, old.inShares && venues.IsUSStock(old.key.symbol)
 	if key.isMinutes() {
 		return s.reloadMinutes(ctx, old)
 	}
@@ -287,8 +290,8 @@ func (s *Store) reload(ctx context.Context, old *cacheEntry, limit int) (*cacheE
 	if err != nil || provider.IntervalMs(key.interval) >= 86_400_000 {
 		return e, err
 	}
-	changed := right && keepTrades(e.bars, before)
-	if older := moved(before, e.bars); len(older) > 0 {
+	changed := right && keepTrades(e.bars, before) || s.keepSeen(key, e.bars, before, over, asked)
+	if older := moved(key.symbol, before, e.bars); len(older) > 0 {
 		e.bars, e.atStart, changed = mergeBars(older, e.bars), atStart, true
 	}
 	if changed {

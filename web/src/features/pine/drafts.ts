@@ -1,3 +1,5 @@
+import { one } from '../../core/names';
+import { sameId } from '../../indicators/other-names';
 import { isPhone } from '../../ui/dom';
 import type { EditorLook } from './host';
 
@@ -12,7 +14,7 @@ export interface Draft {
   at: number;
 }
 
-const DRAFT = 'chartwick.pine.draft';
+const DRAFT = one('pine.draft');
 const RECENT = 'chartwick.pine.recent';
 const LOOK = 'chartwick.pine.look';
 
@@ -50,5 +52,5 @@ export const editorLook = {
 /** Ids of the scripts opened last, newest first */
 export const recentScripts = {
   list: (): string[] => read<string[]>(RECENT) ?? [],
-  add: (id: string): void => write(RECENT, [id, ...recentScripts.list().filter((x) => x !== id)].slice(0, 10)),
+  add: (id: string): void => write(RECENT, [id, ...recentScripts.list().filter((x) => !sameId(x, id))].slice(0, 10)),
 };

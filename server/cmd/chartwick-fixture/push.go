@@ -89,11 +89,11 @@ func (p *pushSink) LookupNetIP(context.Context, string, string) ([]netip.Addr, e
 	return []netip.Addr{netip.MustParseAddr("93.184.215.14")}, nil
 }
 
-func (p *pushSink) client() *safehttp.Client {
-	return safehttp.New(safehttp.Config{
+func (p *pushSink) config() safehttp.Config {
+	return safehttp.Config{
 		Resolver: p, RootTLS: &tls.Config{RootCAs: p.roots},
 		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, network, p.ln.Addr().String())
 		},
-	})
+	}
 }

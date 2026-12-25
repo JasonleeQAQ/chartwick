@@ -1,0 +1,11 @@
+# The list of a first start, for tests
+## name='Sample list'
+### SHARES
+NASDAQ:AAPL
+NASDAQ:MSFT
+NASDAQ:NVDA
+NASDAQ:AMZN
+### OTHERS
+CRYPTO:BTCUSD
+CME_MINI:NQ1!
+this is no symbol

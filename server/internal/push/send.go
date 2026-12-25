@@ -209,8 +209,8 @@ func (m *Manager) done(d *device, res safehttp.Result) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	i := slices.Index(m.devices, d)
-	if i < 0 {
-		return
+	if i < 0 || res.Error == safehttp.ClassSilent {
+		return // of a device that was not even asked there is nothing to say
 	}
 	now := m.now().Unix()
 	service, _, _ := serviceOf(d.Endpoint)

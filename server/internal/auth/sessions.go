@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -35,7 +36,9 @@ type sessionRecord struct {
 type sessionsFile struct {
 	// Under names the password these sessions belong to. It is missing in
 	// files of versions before.
-	Under    string          `json:"under,omitempty"`
+	Under string `json:"under,omitempty"`
+	// Instance is the installation they belong to, see Config.Instance.
+	Instance string          `json:"instance,omitempty"`
 	Sessions []sessionRecord `json:"sessions"`
 }
 
@@ -61,8 +64,10 @@ func (m *Manager) loadSessions() error {
 	if err := json.Unmarshal(data, &sf); err != nil {
 		return fmt.Errorf("parse sessions.json: %w", err)
 	}
-	if sf.Under != "" && sf.Under != m.pass.name() {
-		// A new password ended them, but the disk took only that.
+	if sf.Under != "" && sf.Under != m.pass.name() || sf.Instance != m.cfg.Instance {
+		// A new password ended them, but the disk took only that. Or they came
+		// with a copy of the data of another installation: one that is ended
+		// there would go on here.
 		_ = m.endedLocked()
 		return nil
 	}
@@ -96,7 +101,7 @@ func (m *Manager) saveSessionsLocked() error {
 		}
 		list = append(list, s)
 	}
-	data, err := json.MarshalIndent(sessionsFile{Under: m.pass.name(), Sessions: list}, "", "  ")
+	data, err := json.MarshalIndent(sessionsFile{Under: m.pass.name(), Instance: m.cfg.Instance, Sessions: list}, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -107,7 +112,7 @@ func (m *Manager) saveSessionsLocked() error {
 // not; when it does not, it is tried until it does, as the file would bring
 // them back at the next start.
 func (m *Manager) endedLocked() error {
-	err := m.saveSessionsLocked()
+	err := errors.Join(m.saveSessionsLocked(), m.saveSecretLocked())
 	if err != nil && !m.trying {
 		m.trying = true
 		time.AfterFunc(m.tryAgain, func() {
@@ -120,14 +125,20 @@ func (m *Manager) endedLocked() error {
 	return err
 }
 
-// Authenticate checks the request's session cookie.
-func (m *Manager) Authenticate(r *http.Request) bool {
-	c, err := r.Cookie(m.SessionCookieName())
-	if err != nil || c.Value == "" {
-		return false
+// saveSecretLocked writes a secret for the devices that is only in memory yet.
+func (m *Manager) saveSecretLocked() error {
+	if !m.secretWaits {
+		return nil
 	}
+	err := m.writeSecret(m.deviceSecret)
+	m.secretWaits = err != nil
+	return err
+}
+
+// Authenticate checks the session cookie of r.
+func (m *Manager) Authenticate(r *http.Request) bool {
 	from := &origin{agent: agentOf(r), address: m.ClientIP(r)}
-	return m.valid(hashToken(c.Value), from)
+	return m.valid(m.SessionHashFromRequest(r), from)
 }
 
 // origin is what a request says of the device it comes from.
@@ -150,11 +161,19 @@ func agentOf(r *http.Request) string {
 // SessionHashFromRequest returns the SHA-256 hex hash of the session cookie
 // on r, or "" if absent.
 func (m *Manager) SessionHashFromRequest(r *http.Request) string {
-	c, err := r.Cookie(m.SessionCookieName())
-	if err != nil || c.Value == "" {
+	token := m.tokenOf(r)
+	if token == "" {
 		return ""
 	}
-	return hashToken(c.Value)
+	return hashToken(token)
+}
+
+// lastsLocked is whether the session with this hash is neither ended nor past
+// its time.
+func (m *Manager) lastsLocked(h string) bool {
+	s, ok := m.sessions[h]
+	now := m.now().Unix()
+	return ok && s.ExpiresAt > now && now-max(s.LastUsedAt, s.CreatedAt) < int64(m.idleTTL/time.Second)
 }
 
 // ValidSession checks whether token is a valid, unexpired, non-idle session.
@@ -353,12 +372,17 @@ func (m *Manager) Logout(token string) (string, error) {
 	return h, nil
 }
 
-// LogoutAll invalidates every active session across all browsers/devices.
+// LogoutAll invalidates every active session across all browsers/devices, and
+// none of them is a known device any more: at once, whatever the disk says.
 func (m *Manager) LogoutAll() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	clear(m.sessions)
-	return m.endedLocked()
+	sec, err := newSecret()
+	if err == nil {
+		m.deviceSecret, m.secretWaits = sec, true
+	}
+	return errors.Join(err, m.endedLocked())
 }
 
 func (m *Manager) createSessionLocked() (string, error) {

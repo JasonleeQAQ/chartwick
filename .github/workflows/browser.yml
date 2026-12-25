@@ -1,0 +1,76 @@
+name: Browser tests
+
+# Not part of ci.yml, which also runs before an image is published (image.yml).
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  specs:
+    name: web/e2e, share ${{ matrix.part }} of 10 (reports only)
+    # A branch of this repository is tested by its push; only forks need the pull request.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - run: make web fixture
+      - name: The headless Chromium of the locked playwright-core
+        run: npx playwright-core install chromium-headless-shell
+        working-directory: web
+      # Seconds as a rule, but a mirror of Ubuntu has hung for 22 minutes. Without them the tests run all the same: the machine has a Chrome with its libraries, only fonts are missing.
+      - name: Its libraries and fonts
+        continue-on-error: true
+        run: |
+          for try in 1 2 3; do
+            sudo timeout 240 env "PATH=$PATH" npx playwright-core install-deps chromium-headless-shell && exit 0
+            sudo dpkg --configure -a
+          done
+          exit 1
+        working-directory: web
+      # run.mjs gives the specs a network without the internet, so no live market data can get in. Ubuntu 24.04 forbids that by default.
+      - name: Allow a network of its own, and insist on it
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          unshare -Urn true
+      # Reports only, until it is known how steady the specs are on these machines. Without `continue-on-error` what fails twice turns the run red.
+      - name: The specs of this share
+        id: specs
+        continue-on-error: true
+        timeout-minutes: 40
+        run: node web/e2e/run.mjs
+        env:
+          CHARTWICK_SHARD: ${{ matrix.part }}/10
+          CHARTWICK_AGAIN: "1"
+          GOMEMLIMIT: 512MiB # as the program sets it for itself; the server of the tests has no limit of its own
+      - name: Something failed twice, or it took too long
+        if: ${{ !cancelled() && steps.specs.outcome == 'failure' }}
+        run: echo "::warning title=Browser tests, share ${{ matrix.part }} of 10::Not all passed. This does not count yet, see CONTRIBUTING.md."
+      - if: ${{ !cancelled() && steps.specs.outcome == 'failure' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: screenshots-${{ matrix.part }}
+          path: web/e2e/out
+          retention-days: 7

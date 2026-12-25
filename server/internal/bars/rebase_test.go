@@ -215,7 +215,7 @@ func TestWithoutLeftOut(t *testing.T) {
 	}
 }
 
-// Until 0.11 the volumes before a split were those of the shares of then. What
+// Once the volumes before a split were those of the shares of then. What
 // is on the disk from that time is put right: days are read again, and of
 // shorter bars those the source has no more are counted anew.
 func TestVolumesBeforeASplit(t *testing.T) {
@@ -297,7 +297,7 @@ func TestSharesOfASplit(t *testing.T) {
 	}
 }
 
-// What was kept of the S&P 500 before 0.11 counts its volume in thousands. All
+// What was once kept of the S&P 500 counts its volume in thousands. All
 // of it is put in shares at the first answer, once, also the minutes that its
 // source has no more.
 func TestThousandsBecomeShares(t *testing.T) {

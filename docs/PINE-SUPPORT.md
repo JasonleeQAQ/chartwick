@@ -100,6 +100,8 @@ longer the wait is a minute at the least.
 | Binance, Bybit, Bitget, MEXC, Hyperliquid | none: they say when a bar is over | 5 s | none |
 | Bitstamp | 5 s | 10 s | 6 s |
 | Eastmoney: Hong Kong, Shanghai, Shenzhen | 22 s; in Hong Kong four closes in ten changed after the next bar had begun, by 0.12 % at the most | 30 s | 25 s |
+| Tencent: indices of New York | 23 s; 55 closes in 58 changed after the next bar had begun, by 0.022 % at the most (24 December, two indices) | 45 s | 35 s |
+| Tencent: Hong Kong while Eastmoney does not answer | not measured | 30 s | 25 s |
 | Naver: Korea | 34 s | 45 s | 35 s |
 | Yahoo, after its delay (American futures 10 minutes, Tokyo and Korea 20, currencies none) | prices 18 s, volumes 78 s | 90 s | none; the volume may still grow for five seconds |
 | Sina: American futures | 117 s; its bars come in bursts, some with the next one and up to six minutes late | 150 s | none |
@@ -200,7 +202,7 @@ ones, and prices with gaps.
 
 ## What changed for scripts, by version
 
-### 0.5.0 (compared with 0.4.0 as it ran on 23 December 2026)
+### 0.2.0 (compared with 0.1.0)
 
 The scripts of the library give the values they gave before. A script of one's own changes where it uses one of these:
 
@@ -216,7 +218,7 @@ The scripts of the library give the values they gave before. A script of one's o
 | `{{exchange}}`, `{{ticker}}` | OpenBar's own: `US` and `AAPL`, `CME` and `NQ`, `HKEX` and `00700` | `NASDAQ` and `AAPL`, `CME_MINI` and `NQ1!`, `HKEX` and `700` | who has a program that reads the messages |
 | `{{strategy.order.comment}}` | empty without a comment | the order's id then | the same |
 
-### After 0.6.0 (compared with 0.6.0)
+### 0.3.0 (compared with 0.2.0)
 
 | Name | Before | Now | Who notices it |
 |---|---|---|---|
@@ -232,7 +234,7 @@ The scripts of the library give the values they gave before. A script of one's o
 | How much a script holds | no limit on objects: a chain of 2.4 million ended the program | 500,000 arrays, matrices, maps, points and objects at a time, 128 MB in all without their texts; past that the script ends with an error (ours, the platform's limit is not known to us) | nobody we know of |
 | `calc_bars_count` | read and ignored | the script runs on that many bars | who has it: values before them are gone |
 
-### After 0.7.1 (compared with 0.7.1)
+### 0.4.0 (compared with 0.3.0)
 
 Nothing changes for a script that gives `ta.*` prices without gaps, but for the rows that say so.
 
@@ -260,3 +262,12 @@ Nothing changes for a script that gives `ta.*` prices without gaps, but for the 
 
 After going back to the version before, a script with `tile.*` stays saved and says that it does not know the name, and `request.footprint` is na again.
 A comparison that comes out differently now can also change a colour: `close > x ? color.green : color.red` on a bar where the two are the same but for rounding is red now, always, and was one or the other by chance.
+
+### 0.12.0 (compared with 0.4.0)
+
+There is no 0.5 to 0.11, see the [change log](../CHANGELOG.md).
+
+| Name | Before | Now | Who notices it |
+|---|---|---|---|
+| `high`, `low` and what is made of them, on bars within a day of one price a minute | nothing was said | a warning with the line; for some indices the bars themselves have better highs and lows from the day the chart names on ([which](DATA-SOURCES.md#indices-within-the-day-one-price-a-minute)) | who runs a script on an index: ATR, Supertrend and `hl2` can differ from before on new bars |
+| `time_close` of daily bars in New York before 1998 | a day late on some days | at the close of the day | who tests on very old bars |

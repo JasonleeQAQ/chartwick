@@ -43,6 +43,7 @@ type runCacheEntry struct {
 	result     *RunResult
 	lower      *LowerBars // what machine works with
 	banks      []string   // and whose figures
+	flat       []flatSeries
 	prev       *RunResult // the one before, for what changed since
 }
 

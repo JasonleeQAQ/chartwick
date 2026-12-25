@@ -2,7 +2,8 @@ import { Emitter, type Unsub } from '../../core/events';
 import { t } from '../../core/i18n';
 import { COIN_NUMBERS, type CoinNumberId } from './coins';
 import { POOL_NUMBERS, type PoolNumberId } from './pools';
-import { ABROAD_MARKETS } from './abroad-markets';
+import { abroadMarkets } from './abroad-markets';
+import { offers } from './offers';
 import { EMPTY, PRESETS, STOCKS, type ColumnId, type Market, type NumberId, type Preset, type PresetId } from './model';
 import { isFundamental } from './fundamental';
 import { isParam, paramName } from './params';
@@ -11,7 +12,8 @@ import { TECHNICAL_IDS } from './technical';
 import { isAbroad, type MarketId } from './tabs';
 
 export type { MarketId };
-export const MARKET_IDS: readonly MarketId[] = ['stocks', 'funds', 'coins', 'pairs', 'pools'];
+/** Those the page offers: of other countries the ones that the server has a list of */
+export const marketIds = (): readonly MarketId[] => ['stocks', ...offers.ids(), 'funds', 'coins', 'pairs', 'pools'];
 
 const some = (ids: ReadonlyArray<keyof typeof PRESETS>): Partial<Record<PresetId, Preset>> => Object.fromEntries(ids.map((id) => [id, PRESETS[id]]));
 
@@ -106,30 +108,32 @@ const POOLS: Market = {
   empty: { ...EMPTY, sort: 'turnover', cols: [...POOL_OVERVIEW] },
 };
 
-export const MARKETS: Record<MarketId, Market> = { stocks: STOCKS, ...ABROAD_MARKETS, funds: FUNDS, coins: COINS, pairs: PAIRS, pools: POOLS };
+export const MARKETS: Record<MarketId, Market> = { stocks: STOCKS, ...abroadMarkets(), funds: FUNDS, coins: COINS, pairs: PAIRS, pools: POOLS };
+offers.on(() => Object.assign(MARKETS, abroadMarkets()));
 
 const KEY = 'chartwick.markets.market';
 const stored = (): MarketId => {
   try {
-    return MARKET_IDS.find((m) => m === localStorage.getItem(KEY)) ?? 'stocks';
+    return marketIds().find((m) => m === localStorage.getItem(KEY)) ?? 'stocks';
   } catch {
     return 'stocks';
   }
 };
-let current = stored();
+/** Read when it is first asked for: then it is known what is offered. */
+let current: MarketId | null = null;
 
 const events = new Emitter<{ changed: void }>();
 /** The market the pages show, on this device */
 export const market = {
   get id(): MarketId {
-    return current;
+    return (current ??= stored());
   },
   get now(): Market {
-    return MARKETS[current];
+    return MARKETS[market.id];
   },
   on: (fn: () => void): Unsub => events.on('changed', fn),
   set(id: MarketId): void {
-    if (id === current) return;
+    if (id === market.id) return;
     current = id;
     try {
       localStorage.setItem(KEY, id);
@@ -142,13 +146,14 @@ export const market = {
 
 /** A text that may have its own words for the market that is shown: `key@coins`, and `key@abroad` for the stocks of every other country */
 export function mt(key: string, vars?: Record<string, string | number>): string {
-  if (isAbroad(current)) {
+  const now = market.id;
+  if (isAbroad(now)) {
     const of = `${key}@abroad`;
-    const all = { ...vars, place: t(`mkt.place.${current}`), money: t(`mkt.sign.${current}`) };
+    const all = { ...vars, place: t(`mkt.place.${now}`), money: t(`mkt.sign.${now}`) };
     const said = t(of, all);
     return said === of ? t(key, vars) : said;
   }
-  const own = `${key}@${current}`;
+  const own = `${key}@${now}`;
   const text = t(own, vars);
   return text === own ? t(key, vars) : text;
 }

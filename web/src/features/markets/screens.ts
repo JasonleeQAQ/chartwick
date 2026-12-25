@@ -2,7 +2,7 @@ import { docs } from '../../core/docs';
 import { deepEqual } from '../../core/equal';
 import { Emitter } from '../../core/events';
 import type { Doc } from '../../net/types';
-import { market, MARKETS, MARKET_IDS, type MarketId } from './market';
+import { market, MARKETS, type MarketId } from './market';
 import { presetIds, presetScreen, queryOf, readScreen, type PresetId, type Screen } from './model';
 import { recentIds, screen as shown } from './state';
 
@@ -46,7 +46,8 @@ class Screens {
     this.docs = all
       .filter((d) => typeof d.data?.name === 'string' && d.data.name !== '')
       .map((d) => {
-        const of = MARKET_IDS.find((m) => m !== 'stocks' && m === d.data?.market);
+        // Of a market that is not offered now, too: else it would become one of the US stocks when it is saved again.
+        const of = (Object.keys(MARKETS) as MarketId[]).find((m) => m !== 'stocks' && m === d.data?.market);
         return { ...d, data: { name: String(d.data?.name), screen: readScreen(d.data?.screen, MARKETS[of ?? 'stocks']), ...(of ? { market: of } : {}), ...(typeof d.data?.ask === 'string' ? { ask: d.data.ask } : {}) } };
       })
       .sort((a, b) => a.data.name.localeCompare(b.data.name));

@@ -1,4 +1,6 @@
-const KEY = 'chartwick.signout';
+import { one } from '../core/names';
+
+const KEY = one('signout');
 
 /** Of this session, or of all */
 export type Wish = 'one' | 'all';

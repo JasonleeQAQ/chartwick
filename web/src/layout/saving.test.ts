@@ -50,3 +50,13 @@ it('"Save" before leaving only leaves once the changes are stored', async () => 
   await asked;
   expect(left).toBe(true);
 });
+
+it('a change made just before autosave is turned off is still stored', () => {
+  let auto = true;
+  vi.spyOn(prefs, 'get').mockImplementation((key, or) => (key === 'layoutAutosave' ? auto : or) as never);
+  vi.spyOn(prefs, 'set').mockImplementation(() => void (auto = false));
+  const put = vi.spyOn(docs, 'put').mockReturnValue(new Promise(() => undefined));
+  workspace.autosave = false;
+  expect(put).toHaveBeenCalledWith('layout', 'l-1', changed, expect.anything());
+  expect(workspace.unsaved).toBe(false);
+});

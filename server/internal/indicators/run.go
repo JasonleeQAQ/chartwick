@@ -204,7 +204,8 @@ func (e *Engine) runSeries(ctx context.Context, series provider.Series, barList 
 		return nil, nil, nil, err
 	}
 	env.Broker = broker
-	store := storeData{e: e, chart: series, replay: req.To > 0, end: end, banks: &banksSeen{}}
+	store := storeData{e: e, chart: series, replay: req.To > 0, end: end, banks: &banksSeen{}, flat: &flatSeen{}}
+	store.flat.note(e, series)
 	if c := e.entry(dispID); c != nil && c.lower && req.Source == "" {
 		store.lower = &lowerSeen{}
 	}
@@ -216,7 +217,7 @@ func (e *Engine) runSeries(ctx context.Context, series provider.Series, barList 
 		data.MaxAge = 1
 	}
 	if entry.machine == nil {
-		entry.lower, entry.banks = nil, nil
+		entry.lower, entry.banks, entry.flat = nil, nil, nil
 	}
 	m, durMs, serr, err := e.execute(ctx, entry, script, barList, inputFloats, env, data)
 	if serr != nil || err != nil {
@@ -236,6 +237,8 @@ func (e *Engine) runSeries(ctx context.Context, series provider.Series, barList 
 	}
 	entry.banks = store.banks.after(entry.banks)
 	built.Banks = entry.banks
+	entry.flat = store.flat.after(entry.flat)
+	built.Warnings = append(built.Warnings, rangeWarnings(script, inputSpecs, entry.flat)...)
 	built.boundTexts()
 	built.Rev = e.rev.Add(1)
 	if req.Profile {

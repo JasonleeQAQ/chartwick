@@ -248,7 +248,7 @@ export function createBar(): { el: HTMLElement; draw(): void; unknown(n: number)
   draw();
   screens.list();
   return {
-    el: h('div', { class: 'mk-bar', role: 'toolbar' }, search, saved, buttons.el, sectors.el, market.now.indexIds.length > 0 && index.el, (market.now.indices || isAbroad(market.id) || market.id === 'funds' || market.id === 'pairs') && list.el, where, left, add, reset, h('div', { class: 'mk-tools' }, market.id !== 'pools' && small, !isTableOnly(market.id) && map, rate, shows, cols, beside, file)),
+    el: h('div', { class: 'mk-bar', role: 'toolbar' }, search, saved, buttons.el, market.now.kinds.length > 0 && sectors.el, market.now.indexIds.length > 0 && index.el, (market.now.indices || isAbroad(market.id) || market.id === 'funds' || market.id === 'pairs') && list.el, where, left, add, reset, h('div', { class: 'mk-tools' }, market.id !== 'pools' && small, !isTableOnly(market.id) && map, rate, shows, cols, beside, file)),
     draw: () => {
       if (screen.get().q === '' && search.value !== '' && document.activeElement !== search) type.cancel();
       draw();

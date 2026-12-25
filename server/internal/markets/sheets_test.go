@@ -88,6 +88,7 @@ func (s *Store) reads(t testing.TB, n int) (wait time.Duration) {
 	t.Helper()
 	for range n {
 		var more bool
+		s.wg.Wait() // no report is read while what ask began still reads the filings
 		if wait, more = s.sheetsStep(); !more {
 			t.Fatal("the work has ended")
 		}

@@ -36,8 +36,8 @@ func blocked(t *testing.T, s *Store, symbol string) (free func()) {
 		t.Skip(err)
 	}
 	return func() {
-		w, err := os.OpenFile(path, os.O_WRONLY|syscall.O_NONBLOCK, 0) // an error when nobody reads
-		_ = os.Remove(path)                                            // who comes later finds none
+		w, err := os.OpenFile(path, os.O_RDWR, 0) // also when nobody reads yet, or who begins just now would wait for good
+		_ = os.Remove(path)                       // who comes later finds none
 		if err == nil {
 			_ = w.Close()
 		}

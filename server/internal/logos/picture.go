@@ -43,6 +43,15 @@ var (
 // decode reads an untrusted picture by its content, whatever its name or the
 // header say. Vector pictures are not read at all.
 func decode(data []byte) (image.Image, error) {
+	read, err := reader(data)
+	if err != nil {
+		return nil, err
+	}
+	return read()
+}
+
+// reader looks at the kind and the size of a picture and gives what decodes it.
+func reader(data []byte) (func() (image.Image, error), error) {
 	if len(data) > maxBytes {
 		return nil, errLarge
 	}
@@ -60,7 +69,7 @@ func decode(data []byte) (image.Image, error) {
 	case len(data) > 12 && string(data[:4]) == "RIFF" && string(data[8:12]) == "WEBP":
 		config, read = func() (image.Config, error) { return webp.DecodeConfig(r()) }, func() (image.Image, error) { return webp.Decode(r()) }
 	case bytes.HasPrefix(data, []byte{0, 0, 1, 0}):
-		return icon(data)
+		return func() (image.Image, error) { return icon(data) }, nil
 	default:
 		return nil, errKind
 	}
@@ -71,7 +80,7 @@ func decode(data []byte) (image.Image, error) {
 	if c.Width < 1 || c.Height < 1 || c.Width > maxSide || c.Height > maxSide {
 		return nil, errLarge
 	}
-	return read()
+	return read, nil
 }
 
 // drawing is a picture cut to what is drawn.

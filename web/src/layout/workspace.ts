@@ -28,7 +28,7 @@ import { isGroup, type GroupId } from './groups';
 import { Grid } from './grid';
 import { chartOfHash, defaultLayout, glance, layoutOfHash, MOST_CELLS, newCell, normalizeLayout, sharedPart, storedLayout, type LayoutDoc, type LayoutSync } from './model';
 import type { applyState } from './edits';
-import type { mergeLayout } from './merge';
+import { mergeLayout } from './merge';
 import { Parked } from './parked';
 import { ViewSync } from './view-sync';
 import { switchAll, type Next } from './step';
@@ -86,8 +86,7 @@ export class Workspace implements ChartHost {
   readonly agreed = new Map<string, LayoutDoc>();
   /** Layouts that another page has changed while a write of this one was on its way. */
   private readonly behind = new Set<string>();
-  /** Loaded after the first picture; until then the last write counts. */
-  private merge: typeof mergeLayout | null = null;
+  /** Loaded after the first picture; until then what another page has changed makes the charts anew. */
   private apply: typeof applyState | null = null;
   stored = new Map<string, Doc<LayoutDoc>>();
   readonly grid = new Grid((sizes) => this.setSizes(sizes));
@@ -108,7 +107,7 @@ export class Workspace implements ChartHost {
     charts.use(this);
     let phone = isPhone();
     this.off.add(
-      docs.onChange('layout', (id, rev, remote) => void this.onDoc(id, rev, remote)),
+      docs.onChange('layout', (id, rev, remote, mine) => (remote ? void this.onDoc(id, rev) : mine && this.agreed.set(id, mine as LayoutDoc))),
       onTheme(() => this.all().forEach((c) => c.setTheme(this.theme()))),
     );
     this.off.listen(window, 'resize', () => {
@@ -147,9 +146,8 @@ export class Workspace implements ChartHost {
 
   theme = currentTheme;
 
-  /** From now on layouts that two pages have changed are merged, and what another changed goes into the charts there are. */
-  useMerge(merge: typeof mergeLayout, apply: typeof applyState): void {
-    this.merge = merge;
+  /** From now on what another page has changed goes into the charts there are. */
+  useApply(apply: typeof applyState): void {
     this.apply = apply;
   }
 
@@ -217,19 +215,19 @@ export class Workspace implements ChartHost {
     const old = this.stored.get(id);
     // Opened again before the server has answered, it goes on from here.
     if (old) this.stored.set(id, { ...old, data });
-    const merge = (server: LayoutDoc, mine: LayoutDoc): LayoutDoc => {
-      const was = this.agreed.get(id);
-      return this.merge && was && Array.isArray(server.charts) ? this.merge(was, mine, server) : mine;
-    };
+    const merge = (server: LayoutDoc, mine: LayoutDoc, base?: LayoutDoc): LayoutDoc => (base && Array.isArray(server.charts) ? mergeLayout(base, mine, server) : mine);
     try {
       const d = await docs.put('layout', id, data, { merge, base: this.agreed.get(id) });
       const known = this.stored.get(id);
       if (known) this.stored.set(id, { ...known, rev: d.rev, updatedAt: d.updatedAt, data: known.data === data ? d.data : known.data });
-      if (d.data === data) this.agreed.set(id, data);
-      else {
-        // Merged on the way: the screen does not show the others' part yet.
+      if (d.data !== data) {
+        docs.merged('layout', id, d.rev);
         await typesFor(d.data);
-        if (id === this.id) this.follow(normalizeLayout(d.data, id));
+        if (docs.isDirty('layout', id)) this.behind.add(id);
+        else if ((docs.revs.get(`layout/${id}`) ?? 0) < d.rev) {
+          docs.seen('layout', d);
+          if (id === this.id) this.follow(normalizeLayout(d.data, id));
+        }
       }
       return true;
     } catch (err) {
@@ -240,7 +238,7 @@ export class Workspace implements ChartHost {
       }
       return false;
     } finally {
-      if (!docs.isDirty('layout', id) && this.behind.delete(id)) void this.onDoc(id, 1, true);
+      if (!docs.isDirty('layout', id) && this.behind.delete(id)) void this.onDoc(id, 1);
     }
   }
 
@@ -249,6 +247,8 @@ export class Workspace implements ChartHost {
     return prefs.get(AUTO, true);
   }
   set autosave(on: boolean) {
+    // What was changed until now is still stored by itself.
+    this.flush();
     prefs.set(AUTO, on);
     if (on) void this.store();
     this.events.emit('layout', undefined);
@@ -292,8 +292,8 @@ export class Workspace implements ChartHost {
     this.last = null;
   }
 
-  private async onDoc(id: string, rev: number, remote: boolean): Promise<void> {
-    if (!remote) return;
+  /** Another page has changed it, or deleted it when `rev` is 0. */
+  private async onDoc(id: string, rev: number): Promise<void> {
     if (rev === 0) {
       this.agreed.delete(id);
       this.stored.delete(id);
@@ -302,15 +302,23 @@ export class Workspace implements ChartHost {
         this.openFirst('');
       }
     } else {
+      const known = docs.revs.get(`layout/${id}`);
       // Without a connection it is told once more after the break.
-      const d = await docs.get<LayoutDoc>('layout', id).catch(() => null);
+      const d = await docs.peek<LayoutDoc>('layout', id).catch(() => null);
       if (!d) return;
       await typesFor(d.data);
+      // Something newer was stored or read here since this was asked for, and this may be from before that.
+      const now = docs.revs.get(`layout/${id}`) ?? 0;
+      if (now !== known && d.rev <= now) return;
       const [open, dirty] = [id === this.id, docs.isDirty('layout', id)];
       if (dirty) this.behind.add(id);
       // What waits here is merged with it when it is sent; until then it is what one goes on from.
       else if (open || !docs.waits('layout', id)) this.stored.set(id, d);
-      if (open && !dirty && (this.merge || !this.unsaved)) this.follow(normalizeLayout(d.data, id));
+      if (!dirty) docs.seen('layout', d);
+      if (open && !dirty) {
+        docs.rebase('layout', id, storedLayout(normalizeLayout(d.data, id)));
+        this.follow(normalizeLayout(d.data, id));
+      }
     }
     this.events.emit('layouts', undefined);
   }
@@ -326,8 +334,9 @@ export class Workspace implements ChartHost {
       this.events.emit('layout', undefined);
       return;
     }
-    const all = this.merge && base && differ(mine, base) ? this.merge(base, mine, stored) : stored;
-    this.turnInto(all === stored ? theirs : normalizeLayout(all, this.id));
+    // Without a change here it is theirs, at this page's place.
+    const all = mergeLayout(base && differ(mine, base) ? base : mine, mine, stored);
+    this.turnInto(normalizeLayout(all, this.id));
     if (differ(all, stored)) {
       this.last = stored;
       this.saveSoon();

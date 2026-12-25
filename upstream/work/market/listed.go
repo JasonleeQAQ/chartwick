@@ -48,7 +48,7 @@ func hm(h, m int) time.Duration { return time.Duration(h)*time.Hour + time.Durat
 // names and pinyin, as the futures are. Ticker is the source's code for them.
 var Indices = []Instrument{
 	{ID: "CBOE:VIX", Code: "VIX", Name: "恐慌指数", Pinyin: "kong huang zhi shu", Ticker: "^VIX", Tick: 0.01, Index: true,
-		Loc: newYork, Opens: hm(3, 0), Delay: 15 * time.Minute, Venue: "Cboe"},
+		Loc: newYork, Opens: hm(3, 0), First: hm(3, 15), Delay: 15 * time.Minute, Venue: "Cboe"},
 	{ID: "TVC:NI225", Code: "NI225", Name: "日经225", Pinyin: "ri jing", Ticker: "^N225", Tick: 0.01, Index: true,
 		Loc: tokyo, Opens: hm(9, 0), Delay: 30 * time.Minute, Venue: "日经"},
 	cnIndex("SSE", "000001", "上证指数", "shang zheng zhi shu"),

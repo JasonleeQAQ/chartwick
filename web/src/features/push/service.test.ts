@@ -70,3 +70,15 @@ it('is quiet where it was never turned on', async () => {
   expect(subscribe).not.toHaveBeenCalled();
   expect(api.putPush).not.toHaveBeenCalled();
 });
+
+it('leaves the browser as it is where the server sends nothing', async () => {
+  await subscribe({ applicationServerKey: (await import('./support')).keyBytes(KEYS[0]) });
+  const mine = has;
+  subscribe.mockClear();
+  api.getPush.mockResolvedValue({ key: '', devices: [own], silent: true });
+  await push.resume();
+  expect([has, push.silent]).toEqual([mine, true]);
+  expect(mine?.unsubscribe).not.toHaveBeenCalled();
+  expect(subscribe).not.toHaveBeenCalled();
+  expect(api.putPush).not.toHaveBeenCalled();
+});

@@ -63,7 +63,7 @@ func (h *Hub) reconcileQuoteFeedsLocked() {
 			wanted[g] = append(wanted[g], sym)
 		}
 	}
-	for _, sym := range h.listener.symbols {
+	for _, sym := range slices.Concat(h.listener.symbols, h.followed) {
 		if !seen[sym] {
 			seen[sym] = true
 			g := h.prov.Group(sym)

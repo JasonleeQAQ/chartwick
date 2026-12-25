@@ -31,6 +31,7 @@ type storeData struct {
 	// source's shortest where it has none as short as they want.
 	lower *lowerSeen
 	banks *banksSeen // nil where nobody asks
+	flat  *flatSeen  // likewise
 }
 
 // Bars gives at most bars.MaxLimit bars, the newest.
@@ -56,6 +57,7 @@ func (d storeData) Bars(ctx context.Context, symbol, interval string, from, to i
 		}
 		return nil, pine.SymbolInfo{}, err
 	}
+	d.flat.note(d.e, series)
 	end := d.end
 	if size >= dayMs { // a day that ends a quarter of an hour after the chart's is of the same close
 		end += 15 * 60_000

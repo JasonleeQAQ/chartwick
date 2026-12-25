@@ -1,5 +1,6 @@
 import { Emitter } from '../core/events';
 import { getLang } from '../core/i18n';
+import { currentId } from './other-names';
 
 let zh: Map<string, string> | undefined;
 let asked: Promise<void> | undefined;
@@ -34,7 +35,7 @@ export const hasPlotNames = (): boolean => zh !== undefined;
 export function plotName(id: string | undefined, title: string): string {
   if (!title || getLang() !== 'zh' || !id?.startsWith('lib:')) return title;
   if (!zh && Date.now() >= again) void loadPlotNames();
-  const find = (s: string): string | undefined => zh?.get(`${id.slice(4)}/${s}`) ?? zh?.get(s);
+  const find = (s: string): string | undefined => zh?.get(`${currentId(id).slice(4)}/${s}`) ?? zh?.get(s);
   // Of candles there are four values, named by `plotValues`.
   const of = / [OHLC]$/.test(title) ? find(title.slice(0, -2)) : undefined;
   return find(title) ?? (of ? `${of} ${'开高低收'['OHLC'.indexOf(title.slice(-1))]}` : title);

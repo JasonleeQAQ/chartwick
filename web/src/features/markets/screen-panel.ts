@@ -6,10 +6,12 @@ import { icon } from '../../ui/icons';
 import { openMenu } from '../../ui/menu';
 import { sectorName } from './format';
 import { condName } from './display';
-import { market, mt, MARKET_IDS } from './market';
+import { market, mt, marketIds } from './market';
 import './markets.css';
 import { registerPageMenus } from './menus';
+import './abroad-messages';
 import './movers-messages';
+import { offers } from './offers';
 import './page-messages';
 import './pairs-messages';
 import './scan-messages';
@@ -23,8 +25,14 @@ import type { StockReply } from './types';
 
 const n = (v: number): string => v.toLocaleString('en-US');
 
+/** Which markets there are to choose from has to be known first. */
+export async function openScreenPanel(host: HTMLElement): Promise<PanelInstance> {
+  await offers.load();
+  return createScreenPanel(host);
+}
+
 /** The screener's result beside the chart: a click or an arrow key shows the next one there. */
-export function createScreenPanel(host: HTMLElement): PanelInstance {
+function createScreenPanel(host: HTMLElement): PanelInstance {
   let view: ReturnType<typeof createScreener> | null = null;
   let offView: Array<() => void> = [];
   let shown = true;
@@ -35,7 +43,7 @@ export function createScreenPanel(host: HTMLElement): PanelInstance {
 
   const tool = (image: string, tip: string, name: string, run: () => void): HTMLButtonElement => h('button', { type: 'button', class: 'icon-btn sm', tip: t(tip), 'aria-label': t(tip), data: { side: name }, on: { click: run } }, icon(image));
   const setup = tool('filter', 'mkt.bar', 'bar', () => bar(!open));
-  const place: HTMLButtonElement = h('button', { type: 'button', class: 'mk-pill', 'aria-haspopup': 'menu', data: { side: 'market' }, on: { click: () => openMenu(place, MARKET_IDS.map((id) => ({ label: `mkt.market.${id}`, checked: id === market.id, run: () => market.set(id) })), { title: t('mkt.title'), sheet: true }) } });
+  const place: HTMLButtonElement = h('button', { type: 'button', class: 'mk-pill', 'aria-haspopup': 'menu', data: { side: 'market' }, on: { click: () => openMenu(place, marketIds().map((id) => ({ label: `mkt.market.${id}`, checked: id === market.id, run: () => market.set(id) })), { title: t('mkt.title'), sheet: true }) } });
   const what = h('button', { type: 'button', class: 'scan-side-what', data: { side: 'what' }, on: { click: () => bar(true) } });
   const said = h('div', { class: 'scan-side-said', role: 'status' });
   const status = new Status('');

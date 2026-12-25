@@ -95,6 +95,7 @@ type Hub struct {
 	alertQuotes    map[string]struct{}          // quote symbols pinned by enabled price alerts
 	alertCharts    map[provider.Series]struct{} // chart feeds pinned by enabled indicator alerts
 	listener       quoteListener                // paper trading
+	followed       []string                     // whose prices are noted though no one looks
 	depth          provider.DepthProvider
 	depths         map[string]*depthFeed // by symbol
 	depthRests     map[string]time.Time  // when an exchange that refused may be asked again

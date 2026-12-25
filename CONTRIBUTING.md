@@ -12,7 +12,12 @@ make test      # Go and TypeScript tests; needs no network once the packages are
 make fixture   # the same server on made-up markets, to work on the page (docs/API.md, "Fixture server")
 ```
 
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) says how the parts are cut. The browser tests in `web/e2e` are not part of `make test`.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) says how the parts are cut. The browser tests in `web/e2e` are not part of `make test`;
+GitHub runs them at every push, on made-up markets and without the internet (`.github/workflows/browser.yml`). For now that only reports: the page of
+the run names what failed, and the run stays green.
+
+`CHARTWICK_E2E_MORE=<folder>` lets `node web/e2e/run.mjs [name …]` run the browser tests of a second folder as well, for example your own ones on your own
+data; the head of `run.mjs` says how they import the helpers.
 
 ## What is welcome
 

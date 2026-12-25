@@ -36,6 +36,13 @@ type Info struct {
 	// TradesFrom is the first of the bars asked about, Unix ms, whose open, high
 	// and low are sure. Left out where all are.
 	TradesFrom int64 `json:"tradesFrom,omitempty"`
+	// OnePrice is whether the bars asked about are made of one price a minute:
+	// their closes are right and their ranges too small. From RangesFrom on, Unix
+	// ms, the prices between were seen too; left out where there is no such day.
+	OnePrice   bool  `json:"onePrice,omitempty"`
+	RangesFrom int64 `json:"rangesFrom,omitempty"`
+	// Smoothed is whether the prices are the source's own and no trades.
+	Smoothed bool `json:"smoothed,omitempty"`
 
 	// Point is what one point of price of a contract is worth, left out where it is 1.
 	Point float64 `json:"point,omitempty"`
@@ -145,6 +152,10 @@ func (p *Upstream) Feed(info *Info, interval string) {
 		p.exprFeed(info, e.Legs, interval)
 		return
 	}
+	if size := IntervalMs(interval); size > 0 && size < 86_400_000 && market.OnPoints(info.Symbol) {
+		info.Source, info.OnePrice = "Tencent", true
+		return
+	}
 	if !market.IsNextFuture(info.Symbol) && (!market.IsYahoo(info.Symbol) || !p.yahoo.Backed(info.Symbol)) {
 		return
 	}
@@ -159,6 +170,7 @@ func (p *Upstream) Feed(info *Info, interval string) {
 	}
 	info.Delay = Delay(math.Round(f.Delay.Minutes()))
 	info.TradesFrom = f.TradesFrom
+	info.OnePrice, info.RangesFrom, info.Smoothed = f.OnePrice, f.RangesFrom, f.Smoothed
 	if f.Missing {
 		info.Missing = "today"
 	}
@@ -173,6 +185,14 @@ func (p *Upstream) exprFeed(info *Info, legs []string, interval string) {
 		}
 		p.Feed(&in, interval)
 		info.Delay = max(info.Delay, in.Delay)
+		info.Smoothed = info.Smoothed || in.Smoothed
+		if in.OnePrice {
+			if !info.OnePrice {
+				info.OnePrice, info.RangesFrom = true, in.RangesFrom
+			} else {
+				info.RangesFrom = laterOf(info.RangesFrom, in.RangesFrom)
+			}
+		}
 		info.Missing = cmp.Or(info.Missing, in.Missing)
 	}
 }

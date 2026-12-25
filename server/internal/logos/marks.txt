@@ -3492,7 +3492,6 @@ TSE:1414 site:sho-bondhd.jp
 TSE:1417 site:mirait-one.com
 TSE:1419 site:tamahome.jp file:TamaHome_logo.png;Public_domain
 TSE:141A site:trial-net.co.jp file:トライアルカンパニー_ロゴ.png;Public_domain
-TSE:141A0 site:trial-holdings.inc
 TSE:1420 site:sanyohomes.co.jp
 TSE:1431 site:libwork.co.jp
 TSE:1435 site:corp.robothome.jp
@@ -3536,7 +3535,7 @@ TSE:1803 site:shimz.co.jp
 TSE:1807 site:watanabesato.co.jp
 TSE:1810 site:matsui-ken.co.jp
 TSE:1812 site:kajima.co.jp file:Kajima_Corporation_logo.png;Public_domain
-TSE:18130 site:fudotetra.co.jp
+TSE:1813 site:fudotetra.co.jp
 TSE:1814 site:daisue.co.jp
 TSE:1820 site:nishimatsu.co.jp
 TSE:1822 site:daiho.co.jp
@@ -3600,7 +3599,7 @@ TSE:2151 site:takeei.co.jp
 TSE:2152 site:youji.co.jp
 TSE:2154 site:openupgroup.co.jp
 TSE:2156 site:saylor.co.jp
-TSE:21580 site:fronteo.com
+TSE:2158 site:fronteo.com
 TSE:215A site:timee.co.jp
 TSE:2169 site:cds-japan.jp
 TSE:2183 site:linical.com
@@ -3660,7 +3659,7 @@ TSE:2393 site:caresupply.co.jp
 TSE:2397 site:dna-chip.co.jp
 TSE:2404 site:tetsujin.ne.jp
 TSE:2408 site:kg-net.co.jp
-TSE:24150 site:athuman.com
+TSE:2415 site:athuman.com
 TSE:2424 site:brass.ne.jp
 TSE:2428 site:well-net.jp
 TSE:2432 site:dena.com file:DeNA_Co_logo.svg;Public_domain
@@ -4118,7 +4117,7 @@ TSE:4240 site:cluster-tech.co.jp
 TSE:4242 site:takagi-seiko.co.jp
 TSE:4245 site:daiki-axis.com
 TSE:4247 site:poval.co.jp
-TSE:42550 site:thecoo.co.jp
+TSE:4255 site:thecoo.co.jp
 TSE:4262 site:niftylifestyle.co.jp
 TSE:4274 site:hosoya-pyro.co.jp
 TSE:4275 site:carlithd.co.jp
@@ -4959,7 +4958,7 @@ TSE:7823 site:artnature.co.jp
 TSE:7827 site:orvis.co.jp
 TSE:7831 site:wellco-corp.com
 TSE:7832 site:bandainamco.co.jp
-TSE:78390 site:shoei.com
+TSE:7839 site:shoei.com
 TSE:7841 site:endo-mfg.co.jp
 TSE:7844 site:marv.jp file:Marvelous_Inc._logo.svg;Public_domain
 TSE:7846 site:pilotpen.com
@@ -5400,7 +5399,7 @@ TSE:9835 site:juntendo.co.jp
 TSE:9843 site:nitorihd.co.jp
 TSE:9846 site:tenmaya-store.co.jp
 TSE:9849 site:kyodopaper.com
-TSE:98500 site:gourmet-kineya-hd.co.jp
+TSE:9850 site:gourmet-kineya-hd.co.jp
 TSE:9853 site:ginza-renoir.co.jp
 TSE:9856 site:ku-hd.com
 TSE:9872 site:kitakei.jp

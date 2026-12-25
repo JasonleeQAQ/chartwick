@@ -126,7 +126,7 @@ func TestAnAbsurdPriceOutsideTheHoursIsNone(t *testing.T) {
 		}
 	}
 	// Nor a quote of another country, whatever is in it.
-	row := abroadRow(&abroadMarket{}, abroadPlace{symbol: "HKEX:00001"}, market.AbroadQuote{Price: 1e308, Prev: 1e-300, Open: 1e308, High: 1e308, Low: 1e-300, High52: 1e308, Low52: 1e-300, Cap: 1e308})
+	row := abroadRow(abroadPlace{symbol: "HKEX:00001"}, market.AbroadQuote{Price: 1e308, Prev: 1e-300, Open: 1e308, High: 1e308, Low: 1e-300, High52: 1e308, Low52: 1e-300, Cap: 1e308})
 	if _, err := json.Marshal(listsOf(abroadTops, Reply{Rows: []Row{row, row}}, 3, false)); err != nil {
 		t.Error(err)
 	}

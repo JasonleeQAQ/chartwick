@@ -129,6 +129,8 @@ class Server {
   slow = new Set<string>();
   /** The answer to the next save of this device is lost. */
   deaf = '';
+  /** Each save that came, by device, and whether it was refused */
+  readonly came: string[] = [];
   private readonly devices = new Map<string, Store>();
   get now(): AppState & { tag: string } {
     return { ...clone(this.state), tag: `e-${this.n}` };
@@ -140,6 +142,7 @@ class Server {
     s.init(this.now, {
       put: async (state, tag) => {
         if (this.offline.has(id)) throw new TypeError('Failed to fetch');
+        this.came.push(tag === this.now.tag ? id : `${id} refused`);
         if (tag !== this.now.tag) throw Object.assign(new Error('stale'), { status: 409, body: { state: this.now } });
         this.state = clone(state);
         this.n++;
@@ -177,6 +180,24 @@ describe('two devices', () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(symbols(server.state).split(' ').sort()).toEqual(['A', 'B', 'SPY']);
     same(symbols(server.state));
+  });
+
+  it('a refused save is sent again only with what the other one has not done as well', async () => {
+    vi.spyOn(b, 'receive').mockImplementation(() => undefined); // the word of the other one's save comes late
+    const recent = (s: Store, x: string): void => s.update((d) => void (d.prefs.recent = [x]));
+    recent(a, 'NVDA');
+    recent(b, 'NVDA');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(server.came).toEqual(['a', 'b refused']);
+    expect([a.get(), b.get()]).toEqual([server.state, server.state]);
+    expect(await b.saved()).toBe(true);
+    server.came.length = 0;
+    recent(a, 'MSFT');
+    recent(b, 'MSFT');
+    add(b, 'B');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(server.came).toEqual(['a', 'b refused', 'b']);
+    expect([server.state.prefs.recent, symbols(server.state)]).toEqual([['MSFT'], 'SPY B']);
   });
 
   it('one is offline, and saves by itself when it is back', async () => {

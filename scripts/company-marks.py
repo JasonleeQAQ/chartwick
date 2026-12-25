@@ -85,6 +85,8 @@ def code_of(exchange, code):
     shape = {"SSE": r"[69]\d{5}", "SZSE": r"[023]\d{5}", "KRX": r"\d{6}"}.get(exchange)
     if shape:  # some items name the other exchange of the two
         return code if re.fullmatch(shape, code) else ""
+    if exchange == "TSE" and re.fullmatch(r"\d[0-9A-Z]\d[0-9A-Z]0", code):  # with the digit for the kind of share, 0 for a common one
+        code = code[:4]
     return code if re.fullmatch(r"[A-Z0-9&-]{1,12}", code) else ""
 
 

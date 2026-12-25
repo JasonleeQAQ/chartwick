@@ -385,12 +385,8 @@ export function getSeriesInfo(symbol: string, tf: string): Promise<SymbolInfo> {
 
 // --- Indicators ---
 
-export async function getIndicators(query = ''): Promise<IndicatorInfo[]> {
-  const res = await request<{ indicators: IndicatorInfo[] }>(
-    `/api/indicators${query ? `?q=${enc(query)}` : ''}`,
-  );
-  return res.indicators ?? [];
-}
+/** With `names`, ids by other names they may have in saved data */
+export const getIndicators = (): Promise<{ indicators?: IndicatorInfo[]; names?: unknown }> => request('/api/indicators');
 
 /** Only a request with the `rev` of an earlier result can be answered with an update of it. */
 export function runIndicator(req: IndicatorRunRequest & { rev?: undefined }, signal?: AbortSignal): Promise<IndicatorRunResult>;

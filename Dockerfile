@@ -6,7 +6,8 @@
 FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
-RUN npm ci --no-audit --no-fund
+# Without install scripts: only esbuild has one here. It checks the program that npm has just put there, and that failed at times (ETXTBSY).
+RUN npm ci --no-audit --no-fund --ignore-scripts
 COPY web/ ./
 RUN npm run build
 
@@ -22,9 +23,7 @@ COPY upstream/work/ upstream/work/
 COPY server/ server/
 COPY --from=web /src/web/dist/ server/web-dist/
 ARG TARGETOS TARGETARCH
-# Empty: the version in the Makefile, which an empty variable of that name would hide
-ARG VERSION=
-RUN v="$VERSION"; unset VERSION; GOOS=$TARGETOS GOARCH=$TARGETARCH make server ${v:+VERSION=$v} \
+RUN GOOS=$TARGETOS GOARCH=$TARGETARCH make server \
 	&& mkdir -m 0700 /empty
 
 FROM alpine:3.25

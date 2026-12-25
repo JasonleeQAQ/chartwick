@@ -6,7 +6,7 @@ import { unsent } from '../core/unsent';
 import { waiting } from '../core/waiting';
 import { recoverDrawings } from '../drawing/model';
 import { applyState } from '../layout/edits';
-import { mergeLayout, recoverLayout } from '../layout/merge';
+import { recoverLayout } from '../layout/merge';
 import { workspace } from '../layout/workspace';
 import { dropUnderway } from '../net/api-first';
 import { arrives, socket } from '../net/market';
@@ -18,7 +18,7 @@ const recoverDocs = (): void => void recover(docs, { layout: recoverLayout, draw
 
 /** Network gone, laptop asleep, server started again: notices it, and afterwards gets and sends what was missed. */
 export function watchBreaks(): Unsub {
-  workspace.useMerge(mergeLayout, applyState);
+  workspace.useApply(applyState);
   const sender = new Resender(docs, arrives);
   docs.useKeeper(sender);
   unsent.sweep();

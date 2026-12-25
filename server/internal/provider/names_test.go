@@ -2,11 +2,15 @@ package provider
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"candle/market"
+
+	"chartwick/internal/extras"
 )
 
 // What a Chinese owner types: codes as they are written in each market, Chinese names, pinyin, and what a Chinese keyboard makes of a sign.
@@ -110,5 +114,51 @@ func BenchmarkFind(b *testing.B) {
 	}
 	for b.Loop() {
 		_, _ = s.find(b.Context(), SearchQuery{Text: "tesl", Kind: "stock", Source: "Eastmoney"})
+	}
+}
+
+// The names of the folder of extras stand in for those of the program.
+func TestNamesOfTheFolder(t *testing.T) {
+	dir := t.TempDir()
+	write := func(text string) *extras.Folder {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "names.txt"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f, err := extras.Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	t.Cleanup(func() { UseNames(nil) })
+	const head = "# source: made up\n# date: 2026-01-31\n"
+	f := write(head + "HKEX:09001\tMADE UP MACHINES\t虚构机器\txu gou ji qi\nTSE:9001\tNowhere Railway\nHKEX:09001\tAgain\nUS:AAPL\tApple\nSSE:000001\tAn index\nKRX:900100\n" +
+		"HKEX:09002\t" + strings.Repeat("x", 101) + "\nHKEX:09003\tX\t某\tMǒu\nKRX:900200\t\t<b>某某</b>\n")
+	UseNames(f)
+	if list := abroadStocks(); len(list) != 3 {
+		t.Errorf("%+v", list)
+	}
+	if got := f.Problems(); len(got) != 1 || !strings.HasPrefix(got[0], "names.txt: 6 lines are left out: line 5: HKEX:09001 is there twice; line 6: not the symbol") {
+		t.Errorf("%q", got)
+	}
+	s, _ := testSearcher(t)
+	// 9001 is the code of both, and the first of the file comes first.
+	for q, want := range map[string]string{"虚构": "HKEX:09001", "xgjq": "HKEX:09001", "nowhere": "TSE:9001", "9001": "HKEX:09001"} {
+		if got, err := s.find(context.Background(), SearchQuery{Text: q}); err != nil || len(got) == 0 || got[0].Symbol != want {
+			t.Errorf("%s: %+v %v", q, got, err)
+		}
+	}
+	if info, err := StaticInfo("HKEX:09001"); err != nil || info.NameZh != "虚构机器" {
+		t.Errorf("%+v %v", info, err)
+	}
+	if info, _ := StaticInfo("HKEX:00700"); info.NameZh != "" {
+		t.Errorf("a name of the program: %+v", info)
+	}
+	for name, text := range map[string]string{"no head": "HKEX:09001\tX\n", "nothing in it": head} {
+		f := write(text)
+		if UseNames(f); len(f.Problems()) != 1 || len(abroadStocks()) != 32 {
+			t.Errorf("%s: %q, %d names", name, f.Problems(), len(abroadStocks()))
+		}
 	}
 }

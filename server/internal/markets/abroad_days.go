@@ -139,8 +139,8 @@ func (a *Abroad) openDays(src AbroadSource, dir string) {
 		d.state.Until[lane] = min(until, now.Add(daysRest).UnixMilli())
 	}
 	today := dayOf(now.UTC()) + 1 // there it may be tomorrow
-	for _, m := range abroadMarkets() {
-		for _, p := range m.stocks {
+	for name := range abroadMarkets() {
+		for _, p := range a.stocks(name) {
 			if kept, err := readDays(d.dir, fileOf(p.symbol)); err == nil && kept.upTo <= today && kept.read <= today {
 				d.note(p.symbol, kept)
 			}
@@ -332,7 +332,7 @@ func (a *Abroad) wantedDays(names []string) []string {
 		var all []sized
 		a.mu.Lock()
 		quotes := a.kept.Tables[name].Quotes
-		for _, p := range abroadMarkets()[name].stocks {
+		for _, p := range a.stocks(name) {
 			if q, ok := quotes[p.symbol]; ok && q.Cap > 0 {
 				all = append(all, sized{p.symbol, q.Cap})
 			}

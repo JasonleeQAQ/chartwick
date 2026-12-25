@@ -124,7 +124,9 @@ const MOST_CONDITIONS = 40;
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 const finite = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 
-/** What is stored may come from another version. */
+const names = (v: unknown): string[] => [...new Set(strings(v))].slice(0, 40);
+
+/** What is stored may come from another version. While a market is unlisted its indices and industries stay as they are: what is read here is also saved again. */
 export function readScreen(raw: unknown, m: Market = STOCKS): Screen {
   const o = (raw ?? {}) as Partial<Record<keyof Screen, unknown>>;
   const where: Condition[] = [];
@@ -154,9 +156,9 @@ export function readScreen(raw: unknown, m: Market = STOCKS): Screen {
   return {
     q: typeof o.q === 'string' ? o.q.slice(0, 100) : '',
     sectors: m.kinds.filter((s) => strings(o.sectors).includes(s)),
-    index: m.indexIds.filter((i) => strings(o.index).includes(i)),
+    index: m.unlisted ? names(o.index) : m.indexIds.filter((i) => strings(o.index).includes(i)),
     venues: m.venues.filter((v) => strings(o.venues).includes(v)),
-    industries: m.indices ? [...new Set(strings(o.industries))].slice(0, 40) : m.quotes.filter((x) => strings(o.industries).includes(x)),
+    industries: m.indices || m.unlisted ? names(o.industries) : m.quotes.filter((x) => strings(o.industries).includes(x)),
     countries: m.countries.filter((c) => strings(o.countries).includes(c)),
     list: typeof o.list === 'string' ? o.list : '',
     where,
@@ -239,6 +241,8 @@ export interface Market {
   countries: readonly string[];
   /** What pairs are priced in, which is their `industry`; the names of the industries of another country's stocks */
   quotes: readonly string[];
+  /** Of another country, and what its list has is not known: the server has none now, or did not answer */
+  unlisted?: boolean;
   empty: Screen;
 }
 

@@ -27,7 +27,7 @@ type IndicatorInfo struct {
 	Name      string      `json:"name"`
 	Short     string      `json:"short"`
 	Category  string      `json:"category"`
-	Kind      string      `json:"kind"` // "builtin" | "upstream" | "user"
+	Kind      string      `json:"kind"` // "builtin" | "upstream" | "extra" | "user"
 	Alias     string      `json:"alias,omitempty"`
 	Pane      string      `json:"pane"` // "overlay" | "separate"
 	Inputs    []InputSpec `json:"inputs"`

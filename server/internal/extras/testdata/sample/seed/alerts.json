@@ -1,0 +1,4 @@
+[
+  {"symbol": "NASDAQ:AAPL", "condition": "crossing", "level": 1000000, "note": "An alert of the sample"},
+  {"symbol": "NASDAQ:MSFT", "condition": "no such condition", "level": 5}
+]

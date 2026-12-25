@@ -80,7 +80,7 @@ func (s *Server) handleListAlerts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{
-		"alerts": s.deps.Alerts.Find(alertFilter(r.URL.Query())), "max": alerts.MaxAlerts, "email": s.deps.Mail != nil,
+		"alerts": s.deps.Alerts.Find(alertFilter(r.URL.Query())), "max": alerts.MaxAlerts, "email": s.deps.Mail != nil, "silent": s.deps.Silent,
 	})
 }
 

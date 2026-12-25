@@ -79,10 +79,10 @@ const query = (q: object): string => {
   return text ? `?${text}` : '';
 };
 
-/** `email` is whether the server can send any. */
-export async function listAlerts(): Promise<{ alerts: AlertItem[]; email: boolean }> {
-  const r = await request<{ alerts: AlertItem[] | null; email?: boolean }>('/api/alerts');
-  return { alerts: r.alerts ?? [], email: r.email === true };
+/** `email` is whether the server can send any, `silent` whether it sends nothing at all. */
+export async function listAlerts(): Promise<{ alerts: AlertItem[]; email: boolean; silent: boolean }> {
+  const r = await request<{ alerts: AlertItem[] | null; email?: boolean; silent?: boolean }>('/api/alerts');
+  return { alerts: r.alerts ?? [], email: r.email === true, silent: r.silent === true };
 }
 export const createAlert = (input: AlertUpsertInput): Promise<AlertItem> => request('/api/alerts', json('POST', input));
 export const updateAlert = (id: string, input: AlertUpsertInput): Promise<AlertItem> =>

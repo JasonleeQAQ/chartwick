@@ -77,8 +77,8 @@ export type HeatColor = (typeof HEAT_COLORS)[number];
 export const HEAT_PALETTES = ['classic', 'safe', 'mono'] as const;
 
 export interface Heat {
-  /** `screen`: what the screener lists */
-  set: '500' | 'ndx' | 'topix100' | '100' | '300' | '1000' | 'all' | 'noStable' | 'noBitcoin' | 'defi' | 'screen';
+  /** '500', 'ndx', '100', '300', '1000', 'all', 'noStable', 'noBitcoin', 'defi', an index of another country's list, or `screen`: what the screener lists */
+  set: string;
   size: 'cap' | 'turnover' | 'volume' | 'diluted' | SumId;
   /** `equal`: tiles are alike, and the size decides only on their order. */
   layout: 'area' | 'equal';
@@ -103,17 +103,22 @@ const TILE = { title: ['code', 'name', 'none'], value: ['color', 'price', 'size'
 
 type Mapped = Exclude<MarketId, TableOnly>;
 const mapped = (): Mapped => (isTableOnly(market.id) ? 'coins' : market.id);
-const abroad = (color: readonly HeatColor[], size: Parts['size'] = ['cap', 'turnover', 'volume'], index: Parts['set'] = []): Parts => ({ set: ['300', '100', ...index, 'all', 'screen'], size, layout: LAYOUT, color, group: ['sector', 'none'], palette: HEAT_PALETTES, ...TILE });
+const abroad = (color: readonly HeatColor[], size: Parts['size'] = ['cap', 'turnover', 'volume']): Parts => ({ set: ['300', '100', 'all', 'screen'], size, layout: LAYOUT, color, group: ['sector', 'none'], palette: HEAT_PALETTES, ...TILE });
 /** What there is to choose from; the first is what a market begins with. */
 const PARTS: Record<Mapped, Parts> = {
   stocks: { set: ['500', 'ndx', '100', '300', '1000', 'all', 'screen'], size: ['cap', 'turnover', 'turnoverW', 'turnoverM', 'volume', 'volumeW', 'volumeM'], layout: LAYOUT, color: ['pct', 'pct60m', 'pct240m', 'perfW', 'perfM', 'perf3M', 'perf6M', 'perfYtd', 'perfY', 'gap', 'extPct', 'relVolume', 'volatW', 'volatM', 'fromHigh'], group: ['sector', 'none'], palette: HEAT_PALETTES, ...TILE },
   hk: abroad(['pct', 'pct5', 'pct20', 'pct60', 'pctYtd', 'perfY', 'gap', 'relVolume', 'volatW', 'volatM', 'fromHigh']),
   cn: abroad(['pct', 'pct5', 'pct20', 'pct60', 'pctYtd', 'pctY', 'gap', 'relVolume', 'volatW', 'volatM', 'fromHigh']),
-  jp: abroad(['pct', 'perfW', 'perfM', 'perf3M', 'perf6M', 'perfYtd', 'perfY', 'gap', 'volatW', 'volatM', 'fromHigh'], ['cap', 'volume'], ['topix100']),
+  jp: abroad(['pct', 'perfW', 'perfM', 'perf3M', 'perf6M', 'perfYtd', 'perfY', 'gap', 'volatW', 'volatM', 'fromHigh'], ['cap', 'volume']),
   funds: { set: ['300', '100', '1000', 'all', 'screen'], size: ['cap', 'turnover', 'volume'], layout: LAYOUT, color: ['pct', 'pct60m', 'pct240m', 'perfW', 'perfM', 'perf3M', 'perf6M', 'perfYtd', 'perfY', 'gap', 'extPct', 'relVolume', 'volatW', 'volatM', 'fromHigh'], group: ['sector', 'none'], palette: HEAT_PALETTES, ...TILE },
   coins: { set: ['100', 'noStable', 'noBitcoin', 'defi', '300', 'all', 'screen'], size: ['cap', 'turnover', 'diluted'], layout: LAYOUT, color: ['pct', 'pct1h', 'pct4h', 'pct7d', 'pct30d', 'pct1y', 'fromTop'], group: ['none', 'sector'], palette: HEAT_PALETTES, ...TILE },
 };
-export const heatParts = (): Parts => PARTS[mapped()];
+export function heatParts(): Parts {
+  const parts = PARTS[mapped()];
+  if (!isAbroad(market.id)) return parts;
+  const [most, less, ...rest] = parts.set;
+  return { ...parts, set: [most, less, ...market.now.indexIds, ...rest] };
+}
 export const HEAT_PART_IDS: readonly HeatPart[] = ['set', 'size', 'layout', 'color', 'group', 'palette', 'title', 'value', 'logo'];
 
 /** Choices for the end of the scale; the first is the one to begin with. */
@@ -175,7 +180,11 @@ export function readHeat(raw: unknown): Heat {
 
 export const heat = {
   get: (): Heat => readHeat(prefs.get<unknown>(keyOf('heat'), undefined)),
-  set: (part: Partial<Heat>): void => prefs.set(keyOf('heat'), { ...heat.get(), ...part }),
+  set(part: Partial<Heat>): void {
+    // While it is not known which indices a market has, the one that was chosen is not shown, but kept.
+    const was = market.now.unlisted ? prefs.get<Partial<Heat> | null>(keyOf('heat'), null)?.set : undefined;
+    prefs.set(keyOf('heat'), { ...heat.get(), ...(typeof was === 'string' ? { set: was } : {}), ...part });
+  },
   on: (fn: () => void): Unsub => prefs.on(keyOf('heat'), fn),
 };
 export const spanOf = (h: Heat): number => h.spans[h.color] ?? SPANS[h.color][0];
@@ -185,8 +194,9 @@ export function heatQuery({ set, size, color }: Pick<Heat, 'set' | 'size' | 'col
   const asked = [...new Set<string>([size, color])].filter((id) => isTechnical(id) || isSum(id) || isExtended(id));
   const cols = asked.length > 0 ? `&cols=${asked.join()}` : '';
   if (set === 'screen') return queryOf({ ...screen.get(), sort: 'cap', up: false, then: [], cols: [] }, { offset: 0, limit: 2000 }) + cols;
-  const limit = set === '500' || set === 'ndx' || set === 'topix100' || set === 'all' || set === 'defi' ? 2000 : set === 'noStable' || set === 'noBitcoin' ? 100 : set;
-  const more = { 500: '&index=500', ndx: '&index=ndx', topix100: '&index=topix100', noStable: '&sector=coin', noBitcoin: '&f=rank:2:', defi: '&index=defi' }[set as string] ?? '';
+  const index = market.now.indexIds.includes(set) || set === 'defi';
+  const limit = index || set === 'all' ? 2000 : set === 'noStable' || set === 'noBitcoin' ? 100 : set;
+  const more = index ? `&index=${set}` : set === 'noStable' ? '&sector=coin' : set === 'noBitcoin' ? '&f=rank:2:' : '';
   return `sort=cap&dir=desc&offset=0&classes=one&limit=${limit}${more}${cols}`;
 }
 

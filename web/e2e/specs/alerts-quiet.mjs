@@ -70,13 +70,13 @@ export default async function alertsQuiet(t) {
   await page.waitForSelector('.alert-bell');
 
   await t.step('the bell: quiet times on, and when it becomes quiet the panel says until when', async () => {
-    t.equal(await page.locator('.alert-quiet').isVisible(), false, 'nothing is said while there are none');
+    t.equal(await page.locator('.alert-quiet:not([data-f="silent"])').isVisible(), false, 'nothing is said while there are none');
     await page.click('.alert-bell');
     t.equal(await item('alert.quiet.until').count(), 0, 'no exception without quiet times');
     await item('alert.quiet.use').click();
     // Wednesday 10:30 in New York, 23:30 here: loud until 16:00 there.
     await page.waitForFunction(() => document.querySelector('.alert-bell').dataset.tip === 'Quiet from Thu 05:00');
-    t.equal(await page.locator('.alert-quiet').isVisible(), false, 'nor while it is loud anyway');
+    t.equal(await page.locator('.alert-quiet:not([data-f="silent"])').isVisible(), false, 'nor while it is loud anyway');
     await post('/__fixture/clock', { advance: 6 * 3600 });
     await said('Quiet until 22:30');
     t.equal(await page.locator('.alert-bell.quiet').count(), 1, 'the bell too');
@@ -173,7 +173,7 @@ export default async function alertsQuiet(t) {
     await cross(close * 1.05);
     await page.waitForSelector('.toast.alert');
     await closeToasts();
-    await rightClick(page, await middle('.alert-quiet-text'));
+    await rightClick(page, await middle('.alert-quiet:not([data-f="silent"]) .alert-quiet-text'));
     await item('alert.quiet.end').click();
     await said('Quiet until 22:30');
     await clear();
@@ -366,7 +366,7 @@ export default async function alertsQuiet(t) {
       await run(p, 'panel.alerts');
       await x.said(zh ? '安静至 20:00' : 'Quiet until 20:00');
       await t.shot(p, `phone-${look.theme}-quiet`);
-      await longPress(p, await x.middle('.alert-quiet-text'));
+      await longPress(p, await x.middle('.alert-quiet:not([data-f="silent"]) .alert-quiet-text'));
       await t.shot(p, `phone-${look.theme}-until`);
       await x.item('alert.quiet.settings').tap();
       await p.waitForSelector('.alert-spans');

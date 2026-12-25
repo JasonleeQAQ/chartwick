@@ -97,3 +97,14 @@ func TestAnUploadIsForgotten(t *testing.T) {
 		t.Errorf("left on the disk: %v", left)
 	}
 }
+
+// A program made from this one may have another name, and so its files.
+func TestFilesOfAProgramOfAnotherName(t *testing.T) {
+	for name, want := range map[string]error{"mycharts-backup": nil, format: nil, "backup": ErrFormat, "-backup": ErrFormat, "My Charts-backup": ErrFormat, "mycharts-list": ErrFormat} {
+		file := `{"format":"` + name + `","version":1,"madeAt":1,"parts":["notes"]}`
+		err := read(strings.NewReader(file), visitor{header: func(header) error { return nil }})
+		if !errors.Is(err, want) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

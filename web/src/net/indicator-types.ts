@@ -50,8 +50,8 @@ export interface IndicatorInfo {
   name: string;
   short: string;
   category: string;
-  /** 'native': computed in the browser, not known to the server */
-  kind: 'builtin' | 'upstream' | 'user' | 'native';
+  /** 'native': computed in the browser, not known to the server; 'extra': of the folder of extras */
+  kind: 'builtin' | 'upstream' | 'extra' | 'user' | 'native';
   /** Other names, for the search */
   alias?: string;
   /** The library's scripts also have a Chinese name and descriptions */

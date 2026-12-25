@@ -203,6 +203,7 @@ func (b Backup) getAs(ctx context.Context, u, ref, agent string) ([]byte, error)
 		return nil, err
 	}
 	defer res.Body.Close()
+	b.answered(req.URL, res.StatusCode)
 	body, err := io.ReadAll(io.LimitReader(res.Body, backupMost+1))
 	if err != nil {
 		return nil, err
@@ -513,6 +514,12 @@ func (b Backup) sessions(ctx context.Context, markets []backupMarket) ([]session
 	byForeign := map[string]string{}
 	byDomestic := map[string]string{}
 	var batch []backupMarket
+	together := 0
+	for _, m := range markets {
+		if sharedIndex(m.id) {
+			together++
+		}
+	}
 	for _, m := range markets {
 		switch m.kind {
 		case backupUS, backupFuture, backupFX:
@@ -532,7 +539,7 @@ func (b Backup) sessions(ctx context.Context, markets []backupMarket) ([]session
 				byForeign[m.code] = m.id
 			}
 		case backupNaverIndex, backupCboe:
-			if batchIndices[m.id] != "" {
+			if batchIndices[m.id] != "" || together > 1 && sharedIndex(m.id) {
 				batch = append(batch, m)
 				continue
 			}
@@ -1292,7 +1299,7 @@ func (b Backup) indexMinutes(ctx context.Context, m backupMarket) ([]Bar, error)
 	var err error
 	if !otherVolume(m.id) {
 		bars, err = b.naverMinutes(ctx, m)
-		bars = slices.Clone(bars)
+		bars = b.ranged(m.id, slices.Clone(bars))
 	}
 	if (err != nil || len(bars) == 0) && IsUSIndex(m.id) && ctx.Err() == nil {
 		bars, source, err = b.spxMinutes(ctx, m)

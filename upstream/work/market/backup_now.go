@@ -38,6 +38,9 @@ type backupNow struct {
 	kept   map[string]*keptAnswer
 	quotes map[string]sessionQuote
 	notes  map[string]backupNote
+	ranges map[string]*seenRanges // by symbol, backup_ranges.go; nil for none, see NoRanges
+
+	refused time.Time // see Refused
 }
 
 type keptAnswer struct {
@@ -48,7 +51,7 @@ type keptAnswer struct {
 }
 
 func newBackupNow() *backupNow {
-	return &backupNow{kept: map[string]*keptAnswer{}, quotes: map[string]sessionQuote{}, notes: map[string]backupNote{}}
+	return &backupNow{kept: map[string]*keptAnswer{}, quotes: map[string]sessionQuote{}, notes: map[string]backupNote{}, ranges: map[string]*seenRanges{}}
 }
 
 // keptMost bounds the answers kept: a list of days takes some 300 KB.
@@ -145,11 +148,13 @@ func (b Backup) remember(q sessionQuote) sessionQuote {
 	}
 	b.now.mu.Lock()
 	defer b.now.mu.Unlock()
-	if old, ok := b.now.quotes[q.Symbol]; ok && q.At > 0 && q.At < old.At {
+	old, ok := b.now.quotes[q.Symbol]
+	if ok && q.At > 0 && q.At < old.At {
 		old.got = q.got
 		b.now.quotes[q.Symbol] = old
 		return old
 	}
+	b.now.see(old, q)
 	b.now.quotes[q.Symbol] = q
 	return q
 }
@@ -367,6 +372,27 @@ type BackupFeed struct {
 	// of the trades, Unix ms: before, they are of the closes of the minutes. 0
 	// where that is not so.
 	TradesFrom int64
+	// OnePrice is whether the bars are of one price a minute, their highs too low
+	// and their lows too high, and RangesFrom the day from which on the prices
+	// between were seen, Unix ms, 0 none.
+	OnePrice   bool
+	RangesFrom int64
+	// Smoothed is whether the prices are made by the source and no trades, as
+	// Sina's of futures are within the day: off the tick, and mostly outside of
+	// bid and ask. The closes of days are trades.
+	Smoothed bool
+}
+
+// delay is how far behind the market a source always tells the prices of m.
+func (m backupMarket) delay() time.Duration {
+	switch {
+	case m.id == "CBOE:VIX":
+		return 15 * time.Minute
+	case m.kind == backupNaverIndex, strings.HasPrefix(m.id, "TSE:"):
+		in, _ := InstrumentOf(m.id)
+		return in.Delay
+	}
+	return 0
 }
 
 // Feed tells where the bars of interval come from now and how late they are;
@@ -376,15 +402,9 @@ func (b Backup) Feed(id, interval string) (BackupFeed, bool) {
 	if !ok {
 		return BackupFeed{}, false
 	}
-	f := BackupFeed{Source: "Naver"}
-	switch {
-	case m.kind == backupUS, m.kind == backupFuture, m.kind == backupFX:
+	f := BackupFeed{Source: "Naver", Delay: m.delay()}
+	if m.kind == backupUS || m.kind == backupFuture || m.kind == backupFX {
 		f.Source = "Sina"
-	case m.id == "CBOE:VIX":
-		f.Delay = 15 * time.Minute
-	case m.kind == backupNaverIndex, strings.HasPrefix(m.id, "TSE:"):
-		in, _ := InstrumentOf(m.id)
-		f.Delay = in.Delay
 	}
 	if b.now == nil {
 		return f, true
@@ -396,12 +416,16 @@ func (b Backup) Feed(id, interval string) (BackupFeed, bool) {
 		f.Source = q.source
 	}
 	iv, ok := ParseInterval(interval)
+	f.Smoothed = m.kind == backupFuture && (!ok || iv.Intraday())
 	if !ok {
 		return f, true
 	}
 	kind := "days"
 	if iv.Intraday() {
 		kind = "minutes"
+		if f.OnePrice = OnePrice(id); f.OnePrice && b.now.ranges[id] != nil {
+			f.RangesFrom = b.now.ranges[id].Since
+		}
 	}
 	n, ok := b.now.notes[id+" "+kind]
 	if !ok {

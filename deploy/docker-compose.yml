@@ -12,6 +12,8 @@ services:
       - /tmp
     volumes:
       - ./data:/data
+      # A folder of your own with pictures, lists and scripts, see docs/EXTRAS.md: this line and CHARTWICK_EXTRAS below
+      # - ./extras:/extras:ro
     environment:
       - CHARTWICK_PUBLIC_ORIGIN=https://${CHARTWICK_PUBLIC_HOST}
       - CHARTWICK_SEC_CONTACT=${CHARTWICK_SEC_CONTACT:-}
@@ -19,6 +21,16 @@ services:
       - CHARTWICK_KEEP_MINUTES=${CHARTWICK_KEEP_MINUTES:-false}
       - CHARTWICK_COIN_METRICS=${CHARTWICK_COIN_METRICS:-false}
       - CHARTWICK_DEFILLAMA=${CHARTWICK_DEFILLAMA:-false}
+      - CHARTWICK_INDEX_RANGES=${CHARTWICK_INDEX_RANGES:-true}
+      - CHARTWICK_LOG_OPENINGS=${CHARTWICK_LOG_OPENINGS:-false}
+      # - CHARTWICK_EXTRAS=/extras
+      - CHARTWICK_SILENT=${CHARTWICK_SILENT:-false}
+      - CHARTWICK_INSTANCE=${CHARTWICK_INSTANCE:-}
+      - CHARTWICK_SMTP_SERVER=${CHARTWICK_SMTP_SERVER:-}
+      - CHARTWICK_SMTP_USER=${CHARTWICK_SMTP_USER:-}
+      - CHARTWICK_SMTP_PASSWORD=${CHARTWICK_SMTP_PASSWORD:-}
+      - CHARTWICK_SMTP_FROM=${CHARTWICK_SMTP_FROM:-}
+      - CHARTWICK_SMTP_TO=${CHARTWICK_SMTP_TO:-}
     command:
       - -listen
       - 0.0.0.0:8787
@@ -29,6 +41,8 @@ services:
     mem_limit: 768m
     cpus: 1.5
     restart: unless-stopped
+    # At a stop it still sends the alerts that wait and writes everything down
+    stop_grace_period: 30s
     cap_drop:
       - ALL
     security_opt:

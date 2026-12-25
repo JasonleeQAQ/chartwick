@@ -16,6 +16,12 @@ const settles = 45 * time.Minute
 // two, as far as its hours tell. Of other countries' holidays it knows nothing
 // and takes them for days of trading; where no hours are known it says yes.
 func tradedBetween(info provider.Info, from, to time.Time) bool {
+	return openBetween(info, from, to, settles)
+}
+
+// openBetween is the same where a market counts as open for a while after its
+// close.
+func openBetween(info provider.Info, from, to time.Time, after time.Duration) bool {
 	loc, err := time.LoadLocation(info.Timezone)
 	if err != nil || to.Sub(from) > 7*24*time.Hour {
 		return true
@@ -56,7 +62,7 @@ func tradedBetween(info provider.Info, from, to time.Time) bool {
 			at := func(minutes int) time.Time {
 				return time.Date(day.Year(), day.Month(), day.Day(), 0, minutes, 0, 0, loc)
 			}
-			if trades && at(a).Before(to) && from.Before(at(b).Add(settles)) {
+			if trades && at(a).Before(to) && from.Before(at(b).Add(after)) {
 				return true
 			}
 		}

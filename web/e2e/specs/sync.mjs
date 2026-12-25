@@ -6,6 +6,7 @@ import { openLine } from '../line.mjs';
 export const serverArgs = ['-tick', '0'];
 
 const LONG = { timeout: 45_000 };
+const LATER = /\/assets\/later-[^/]*\.js/;
 
 /** Two devices with one layout, through sleep, a lost network, a server that starts again or cannot write, and a sign-out from elsewhere. */
 export default async function (t) {
@@ -70,6 +71,81 @@ export default async function (t) {
       await Promise.all([store(laptop), store(desk)]);
       Object.assign(now, { tf: '4h', indicators: ['lib:ema'] });
       await agree(now, 'the indicator of one, the interval of the other', [laptop, desk]);
+    });
+
+    /** The laptop is opened anew, and what comes after its first picture is not there until `rest` is called. */
+    const early = async () => {
+      let rest;
+      const held = new Promise((ok) => (rest = ok));
+      await laptop.route(LATER, async (r) => {
+        await held;
+        await r.continue();
+      });
+      await laptop.reload();
+      await laptop.locator('.chart-canvas canvas').first().waitFor();
+      await laptop.waitForSelector('.cell-notice', { state: 'hidden' });
+      await live(laptop);
+      return async () => {
+        t.ok(await laptop.evaluate(() => !window.__chartwick), 'the later part was not held back');
+        rest();
+        await ready(laptop);
+        await laptop.unroute(LATER);
+      };
+    };
+    const choose = (tf) => laptop.locator(`.topbar [data-tf="${tf}"]`).click();
+    const showing = async (symbol, tf) => {
+      await laptop.locator('.symbol-btn', { hasText: symbol }).waitFor(LONG);
+      await laptop.locator(`.topbar [data-tf="${tf}"].active`).waitFor(LONG);
+    };
+
+    await t.step('a page that has just been opened: what is done there while the change of the other device is being read', async () => {
+      const rest = await early();
+      let answer;
+      const held = new Promise((ok) => (answer = ok));
+      const layout = '**/api/docs/layout/default';
+      await laptop.route(layout, async (r) => {
+        if (r.request().method() === 'GET') await held;
+        await r.continue();
+      });
+      const told = laptop.waitForRequest((r) => r.method() === 'GET' && r.url().endsWith('/api/docs/layout/default'));
+      await set(desk, 'setSymbol', 'US:MSFT');
+      await store(desk);
+      await told;
+      await choose('1D');
+      answer();
+      await showing('MSFT', '1D');
+      Object.assign(now, { symbol: 'US:MSFT', tf: '1D' });
+      await agree(now, 'before the later part is there', [desk]);
+      await laptop.unroute(layout);
+      await rest();
+      await agree(now, 'the symbol of one, the interval of the other', [laptop, desk]);
+    });
+
+    await t.step('the same without autosave: it shows at the place one looks at, and "Save" keeps both', async () => {
+      const autosave = (on) => laptop.evaluate((x) => void (window.__chartwick.workspace.autosave = x), on);
+      await autosave(false);
+      await until(desk, () => !window.__chartwick.workspace.autosave);
+      await until(desk, async () => (await (await fetch('/api/state')).json()).prefs.layoutAutosave === false);
+      const rest = await early();
+      await choose('4h');
+      await showing('MSFT', '4h');
+      await laptop.waitForSelector('.cell-notice', { state: 'hidden' });
+      const box = await laptop.locator('.chart-canvas').first().boundingBox();
+      await laptop.mouse.move(box.x + 200, box.y + 200);
+      await laptop.mouse.down();
+      await laptop.mouse.move(box.x + 700, box.y + 200, { steps: 10 });
+      await laptop.mouse.up();
+      await set(desk, 'setSymbol', 'US:TEST');
+      await store(desk);
+      await showing('TEST', '4h');
+      await rest();
+      const { range, last } = await laptop.evaluate(() => ({ range: window.__chartwick.workspace.snapshot().charts[0].range, last: window.__chartwick.chart().data.allSourceBars().at(-1).time }));
+      t.ok(range.to < last, `the page has gone from its place: ${JSON.stringify({ range, last })}`);
+      t.equal(sight(await stored(desk)).tf, '1D', 'the interval on the server, before "Save"');
+      await store(laptop);
+      Object.assign(now, { symbol: 'US:TEST', tf: '4h' });
+      await agree(now, 'the symbol of one, the interval of the other', [laptop, desk]);
+      await autosave(true);
     });
 
     await t.step('the laptop sleeps while the other one works, and has work of its own that was not stored', async () => {

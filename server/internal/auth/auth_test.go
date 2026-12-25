@@ -90,18 +90,18 @@ func TestSetupLoginLogoutPersistenceAndSecureCookies(t *testing.T) {
 
 	// Cookie flags check (#4: __Host- prefix + Secure when secure=true).
 	rec := httptest.NewRecorder()
-	m.SetSessionCookie(rec, tok)
-	m.SetKnownDeviceCookie(rec)
+	m.SetSessionCookie(rec, httptest.NewRequest(http.MethodPost, "/", nil), tok)
+	m.SetKnownDeviceCookie(rec, httptest.NewRequest(http.MethodPost, "/", nil))
 	cookies := rec.Result().Cookies()
 	if len(cookies) != 2 {
 		t.Fatalf("got %d cookies, want 2", len(cookies))
 	}
 	c := cookies[0]
-	if c.Name != auth.SecureCookieName || !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteStrictMode {
+	if c.Name != "__Host-chartwick_session" || !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteStrictMode {
 		t.Fatalf("unexpected session cookie flags: %+v", c)
 	}
 	dc := cookies[1]
-	if dc.Name != auth.SecureDeviceCookieName || !dc.HttpOnly || !dc.Secure || dc.SameSite != http.SameSiteStrictMode {
+	if dc.Name != "__Host-chartwick_device" || !dc.HttpOnly || !dc.Secure || dc.SameSite != http.SameSiteStrictMode {
 		t.Fatalf("unexpected device cookie flags: %+v", dc)
 	}
 
@@ -446,7 +446,7 @@ func TestIdleExpiryLogoutAllChangePasswordSetupLimiterAndReset(t *testing.T) {
 
 	// Issue a known-device cookie before Reset to confirm Reset invalidates it.
 	rec := httptest.NewRecorder()
-	m.SetKnownDeviceCookie(rec)
+	m.SetKnownDeviceCookie(rec, httptest.NewRequest(http.MethodPost, "/", nil))
 	oldDeviceCookie := rec.Result().Cookies()[0]
 
 	// Part B: auth.Reset removes password, sessions, device-secret and writes new 0600 setup-code.

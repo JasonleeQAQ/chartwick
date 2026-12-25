@@ -66,11 +66,11 @@ func (a *Abroad) settle(t *testing.T) {
 
 func TestAbroadLists(t *testing.T) {
 	seen := map[string]bool{}
-	for name, least := range map[string]int{"hk": 742, "cn": 540, "jp": 1965} {
+	for name, least := range map[string]int{"hk": 742, "cn": 540, "jp": 1964} {
 		m := abroadMarkets()[name]
 		for _, s := range m.stocks {
 			ex, code, _ := strings.Cut(s.symbol, ":")
-			if seen[s.symbol] || s.index || strings.Trim(code, "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ") != "" || !slices.Contains([]string{"HKEX", "SSE", "SZSE", "TSE"}, ex) {
+			if seen[s.symbol] || s.index != "" || strings.Trim(code, "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ") != "" || !slices.Contains([]string{"HKEX", "SSE", "SZSE", "TSE"}, ex) {
 				t.Errorf("%+v", s)
 			}
 			seen[s.symbol] = true

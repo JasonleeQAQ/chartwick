@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
 
 	"chartwick/internal/alerts"
@@ -19,6 +20,10 @@ import (
 	"chartwick/internal/jsonparts"
 	"chartwick/internal/state"
 )
+
+// formatRe is how files begin that are read, whatever the program is called
+// that has written them: it may be made from this one.
+var formatRe = regexp.MustCompile(`^[a-z]{1,30}-backup$`)
 
 const (
 	format  = "chartwick-backup"
@@ -272,7 +277,7 @@ func read(r io.Reader, v visitor) error {
 		switch name {
 		case "format":
 			var f string
-			if dec.Decode(&f) != nil || f != format {
+			if dec.Decode(&f) != nil || !formatRe.MatchString(f) {
 				return ErrFormat
 			}
 			known = true

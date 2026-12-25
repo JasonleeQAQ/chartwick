@@ -309,6 +309,9 @@ func (c *compiler) requested(q *request, ex expr, sc *scope) (v cx, confirmed bo
 			c.warned(w)
 		}
 	}
+	if c.s.ReadsRange == nil {
+		c.s.ReadsRange = sub.ReadsRange
+	}
 	c.s.wallClock = c.s.wallClock || sub.wallClock
 	c.s.globalTail = c.s.globalTail || sub.globalTail
 	c.s.lastHistory = c.s.lastHistory || sub.lastHistory

@@ -6,12 +6,14 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"hash/fnv"
 	"log"
 	"maps"
 	"math"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -40,15 +42,15 @@ var abroadList string
 // abroadPlace is a stock's line in the list.
 type abroadPlace struct {
 	symbol, sector, industry string
-	index                    bool // in the market's best known index, * in the list; the one here has none
+	index                    string // the ids of the indices it is in, with commas; those that come with the program are of none
 }
 
 // abroadMarket is a country's stocks.
 type abroadMarket struct {
-	currency, index string
-	hours           Hours
-	late            time.Duration // how late its prices come, by the rule of the exchange
-	stocks          []abroadPlace
+	currency string
+	hours    Hours
+	late     time.Duration // how late its prices come, by the rule of the exchange
+	stocks   []abroadPlace // that come with the program, see Abroad.stocks
 }
 
 // Hours are when a market trades, in its own time.
@@ -71,8 +73,7 @@ var abroadMarkets = sync.OnceValue(func() map[string]*abroadMarket {
 		}
 		m := out[f[0]]
 		for code := range strings.FieldsSeq(f[3]) {
-			code, in := strings.CutSuffix(code, "*")
-			m.stocks = append(m.stocks, abroadPlace{symbol: abroadSymbol(f[0], code), sector: f[1], industry: f[2], index: in})
+			m.stocks = append(m.stocks, abroadPlace{symbol: abroadSymbol(f[0], code), sector: f[1], industry: f[2]})
 		}
 	}
 	return out
@@ -161,11 +162,14 @@ type AbroadConfig struct {
 	// Others is whether other work on daily histories is still to go first: it
 	// asks the same source. Nil for none.
 	Others func() bool
+	// Lists are those of the folder of extras, by market; nil for none.
+	Lists map[string]*List
 }
 
 // Abroad has the tables of other countries, each read while someone looks at it.
 type Abroad struct {
 	src    AbroadSource
+	lists  map[string]*List
 	file   string
 	now    func() time.Time
 	pause  time.Duration
@@ -191,7 +195,8 @@ type keptAbroad struct {
 
 type abroadTable struct {
 	Quotes map[string]market.AbroadQuote `json:"quotes"`
-	Round  int64                         `json:"round"` // Unix ms, when the last whole round began
+	Round  int64                         `json:"round"`        // Unix ms, when the last whole round began
+	Of     string                        `json:"of,omitempty"` // which shares were asked for in it, see sumOf
 }
 
 // OpenAbroad reads what is kept in the directory.
@@ -207,7 +212,7 @@ func OpenAbroad(c AbroadConfig) (*Abroad, error) {
 	}
 	ctx, stop := context.WithCancel(context.Background())
 	a := &Abroad{
-		src: c.Source, file: filepath.Join(c.Dir, abroadFile), now: c.Now, pause: max(c.Pause, 0), others: c.Others, turn: make(chan struct{}, 1),
+		src: c.Source, lists: c.Lists, file: filepath.Join(c.Dir, abroadFile), now: c.Now, pause: max(c.Pause, 0), others: c.Others, turn: make(chan struct{}, 1),
 		ctx: ctx, stop: stop, busy: map[string]bool{}, step: make(chan struct{}),
 	}
 	if err := readJSON(a.file, &a.kept); err != nil {
@@ -220,10 +225,21 @@ func OpenAbroad(c AbroadConfig) (*Abroad, error) {
 	for name := range abroadMarkets() {
 		if t := a.kept.Tables[name]; t == nil || t.Quotes == nil {
 			a.kept.Tables[name] = &abroadTable{Quotes: map[string]market.AbroadQuote{}}
+		} else if t.Of != sumOf(a.stocks(name)) { // another list: the new ones have no quotes yet
+			t.Round = 0
 		}
 	}
 	a.openDays(c.Source, c.Dir)
 	return a, nil
+}
+
+// sumOf tells one list of shares from another.
+func sumOf(stocks []abroadPlace) string {
+	h := fnv.New64a()
+	for _, s := range stocks {
+		_, _ = h.Write([]byte(s.symbol + " "))
+	}
+	return strconv.FormatUint(h.Sum64(), 36)
 }
 
 func (a *Abroad) Close() {
@@ -320,7 +336,7 @@ func (a *Abroad) write() {
 	a.mu.Lock()
 	kept := keptAbroad{Tables: map[string]*abroadTable{}, Down: a.kept.Down}
 	for name, t := range a.kept.Tables {
-		kept.Tables[name] = &abroadTable{Quotes: maps.Clone(t.Quotes), Round: t.Round}
+		kept.Tables[name] = &abroadTable{Quotes: maps.Clone(t.Quotes), Round: t.Round, Of: t.Of}
 	}
 	a.mu.Unlock()
 	data, err := json.Marshal(kept)
@@ -336,7 +352,7 @@ func (a *Abroad) write() {
 // one; one that the source does not know any more goes.
 func (a *Abroad) refresh(name string) error {
 	began := a.now().UnixMilli()
-	stocks := abroadMarkets()[name].stocks
+	stocks := a.stocks(name)
 	seen := map[string]bool{}
 	for from := 0; from < len(stocks); from += market.AbroadBatch {
 		var ask []string
@@ -360,7 +376,7 @@ func (a *Abroad) refresh(name string) error {
 	t := a.kept.Tables[name]
 	old := began - (14 * 24 * time.Hour).Milliseconds()
 	maps.DeleteFunc(t.Quotes, func(symbol string, q market.AbroadQuote) bool { return !seen[symbol] && q.At < old })
-	t.Round = began
+	t.Round, t.Of = began, sumOf(stocks)
 	a.kept.Down = Outage{} // not before: a source may answer once and refuse the next
 	return nil
 }
@@ -407,18 +423,15 @@ func overSessions(q market.AbroadQuote, pct *float64, n int) *float64 {
 	return nil
 }
 
-func abroadRow(m *abroadMarket, p abroadPlace, q market.AbroadQuote) Row {
+func abroadRow(p abroadPlace, q market.AbroadQuote) Row {
 	ex, _, _ := strings.Cut(p.symbol, ":")
 	low, high := yearRange(Quote{StockQuote: market.StockQuote{Price: q.Price, High: q.High, Low: q.Low, YearHigh: q.High52, YearLow: q.Low52}})
 	r := Row{
-		Symbol: p.symbol, Name: cmp.Or(q.Name, q.NameZh, abroadCodeOf(p.symbol)), Venue: ex, Sector: p.sector, Industry: p.industry,
+		Symbol: p.symbol, Name: cmp.Or(q.Name, q.NameZh, abroadCodeOf(p.symbol)), Venue: ex, Sector: p.sector, Industry: p.industry, Index: p.index,
 		Price: num(q.Price), Pct: percent(q.Price, q.Prev), Gap: percent(q.Open, q.Prev), Open: num(q.Open), High: num(q.High), Low: num(q.Low),
 		Volume: num(q.Volume), RelVolume: num(q.VolRate), Turnover: num(q.Turn), Cap: num(q.Cap),
 		YearHigh: num(high), YearLow: num(low), FromHigh: percent(q.Price, high), FromLow: percent(q.Price, low), At: q.At / 1000,
 		AbroadNumbers: &AbroadNumbers{NameZh: q.NameZh, Pct5: overSessions(q, q.Pct5, 5), Pct10: overSessions(q, q.Pct10, 10), Pct20: overSessions(q, q.Pct20, 20), Pct60: overSessions(q, q.Pct60, 60), PctYtd: q.PctYtd, PctY: q.PctY, Yield: num(q.Yield)},
-	}
-	if p.index {
-		r.Index = m.index
 	}
 	switch {
 	case q.PE > 0:
@@ -471,9 +484,9 @@ func (a *Abroad) List(ctx context.Context, name string, q Query) Reply {
 	quotes := maps.Clone(t.Quotes)
 	a.mu.Unlock() // choosing and sorting is for nobody to wait for
 	rows, paced, now := make([]Row, 0, len(quotes)), hours.paced(), a.now()
-	for _, p := range m.stocks {
+	for _, p := range a.stocks(name) {
 		if quote, ok := quotes[p.symbol]; ok {
-			r := abroadRow(m, p, quote)
+			r := abroadRow(p, quote)
 			if !paced(quote.At) {
 				r.RelVolume = nil
 			}

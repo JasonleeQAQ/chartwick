@@ -164,6 +164,9 @@ type Instrument struct {
 	// for the day lines and the 4-hour bars; nil, New York's at 9:30.
 	Loc   *time.Location
 	Opens time.Duration
+	// First is when the first price of its day comes on that clock, where that is
+	// later than Opens; 0, at Opens.
+	First time.Duration
 	// Night is when a future in China closes at night, from 21:00 the
 	// evening before its day, past midnight counted on (25:00 for 1:00); 0,
 	// a day session only.

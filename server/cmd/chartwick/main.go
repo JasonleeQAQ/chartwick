@@ -22,12 +22,13 @@ import (
 	"chartwick/internal/app"
 	"chartwick/internal/auth"
 	"chartwick/internal/derivs"
+	"chartwick/internal/extras"
 	"chartwick/internal/mail"
 	"chartwick/internal/provider"
 	"chartwick/internal/state"
 )
 
-var version = "0.4.0"
+var version = chartwick.Version()
 
 func main() {
 	showVersion := flag.Bool("version", false, "print version and exit")
@@ -38,8 +39,11 @@ func main() {
 	listen := flag.String("listen", envOr("CHARTWICK_LISTEN", "127.0.0.1:8787"), "address to listen on")
 	dataDir := flag.String("data", envOr("CHARTWICK_DATA", "./data"), "runtime data directory")
 	seedDir := flag.String("seed", envOr("CHARTWICK_SEED", "./seed"), "seed data directory for first-run watchlist and alerts")
+	extrasDir := flag.String("extras", envOr("CHARTWICK_EXTRAS", ""), "folder of things added to this installation, only read; see docs/EXTRAS.md")
 	secureCookies := flag.Bool("secure-cookies", true, "set Secure flag and __Host- prefix on cookies (default on unless -dev)")
 	fetchLogos := flag.Bool("logos", envBool("CHARTWICK_LOGOS", true), "fetch the logos of shares and funds (DuckDuckGo's icon service, Wikimedia Commons)")
+	indexRanges := flag.Bool("index-ranges", envBool("CHARTWICK_INDEX_RANGES", true), "put the prices seen every few seconds into the minutes of indices, whose sources have one price a minute (off: their bars stay as they come; needs a restart)")
+	logOpenings := flag.Bool("log-openings", envBool("CHARTWICK_LOG_OPENINGS", false), "write to the log what the sources tell of the watchlists' indices in the first quarter of an hour of a session (with -keep-minutes and -index-ranges)")
 	defiLlama := flag.Bool("defillama", false, "ask DefiLlama for fees, revenue and value locked of coins; read its terms first (or CHARTWICK_DEFILLAMA)")
 	coinMetrics := flag.Bool("coin-metrics", false, "ask Coin Metrics for on-chain figures of coins, for non-commercial use (or CHARTWICK_COIN_METRICS)")
 	papers := flag.Bool("news", false, "ask Google News, CoinDesk, Cointelegraph and FXStreet for the news page, alerts on news and the headlines of a symbol; read docs/DATA-SOURCES.md first (or CHARTWICK_NEWS)")
@@ -48,6 +52,8 @@ func main() {
 	trustedProxy := flag.String("trusted-proxy", envOr("CHARTWICK_TRUSTED_PROXY", ""), "comma-separated trusted proxy IPs or CIDRs for X-Forwarded-For")
 	trustXRealIP := flag.Bool("trust-x-real-ip", envBool("CHARTWICK_TRUST_X_REAL_IP", false), "honor X-Real-IP fallback from trusted proxies")
 	publicOrigin := flag.String("public-origin", envOr("CHARTWICK_PUBLIC_ORIGIN", ""), "comma-separated allowed origins (e.g. https://chart.example.com)")
+	instance := flag.String("instance", envOr("CHARTWICK_INSTANCE", ""), "a short name (a-z, 0-9) for a second installation under the host name of another one: browsers share cookies between the ports of a host, so it gets cookies of its own")
+	silent := flag.Bool("silent", false, "send nothing: alerts are judged and listed, but there is no push, no webhook and no e-mail (or CHARTWICK_SILENT)")
 	checkMigration := flag.String("check-migration", "", "try the migration of state and alerts on a copy of this data directory, print counts, and exit (changes nothing)")
 	flag.Parse()
 
@@ -104,6 +110,13 @@ func main() {
 		return
 	}
 
+	// A setting that is there and not understood must not be taken for "send".
+	if on, ok := envSwitch("CHARTWICK_SILENT"); !ok {
+		log.Fatal("fatal CHARTWICK_SILENT must be true or false")
+	} else if on {
+		*silent = true
+	}
+
 	// Determine effective -secure-cookies:
 	// explicit CLI flag > CHARTWICK_SECURE_COOKIES env > (!*devMode).
 	secureFlagSet := false
@@ -146,6 +159,11 @@ func main() {
 		origins = []string{*publicOrigin}
 	}
 
+	added, err := extras.Open(*extrasDir)
+	if err != nil {
+		log.Print(err)
+	}
+
 	a, err := app.New(app.Options{
 		CollectMinutes: *keepMinutes || envBool("CHARTWICK_KEEP_MINUTES", false),
 		DataDir:        *dataDir,
@@ -156,16 +174,21 @@ func main() {
 			TrustedProxies: proxies,
 			TrustXRealIP:   *trustXRealIP,
 			PublicOrigins:  origins,
+			Instance:       strings.TrimSpace(*instance),
 		},
-		WebFS:      chartwick.WebFS(),
-		Derivs:     derivs.New(),
-		NoLogos:    !*fetchLogos,
-		SECContact: contact,
+		WebFS:       chartwick.WebFS(),
+		Derivs:      derivs.New(),
+		NoLogos:     !*fetchLogos,
+		NoRanges:    !*indexRanges,
+		LogOpenings: *logOpenings,
+		SECContact:  contact,
+		Extras:      added,
 		Mail: mail.Config{Settings: mail.Settings{ // the environment alone: a password is not for a command line
 			Server: os.Getenv("CHARTWICK_SMTP_SERVER"), User: os.Getenv("CHARTWICK_SMTP_USER"), Password: os.Getenv("CHARTWICK_SMTP_PASSWORD"),
 			From: os.Getenv("CHARTWICK_SMTP_FROM"), To: os.Getenv("CHARTWICK_SMTP_TO"),
 		}},
 		DefiLlama:   *defiLlama || envBool("CHARTWICK_DEFILLAMA", false),
+		Silent:      *silent,
 		CoinMetrics: *coinMetrics || envBool("CHARTWICK_COIN_METRICS", false),
 		Papers:      *papers || envBool("CHARTWICK_NEWS", false),
 	})
@@ -176,8 +199,8 @@ func main() {
 	httpSrv.Addr = *listen
 
 	go func() {
-		log.Printf("listening addr=http://%s version=%s data=%s dev=%v secure-cookies=%v trusted-proxy=%q public-origin=%q",
-			*listen, version, *dataDir, *devMode, effectiveSecure, *trustedProxy, *publicOrigin)
+		log.Printf("listening addr=http://%s version=%s data=%s dev=%v secure-cookies=%v trusted-proxy=%q public-origin=%q instance=%q",
+			*listen, version, *dataDir, *devMode, effectiveSecure, *trustedProxy, *publicOrigin, *instance)
 		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("fatal listen err=%v", err)
 		}
@@ -225,12 +248,20 @@ func envOr(key, def string) string {
 }
 
 func envBool(key string, def bool) bool {
-	v := strings.ToLower(strings.TrimSpace(os.Getenv(key)))
-	switch v {
-	case "1", "true", "yes", "on":
-		return true
-	case "0", "false", "no", "off":
-		return false
+	if on, ok := envSwitch(key); ok && strings.TrimSpace(os.Getenv(key)) != "" {
+		return on
 	}
 	return def
+}
+
+// envSwitch is off for a setting that is not there, and not ok for one that
+// cannot be understood.
+func envSwitch(key string) (on, ok bool) {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+	case "1", "true", "yes", "on":
+		return true, true
+	case "0", "false", "no", "off", "":
+		return false, true
+	}
+	return false, false
 }

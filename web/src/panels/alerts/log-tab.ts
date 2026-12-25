@@ -18,6 +18,7 @@ import type { PanelTab } from './list-tab';
 import { alertPrefs } from './prefs';
 import './quiet-messages';
 import { bindRows, Selection } from './selection';
+import './silent-messages';
 import { alerts } from './service';
 
 const PAGE = 100;
@@ -67,8 +68,9 @@ export function createLogTab(): PanelTab {
       logHide.includes('values') || e.problem || e.type === 'time' || e.type === 'event' || e.type === 'company' || e.type === 'script' || e.type === 'strategy'
         ? null
         : h('div', { class: 'alert-meta' }, t('alert.log.values', { value: formatPrice(e.value ?? e.price), level: formatPrice(e.level) })),
-      hook && !logHide.includes('webhook') ? h('div', { class: hook.status === 'failed' ? 'alert-bad' : 'alert-meta' }, icon('link', 'alert-hook-icon'), deliveryText(hook)) : null,
-      e.email && !logHide.includes('webhook') ? h('div', { class: e.email.status === 'failed' ? 'alert-bad' : 'alert-meta', data: { mail: e.id } }, icon('send', 'alert-hook-icon'), mailText(e.email)) : null,
+      e.unsent ? h('div', { class: 'alert-meta', data: { unsent: e.id } }, icon('bell-off', 'alert-hook-icon'), t('alert.unsent')) : null,
+      hook && !e.unsent && !logHide.includes('webhook') ? h('div', { class: hook.status === 'failed' ? 'alert-bad' : 'alert-meta' }, icon('link', 'alert-hook-icon'), deliveryText(hook)) : null,
+      e.email && !e.unsent && !logHide.includes('webhook') ? h('div', { class: e.email.status === 'failed' ? 'alert-bad' : 'alert-meta', data: { mail: e.id } }, icon('send', 'alert-hook-icon'), mailText(e.email)) : null,
     );
     menuTarget(card, () => {
       const ids = new Set(sel.about(e.id));
