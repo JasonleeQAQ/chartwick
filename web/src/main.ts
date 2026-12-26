@@ -1,3 +1,5 @@
+// Before anything reads what the browser keeps
+import './core/names';
 import './core/messages';
 import './styles/base.css';
 import './app/app.css';

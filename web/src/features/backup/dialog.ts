@@ -1,6 +1,7 @@
 import { commands } from '../../core/commands';
 import { t } from '../../core/i18n';
 import { formatLocal } from '../../core/time';
+import { mayLeave } from '../../layout/leave';
 import { workspace } from '../../layout/workspace';
 import { menuTarget } from '../../ui/contextmenu';
 import { button, openDialog } from '../../ui/dialog';
@@ -8,12 +9,54 @@ import { h } from '../../ui/dom';
 import { saveFile } from '../../ui/download';
 import { icon } from '../../ui/icons';
 import { backupName, keptEvents, reason } from './actions';
+import { browserFile, MOST_BYTES, takeBrowserFile } from './browser';
 import { download, kept, PARTS, type Kept } from './api';
 import { chooseFile } from './commands';
 import './backup.css';
 import './dialog-messages';
 
 const size = (bytes: number): string => (bytes < 1 << 20 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1 << 20)).toFixed(1)} MB`);
+
+/** How this browser shows the page, to a file and from one. */
+function browserPart(): HTMLElement {
+  const status = h('p', { class: 'backup-status', role: 'status' });
+  const say = (text: string, bad = false): void => {
+    status.textContent = text;
+    status.classList.toggle('error', bad);
+    status.scrollIntoView({ block: 'nearest' });
+  };
+  const save = (): void => {
+    const file = backupName().replace('backup', 'browser');
+    try {
+      saveFile(file, browserFile());
+      say(t('backup.saved', { file }));
+    } catch (err) {
+      say(t('common.failed', { error: (err as Error).message }), true);
+    }
+  };
+  const take = async (file: File): Promise<void> => {
+    try {
+      if (file.size > MOST_BYTES || !takeBrowserFile(await file.text())) return say(t('backup.browser.none'), true);
+    } catch (err) {
+      return say(t('common.failed', { error: (err as Error).message }), true);
+    }
+    // Each part has read its own when the page began.
+    if (await mayLeave()) location.reload();
+    else say(t('backup.browser.later'));
+  };
+  const load = (): void => {
+    const input = h('input', { type: 'file', accept: '.json,application/json' });
+    input.addEventListener('change', () => input.files?.[0] && void take(input.files[0]));
+    input.click();
+  };
+  return h(
+    'section',
+    { class: 'backup-browser' },
+    h('h3', null, t('backup.browser')),
+    h('p', { class: 'muted' }, t('backup.browser.how')),
+    h('div', { class: 'backup-do' }, button(t('backup.save.do'), save), button(t('backup.load.do'), load), status),
+  );
+}
 
 /** Save everything to a file, put one back, and the files kept on the server. */
 export function openBackup(): void {
@@ -84,6 +127,7 @@ export function openBackup(): void {
     ),
     h('section', null, h('h3', null, t('backup.load')), h('p', { class: 'muted' }, t('backup.load.how')), button(t('backup.load.do'), chooseFile)),
     h('section', null, h('h3', null, t('backup.kept')), h('p', { class: 'muted' }, t('backup.kept.how')), rows),
+    browserPart(),
   );
   body.addEventListener('change', update);
   update();

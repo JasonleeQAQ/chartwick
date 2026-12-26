@@ -15,7 +15,7 @@ let wanted: { tab: TabId; market?: MarketId } | null = null;
 
 async function open(tab: TabId, market?: MarketId): Promise<void> {
   wanted = { tab, market };
-  const { MarketsPage } = await import('./page');
+  const [{ MarketsPage }] = await Promise.all([import('./page'), import('./offers').then((m) => m.offers.load())]);
   // Closed, or signed out, while the code was on its way.
   const host = document.querySelector<HTMLElement>('.shell');
   if (!wanted || !host) return;

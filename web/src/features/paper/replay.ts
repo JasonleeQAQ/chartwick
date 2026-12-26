@@ -214,7 +214,7 @@ export function registerReplayTrading(): () => void {
     const s = replay.snapshot();
     if (!s) return;
     const had = paper.get(s.account ?? '');
-    // 0.10.0 had one account for all, and did not say which.
+    // Older pages had one account for all, and did not say which.
     const old = restored && s.account === undefined ? paper.replays().at(0) : undefined;
     const a = had && (restored || had.resetAt === s.since) ? had : old;
     if (a) catchUp(bind(a));

@@ -173,8 +173,8 @@ func (s *searcher) find(ctx context.Context, query SearchQuery) ([]SearchResult,
 	is := func(id string) bool {
 		return slices.ContainsFunc(meant, func(m market.Instrument) bool { return m.ID == id })
 	}
-	ask := askedOf(q)
-	for i, list := range [][]entry{localEntries(), us, abroadEntries()} {
+	ask, abroad := askedOf(q), abroadBook()
+	for i, list := range [][]entry{localEntries(), us, abroad.entries()} {
 		for n := range list {
 			in, r := &list[n].in, list[n].rank(ask)
 			pop := in.Rank
@@ -185,7 +185,7 @@ func (s *searcher) find(ctx context.Context, query SearchQuery) ([]SearchResult,
 				continue
 			}
 			switch {
-			case i == 2 && n < 31: // as well known as the popular ones of the US; the code of the last is an index's too
+			case i == 2 && n < abroad.popular:
 				pop = 20 + n
 			case i == 2:
 				pop = abroadRank + n

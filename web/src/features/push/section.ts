@@ -4,6 +4,7 @@ import { formatLocal } from '../../core/time';
 import type { AlertDelivery } from '../../net/types';
 import '../../panels/alerts/editor-messages';
 import { alerts } from '../../panels/alerts/service';
+import '../../panels/alerts/silent-messages';
 import { menuTarget } from '../../ui/contextmenu';
 import { h } from '../../ui/dom';
 import { icon } from '../../ui/icons';
@@ -20,6 +21,7 @@ import { push, PushBarred } from './service';
 const failed = (err: unknown): void => void toast({ title: t('common.failed', { error: (err as Error).message }), kind: 'error' });
 
 function why(error: string | undefined, code: number | undefined): string {
+  if (error === 'silent') return t('alert.unsent');
   if (error === 'http_status') return t('push.error', { error: `HTTP ${code}` });
   return t(`alert.hook.${(error ?? 'network') as NonNullable<AlertDelivery['error']>}`);
 }
@@ -85,7 +87,7 @@ export function pushSection(): { el: HTMLElement; stop(): void } {
     turn.classList.toggle('primary', !push.here);
     turn.hidden = !push.key || bar !== null;
     turn.disabled = busy;
-    note.textContent = trouble || (bar ? t(`push.no.${bar}`) : push.here ? t('push.here') : '');
+    note.textContent = trouble || (push.silent ? t('alert.silent') : bar ? t(`push.no.${bar}`) : push.here ? t('push.here') : '');
     note.classList.toggle('alert-bad', trouble !== '');
     note.hidden = note.textContent === '';
     // Only when they changed: the focus is on one of them, or a finger.

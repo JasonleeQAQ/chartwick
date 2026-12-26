@@ -33,6 +33,7 @@ Ported to TypeScript, as algorithms: chart types (`charttypes.go` → `web/src/c
 - `barstate.isrealtime` and `ishistory` tell bars that were followed as they traded from those of the past.
 - `tile.table` and `tile.chart`, tables and small charts below the chart, after the page of the manual on them; volume by price from smaller bars; holidays and
   short days in `time_close` and the states of a session.
+- A script tells where it first uses highs or lows, for a warning where these are not the real ones.
 - Statistics of a strategy follow the published definitions. Numbers a hair apart are equal, and nothing compares with `na`.
 - `bands` in `libs/ta.pine` (Supertrend) was written anew.
 
@@ -46,6 +47,7 @@ Ported to TypeScript, as algorithms: chart types (`charttypes.go` → `web/src/c
 - Naver, Sina and Tencent stand in for the Dow, the Nasdaq Composite, the FTSE 100, the dollar index, the Ibovespa and the Sensex.
 - Quotes of many US shares have the last trade outside the regular hours; quotes of many shares of Hong Kong, China and Tokyo (`tencent_abroad.go`).
 - Holidays and short days of New York and the CME; opens, highs and lows made of shorter bars where Sina's longer ones are of closes; opens of the days of futures.
+- Indices whose sources have one price a minute (`backup_ranges.go`, `backup_opening.go`): the bars say so, and the prices of the quote go into the running minute, not before the prices of a session are known to be its own.
 - Volumes before a split are counted in the shares of today, those of indices in shares; dividends that one source lacks and two others have are put in.
 - Several repairs of requests that Bitget, Yahoo and Sina refuse were found by JasonleeQAQ (pull request 1 of Chartwick); EUR/CNY and EUR/CNH are theirs.
 - `tvscan.go` and `icons.go`, which nothing used, are left out; so are tests on recorded answers of data sites, and the recordings.

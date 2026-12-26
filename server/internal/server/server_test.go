@@ -1638,3 +1638,70 @@ func TestWebEmbedDropsAllPrefix(t *testing.T) {
 		t.Fatal("webembed.go must not use //go:embed all:web-dist")
 	}
 }
+
+// A page on another port of this host gets the cookies sent along: it has
+// nothing to read here, as it has nothing to change.
+func TestPagesOfOtherSitesReadNothing(t *testing.T) {
+	env := newTestEnv(t)
+	cookie := env.setupAndCookie(t)
+	for _, x := range []struct {
+		path, from string
+		want       int
+	}{
+		{"/api/state", "", 200}, {"/api/state", "same-origin", 200}, {"/api/state", "none", 200},
+		{"/api/state", "same-site", 403}, {"/api/state", "cross-site", 403},
+		{"/api/auth/status", "same-site", 403}, {"/api/health", "cross-site", 200},
+	} {
+		req, _ := http.NewRequest("GET", env.ts.URL+x.path, nil)
+		req.AddCookie(cookie)
+		if x.from != "" {
+			req.Header.Set("Sec-Fetch-Site", x.from)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != x.want {
+			t.Errorf("%s from %q: %d, want %d", x.path, x.from, resp.StatusCode, x.want)
+		}
+	}
+}
+
+// The browser that proves the password stays a known device when the disk takes
+// only a part of the change; one that does not gets no cookie.
+func TestAPasswordChangeThatFailsHalfway(t *testing.T) {
+	for _, x := range []struct {
+		file, current string
+		status        int
+		sets          bool
+	}{{"auth.json", "very-secure-password-123", 500, true}, {"sessions.json", "very-secure-password-123", 500, true}, {"auth.json", "a-wrong-password-123", 401, false}} {
+		env := newTestEnv(t)
+		cookie := env.setupAndCookie(t)
+		path := filepath.Join(env.dir, x.file)
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(path, "in the way"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		req, _ := http.NewRequest("POST", env.ts.URL+"/api/password", strings.NewReader(`{"currentPassword":"`+x.current+`","newPassword":"very-secure-password-456"}`))
+		req.Header.Set("Origin", env.ts.URL)
+		req.AddCookie(cookie)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		r, sets := httptest.NewRequest("POST", "/", nil), false
+		for _, c := range resp.Cookies() {
+			if c.Name == env.auth.DeviceCookieName() {
+				sets = true
+				r.AddCookie(c)
+			}
+		}
+		if resp.StatusCode != x.status || sets != x.sets || (env.auth.KnownDevice(r) != "") != x.sets {
+			t.Errorf("%s, password %q: %d, sets a cookie %v, want %d, %v", x.file, x.current, resp.StatusCode, sets, x.status, x.sets)
+		}
+	}
+}

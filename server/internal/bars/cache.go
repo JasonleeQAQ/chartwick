@@ -70,8 +70,12 @@ type cacheEntry struct {
 	inShares  bool      // the volumes before a split are in the shares of today
 	solidFrom int64     // the first bar after the last hole among minutes kept, 0 if there is none
 	grownAt   time.Time // when older bars were last looked for among the minutes kept
-	bytes     int64
-	elem      *list.Element
+	// The bars from heldFrom to heldTo take no more ranges of the minutes kept, see
+	// hold; ungrown is whether none were looked for yet since all were loaded.
+	heldFrom, heldTo int64
+	ungrown          bool
+	bytes            int64
+	elem             *list.Element
 }
 
 // Config configures the bar store.
@@ -81,6 +85,11 @@ type Config struct {
 	MaxBytes     int64
 	MaxDiskFiles int
 	Now          func() time.Time
+	// NoRanges keeps the bars of indices as their sources have them: the highs and
+	// lows seen between the prices of their minutes are not put in. Noted are those
+	// that were, by symbol: they are taken out.
+	NoRanges bool
+	Noted    map[string][]provider.Bar
 }
 
 // Store provides cached access to OHLCV bars backed by a Provider and disk.
@@ -101,6 +110,8 @@ type Store struct {
 	boughtAt  map[cacheKey]time.Time // when bought volume was last asked for again
 	turns     *turns
 	listed    atomic.Pointer[func() []string]
+	noRanges  bool                      // of Config
+	noted     map[string][]provider.Bar // the same
 }
 
 // NewStore creates a Store backed by prov and persisting under cfg.Dir.
@@ -134,6 +145,8 @@ func NewStore(prov provider.Provider, cfg Config) (*Store, error) {
 		minutes:  minutes,
 		maxBytes: maxB,
 		now:      nowFn,
+		noRanges: cfg.NoRanges,
+		noted:    cfg.Noted,
 		entries:  map[cacheKey]*cacheEntry{},
 		lru:      list.New(),
 		keyLocks: map[cacheKey]*sync.Mutex{},
@@ -251,6 +264,9 @@ func (s *Store) loadEntry(key cacheKey) *cacheEntry {
 	if err != nil {
 		return nil
 	}
+	if s.noRanges && key.isMinutes() && intradayOnePrice(key) {
+		withoutRanges(e.bars, s.noted[key.symbol])
+	}
 	s.putEntry(e, false)
 	return e
 }
@@ -284,6 +300,7 @@ func (s *Store) putEntry(e *cacheEntry, writeDisk bool) {
 		existing.solidFrom = e.solidFrom
 		existing.updatedAt = e.updatedAt
 		existing.fetchedAt = e.fetchedAt
+		existing.ungrown = e.ungrown
 		existing.gotAt = e.gotAt
 		existing.diskAt = e.diskAt
 		existing.bytes = newBytes

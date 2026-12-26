@@ -28,6 +28,8 @@ class Push {
   devices: readonly PushDevice[] = [];
   /** '' while the server has not answered, or when it cannot send */
   key = '';
+  /** The server sends nothing to anybody, and is not to be subscribed to */
+  silent = false;
   /** This browser gets them */
   here = false;
 
@@ -42,6 +44,7 @@ class Push {
   async refresh(): Promise<void> {
     const got = await getPush();
     this.key = got.key;
+    this.silent = got.silent === true;
     if (!deepEqual(got.devices, this.devices)) this.devices = got.devices;
     this.here = this.own !== undefined && this.bar === null && Boolean(await (await manager())?.getSubscription());
     this.events.emit('changed', undefined);
@@ -53,7 +56,7 @@ class Push {
    */
   async resume(): Promise<void> {
     await this.refresh();
-    if (this.bar !== null || Notification.permission !== 'granted') return;
+    if (this.silent || this.bar !== null || Notification.permission !== 'granted') return;
     const m = await manager();
     let s = (await m?.getSubscription()) ?? null;
     if (m && this.own && !(s && isFor(this.key, s))) s = await this.subscribe(m);

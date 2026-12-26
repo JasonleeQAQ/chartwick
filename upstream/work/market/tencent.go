@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -41,6 +42,18 @@ func (e Eastmoney) tencent() (bars, prices string) {
 		return tencentWeb, tencentPrices
 	}
 	return "", ""
+}
+
+// onPoints has the ids of Hong Kong's markets whose bars within a day were last
+// made of tencentPoints.
+var onPoints sync.Map
+
+// OnPoints is whether the bars of id within a day are Tencent's just now, of one
+// price a minute: their closes are right, their highs too low and their lows too
+// high. Eastmoney's, which has the prices between, takes over when it answers.
+func OnPoints(id string) bool {
+	_, ok := onPoints.Load(id)
+	return ok
 }
 
 // orTencent is Eastmoney's answer, or Tencent's when Eastmoney has none.
@@ -86,6 +99,9 @@ func (e Eastmoney) tencentKlines(ctx context.Context, in Instrument, interval st
 	}
 	if in.Loc == hongKong { // its minutes, grouped into the rest
 		bars, err := e.tencentPoints(ctx, in)
+		if err == nil {
+			onPoints.Store(in.ID, true)
+		}
 		if err != nil || interval == "1m" {
 			return bars, err
 		}

@@ -317,6 +317,23 @@ describe('document store client', () => {
     expect(server.docs.get('layout/a')?.data).toEqual({ tf: 'm', name: 'new' });
   });
 
+  it('drawings that were merged on their way go on from that: the next write is not refused', async () => {
+    server.docs.set('drawings/a', { id: 'a', rev: 1, updatedAt: 1, data: ['old'] });
+    await store.list('drawings');
+    server.docs.set('drawings/a', { id: 'a', rev: 2, updatedAt: 1, data: ['old', 'theirs'] });
+    let open!: () => void;
+    server.gate = new Promise((r) => (open = r));
+    const merge = (theirs: string[], mine: string[]): string[] => [...new Set([...theirs, ...mine])];
+    void store.put('drawings', 'a', ['old', 'one'], { merge });
+    await vi.advanceTimersByTimeAsync(1);
+    void store.put('drawings', 'a', ['old', 'one', 'two'], { merge });
+    server.gate = null;
+    open();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(server.docs.get('drawings/a')).toMatchObject({ rev: 4, data: ['old', 'theirs', 'one', 'two'] });
+    expect(server.puts).toBe(3);
+  });
+
   it('the next page sends what a closed one could not, merged, and only once', async () => {
     const base = { tf: 'D', name: 'old', type: 'bars' };
     server.docs.set('layout/a', { id: 'a', rev: 1, updatedAt: 1, data: base });
@@ -499,6 +516,36 @@ describe('document store client', () => {
       server.docs.set('layout/a', { id: 'a', rev: 3, updatedAt: Date.now() / 1000 + 60, data: { ...base, type: 'line' } });
       await open();
       expect(server.docs.get('layout/a')?.data).toEqual({ ...base, tf: 'm', type: 'line' });
+    });
+
+    it.each(['while a write was merged on its way', 'before what it was merged with was on screen'])('what was changed %s is brought back, though others have stored since', async (when) => {
+      const during = when.startsWith('while');
+      store.useKeeper(new Resender(store, () => true));
+      server.docs.set('layout/a', { id: 'a', rev: 1, updatedAt: 1, data: base });
+      await store.list('layout');
+      server.docs.set('layout/a', { id: 'a', rev: 2, updatedAt: 1, data: { ...base, type: 'line' } });
+      const merge = (theirs: unknown, mine: unknown, was?: unknown): unknown => mergeValue(was, mine, theirs);
+      let go!: () => void;
+      server.gate = new Promise((r) => (go = r));
+      const one = store.put('layout', 'a', { ...base, tf: 'h' }, { base, merge: merge as never });
+      const two = (): void => void store.put('layout', 'a', { ...base, tf: 'm' }, { base: { ...base, tf: 'h' }, merge: merge as never }).catch(() => undefined);
+      await vi.advanceTimersByTimeAsync(1);
+      if (during) two();
+      server.gate = null;
+      go();
+      const { rev } = await one;
+      server.gate = new Promise(() => undefined); // the server refuses the next one when nobody listens any more
+      if (!during) {
+        store.merged('layout', 'a', rev);
+        two();
+      }
+      await vi.advanceTimersByTimeAsync(1);
+      void store.flush();
+      store.reset();
+      server.gate = null;
+      server.docs.set('layout/a', { id: 'a', rev: rev + 1, updatedAt: Date.now() / 1000 + 60, data: { ...base, tf: 'h', type: 'line', sma: false } });
+      await open();
+      expect(server.docs.get('layout/a')?.data).toEqual({ tf: 'm', type: 'line', sma: false });
     });
 
     it('a drawing that never arrived is not lost, whatever others have stored since', async () => {

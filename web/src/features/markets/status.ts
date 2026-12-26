@@ -4,6 +4,8 @@ import { openPopover } from '../../ui/popover';
 import './find-messages';
 import { pricesAge } from './format';
 import { market, mt, type MarketId } from './market';
+import { coversText } from './offers';
+import { isAbroad } from './tabs';
 import { extendedNotice, extendedText } from './extended';
 import { fundamentalNotice, fundamentalText } from './fundamental-view';
 import { technicalNotice, technicalText, unknownText } from './technical-view';
@@ -93,7 +95,7 @@ export class Status {
     if (!r) return;
     const n = (v: number): string => v.toLocaleString('en-US');
     setText(this.count, this.own ?? (r.total === r.count ? mt('mkt.all', { n: n(r.count) }) : mt('mkt.found', { n: n(r.total), all: n(r.count) })));
-    setTip(this.count, mt('mkt.covers', { n: '1,500' }));
+    setTip(this.count, isAbroad(market.id) ? coversText() : mt('mkt.covers', { n: '1,500' }));
     // The screener has it beside its conditions; on a phone these are out of sight.
     setText(this.unknown, this.own !== null ? unknownText(r) : isPhone() && r.unknown ? t('mkt.unknown.short', { n: n(r.unknown) }) : '');
     setText(this.tech, [technicalText(r), fundamentalText(r), extendedText(r)].filter(Boolean).join(' '));

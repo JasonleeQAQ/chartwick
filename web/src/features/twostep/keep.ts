@@ -9,4 +9,4 @@ export async function copy(text: string): Promise<void> {
   toast({ title: t('twostep.copied'), timeout: 2000 });
 }
 
-export const saveCodes = (codes: readonly string[]): void => saveFile(`OpenBar ${t('twostep.codes.file')}.txt`, `Chartwick ${location.host}\n${codes.join('\n')}\n`);
+export const saveCodes = (codes: readonly string[]): void => saveFile(`Chartwick ${t('twostep.codes.file')}.txt`, `Chartwick ${location.host}\n${codes.join('\n')}\n`);

@@ -45,4 +45,14 @@ describe('a layout that two devices have changed', () => {
     expect([out.grid, out.charts.map((c) => c.symbol)]).toEqual(['2h', ['US:AAPL', 'US:MSFT']]);
     expect(out.charts[0].scale).toEqual({ auto: false });
   });
+
+  it('has the id under which the other device stored an indicator, and one that nobody here knows as it was', () => {
+    const later = { key: 'k3', id: 'extra:from_later', visible: true, inputs: { any: 'thing', list: [1] } };
+    const old = changed({ indicators: [{ ...ema, id: 'mine:average' }, later] });
+    const mine = { ...base, charts: [{ ...base.charts[0], indicators: [{ ...ema, id: 'extra:average', inputs: { len: 20 } }, later] }] };
+    const was = { ...base, charts: [{ ...base.charts[0], indicators: [{ ...ema, id: 'extra:average' }, later] }] };
+    const out = mergeLayout(was, mine, old);
+    expect(out.charts[0].indicators).toEqual([{ ...ema, id: 'mine:average', inputs: { len: 20 } }, later]);
+    expect(storedLayout(normalizeLayout(out)).charts[0].indicators).toEqual(out.charts[0].indicators);
+  });
 });

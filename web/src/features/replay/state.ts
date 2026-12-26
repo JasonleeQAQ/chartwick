@@ -12,7 +12,7 @@ export interface ReplayState {
   start: number;
   /** Interval of a step, '' for whole bars of the leader */
   grain: string;
-  /** The paper account its orders go to, and when that began anew: another replay may have taken it since. 0.10.0 leaves both alone. */
+  /** The paper account its orders go to, and when that began anew: another replay may have taken it since. An older page leaves both alone. */
   account?: string;
   since?: number;
 }

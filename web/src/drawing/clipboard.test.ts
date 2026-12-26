@@ -32,6 +32,8 @@ describe('groups on the clipboard', () => {
     expect(parseClip(clip({}))?.groups).toBeUndefined();
     expect(parseClip(clip({ groups: 'x' }))?.groups).toBeUndefined();
     expect(parseClip('something else')).toBeNull();
+    expect(parseClip(clip({ type: 'mycharts-drawings' }))).toEqual(parseClip(clip({})));
+    expect(parseClip(clip({ type: 'other', symbol: 'chartwick-drawings' }))).toBeNull();
   });
 });
 

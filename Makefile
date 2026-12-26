@@ -1,6 +1,5 @@
 BIN := bin/chartwick
 DIST := dist
-VERSION ?= 0.4.0
 LISTEN ?= 127.0.0.1:8787
 DATA ?= ./data
 SEED ?= ./seed
@@ -47,7 +46,7 @@ fixture: ind-dist
 server: ind-dist no-fixture
 	mkdir -p bin
 	cd server && CGO_ENABLED=0 go build -tags embedweb -trimpath \
-		-ldflags "-s -w -X main.version=$(VERSION)" \
+		-ldflags "-s -w" \
 		-o ../$(BIN) ./cmd/chartwick
 
 build: web server
@@ -56,7 +55,7 @@ dist: web ind-dist no-fixture
 	rm -rf $(DIST)
 	mkdir -p $(DIST)
 	cd server && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -tags embedweb -trimpath \
-		-ldflags "-s -w -X main.version=$(VERSION)" \
+		-ldflags "-s -w" \
 		-o ../$(DIST)/chartwick ./cmd/chartwick
 	cp $(CA_CERTS) $(DIST)/ca-certificates.crt
 	cp deploy/Dockerfile deploy/docker-compose.yml deploy/Caddyfile \

@@ -61,7 +61,7 @@ func control(app http.Handler, prov *fixture.Provider, desk *fixture.NewsDesk, h
 			fixture.Feed
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Symbol == "" {
-			http.Error(w, "want {symbol, source, delay, missing}", http.StatusBadRequest)
+			http.Error(w, "want {symbol, source, delay, missing, onePrice, rangesFrom, smoothed}", http.StatusBadRequest)
 			return
 		}
 		prov.SetFeed(in.Symbol, in.Feed)
@@ -168,8 +168,8 @@ func (h *hookSink) LookupNetIP(context.Context, string, string) ([]netip.Addr, e
 	return []netip.Addr{netip.MustParseAddr("93.184.215.14")}, nil
 }
 
-func (h *hookSink) client() *safehttp.Client {
-	return safehttp.New(safehttp.Config{Resolver: h, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+func (h *hookSink) config() safehttp.Config {
+	return safehttp.Config{Resolver: h, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, network, h.ln.Addr().String())
-	}})
+	}}
 }

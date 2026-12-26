@@ -26,6 +26,7 @@ import (
 	"chartwick/internal/docs"
 	"chartwick/internal/economy"
 	"chartwick/internal/events"
+	"chartwick/internal/extras"
 	"chartwick/internal/fxrates"
 	"chartwick/internal/happening"
 	"chartwick/internal/hub"
@@ -36,6 +37,7 @@ import (
 	"chartwick/internal/markets"
 	"chartwick/internal/news"
 	"chartwick/internal/options"
+	"chartwick/internal/outgoing"
 	"chartwick/internal/paper"
 	"chartwick/internal/portfolio"
 	"chartwick/internal/provider"
@@ -59,6 +61,7 @@ type Options struct {
 	Company    company.Source                    // nil for the real one
 	Logos      logos.Source                      // nil for the real one
 	NoLogos    bool                              // none are fetched
+	Extras     *extras.Folder                    // what this installation adds, nil for nothing
 	Calendar   calendar.Source                   // nil for the real one
 	News       news.Source                       // nil for the real one
 	Yields     func(yields.Market) yields.Source // by country, nil for the real ones
@@ -75,6 +78,12 @@ type Options struct {
 	Now        func() time.Time                  // the market clock, nil for the real one
 	Derivs     indicators.DerivSource            // open interest, funding and the like, nil for none
 	SECContact string
+	// NoRanges leaves the minutes of indices with the one price their sources have:
+	// the prices seen between them are not put in. The chart goes on saying it.
+	NoRanges bool
+	// LogOpenings writes the first quarter of an hour of the sessions of the
+	// watchlists' indices to the log, with CollectMinutes.
+	LogOpenings bool
 	// DefiLlama may be asked for figures of coins, see company.Web.AskLlama.
 	DefiLlama bool
 	// CoinMetrics may be asked for figures of coins.
@@ -89,9 +98,12 @@ type Options struct {
 	PaperEvery   time.Duration // between two looks at the bars and dividends of paper accounts, 0 for a minute
 	// CollectMinutes fetches the bars of a minute of the watchlists once a day.
 	CollectMinutes bool
-	Webhooks       *safehttp.Client // nil for the one that reaches the public internet
-	Push           *safehttp.Client // the same for push messages
-	Mail           mail.Config      // none where nothing is set
+	// Silent has alerts judged and listed as ever, and nothing sent to anybody.
+	Silent bool
+	// How webhooks, push messages and e-mail are sent: the first two are the
+	// zero value but in tests. All go through the door New makes for them.
+	Webhooks, Push safehttp.Config
+	Mail           mail.Config // none where nothing is set
 }
 
 // OldRates are dollars for a unit of each currency in list, by days.
@@ -105,6 +117,7 @@ type App struct {
 
 	state      *state.Store
 	bars       *bars.Store
+	ranges     *provider.Ranges
 	hub        *hub.Hub
 	alerts     *alerts.Manager
 	screens    *screenwatch.Watcher
@@ -156,6 +169,7 @@ func New(o Options) (*App, error) {
 
 	seedFS := chartwick.SeedDataFS()
 	mapper := LoadMapper(o.SeedDir)
+	provider.UseNames(o.Extras)
 	cacheDir := filepath.Join(o.DataDir, "cache")
 	prov := provider.Spreads{Provider: o.Provider(cacheDir)}
 
@@ -163,7 +177,8 @@ func New(o Options) (*App, error) {
 	if o.CollectMinutes {
 		minutes = filepath.Join(o.DataDir, "minutes")
 	}
-	barStore, err := bars.NewStore(prov, bars.Config{Dir: filepath.Join(cacheDir, "bars"), Minutes: minutes, Now: o.Now})
+	ranges, noted := openRanges(o, prov, filepath.Join(cacheDir, "ranges.json"))
+	barStore, err := bars.NewStore(prov, bars.Config{Dir: filepath.Join(cacheDir, "bars"), Minutes: minutes, Now: o.Now, NoRanges: o.NoRanges, Noted: noted})
 	if err != nil {
 		return nil, fmt.Errorf("init bars cache: %w", err)
 	}
@@ -171,8 +186,9 @@ func New(o Options) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("init document store: %w", err)
 	}
+	first := firstStart(o)
 	stateStore, err := state.Open(state.Config{
-		DataDir: o.DataDir, SeedDir: o.SeedDir, SeedFS: seedFS, Mapper: mapper, Docs: docStore,
+		DataDir: o.DataDir, SeedDir: o.SeedDir, SeedFS: seedFS, Mapper: mapper, Docs: docStore, OwnList: first.list, Problem: first.problem(ownList),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("init state store: %w", err)
@@ -323,7 +339,7 @@ func New(o Options) (*App, error) {
 		o.Abroad = markets.NewWeb(cacheDir)
 	}
 	abroad, err := markets.OpenAbroad(markets.AbroadConfig{Source: o.Abroad, Dir: filepath.Join(cacheDir, "markets"), Now: o.Now, Pause: o.MarketsPause,
-		Others: func() bool { return table.ReadsDays() || funds.ReadsDays() }})
+		Others: func() bool { return table.ReadsDays() || funds.ReadsDays() }, Lists: markets.ReadLists(o.Extras)})
 	if err != nil {
 		return nil, fmt.Errorf("init markets cache: %w", err)
 	}
@@ -333,6 +349,7 @@ func New(o Options) (*App, error) {
 	}
 	engine := indicators.NewEngine(barStore, mapper, scriptStore, indicators.Config{
 		UpstreamFS: chartwick.UpstreamIndicatorsFS(),
+		Extras:     o.Extras,
 		Now:        o.Now,
 		Derivs:     o.Derivs,
 		Events:     eventStore,
@@ -354,11 +371,18 @@ func New(o Options) (*App, error) {
 			return d.Data, err == nil
 		},
 	})
+	door := outgoing.New(o.Silent)
+	if door.Shut() { // scripts look for this line
+		log.Printf("silent: alerts are judged and listed, nothing is sent")
+	} else if o.Auth.Instance != "" {
+		log.Printf("warn instance %s sends its alerts: on a copy of the data of another installation each comes twice, unless CHARTWICK_SILENT=true", o.Auth.Instance)
+	}
 	// Its clock is the real one: tokens and sessions are of this world.
-	pushMgr, err := push.Open(push.Config{DataDir: o.DataDir, SessionEnds: authMgr.SessionEnds, Client: o.Push})
+	pushMgr, err := push.Open(push.Config{DataDir: o.DataDir, SessionEnds: authMgr.SessionEnds, Client: push.NewClient(door, o.Push), Silent: door.Shut()})
 	if err != nil { // the files stay as they are; alerts do not need it
 		log.Printf("push is off: %v", err)
 	}
+	o.Mail.Door = door
 	mailMgr, err := mail.Open(o.Mail)
 	if err != nil { // a wrong setting is no reason to be without alerts
 		log.Printf("e-mail is off: %v", err)
@@ -368,9 +392,9 @@ func New(o Options) (*App, error) {
 		return d.Data, err == nil
 	}})
 	alertMgr, err := alerts.Open(alerts.Config{
-		DataDir: o.DataDir, SeedDir: o.SeedDir, SeedFS: seedFS,
+		DataDir: o.DataDir, SeedDir: o.SeedDir, SeedFS: seedFS, OwnSeed: first.alerts, Problem: first.problem(ownAlerts),
 		Mapper: mapper, Bars: barStore, Indicators: engine, Now: o.Now,
-		Watchlist: stateStore.WatchlistSymbols, Webhooks: o.Webhooks, Push: pushAlerts(pushMgr), Email: mailAlerts(mailMgr), Events: happened(stories, screens), EventRoom: screenwatch.Rooms(stories.Room),
+		Watchlist: stateStore.WatchlistSymbols, Webhooks: safehttp.New(door, o.Webhooks), Silent: door.Shut(), Push: pushAlerts(pushMgr), Email: mailAlerts(mailMgr), Events: happened(stories, screens), EventRoom: screenwatch.Rooms(stories.Room),
 		Companies: &valuations{table: table, dates: dates, now: now},
 		Splits:    splitsForAlerts(splitsOf(eventStore, prov.Zone), dates, prov.Zone),
 		Ticker: func(symbol string) string {
@@ -397,19 +421,28 @@ func New(o Options) (*App, error) {
 	portfolios := openPortfolios(o, prov, mapper, barStore, docStore, eventStore)
 	barStore.Listed(stateStore.AllSymbols)
 	collecting, stop := context.WithCancel(context.Background())
+	go ranges.Run(collecting)
 	if o.CollectMinutes {
 		go (&bars.Collector{Store: barStore, Symbols: stateStore.AllSymbols, Pause: 3 * time.Second, Now: now}).Run(collecting)
+		if !o.NoRanges {
+			refused := func() time.Time { return provider.RefusedIndices(prov) }
+			go (&following{listed: stateStore.AllSymbols, now: now, follow: wsHub.FollowQuotes, refused: refused, learn: learnLast(prov)}).run(collecting)
+			if o.LogOpenings {
+				go newOpeningLog(prov, barStore, stateStore.AllSymbols, now).run(collecting)
+			}
+		}
 	}
 	srv := server.New(server.Dependencies{
 		Auth: authMgr, Prov: prov, Mapper: mapper, Bars: barStore, State: stateStore, Docs: docStore,
-		Hub: wsHub, Indicators: engine, Alerts: alertMgr, Paper: paperMgr, Portfolios: portfolios, Events: eventStore, Push: pushMgr, Mail: mailMgr,
-		Markets: table, Funds: funds, Coins: coins, Pairs: pairs, Pools: pools, Abroad: abroad, Company: companies, Logos: o.Logos, Calendar: dates, News: stories, Yields: curves, World: world, Options: chains, Stats: figures, WebFS: o.WebFS,
+		Hub: wsHub, Indicators: engine, Alerts: alertMgr, Paper: paperMgr, Portfolios: portfolios, Events: eventStore, Push: pushMgr, Mail: mailMgr, Silent: door.Shut(),
+		Markets: table, Funds: funds, Coins: coins, Pairs: pairs, Pools: pools, Abroad: abroad, Company: companies, Logos: o.Logos, Pictures: logos.OpenAdded(o.Extras, mapper.Normalize), Calendar: dates, News: stories, Yields: curves, World: world, Options: chains, Stats: figures, WebFS: o.WebFS,
 		Backup: backup.New(backup.Config{DataDir: o.DataDir, State: stateStore, Docs: docStore, Scripts: scriptStore, Alerts: alertMgr}),
 	})
 	screens.Bind(srv.ScreenRows)
+	o.Extras.Tell()
 	return &App{
 		stop: stop, screens: screens, Handler: srv,
-		Auth: authMgr, state: stateStore, bars: barStore, hub: wsHub, alerts: alertMgr, paper: paperMgr, portfolios: portfolios, table: table, funds: funds, coins: coins, pairs: pairs, pools: pools, abroad: abroad, push: pushMgr, mail: mailMgr,
+		Auth: authMgr, state: stateStore, bars: barStore, ranges: ranges, hub: wsHub, alerts: alertMgr, paper: paperMgr, portfolios: portfolios, table: table, funds: funds, coins: coins, pairs: pairs, pools: pools, abroad: abroad, push: pushMgr, mail: mailMgr,
 		dates: dates, stories: stories, yields: curves, world: world, firms: companies, chains: chains, logos: marks,
 	}, nil
 }
@@ -504,6 +537,7 @@ func (a *App) Close() {
 	a.funds.Close()
 	a.table.Close()
 	a.bars.Flush()
+	a.ranges.Flush()
 	if err := a.state.Flush(); err != nil {
 		log.Printf("warn flush state err=%v", err)
 	}

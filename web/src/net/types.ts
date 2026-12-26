@@ -100,6 +100,12 @@ export interface SymbolInfo {
   missing?: 'today';
   /** First bar whose open, high and low are sure, Unix ms; missing where all are */
   tradesFrom?: number;
+  /** Its bars within a day are made of one price a minute: right closes, ranges that are too small */
+  onePrice?: boolean;
+  /** From when on the prices between were seen too, Unix ms; missing where never */
+  rangesFrom?: number;
+  /** The running price is a smoothed one of the source, not a trade */
+  smoothed?: boolean;
   /** What one point of price of a contract is worth, where that is not 1 */
   point?: number;
   hasVolume?: boolean;
@@ -434,6 +440,8 @@ export interface AlertLogEntry {
   quiet?: boolean;
   webhook?: AlertDelivery;
   email?: AlertDelivery;
+  /** It would have gone out by push, webhook or e-mail, but the server sends nothing */
+  unsent?: boolean;
   /** Set where it did not fire: its script fails, as `message` says */
   problem?: { code: string; message: string; zh?: string };
 }

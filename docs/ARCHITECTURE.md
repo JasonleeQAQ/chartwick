@@ -137,6 +137,7 @@ c.undo.push({ label, undo, redo })                  // one stack per workspace; 
 - **Hours** (`chart/sessions.ts`): `clockOf(c.info)` knows trading days, pre/post market, US holidays and short days, and when a bar ends.
   `hours.calendar` of the symbol says whose holidays: shares and US indices, the VIX, the CME's futures. The server has the same rules (`Calendar.Cut` in
   `market/uscalendar.go`: alerts, paper trading, statistics, portfolios), and `server/internal/alerts/testdata/hours.json` holds both to the same 31 moments.
+  The holidays are those of the year: `upstream/work/market/testdata/nyse-closed.txt` holds both to every weekday since 1928.
   On a short day whose last minute is not known (futures) a window has a `sure` end before its `to`: no countdown then, only "holiday hours".
 - **Months of a future** (`chart/futures.ts`, `market/backup_contracts.go`): `CME:NQ2!` is the month after the one `CME:NQ` had at the end of the day before, so that no bar
   changes once it was shown. `Backup.Rolls` finds the days by comparing a continuous series with the single contracts.
@@ -247,7 +248,7 @@ Everything else (list, order, hiding, copy, undo, layouts, object tree) is the `
 - A pair of entries (`pairs.go`) is two orders without a `Role` with one `Group`, which a fill cancels the rest of, as it does with the exits of a position. `second.ts` is
   the part of the ticket for the other one, `pairAt` makes both from a point of the chart (`paper.pair`).
 - Dividends (`dividends.go`): each look tells the unpaid ones anew from the events, so a corrected day costs nothing; what is booked is known by the list `payouts` and by the
-  journal, which versions before 0.10 keep. What was held on the ex-date is the position of now less the fills and splits since. `check/dividends.py` works made-up accounts out independently.
+  journal, which older versions keep. What was held on the ex-date is the position of now less the fills and splits since. `check/dividends.py` works made-up accounts out independently.
 - `paper.hide` takes lines and arrows off all charts; what is ordered next shows them again.
 - Menus: groups in `chart.*`, and `positionLine`, `orderLine`, `execution`, `paper.row`, `paper.header`, `paper.account`. The lines are DOM labels
   placed by a series primitive; their hit tester answers before drawings.
@@ -585,10 +586,12 @@ contextMenus.sections(ctx)                               // the same sections fo
 - **Notifications** (`web/src/features/notices`): the bell lists the alert log and the messages of this tab. A toast is kept there when it is an error or
   has `keep: true`; answers to a click ("copied") are not. The messages are in `sessionStorage` and go at sign-out.
 - **Devices** (`web/src/features/sessions`, `auth.Sessions`): a session has a random `id` for this; its token and the hash of it never leave the server.
+  All cookies are read and written in `auth/cookies.go`; `CHARTWICK_INSTANCE` gives an installation its own names. `e2e/specs/instance.mjs` has two in one browser.
 - **Two devices at once**: what each side changed since both had the same is kept, part by part (`core/merge-value.ts`; watchlists in `core/merge.ts`,
   layouts in `layout/merge.ts`, drawings by their `mod`); where both changed the same, the one that saves last counts. A 409 is how a page learns
-  that it was second: it merges and saves again. The browser reports each one in its console, so specs do not count those of `PUT /api/state?base=`,
-  but fail when a page did not save again after one (`t.settled`).
+  that it was second: it merges and saves again. What the server had when a change began goes with the write (`base` in `core/docs.ts`), and a layout of
+  another device counts as read only when it is on screen: whatever is stored before that runs into the 409. The browser reports each one in its console,
+  so specs do not count those of `PUT /api/state?base=`, but fail when a page did not save again after one (`t.settled`).
 - **Breaks** (`net/ws.ts`): after each broken connection the page first asks `/api/auth/status`. "Signed out" leads to the sign-in; no answer never does.
   A sleep is seen by the clock, a dead connection by a ping (`net/pulse.ts`). What was under way then is dropped (`dropUnderway`):
   questions are asked once more, stores are kept and sent again, all else may have arrived and is left alone. On `resumed` everything is looked at again (`core/docs-later.ts`; whoever
@@ -610,6 +613,8 @@ contextMenus.sections(ctx)                               // the same sections fo
   A page that closes keeps what is still on its way as well. When the request outlives the page (`arrives` in `net/market.ts`) that is noted with the revision or tag it was
   `sent` on: when others have saved after it, it is taken as arrived and not done again; not so drawings, which can always be merged.
   After 30 days nothing of all this is sent any more, nor steps of a portfolio (`unsent.sweep`).
+- **Names from before the program was called Chartwick** in the browser's storage are taken over by `core/names.ts`, which `main.ts` imports before all else. What must be there only once (changes not sent yet, the text in the
+  editor, the wish to sign out) keeps its old name in such a browser, as a page that was loaded before may still write there: whoever drops the old names has to move these, and to delete `chartwick.taken`.
 - **Signing out** is a wish (`app/wish.ts`) that `app/session.ts` carries out before anything else, also after a reload: without an answer the page does not come
   back, and other tabs of the browser come down too (`app/wish-watch.ts`). "Stay signed in" is there for a minute, and only in the page that was asked to sign out. Then `core/unsent.ts` deletes every `chartwick.` in the browser but the names in its `LOOK`; a new one that is only about the look belongs in there.
 - **Keyboard** (`web/src/features/keynav`, `Alt+Z`): Tab goes through `AREAS`, arrows through the buttons of a bar. A new bar or dock of the shell is
@@ -626,6 +631,9 @@ contextMenus.sections(ctx)                               // the same sections fo
   before each message the session is looked at again. Addresses come from browsers: only those of `services` are taken, on the disk as well, and requests
   go through `safehttp`. A click leads to `#alert=<id>` (`app/links.ts`), or by a message to the page that is open.
 
+- **What leaves the server for somebody else** (`server/internal/outgoing`): webhooks, push and mail connect through one `Door`, which `app.New` makes and
+  `CHARTWICK_SILENT` shuts; a nil one is shut. `cmd/chartwick/ways_out_test.go` lists every package that can open a connection: a new one that sends takes the door,
+  one that only asks a data source is added to the list there.
 - **Alerts by e-mail** (`server/internal/mail`): `alerts.Config.Email` gets each entry whose alert has the mark, `server/routes_alerts_mail.go` makes the text. `mail.Open` gives nil without
   settings, and then no route, mark or menu item shows it. The receiver is a setting, never a field of a request. `mail/mailtest` is a mail server for tests, also behind
   `chartwick-fixture -mail`.
@@ -723,7 +731,7 @@ contextMenus.sections(ctx)                               // the same sections fo
 - **Files:** `parts()` in `web/vite.config.ts` makes one file of each step. Without it every module that a dialog shares with step 2 is a file of its own (45 requests).
 - `node web/e2e/first-chart.mjs` measures the time to the first chart, and from a right click on it to the menu, with an empty cache. 2026-12-23, median of 6 runs in turn
   with the build before (on a machine with other work): first chart 611 → 583 ms, at 20 Mbit/s 823 → 755, at 4 Mbit/s 1490 → 1419; menu 427 → 199 ms, 571 → 186, 1169 → 306.
-  From the click alone the menu can look slower while it has become faster. 2026-12-24 at 4 Mbit/s, median of ten each in turn, 0.8.0 → 0.10.0: chart 1730 → 1422 ms, click to menu
+  From the click alone the menu can look slower while it has become faster. 2026-12-24 at 4 Mbit/s, median of ten each in turn, before → after: chart 1730 → 1422 ms, click to menu
   460 → 509 ms, menu after the page was opened ("both") 2170 → 1953 ms: the first screen got smaller, so the click comes sooner; `later` grew by 8 kB, 16 ms on that line.
   Fetching `later` as soon as the server says who is signed in was tried: click to menu 451 → 404 ms, but the chart 1538 → 1618 (869 → 937 at 20 Mbit/s) and the menu no sooner; not done.
 
@@ -771,6 +779,10 @@ Layouts, drawings, templates and preferences come from older and newer versions,
   `PUT` body `{rev, data}` → 409 `{doc}` when `rev` is not current; kinds are whitelisted with a size and count limit each;
   total cap; atomic writes; change pushed as `{type:'doc_changed', kind, id, rev, deleted, clientId}`.
   Kinds: `layout`, `drawings`, `drawing_template`, `indicator_template`, `chart_template`, `note`, `screener`, `misc`, `portfolio`.
+- **Extras** (`internal/extras`, `-extras` / `CHARTWICK_EXTRAS`, docs/EXTRAS.md): a folder that somebody adds to their own server, read at the start through an `os.Root`, never
+  written. Each package reads its part of it, with a limit for size and number, and hands what is wrong with a file to `Folder.Problem`, which logs it once and lets the start go on:
+  `logos/added.go` (pictures; `/api/logos` has their names, `ui/logos/which.ts` takes them before its own), `indicators/extra_scripts.go` (`extra:<file name>`), `app/seed.go`
+  (the first watchlist and alerts, only where there is no data). A sample for the tests is in `internal/extras/testdata`; e2e `extras`.
 - **State v2** (`data/state.json`): `{version:2, activeWatchlist, watchlists, prefs, activeLayout}`. Layouts move to docs kind `layout`:
   `{name, grid, sync:{symbol,interval,crosshair,time,range,drawings}, active, charts: ChartCellState[]}`.
   v1 → v2 runs once at start-up, first copying `state.json` to `state.v1.bak.json`; idempotent; nothing of v1 may be lost
@@ -792,4 +804,7 @@ Layouts, drawings, templates and preferences come from older and newer versions,
   Before: `make fixture` (again after server changes) and `npx vite build` in `web`; then
   `node web/e2e/run.mjs [name…]` (`'contextmenu*'` runs all that begin so; no name runs all). `CHARTWICK_STEP=words` runs only the steps
   whose names contain the words. `CHARTWICK_DIST=<folder>` takes the pages from another build, `CHARTWICK_FIXTURE=<file>` the server.
+  `CHARTWICK_SHARD=2/10` runs the second of ten shares without those that measure speed (`web/e2e/shares.mjs`), `CHARTWICK_AGAIN=1` runs what failed a
+  second time; GitHub does both (`.github/workflows/browser.yml`).
+  `CHARTWICK_E2E_MORE=<folder>` adds the specs of another folder, by their names like the others.
   What takes hours lies in `web/e2e/long/` and runs only by its name: `CHARTWICK_MINUTES=60 node web/e2e/run.mjs soak`. A console error fails a spec. In the page, `window.__chartwick` has `commands`, `workspace`, `store`, `panels`, `chart()`.

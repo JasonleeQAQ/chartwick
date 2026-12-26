@@ -1,0 +1,10 @@
+//@version=6
+strategy("Two averages of the sample", "Two averages", overlay = true)
+fast = ta.sma(close, input.int(5, "Fast", minval = 1))
+slow = ta.sma(close, input.int(20, "Slow", minval = 1))
+if ta.crossover(fast, slow)
+    strategy.entry("Long", strategy.long)
+if ta.crossunder(fast, slow)
+    strategy.close("Long")
+plot(fast, "Fast", color = #2962ff)
+plot(slow, "Slow", color = #ff6d00)

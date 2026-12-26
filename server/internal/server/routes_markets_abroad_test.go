@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"context"
+	"net/http"
 	"testing"
 
 	"candle/market"
@@ -42,5 +43,13 @@ func TestStocksOfOtherCountries(t *testing.T) {
 		if s := env.call(t, cookie, "GET", "/api/markets/"+q, "", nil); s != 400 {
 			t.Errorf("%s = %d", q, s)
 		}
+	}
+	// No list of shares: the page offers none of these markets.
+	var offers struct{ Markets []struct{ Market string } }
+	if s := env.call(t, cookie, "GET", "/api/markets/abroad", "", &offers); s != 200 || offers.Markets == nil || len(offers.Markets) != 0 {
+		t.Errorf("%d %+v", s, offers)
+	}
+	if s := env.call(t, &http.Cookie{Name: "other", Value: "none"}, "GET", "/api/markets/abroad", "", nil); s != 401 {
+		t.Errorf("without a login: %d", s)
 	}
 }

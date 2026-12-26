@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"chartwick/internal/mail"
+	"chartwick/internal/outgoing"
 )
 
 // Server is a mail server on this machine. What it does otherwise than usual is
@@ -176,6 +177,7 @@ func (s *Server) Close() { s.listener.Close() }
 func (s *Server) Config() mail.Config {
 	return mail.Config{
 		Settings: mail.Settings{Server: "smtp.example.com:587", User: "me@example.com", Password: "secret", To: "you@example.com"},
+		Door:     outgoing.New(false),
 		Roots:    s.roots,
 		Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
 			if !strings.HasPrefix(address, "smtp.example.com:") {

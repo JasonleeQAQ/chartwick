@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"chartwick/internal/outgoing"
 	"chartwick/internal/safehttp"
 )
 
@@ -104,7 +105,7 @@ func (w *world) open() *Manager {
 			at, ok := w.sessions[id]
 			return at, ok && at.After(w.now)
 		},
-		Client: safehttp.New(safehttp.Config{
+		Client: safehttp.New(outgoing.New(false), safehttp.Config{
 			Timeout: w.timeout, Resolver: w, RootTLS: &tls.Config{InsecureSkipVerify: true}, PerHost: safehttp.Rate{Burst: 1000}, Total: safehttp.Rate{Burst: 1000},
 			Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
 				return (&net.Dialer{}).DialContext(ctx, network, w.srv.Listener.Addr().String())

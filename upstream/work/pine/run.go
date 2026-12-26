@@ -45,10 +45,13 @@ type Script struct {
 	IsStrategy   bool
 	Strategy     StrategyConfig
 	Warnings     []*Error // what OpenBar skips
-	Names        []Name   // what the script's own names hold, when Options.Names asks for it
-	IsLibrary    bool     // declared by library()
-	Scale        string   // the price scale it asks for: "left", "right", "none" or "" for no wish
-	AboveChart   bool     // behind_chart = false: over the candles
+	// ReadsRange is where it first makes use of the high or the low of a bar,
+	// itself or by way of a function such as ta.atr; nil where it does not.
+	ReadsRange *Error
+	Names      []Name // what the script's own names hold, when Options.Names asks for it
+	IsLibrary  bool   // declared by library()
+	Scale      string // the price scale it asks for: "left", "right", "none" or "" for no wish
+	AboveChart bool   // behind_chart = false: over the candles
 	// ExplicitOrder is explicit_plot_zorder: what it plots lies in the order
 	// of the source, by the items' Order, not by kind.
 	ExplicitOrder bool

@@ -103,7 +103,7 @@ func fileName(k cacheKey) string {
 
 func (s *Store) diskPath(k cacheKey) string { return filepath.Join(s.folderOf(k).path, fileName(k)) }
 
-// readDisk reads a series. Minutes were among the other bars until 0.7.0. A
+// readDisk reads a series. Minutes were among the other bars once. A
 // file of minutes that cannot be read is put aside, not written over: nobody
 // has them again.
 func (s *Store) readDisk(k cacheKey) (*cacheEntry, error) {

@@ -2,11 +2,16 @@ package provider
 
 import (
 	_ "embed"
+	"errors"
+	"log"
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"candle/market"
+
+	"chartwick/internal/extras"
 )
 
 // abroad-names.txt is typed in by hand.
@@ -14,9 +19,106 @@ import (
 //go:embed abroad-names.txt
 var abroadNames string
 
-// abroadStocks are some of the best known stocks of Hong Kong, China, Tokyo and
-// Seoul: Name in English, "" for China's, Alias in Chinese.
-var abroadStocks = sync.OnceValue(func() []market.Instrument {
+// nameBook are the stocks outside the US that the search knows by itself: Name
+// in English, "" for China's, Alias in Chinese.
+type nameBook struct {
+	stocks []market.Instrument
+	// popular is how many of them, from the first, are looked up as often as the
+	// popular ones of the US.
+	popular int
+	entries func() []entry
+	best    func() map[string]market.Instrument
+}
+
+func newNameBook(stocks []market.Instrument, popular int) *nameBook {
+	return &nameBook{stocks: stocks, popular: popular,
+		entries: sync.OnceValue(func() []entry { return entriesOf(stocks) }),
+		best: sync.OnceValue(func() map[string]market.Instrument {
+			out := map[string]market.Instrument{}
+			for _, list := range [][]market.Instrument{stocks, market.PopularOnly()} {
+				for _, in := range list {
+					out[in.ID] = in
+				}
+			}
+			return out
+		})}
+}
+
+// ownNames are those of the folder of extras, nil for none.
+var ownNames atomic.Pointer[nameBook]
+
+func abroadBook() *nameBook {
+	if b := ownNames.Load(); b != nil {
+		return b
+	}
+	return builtinNames()
+}
+
+const (
+	namesFile    = "names.txt"
+	namesBytes   = 2 << 20
+	namesMost    = 10_000
+	nameLetters  = 100
+	namesPopular = 40
+)
+
+// UseNames has the search know the names of the folder of extras instead of the
+// few that come with the program, which it knows again where there are none.
+func UseNames(f *extras.Folder) {
+	data, ok, err := f.File(namesFile, namesBytes)
+	var book *nameBook
+	if err == nil && ok {
+		var left error
+		if book, left, err = parseNames(data); err == nil {
+			err = left
+			log.Printf("extras: %s: %d names", namesFile, len(book.stocks))
+		}
+	}
+	f.Problem(namesFile, err)
+	ownNames.Store(book)
+}
+
+// parseNames reads such a file. left says which lines are left out; with an
+// error nothing of the file is used.
+func parseNames(data []byte) (_ *nameBook, left, err error) {
+	t, err := extras.ReadTable(data, namesMost, 4)
+	if err != nil {
+		return nil, nil, err
+	}
+	var stocks []market.Instrument
+	seen := map[string]bool{}
+	for _, row := range t.Rows {
+		in, ok := market.InstrumentOf(row.Field(0))
+		in.Name, in.Alias, in.Pinyin = row.Field(1), row.Field(2), row.Field(3)
+		why := ""
+		switch {
+		case !ok || in.Index || in.Future || in.FX || market.IsUSStock(in.ID):
+			why = "not the symbol of a share outside the US"
+		case seen[in.ID]:
+			why = in.ID + " is there twice"
+		case in.Name+in.Alias == "":
+			why = in.ID + " has no name"
+		case !extras.Plain(in.Name, nameLetters) || !extras.Plain(in.Alias, nameLetters):
+			why = in.ID + " has a name that is too long"
+		case strings.Trim(in.Pinyin, "abcdefghijklmnopqrstuvwxyz0123456789 ") != "":
+			why = "pinyin is written in small letters without tones"
+		}
+		if why != "" {
+			t.Faults.Add(row.Line, why)
+			continue
+		}
+		seen[in.ID] = true
+		stocks = append(stocks, in)
+	}
+	if len(stocks) == 0 {
+		return nil, nil, errors.Join(errors.New("it has no name"), t.Faults.Err())
+	}
+	return newNameBook(stocks, namesPopular), t.Faults.Err(), nil
+}
+
+// builtinNames are some of the best known stocks of Hong Kong, China, Tokyo and
+// Seoul.
+var builtinNames = sync.OnceValue(func() *nameBook {
 	var out []market.Instrument
 	for l := range strings.Lines(abroadNames) {
 		f := strings.Split(strings.TrimSpace(l), "|")
@@ -28,19 +130,13 @@ var abroadStocks = sync.OnceValue(func() []market.Instrument {
 			out = append(out, in)
 		}
 	}
-	return out
+	return newNameBook(out, len(out)-1) // the code of the last is an index's too
 })
 
-// bestKnown are the stocks whose Chinese names are in the program, by their symbols.
-var bestKnown = sync.OnceValue(func() map[string]market.Instrument {
-	out := map[string]market.Instrument{}
-	for _, list := range [][]market.Instrument{abroadStocks(), market.PopularOnly()} {
-		for _, in := range list {
-			out[in.ID] = in
-		}
-	}
-	return out
-})
+func abroadStocks() []market.Instrument { return abroadBook().stocks }
+
+// bestKnown are the stocks whose Chinese names are known, by their symbols.
+func bestKnown() map[string]market.Instrument { return abroadBook().best() }
 
 // englishNames are of the markets whose tables have Chinese names only.
 var englishNames = map[string]string{
@@ -242,7 +338,6 @@ func (e *entry) rank(q asked) int {
 }
 
 var localEntries = sync.OnceValue(func() []entry { return entriesOf(localInstruments()) })
-var abroadEntries = sync.OnceValue(func() []entry { return entriesOf(abroadStocks()) })
 
 // coinEntries are the names of the base of a pair.
 var coinEntries = sync.OnceValue(func() map[string]*names {

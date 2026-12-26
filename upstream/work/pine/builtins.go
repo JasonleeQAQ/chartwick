@@ -72,6 +72,9 @@ func emaAlpha(n int) float64 { return 2 / float64(n+1) }
 func rmaAlpha(n int) float64 { return 1 / float64(n) }
 
 func (c *compiler) barX(key string) cx {
+	if ofRange[key] {
+		c.readsRange()
+	}
 	of := barValues[key]
 	v := inReg(c.barReg(key))
 	v.hist = func(m *Machine, k int) float64 {

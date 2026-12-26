@@ -13,8 +13,10 @@ import (
 	"time"
 
 	"chartwick/internal/bars"
+	"chartwick/internal/extras"
 	"chartwick/internal/happening"
 	"chartwick/internal/indicators"
+	"chartwick/internal/outgoing"
 	"chartwick/internal/provider"
 	"chartwick/internal/safehttp"
 )
@@ -40,6 +42,7 @@ type bench struct {
 	silent  string                                         // the symbol no bars come of
 	hold    func(ctx context.Context, symbol string) error // before bars come, if set
 	later   atomic.Int64                                   // seconds the clock is past at; may be set while others look at it
+	extras  *extras.Folder                                 // nil for none
 	late    provider.Lateness                              // of the source the bars come from now
 }
 
@@ -108,7 +111,7 @@ func (b *bench) open() {
 	}
 	root := filepath.Join("..", "..", "..")
 	engine := indicators.NewEngine(b.store, mapper, b.scripts, indicators.Config{
-		UpstreamFS: os.DirFS(filepath.Join(root, "upstream", "work", "indicators")), Now: now,
+		UpstreamFS: os.DirFS(filepath.Join(root, "upstream", "work", "indicators")), Now: now, Extras: b.extras,
 		Late: func(string, string) provider.Lateness { return b.late },
 	})
 	b.Manager, err = Open(Config{
@@ -230,7 +233,7 @@ func (b *bench) webhooks() *safehttp.Client {
 	if b.hooks != nil {
 		return b.hooks
 	}
-	return safehttp.New(safehttp.Config{Dial: func(context.Context, string, string) (net.Conn, error) {
+	return safehttp.New(outgoing.New(false), safehttp.Config{Dial: func(context.Context, string, string) (net.Conn, error) {
 		return nil, errors.New("no network in tests")
 	}, Resolver: oneAddress{}})
 }

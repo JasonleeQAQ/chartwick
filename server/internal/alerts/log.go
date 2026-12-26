@@ -40,6 +40,9 @@ type LogEntry struct {
 	Email   *WebhookResult `json:"email,omitempty"`   // the same of the e-mail; Code is what the mail server said
 	Quiet   bool           `json:"quiet,omitempty"`   // it fired at a quiet time: Notify is what was left
 	Problem *Problem       `json:"problem,omitempty"` // it did not fire: its script fails
+	// Unsent: it would have gone out by push, webhook or e-mail, but this
+	// installation sends nothing.
+	Unsent bool `json:"unsent,omitempty"`
 
 	// As version 1 had them.
 	Kind        string `json:"kind"`

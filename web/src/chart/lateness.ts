@@ -8,8 +8,24 @@ import type { ChartController } from './controller';
 
 const EVERY = 60_000;
 
-/** What is wrong with the age of the data, '' when nothing is known to be. */
-export function lateText(i: SymbolInfo | null): { text: string; tip: string } {
+const dayOf = (i: SymbolInfo, ms: number): string => formatDate(ms / 1000, { zone: i.timezone ?? 'UTC' });
+
+/** What is wrong with the age of the data and with its ranges, '' when nothing is known to be. */
+export function lateText(i: SymbolInfo | null, replay = false): { text: string; tip: string } {
+  const age = replay ? { text: '', tip: '' } : ageText(i);
+  const range = i?.smoothed ? { text: t('late.smoothed'), tip: t('late.smoothedTip') } : rangeText(i);
+  return { text: [age.text, range.text].filter(Boolean).join(' · '), tip: [age.tip, range.tip].filter(Boolean).join(' ') };
+}
+
+/** That highs and lows are not the real ones, for bars made of one price a minute. */
+function rangeText(i: SymbolInfo | null): { text: string; tip: string } {
+  if (!i?.onePrice) return { text: '', tip: '' };
+  if (!i.rangesFrom) return { text: t('late.ranges'), tip: t('late.rangesTip') };
+  const date = dayOf(i, i.rangesFrom);
+  return { text: t('late.rangesBefore', { date }), tip: `${t('late.rangesTip')} ${t('late.rangesFromTip', { date })}` };
+}
+
+function ageText(i: SymbolInfo | null): { text: string; tip: string } {
   const late = typeof i?.delay === 'number' && i.delay > 0 ? i.delay : 0;
   const parts: string[] = [];
   const tips: string[] = [];
@@ -25,13 +41,13 @@ export function lateText(i: SymbolInfo | null): { text: string; tip: string } {
   return { text: parts.join(' · '), tip: tips.join(' ') };
 }
 
-/** Up to when opens, highs and lows may be slightly off, '' where all are sure. */
+/** How far the prices of the bars are to be trusted, '' where all are sure. */
 export function tradesText(i: SymbolInfo | null): string {
-  if (!i?.tradesFrom) return '';
-  return t('info.tradesFrom', { date: formatDate(i.tradesFrom / 1000, { zone: i.timezone ?? 'UTC' }) });
+  if (!i) return '';
+  return [i.tradesFrom ? t('info.tradesFrom', { date: dayOf(i, i.tradesFrom) }) : '', rangeText(i).tip, i.smoothed ? t('late.smoothedTip') : ''].filter(Boolean).join(' ');
 }
 
-/** Says beside the symbol that its bars are behind the market. The source can change while the chart is open, so it keeps asking. */
+/** Says beside the symbol that its bars are behind the market, or that their ranges are too small. The source can change while the chart is open, so it keeps asking. */
 export class Lateness {
   readonly el = h('span', { class: 'legend-late', hidden: true, role: 'status' });
   /** Of the bars shown, null until known */
@@ -83,7 +99,7 @@ export class Lateness {
   }
 
   private draw(): void {
-    const { text, tip } = lateText(this.key === this.series() && !this.c.replay ? this.info : null);
+    const { text, tip } = lateText(this.key === this.series() ? this.info : null, !!this.c.replay);
     this.el.hidden = !text;
     setText(this.el, text);
     setTip(this.el, tip);

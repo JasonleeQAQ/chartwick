@@ -35,9 +35,13 @@ const (
 
 // Config configures the Manager.
 type Config struct {
-	DataDir    string
-	SeedDir    string
-	SeedFS     fs.FS
+	DataDir string
+	SeedDir string
+	SeedFS  fs.FS
+	// OwnSeed is an alerts.json for a first start that goes before those of the
+	// seed, nil for none. Problem is told what is wrong with it.
+	OwnSeed    []byte
+	Problem    func(error)
 	Mapper     *provider.Mapper
 	Bars       *bars.Store
 	Indicators *indicators.Engine
@@ -46,7 +50,10 @@ type Config struct {
 	// Ticker is a symbol with the exchange it is listed on, "NASDAQ:AAPL". It
 	// must not wait for anyone; nil for what the symbol itself tells.
 	Ticker   func(symbol string) string
-	Webhooks *safehttp.Client // nil for the usual one
+	Webhooks *safehttp.Client // nil sends none
+	// Silent marks in the log what would have left this installation, whose
+	// senders all refuse.
+	Silent bool
 	// Push sends an entry to devices without an open page. Several are of one
 	// alert, for one message in place of that about the first. It must not
 	// wait for the devices.
@@ -100,6 +107,7 @@ type Manager struct {
 	closes    closer
 	ticker    func(string) string
 	maxLog    int
+	silent    bool
 	now       func() time.Time
 
 	cbMu sync.RWMutex
@@ -197,7 +205,7 @@ func Open(cfg Config) (*Manager, error) {
 		return nil, fmt.Errorf("alerts mkdir: %w", err)
 	}
 	m := newManager(cfg)
-	if err := m.load(cfg.SeedDir, cfg.SeedFS); err != nil {
+	if err := m.load(cfg); err != nil {
 		m.cancel()
 		return nil, err
 	}
@@ -223,7 +231,7 @@ func Open(cfg Config) (*Manager, error) {
 func newManager(cfg Config) *Manager {
 	m := &Manager{
 		dir: cfg.DataDir, mapper: cfg.Mapper, bars: cfg.Bars, ind: cfg.Indicators, watchlist: cfg.Watchlist, ticker: cfg.Ticker,
-		maxLog: cfg.MaxLog, now: cfg.Now, cb: cfg.Callbacks, push: cfg.Push, email: cfg.Email, events: cfg.Events, room: cfg.EventRoom, splits: cfg.Splits, askedSplit: map[string]*splitQuestion{}, turned: map[string]Split{}, outdated: map[string]bool{}, lookNow: make(chan struct{}, 1),
+		maxLog: cfg.MaxLog, silent: cfg.Silent, now: cfg.Now, cb: cfg.Callbacks, push: cfg.Push, email: cfg.Email, events: cfg.Events, room: cfg.EventRoom, splits: cfg.Splits, askedSplit: map[string]*splitQuestion{}, turned: map[string]Split{}, outdated: map[string]bool{}, lookNow: make(chan struct{}, 1),
 		companies: cfg.Companies, figuresNow: make(chan struct{}, 1), figures: map[string]*figured{},
 		heard: map[string]*remembered{}, eventProblems: map[string]*Problem{}, hooks: cfg.Webhooks,
 		hookJobs: make(chan hookJob, hookQueue), wake: make(chan struct{}, 1),
@@ -248,7 +256,7 @@ func newManager(cfg Config) *Manager {
 		m.closes = m.ind
 	}
 	if m.hooks == nil {
-		m.hooks = safehttp.New(safehttp.Config{})
+		m.hooks = safehttp.New(nil, safehttp.Config{})
 	}
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	return m

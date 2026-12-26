@@ -30,8 +30,8 @@ Contents: [Common rules](#common-rules) · [Session](#session) · [Bars](#bars) 
 | `GET /api/auth/status` | | `{"needsSetup":false,"authenticated":true}` |
 | `POST /api/setup` | `{"code","password"}` | `{"ok":true}` and the cookie. 403 wrong code, 400 weak password, 409 already set up, 429 |
 | `POST /api/login` | `{"password","code"}` | `{"ok":true}` and the cookie. 401 wrong password, 409 not set up, 429 too many attempts, 500 when the sign-in could not be stored, with `"disk":"full"` or `"readonly"` when that is why; `code` only with the [two-step sign-in](#two-step-sign-in) |
-| `POST /api/logout` | | `{"ok":true}`; closes this session's WebSockets |
-| `POST /api/logout-all` | | `{"ok":true}`; ends every session |
+| `POST /api/logout` | | `{"ok":true}`; ends the session of every session cookie that came along, and closes their WebSockets |
+| `POST /api/logout-all` | | `{"ok":true}`; ends every session, and no device but this one is a known one any more |
 | `POST /api/logout-others` | | `{"ended":2}`; ends every session but this one, closes their WebSockets and takes their push away |
 | `GET /api/sessions` | | `{"sessions":[{"id","createdAt","lastUsedAt","expiresAt","agent","address","current":true,"online":true}]}` |
 | `DELETE /api/sessions/{id}` | | `{"ok":true}`; ends this session and closes its WebSockets. 404 |
@@ -45,6 +45,24 @@ every 5 minutes, as is `lastUsedAt`; `online` is whether a page is open. A devic
 After five wrong passwords within 15 minutes from one address `POST /api/login` answers 429 there. That does not hold for a browser with the cookie of a known
 device, which every sign-in sets anew: its cookie has a count of its own, 10 wrong ones within 15 minutes and 30 within a day, also after a restart
 (`<data>/device-tries.json`). Nobody without that cookie can use those up. A device that has none left waits, or signs in as a new one with its cookies for the site deleted.
+A new password and `POST /api/logout-all` make every such cookie worthless but the new one this browser gets with the answer.
+
+### Cookies
+
+| | `Secure` | without |
+|---|---|---|
+| Session | `__Host-chartwick_session` | `chartwick_session` |
+| Known device | `__Host-chartwick_device` | `chartwick_device` |
+
+All are `HttpOnly`, `SameSite=Strict`, `Path=/`, without `Domain`.
+
+- **An instance.** Browsers keep cookies by host name, whatever the port, so two installations on two ports of one host would sign each other out.
+  `CHARTWICK_INSTANCE=<name>` (or `-instance`; 1 to 16 of `a-z0-9`, anything else ends the start) puts `_<name>` behind these names. Such an installation reads, sets
+  and deletes no other cookie, and the one without a name none of its. `sessions.json` says whose it is: with another name, or none, all sessions in it end at the
+  start, so those in a copy of a data directory do not go on there. The password and the two-step sign-in are those of the copy.
+- **Another port is another origin** but the same *site*: `SameSite` does not keep its pages out. The check of `Origin` does (403), and so does `Sec-Fetch-Site`: with
+  `same-site` or `cross-site` everything under `/api/` but `/api/health` answers 403, `GET` too. Browsers send that header only over HTTPS and to localhost; without it there is the check of `Origin` alone.
+- Without `Secure` another page under the same host name can put a second cookie of the same name beside these. The first eight of a name are looked at, and one that is valid counts.
 
 ### Two-step sign-in
 
@@ -162,6 +180,9 @@ are not found then. The pairs of a crypto exchange other than Binance, Bitstamp 
   is down and another stands in, they change: ask again now and then. `"missing":"today"` is there while the running session has no bar.
   `tradesFrom` (Unix ms) is there when the source makes the longer bars of this symbol of the closes of their minutes: opens, highs and lows of bars before
   it may be slightly off, closes and volumes are right.
+  `"onePrice":true` is there for bars within a day that are made of one price a minute: closes are right, highs too low and lows too high. `rangesFrom` (Unix ms) beside it is the
+  day from which on they have the prices seen every few seconds too, left out where there is no such day. `"smoothed":true`: prices within the day are the source's own and no
+  trades. [DATA-SOURCES.md](DATA-SOURCES.md#indices-within-the-day-one-price-a-minute) says which these are; `CHARTWICK_INDEX_RANGES=false` puts no prices in between.
 
 ### Expressions
 
@@ -343,7 +364,12 @@ from outside: never put them into a page as HTML.
 
 - `ETag` and `private, max-age=604800`. 204 without a body where there is none: with `max-age=86400` when that is known, with `no-store` when it is still
   being fetched after 8 seconds or a source rests, so ask another time. Everything but shares, funds and coins is 204 at once. A malformed symbol is 400.
+- A picture of the folder of extras (docs/EXTRAS.md) goes before all others and is there for any symbol, and for a coin by its short name (`/api/logo/BTC`). It may be an SVG: that is
+  sent with a policy under which nothing in it runs or loads, and only as an image; a request whose `Sec-Fetch-Dest` is something else gets 403.
 - Where they come from and how to turn them off: docs/THIRD-PARTY.md.
+
+`GET /api/logos` → `{"pictures":{"BTC":"9f2c…","US:AAPL":"01ab…"}}`: what the folder of extras has pictures of, a coin by its short name or a symbol, each with a tag that changes with the
+picture. The page asks for them as `/api/logo/BTC?v=9f2c…`, so that a new one is seen at once.
 
 ## Markets
 
@@ -430,7 +456,7 @@ asks for it, a price being up to 5 minutes old during the regular hours. Sources
 - **400** for an unknown column, condition or list.
 
 `GET /api/markets/stocks?market=hk` → the stocks of another country, asked for and answered as those of the US are: `hk` (Hong Kong, 742 companies), `cn` (Shanghai and
-Shenzhen, 540) or `jp` (Tokyo, 1,965); `us` or nothing is the US. `/api/markets/lists?market=hk` has their tops, breadth and sectors, for the lists and the heatmap.
+Shenzhen, 540) or `jp` (Tokyo, 1,964); `us` or nothing is the US. `/api/markets/lists?market=hk` has their tops, breadth and sectors, for the lists and the heatmap.
 
 ```json
 {"state":"ok","total":742,"count":742,"asOf":1798012800,"priceAt":1798012798,"sources":["Tencent"],"market":"hk","currency":"HKD",
@@ -450,8 +476,12 @@ Shenzhen, 540) or `jp` (Tokyo, 1,965); `us` or nothing is the US. `/api/markets/
   `yield` is the dividends of a year in percent. `pe` is by the last four quarters, `"peWhy":"loss"` stands for one below 0. `relVolume` is here the volume a minute against that of the five days
   before, not an average of whole days.
 - Tokyo has only prices, `volume`, `cap` and the ends of the year: no `turnover`, `pe`, `yield`, `relVolume` or changes over sessions, so its `active` and `unusual` tops are empty.
-- The lists are the companies that Wikidata has with their code and website, so large ones can be missing, and there are no sectors, industries or indices (**400** for `index=`). The page has no
-  table of them. The technical columns (without `beta`), lines and
+- The shares are the companies that Wikidata has with their code and website, so large ones can be missing, and there are no sectors, industries or indices (**400** for `index=`). The page has no
+  table of them. Where the owner of the server has listed a market's shares ([EXTRAS.md](EXTRAS.md)), the table has those instead, with what the list says of them: `sector`, `industry`, and `index`,
+  the ids of the indices they are in with commas between; `index=` takes these ids, and the page has the market.
+- `GET /api/markets/abroad` → `{"markets":[{"market":"hk","count":50,"source":"…","date":"2026-01-31","covers":"the 50 largest","coversZh":"…","indices":[{"id":"top","name":"Top 50"}],"industries":["Banks"],"sectors":true}]}`,
+  the markets that are listed in this way, which are those that the page offers.
+- The technical columns (without `beta`), lines and
   crossings are those of the 200 largest of each market, whose days are read one by one, 300 a day at most (`technical` says how many there are). There is no `avgVolume`, none of the companies'
   reports and no price outside the hours: **400** for those, for `country`, for `cols`, and for these columns in the tables of the US, funds and coins.
 - Read every 5 minutes while the market trades and somebody looks, and once half an hour after its close.
@@ -816,8 +846,10 @@ A `layout` document as the migration writes it (ARCHITECTURE section 4):
 
 - `GET /api/indicators?q=rsi` → `{"indicators":[{"id":"lib:rsi","name","short","category","kind","alias","pane","inputs":[…]}]}`.
   Our own library has ids `lib:<id>` and also gives `nameZh`, `desc`, `descZh`, `formula` and `ref` (docs/INDICATORS.md). `upstream:smc` and
-  `upstream:chan` come from OpenBar.
-  `kind`: `builtin`, `upstream`, `user`. `pane`: `overlay` or `separate`. A user script that does not compile has `error`.
+  `upstream:chan` come from OpenBar. `extra:<file name>` are the scripts of the folder of extras (docs/EXTRAS.md), read only like those before; one that says
+  `//@unlisted` is not in the list, but every request that takes an id takes it.
+  `names`, where there are any: `{"other:name":"lib:rsi"}`, other names an indicator may have in saved data. Every request that takes an id takes them, too.
+  `kind`: `builtin`, `upstream`, `extra`, `user`. `pane`: `overlay` or `separate`. A script of the user's or of the extras that does not compile has `error`.
 - An input: `{"id":"in_0","index":0,"title":"ATR Period","kind":"int","default":10,"value":10}` with optional `min`, `max`, `step`,
   `options`, `numOptions`, `group`, `tooltip`, `quiet`. `kind`: `int`, `float`, `bool`, `source`, `string`, `timeframe`, `color`.
   `type` where it says more than the kind: `enum session symbol text_area price time`. `inline`: inputs of one text share a line;
@@ -996,7 +1028,7 @@ that name). One that does not compile is saved all the same. Its `id` works in `
 
 | Request | Reply |
 |---|---|
-| `GET /api/alerts?symbol=&watchlist=&status=&type=&q=` | `{"alerts":[alert],"max":400,"email":false}`; without parameters all of them. `email`: the server has a mail server, so alerts can be sent by [e-mail](#e-mail) |
+| `GET /api/alerts?symbol=&watchlist=&status=&type=&q=` | `{"alerts":[alert],"max":400,"email":false}`; without parameters all of them. `email`: the server has a mail server, so alerts can be sent by [e-mail](#e-mail). `"silent":true`: the server [sends nothing](#an-installation-that-sends-nothing) |
 | `POST /api/alerts` | 201 and the alert; 400 with the reason, 409 beyond 400 alerts |
 | `GET /api/alerts/figures?symbol=US:AAPL` | what is known of a US stock before an alert on its company is made: `{"symbol","covered","price"?,"figures":{"pe":{"value"?,"why"?,"end"?,"source"?},…},"read":{"eps"?,"revenue"?},"eps"?,"revenue"?,"next"?:{"date","guessed"?,"forecast"?},"forecasts":{"eps","revenue"}}`. `covered` is false for what is no US stock. It waits for no source: `why` is `reading` while the server reads, else the reason there is no figure. `eps` and `revenue` are the last report: `{"date","at"?,"period"?,"value"?,"forecast"?,"source"?}`. The stock is followed for 10 minutes, five of them at most |
 | `GET /api/alerts/{id}` | the alert, or 404 |
@@ -1140,7 +1172,7 @@ is another at another time, such as a sloping line. It is worked out for the rep
   on ports 80 and 443; no redirects; 3 s; a 5xx other than 504 is tried up to three times more, 5 s apart; 30 a minute to one host, 60 in all.
 - Bodies up to 64 KB, names 200 characters.
 - **An event** of the log: `{"id","alertId","name"?,"type","symbol","tf"?,"message","price","value"?,"level","barTime"?,"firedAt","dueAt"?,"parts"?,"url"?,"notify":{"popup","push"?,"sound"?},
-  "quiet"?,"webhook"?:{"status":"ok|failed|pending","code"?,"error"?,"tries"?,"ms"?},"email"?:{…}}`, `email` with the same fields. `value` and `level` are the two sides of the first condition.
+  "quiet"?,"webhook"?:{"status":"ok|failed|pending","code"?,"error"?,"tries"?,"ms"?},"email"?:{…}}`, `email` with the same fields. `"unsent":true`: it would have gone out by push, webhook or e-mail, but the server [sends nothing](#an-installation-that-sends-nothing). `value` and `level` are the two sides of the first condition.
   `error` is a class: `blocked_address`, `rate_limited`, `dns`, `connect`, `tls`, `timeout`, `redirect`, `http_status`, `network`, `queue_full`,
   `interrupted` (the server stopped before it was sent; it is not sent again). `quiet` is an alert that fired at a quiet time: `notify` then has what was left.
 - **After a gap**: when a symbol had no prices for three minutes (the server was off, the source did not answer), the new ones wait up to 20 s until
@@ -1177,6 +1209,15 @@ is another at another time, such as a sloping line. It is worked out for the rep
 - **Presets** are documents `alert_preset`: `{"name","order","conditions"?,"trigger","cooldown","expires"?,"message","notify"}`, conditions as above
   without fixed prices, `expires` in seconds from the making, 0 for never. The server does not read them; the page does, as something that may hold anything.
 
+### An installation that sends nothing
+
+`CHARTWICK_SILENT=true` (or `-silent`) is for a second installation on a copy of the data: alerts are judged, listed and shown in open pages as always, but no webhook,
+push message or e-mail leaves, tests and what was still waiting in the copied data included. A value that is neither true nor false ends the start.
+
+- All three go through one door, `internal/outgoing`, which is shut then; what comes to it fails with the class `silent`, is not tried again and changes nothing in `push.json`.
+- `GET /api/push` has `"silent":true` and an empty `key`, and `PUT /api/push` answers 409: the browser's subscription is not touched.
+- The two tests of alerts answer 200 with `"error":"silent"`, that of a device `{"ok":false,"error":"silent"}`.
+
 ### E-mail
 
 Off, and not to be seen in the page, until the server's environment names a mail server: `CHARTWICK_SMTP_SERVER` (`host:port`), `CHARTWICK_SMTP_USER`,
@@ -1196,7 +1237,7 @@ Alerts on devices without an open page (Web Push). An alert goes there when its 
 | Request | |
 |---|---|
 | `GET /api/push` | `{"key","devices":[{"id","service","agent","current"?,"createdAt","sentAt"?,"failedAt"?,"error"?,"code"?}]}` |
-| `PUT /api/push` | `{"endpoint","p256dh","auth","lang"?,"resume"?}` → `{"ok":true}`: this browser gets alerts without an open page. 400 no address of a known push service, or no valid key |
+| `PUT /api/push` | `{"endpoint","p256dh","auth","lang"?,"resume"?}` → `{"ok":true}`: this browser gets alerts without an open page. 400 no address of a known push service, or no valid key; 409 when the server [sends nothing](#an-installation-that-sends-nothing) |
 | `DELETE /api/push/{id}` | `{"ok":true}`: that device gets nothing any more. 404 |
 | `POST /api/push/{id}/test` | `{"ok":true}` when the push service took an example, else `{"ok":false,"error","status","gone"}`. 404 |
 
@@ -1444,7 +1485,7 @@ what is sent to it is closed too. After a reconnect the page subscribes again an
 same bars on every run. It is never part of `chartwick` (`make no-fixture` and a test check that).
 
 ```
-bin/chartwick-fixture -data <empty dir> [-listen 127.0.0.1:0] [-now 1797435000] [-tick 1s] [-web web/dist] [-seed ./seed]
+bin/chartwick-fixture -data <empty dir> [-listen 127.0.0.1:0] [-now 1797435000] [-tick 1s] [-web web/dist] [-seed ./seed] [-extras <folder>]
 LISTENING http://127.0.0.1:46331
 ```
 
@@ -1462,7 +1503,7 @@ LISTENING http://127.0.0.1:46331
   `POST /__fixture/clock` `{"advance":60}` moves the market clock on by seconds;
   `POST /__fixture/news` `{"about":"AAPL","title","paper"?,"url"?,"zh"?}` publishes a story about a market or a symbol now, `{"code":"AAPL","form":"8-K","items":["5.02"],"title"?}` a filing,
   `{"code":"SPY","split":"4:1"}` a split of a US stock from today on (its price is set apart from that, with `price`);
-  `POST /__fixture/feed` `{"symbol":"US:TEST","source":"Sina","delay":15,"missing":"today"}` is what `/api/symbol` then says of its data.
+  `POST /__fixture/feed` `{"symbol":"US:TEST","source":"Sina","delay":15,"missing":"today"}` is what `/api/symbol` then says of its data, and with `"onePrice"`, `"rangesFrom"` and `"smoothed"` of its bars within a day.
 - Webhooks go nowhere but to the fixture itself, whatever public `http` address they name: `GET /__fixture/hooks` →
   `{"hooks":[{"url","contentType","body"}]}`. A path ending in `/status/500` is answered with 500.
 - Push messages too: the names of all push services lead to the fixture. `GET /__fixture/push` → `{"messages":[{"url","headers","body"}]}`, the body in

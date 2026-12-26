@@ -1,0 +1,4 @@
+# Other names an indicator may have in saved data: other name = id
+mine:levels = lib:intraday_pivots
+mine:middle = extra:midline
+mine:nothing = extra:not-here

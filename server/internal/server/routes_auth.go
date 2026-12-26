@@ -38,6 +38,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	s.deps.Auth.TakeOver(w, r) // every page asks this when it opens
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"needsSetup":    s.deps.Auth.NeedsSetup(),
 		"authenticated": s.deps.Auth.Authenticate(r),
@@ -71,8 +72,8 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	s.deps.Auth.SetSessionCookie(w, token)
-	s.deps.Auth.SetKnownDeviceCookie(w)
+	s.deps.Auth.SetSessionCookie(w, r, token)
+	s.deps.Auth.SetKnownDeviceCookie(w, r)
 	writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -102,16 +103,16 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	s.deps.Auth.SetSessionCookie(w, token)
-	s.deps.Auth.SetKnownDeviceCookie(w)
+	s.deps.Auth.SetSessionCookie(w, r, token)
+	s.deps.Auth.SetKnownDeviceCookie(w, r)
 	writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if c, err := r.Cookie(s.deps.Auth.SessionCookieName()); err == nil {
-		s.endPush(s.deps.Auth.SessionID(r))
-		sessHash, err := s.deps.Auth.Logout(c.Value)
+	for _, token := range s.deps.Auth.Tokens(r) {
+		s.endPush(s.deps.Auth.TokenSessionID(token))
+		sessHash, err := s.deps.Auth.Logout(token)
 		if err != nil {
 			log.Printf("logout: the session is over, but not on disk yet: %v", err)
 		}
@@ -119,7 +120,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 			s.deps.Hub.CloseSession(sessHash)
 		}
 	}
-	s.deps.Auth.ClearSessionCookie(w)
+	s.deps.Auth.ClearSessionCookie(w, r)
 	writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -127,7 +128,9 @@ func (s *Server) handleLogoutAll(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	err := s.deps.Auth.LogoutAll()
 	s.everySessionOver("", "")
-	s.deps.Auth.ClearSessionCookie(w)
+	s.deps.Auth.ClearSessionCookie(w, r)
+	// This browser was signed in: strangers must not keep it out.
+	s.deps.Auth.SetKnownDeviceCookie(w, r)
 	if err != nil { // they are over all the same, but a restart now would bring them back
 		log.Printf("logout-all error: %v", err)
 		writeNotStored(w, err, "failed to revoke sessions")
@@ -185,7 +188,7 @@ func (s *Server) handleEndSession(w http.ResponseWriter, r *http.Request) {
 		s.deps.Hub.CloseSession(hash)
 	}
 	if hash == own {
-		s.deps.Auth.ClearSessionCookie(w)
+		s.deps.Auth.ClearSessionCookie(w, r)
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})
 }
@@ -231,17 +234,21 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, auth.ErrOnlyPassword):
 			log.Printf("change-password error: %v", err)
 			s.everySessionOver("", "")
-			s.deps.Auth.ClearSessionCookie(w)
+			s.deps.Auth.ClearSessionCookie(w, r)
+			s.deps.Auth.SetKnownDeviceCookie(w, r)
 			writeJSON(w, r, http.StatusInternalServerError, map[string]any{"error": auth.ErrOnlyPassword.Error(), "changed": true, "disk": fsutil.Trouble(err)})
 		case secondError(w, r, err):
 		default:
+			// The old password was right, or it would be one of those above, and the
+			// secret of the devices may be new already.
 			log.Printf("change-password error: %v", err)
+			s.deps.Auth.SetKnownDeviceCookie(w, r)
 			writeNotStored(w, err, "password change failed")
 		}
 		return
 	}
 	s.everySessionOver(session, s.deps.Auth.TokenSessionID(newToken))
-	s.deps.Auth.SetSessionCookie(w, newToken)
-	s.deps.Auth.SetKnownDeviceCookie(w)
+	s.deps.Auth.SetSessionCookie(w, r, newToken)
+	s.deps.Auth.SetKnownDeviceCookie(w, r)
 	writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})
 }

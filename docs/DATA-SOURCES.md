@@ -85,6 +85,34 @@ around the clock are asked twice a day.
 It is off at first, for two reasons: it asks while nobody looks, and it makes a collection of data whose sources, as far as we found, have not said that one may be kept. Whether you may
 is between you and them; it is for your own charts and not to be passed on. Turned off again, it asks no more and shows what is kept no more; delete `data/minutes` to be rid of it.
 
+With it the prices of your watchlists' indices are asked for during their sessions too, though no page is open: the next section says what for.
+
+## Indices within the day: one price a minute
+
+While Yahoo does not answer, the bars within a day of the S&P 500, the Dow, the Nasdaq Composite, the VIX, the Nikkei 225, the FTSE 100, the Ibovespa and the Sensex are made
+of bars of a minute from Naver, for New York's indices also from Tencent, and of Sina's for earlier days. All of these have one price a minute: **closes are right, highs too low and lows too
+high.** The chart says so, and a script that uses highs or lows warns of it. While an index is followed, by a chart, a watchlist on a page or an alert, its quote is asked for every 5 seconds, and
+the prices of it go into the running minute. That starts two minutes after the first quote whose prices are the session's own, as a source can still tell those of the session before when a market opens; if the
+server does not know the prices of the session before, it waits for the next session. So the first two or three minutes stay as the source has them, and so do all older bars; the
+chart says from which day on highs and lows are close to the real ones. Naver tells the time of its answer, and the price is about 3 seconds older (measured on 24 December 2026), which is taken off.
+
+For this the server keeps a small file, `data/cache/ranges.json`: the prices of the last two sessions, and the high and low of up to 200 days for each of these indices.
+
+With `CHARTWICK_KEEP_MINUTES=true` the indices on your watchlists are followed during their sessions with no page open. Then a source that refuses (403 or 429) is not asked for them for
+15 minutes; open pages and alerts go on asking. `CHARTWICK_LOG_OPENINGS=true` adds a line every 5 seconds to the server's log in the first quarter of an hour of a session, with what the source tells, what is
+made of it and the running bar; for that it asks for the minutes of each of these indices up to 60 times a session.
+`CHARTWICK_INDEX_RANGES=false` (or `-index-ranges=false`) leaves the bars as their sources have them, and takes the prices noted out of the last two sessions; the chart goes on saying that highs are too low.
+
+Known limits of these highs and lows. All but the second were seen in tests with made-up prices only, and opens and closes are not touched by any of them:
+
+- The close of the day before can get into a high or low after an opening. That takes a last session that was not seen to its end, and a source whose last price stands still for more than two minutes.
+- A wrong high or low that the source itself tells is taken as it is. It can stay in the bar, and an alert on highs or lows can fire on it. There was none in 5,475 quotes recorded in December 2026.
+- While Sina stands in for Naver, a price can get into the minute after its own.
+- When the source's price stands still for 20 to 80 seconds, the old price goes into the next minute.
+
+Two more sources are like that, and nothing is done about them but to say so on the chart: Tencent has one price a minute for shares and indices of Hong Kong too, when it stands in for Eastmoney, and Sina's
+prices of futures within the day are smoothed and are not trades. Closes of days are right in both.
+
 ## Revenue by segment
 
 The SEC asks everyone who fetches reports from `www.sec.gov` by program to say who they are. So this is off until you set `CHARTWICK_SEC_CONTACT` (or
@@ -94,6 +122,7 @@ The SEC asks everyone who fetches reports from `www.sec.gov` by program to say w
 
 Their charts are found by search. The exchanges' and data sites' lists with sectors may not be passed on, so there is none here:
 `abroad.txt` has only the codes of companies that Wikidata knows, without sectors, and large ones can be missing. `GET /api/markets/stocks?market=hk`
-(`cn`, `jp`) answers with their prices; the screener and the heat map of the page are of US shares, funds and coins.
+(`cn`, `jp`) answers with their prices; the screener and the heat map of the page are of US shares, funds and coins. Who has a list of their own puts it in the
+folder of extras ([EXTRAS.md](EXTRAS.md)): then the page has that market too.
 
 `countries.txt`, `nasdaq100.txt`, `sectors.txt`, `ciks.txt`, `articles.txt` and `marks.txt` are made by the scripts in `scripts/` and are in the program; each names its day.

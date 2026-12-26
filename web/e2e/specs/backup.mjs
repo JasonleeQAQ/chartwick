@@ -16,13 +16,16 @@ const doc = (page, path, data) => page.evaluate(async ([p, d]) => {
 }, [path, data]);
 /** Without what the page stores of its own accord a moment after it opens, and in one order. */
 const still = (x) => JSON.parse(JSON.stringify(x, (k, v) => {
-  if (['alertsSeen', 'barSpacing'].includes(k)) return undefined;
+  if (['alertsSeen', 'barSpacing', 'layoutRecent'].includes(k)) return undefined;
   return v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v;
 }));
 /** What there is, without what every save changes, and until when a page has told the alerts, which it writes when it has just opened. */
 const all = (page) => page.evaluate(async () => { const x = await (await fetch('/api/backup?webhooks=1')).json(); delete x.madeAt; delete x.settings?.alertsTold; return x; });
 
 /** Everything into a file, into another server, and back; one layout as a file. */
+/** Of the server's data; "This browser" further down has a button of the same name. */
+const SAVE = '.backup-do .btn.primary';
+
 export default async function (t) {
   const page = await t.open();
   const save = async (p, click, name) => {
@@ -69,18 +72,18 @@ export default async function (t) {
     await page.click('[data-item="backup.open"]');
     await page.waitForSelector('.backup-kept .muted');
     await t.shot(page, 'dialog');
-    file = await save(page, () => page.click('.backup-do .btn'), 'all.json');
+    file = await save(page, () => page.click(SAVE), 'all.json');
     t.ok(/^chartwick-backup-\d{4}-\d\d-\d\d\.json$/.test(file.name), file.name);
     await page.waitForSelector(`.backup-status:has-text("${file.name}")`);
     const x = JSON.parse(file.text);
     t.equal([x.scripts.length, x.alerts.some((a) => a.name === 'With a hook' && a.webhookLeftOut), x.docs.some((d) => d.kind === 'drawings'), x.watchlists.flags], [1, true, true, { red: ['US:AAPL'] }], 'in the file');
     t.ok(!file.text.includes('secret'), 'the address of the webhook is in the file');
     await page.check('.check[data-part="webhooks"]');
-    t.ok((await save(page, () => page.click('.backup-do .btn'), 'hooks.json')).text.includes('key=secret'), 'it is not there though asked for');
+    t.ok((await save(page, () => page.click(SAVE), 'hooks.json')).text.includes('key=secret'), 'it is not there though asked for');
     for (const id of ['settings', 'watchlists', 'layouts', 'alerts', 'scripts', 'templates', 'notes', 'portfolios']) await page.uncheck(`.check[data-part="${id}"]`);
-    t.ok(await page.locator('.backup-do .btn').isDisabled(), 'nothing chosen can be saved');
+    t.ok(await page.locator(SAVE).isDisabled(), 'nothing chosen can be saved');
     await page.check('.check[data-part="notes"]');
-    t.equal(Object.keys(JSON.parse((await save(page, () => page.click('.backup-do .btn'), 'notes.json')).text)), ['format', 'version', 'madeAt', 'parts', 'webhooks', 'docs'], 'only the notes');
+    t.equal(Object.keys(JSON.parse((await save(page, () => page.click(SAVE), 'notes.json')).text)), ['format', 'version', 'madeAt', 'parts', 'webhooks', 'docs'], 'only the notes');
   });
 
   await t.step('the same server has nothing to do', async () => {

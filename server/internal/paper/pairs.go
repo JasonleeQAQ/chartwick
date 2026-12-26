@@ -7,7 +7,7 @@ import (
 
 // Two entries of one symbol can be a pair: when one of them fills, the other
 // is cancelled. They carry the same Group, as a take-profit and its stop-loss
-// do, and fill ends the rest of a group; versions before 0.10 do so too.
+// do, and fill ends the rest of a group; older versions do so too.
 
 // entersWith is whether two orders are entries of one pair.
 func entersWith(a, b *Order) bool {

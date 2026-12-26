@@ -10,6 +10,7 @@ import './alerts.css';
 import { createListTab, type PanelTab } from './list-tab';
 import { createLogTab } from './log-tab';
 import { quietBar } from './quiet-bar';
+import './silent-messages';
 import { alerts } from './service';
 
 type TabId = 'list' | 'log';
@@ -57,6 +58,7 @@ export function createAlertsPanel(host: HTMLElement): PanelInstance {
   });
 
   const quiet = quietBar();
+  const silent = h('div', { class: 'alert-quiet', hidden: !alerts.silent, role: 'status', data: { f: 'silent' } }, icon('bell-off'), h('span', { class: 'alert-quiet-text' }, t('alert.silent')));
   host.append(
     h(
       'div',
@@ -68,6 +70,7 @@ export function createAlertsPanel(host: HTMLElement): PanelInstance {
       h('button', { type: 'button', class: 'icon-btn', tip: t('alert.new'), data: { command: 'alert.create' }, on: { click: () => commands.run('alert.create') } }, icon('plus')),
       more,
     ),
+    silent,
     quiet.line,
     tabs.el,
     h('div', { class: 'alert-tools' }, search),
@@ -76,6 +79,7 @@ export function createAlertsPanel(host: HTMLElement): PanelInstance {
   show(tab);
   syncNotify();
   const sync = (): void => {
+    silent.hidden = !alerts.silent;
     for (const x of titles()) tabs.setTitle(x.id, x.title);
   };
   const off = [

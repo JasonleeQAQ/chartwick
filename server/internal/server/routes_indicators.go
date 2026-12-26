@@ -26,7 +26,10 @@ func (s *Server) handleListIndicators(w http.ResponseWriter, r *http.Request) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	list := s.deps.Indicators.ListIndicators(q)
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, r, http.StatusOK, map[string]any{"indicators": list})
+	writeJSON(w, r, http.StatusOK, struct {
+		Indicators []indicators.IndicatorInfo `json:"indicators"`
+		Names      map[string]string          `json:"names,omitempty"`
+	}{list, s.deps.Indicators.OtherNames()})
 }
 
 func (s *Server) handleIndicatorSource(w http.ResponseWriter, r *http.Request) {

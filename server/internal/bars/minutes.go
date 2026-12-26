@@ -32,6 +32,41 @@ func minutesOf(symbol string) string {
 	return "1m"
 }
 
+// intradayOnePrice is whether k's bars are of one price a minute at the source.
+func intradayOnePrice(k cacheKey) bool {
+	return provider.IntervalMs(k.interval) < 86_400_000 && provider.OnePrice(k.symbol)
+}
+
+// hold notes which bars of an index were complete when e was last brought up to
+// date: what the minutes kept have on top of them comes too late, for an alert at
+// their close may have been judged.
+func (e *cacheEntry) hold() {
+	e.heldFrom, e.heldTo = 0, -1
+	if len(e.bars) == 0 || e.ungrown || !intradayOnePrice(e.key) {
+		return
+	}
+	if n := e.over(); n > 0 {
+		e.heldFrom, e.heldTo = e.bars[0].T, e.bars[n-1].T
+	}
+}
+
+// over is how many of e's bars had ended when it was last brought up to date, with
+// their last price: half a minute after the end a source has it.
+func (e *cacheEntry) over() int {
+	size, till := provider.IntervalMs(e.key.interval), e.updatedAt.Add(-30*time.Second).UnixMilli()
+	n := len(e.bars)
+	for ; n > 0; n-- {
+		end := e.bars[n-1].T + size
+		if _, closes, ok := venues.USSessionOf(e.bars[n-1].T); ok && closes > e.bars[n-1].T {
+			end = min(end, closes)
+		}
+		if end <= till {
+			break
+		}
+	}
+	return n
+}
+
 func (k cacheKey) isMinutes() bool { return !k.window && k.interval == minutesOf(k.symbol) }
 
 // reloadMinutes asks for all the minutes the source has and joins them to those
@@ -50,8 +85,9 @@ func (s *Store) reloadMinutes(ctx context.Context, e *cacheEntry) (*cacheEntry, 
 		}
 		older := e.bars
 		if rebased(older, got) {
-			older = moved(older, got)
+			older = moved(e.key.symbol, older, got)
 		}
+		s.keepSeen(e.key, got, older, e.over(), e.updatedAt)
 		e.bars, e.gotAt = mergeBars(older, got), now
 	}
 	e.updatedAt, e.fetchedAt = now, now
@@ -61,13 +97,14 @@ func (s *Store) reloadMinutes(ctx context.Context, e *cacheEntry) (*cacheEntry, 
 
 // grow adds bars made of the minutes kept to e where the source has none any
 // more: before its first, and where e was not asked for in a while. Those of US
-// shares that are there get the opens, highs and lows of the minutes. The caller
-// holds e's lock.
+// shares and of indices that are there get the opens, highs and lows of the
+// minutes. The caller holds e's lock.
 func (s *Store) grow(e *cacheEntry) {
 	size := provider.IntervalMs(e.key.interval)
 	more := e.atStart && !provider.SplitsOnly(e.key.interval)
 	share := venues.IsUSStock(e.key.symbol)
-	if len(e.bars) == 0 || !more && !share || e.key.window || e.key.isMinutes() || size < 60_000 || size >= 86_400_000 ||
+	index := provider.OnePrice(e.key.symbol)
+	if len(e.bars) == 0 || !more && !share && !index || e.key.window || e.key.isMinutes() || size < 60_000 || size >= 86_400_000 ||
 		provider.BackAdjusted(e.key.interval) || s.now().Sub(e.grownAt) < lookAgain {
 		return
 	}
@@ -80,14 +117,28 @@ func (s *Store) grow(e *cacheEntry) {
 	if !lk.TryLock() { // being fetched, which can take long: next time
 		return
 	}
-	var src []provider.Bar
+	var src, all []provider.Bar
+	var asked time.Time
 	if kept := s.loadEntry(key); kept != nil {
+		asked = kept.updatedAt
 		src = slices.Clone(kept.bars[kept.count(kept.solidFrom-1):])
+		if index { // a source has one session of its minutes: each is a hole after the last
+			all = slices.Clone(kept.bars)
+		}
 	}
 	lk.Unlock()
-	e.grownAt = s.now()
+	e.grownAt, e.ungrown = s.now(), false
 	made := madeOf(src, e, size)
 	changed := share && keepTrades(e.bars, made)
+	switch {
+	case index && s.noRanges:
+		changed = narrowed(e.bars, madeOf(all, e, size), s.noted[e.key.symbol], size)
+	case index: // but for bars that alerts and scripts have had as complete
+		first, to := e.count(e.heldFrom-1), e.count(e.heldTo)
+		made := madeOf(all, e, size)
+		changed = s.keepSeen(e.key, e.bars[:first], made, len(made), asked)
+		changed = s.keepSeen(e.key, e.bars[max(first, to):], made, len(made), asked) || changed
+	}
 	if more {
 		if grown := grownFrom(made, e); len(grown) > len(e.bars) {
 			e.bars, changed = grown, true
@@ -154,7 +205,7 @@ func grownFrom(made []provider.Bar, e *cacheEntry) []provider.Bar {
 		return nil
 	}
 	if rebased(made, e.bars) { // a split or a dividend since
-		made = moved(made, e.bars)
+		made = moved(e.key.symbol, made, e.bars)
 	}
 	return mergeBars(made, e.bars)
 }

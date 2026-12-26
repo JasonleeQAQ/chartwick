@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"chartwick/internal/fsutil"
 )
@@ -89,10 +90,10 @@ func fileVersionOf(raw []byte) (int, error) {
 
 // load reads the files, bringing those of version 1 to version 2 after
 // one copy of each. Nothing is written over before its copy is on disk.
-func (m *Manager) load(seedDir string, seedFS fs.FS) error {
+func (m *Manager) load(cfg Config) error {
 	raw, err := os.ReadFile(m.path(alertsName))
 	if errors.Is(err, fs.ErrNotExist) {
-		m.seed(seedDir, seedFS)
+		m.seed(cfg)
 		if err := m.writeAlerts(); err != nil {
 			return err
 		}
@@ -238,30 +239,55 @@ func (m *Manager) writeLog() error {
 	return m.writeFile(m.path(logName), b)
 }
 
+type seedAlert struct {
+	Symbol    string  `json:"symbol"`
+	Condition string  `json:"condition"`
+	Level     float64 `json:"level"`
+	Note      string  `json:"note"`
+}
+
 // seed makes the alerts of a first start from the seed's.
-func (m *Manager) seed(dir string, embedded fs.FS) {
-	var raw []byte
-	if dir != "" {
-		raw, _ = os.ReadFile(filepath.Join(dir, alertsName))
+func (m *Manager) seed(cfg Config) {
+	var list []seedAlert
+	own := false
+	if len(cfg.OwnSeed) > 0 {
+		err := json.Unmarshal(cfg.OwnSeed, &list)
+		if err == nil && len(list) > MaxAlerts {
+			err = fmt.Errorf("more than %d alerts", MaxAlerts)
+		}
+		if own = err == nil; !own {
+			cfg.Problem(err)
+		}
 	}
-	if len(raw) == 0 && embedded != nil {
-		raw, _ = fs.ReadFile(embedded, alertsName)
+	if !own {
+		var raw []byte
+		if cfg.SeedDir != "" {
+			raw, _ = os.ReadFile(filepath.Join(cfg.SeedDir, alertsName))
+		}
+		if len(raw) == 0 && cfg.SeedFS != nil {
+			raw, _ = fs.ReadFile(cfg.SeedFS, alertsName)
+		}
+		list = nil
+		if len(raw) == 0 || json.Unmarshal(raw, &list) != nil {
+			return
+		}
 	}
-	var list []struct {
-		Symbol    string  `json:"symbol"`
-		Condition string  `json:"condition"`
-		Level     float64 `json:"level"`
-		Note      string  `json:"note"`
-	}
-	if len(raw) == 0 || json.Unmarshal(raw, &list) != nil {
-		return
-	}
+	var wrong []string
+	defer func() {
+		if len(wrong) > 0 {
+			cfg.Problem(errors.New(strings.Join(wrong, "; ")))
+		}
+	}()
 	for i, item := range list {
 		a, err := m.build(UpsertInput{Symbol: item.Symbol, Legacy: Legacy{
 			Condition: item.Condition, Level: item.Level, Note: cut(item.Note, MaxNoteLen),
 		}}, nil)
 		if err != nil {
-			log.Printf("alerts: seed alert %d left out: %v", i+1, err)
+			if own {
+				wrong = append(wrong, fmt.Sprintf("alert %d left out, %v", i+1, err))
+			} else {
+				log.Printf("alerts: seed alert %d left out: %v", i+1, err)
+			}
 			continue
 		}
 		a.ID = fmt.Sprintf("seed-%d", i+1)

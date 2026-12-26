@@ -1,4 +1,5 @@
 import { getLang } from '../core/i18n';
+import { currentId } from './other-names';
 import { hasPlotNames, loadPlotNames } from './plot-names';
 import { optionName } from './variants';
 
@@ -19,5 +20,5 @@ export const lacksLibraryNames = (): boolean => !(zh && hasPlotNames()) && getLa
 export function settingName(id: string | undefined, text: string): string {
   const own = optionName(id, text);
   if (own !== text || !zh || getLang() !== 'zh' || !id?.startsWith('lib:')) return own;
-  return zh.get(`${id.slice(4)}/${text}`) ?? zh.get(text) ?? text;
+  return zh.get(`${currentId(id).slice(4)}/${text}`) ?? zh.get(text) ?? text;
 }

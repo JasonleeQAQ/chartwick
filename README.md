@@ -31,6 +31,8 @@ Then open <http://127.0.0.1:8787>. HTTPS for other devices, updates, backup and 
 Without Docker you need Go 1.27.3, Node.js 22.12 or newer, and make: `make run`, then `cat data/setup-code` in another shell. It is built
 and tested on Linux.
 
+**Not tested:** Safari and the iPhone (the tests run in Chromium), and push messages and mail through real services (the tests have stand-ins for them).
+
 ## What it does
 
 **Charts.** 21 types, among them Heikin Ashi, Renko, Kagi, point & figure, footprint and volume profile; 1 to 16 charts in a layout, linked by
@@ -72,7 +74,7 @@ on, and do not run it for others.
 - Some prices of US shares are up to 15 minutes late; the page says so where it is known. Yahoo refuses many data centres; the server then uses
   its other sources, which have fewer intervals and less history.
 - **Shares of Hong Kong, China and Japan** are found by search. The screener has no table of them: the lists we know may not be passed on
-  ([more](docs/DATA-SOURCES.md#shares-of-hong-kong-china-and-tokyo)).
+  ([more](docs/DATA-SOURCES.md#shares-of-hong-kong-china-and-tokyo)). With a list of your own it has one ([how](docs/EXTRAS.md)).
 - **Revenue by segment** of US companies is off until you set `CHARTWICK_SEC_CONTACT` to an address of yours: the SEC wants to know who asks
   for its reports. It is told to `www.sec.gov` only.
 - **News** begins with central banks and the filings of US companies. Google News, Yahoo's headlines, CoinDesk, Cointelegraph and FXStreet are asked only
@@ -87,6 +89,7 @@ on, and do not run it for others.
 - Names and events of some sources are Chinese also on the English page.
 - **Logos** of companies, funds and coins are trademarks of their owners. None is in this repository. Your server fetches those of shares, funds and coins for its own
   cache, from DuckDuckGo's icon service, Wikimedia Commons, Bitget, Binance and MEXC; `CHARTWICK_LOGOS=false` turns that off, and letters are shown.
+- **Things of your own**, as pictures, Pine scripts and a first watchlist, go into a folder that the server reads at the start: [docs/EXTRAS.md](docs/EXTRAS.md).
 
 ## Based on OpenBar
 
@@ -100,7 +103,7 @@ trademark of TradingView, Inc.; the engine here is an independent one that runs 
 ## Documents
 
 [Docker](docs/DOCKER.md) · [A server with Caddy](deploy/README.md) · [Architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) ·
-[Indicators](docs/INDICATORS.md) · [Pine Script](docs/PINE-SUPPORT.md) · [Strategies](docs/STRATEGY.md) · [Portfolios](docs/PORTFOLIO.md) ·
+[Indicators](docs/INDICATORS.md) · [Extras](docs/EXTRAS.md) · [Pine Script](docs/PINE-SUPPORT.md) · [Strategies](docs/STRATEGY.md) · [Portfolios](docs/PORTFOLIO.md) ·
 [Data sources](docs/DATA-SOURCES.md) · [Third-party work](docs/THIRD-PARTY.md) · [Changes](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) ·
 [Security](SECURITY.md)
 

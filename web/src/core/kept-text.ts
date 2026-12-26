@@ -1,3 +1,4 @@
+import { one } from './names';
 import { page } from './page';
 
 /** A text that is being written, and the one that was there before */
@@ -8,7 +9,7 @@ export interface KeptText {
   at?: number;
 }
 
-const KEY = 'chartwick.unsent.text.';
+const KEY = one('unsent.text.');
 
 /** What is being written in a dialog, in the browser until it is stored or the user closes the dialog: a page may be signed out or loaded again under it. */
 export const keptText = {

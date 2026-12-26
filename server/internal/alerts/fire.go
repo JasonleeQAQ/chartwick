@@ -99,6 +99,7 @@ func (m *Manager) fire(r *runner, h hit, now time.Time) firing {
 	if e.Notify.Email {
 		e.Email = &WebhookResult{Status: webhookPending}
 	}
+	e.Unsent = m.silent && (e.Notify.Push || e.Webhook != nil || e.Email != nil)
 	m.write(e)
 	m.dirtyAlerts, m.dirtyStates = true, true
 	out.entry, out.alert = e, m.view(a)
@@ -322,7 +323,7 @@ func (m *Manager) TestWebhook(ctx context.Context, url, message string) (Webhook
 		return WebhookResult{}, bad("the message is longer than %d characters", MaxMessageLen)
 	}
 	if strings.TrimSpace(message) == "" {
-		message = "Test of an Chartwick alert: {{ticker}} at {{close}}, {{timenow}}"
+		message = "Test of a Chartwick alert: {{ticker}} at {{close}}, {{timenow}}"
 	}
 	now := m.now()
 	f := facts{

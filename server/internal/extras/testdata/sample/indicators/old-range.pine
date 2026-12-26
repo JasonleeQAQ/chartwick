@@ -1,0 +1,6 @@
+//@version=6
+//@unlisted
+// Nobody shall add this one any more, but saved charts have it.
+indicator("Old range of the sample", "Old range")
+length = input.int(10, "Bars", minval = 1, maxval = 500)
+plot(ta.highest(high, length) - ta.lowest(low, length), "Range", color = #26a69a)

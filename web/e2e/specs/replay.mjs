@@ -173,8 +173,8 @@ export default async function (t) {
     const bars = [];
     page.on('request', (r) => {
       const u = new URL(r.url());
-      // The details ask for the bars of the related future by themselves.
-      if (u.pathname === '/api/bars' && u.searchParams.get('symbol') === 'US:AAPL' && !u.searchParams.has('from') && !u.searchParams.has('before')) bars.push(Number(u.searchParams.get('to')));
+      // The details ask for the bars of the related future by themselves, and the label of the price before and after hours for the last minute.
+      if (u.pathname === '/api/bars' && u.searchParams.get('symbol') === 'US:AAPL' && u.searchParams.get('tf') === '5m' && !u.searchParams.has('from') && !u.searchParams.has('before')) bars.push(Number(u.searchParams.get('to')));
     });
     await page.reload();
     await ready(page);

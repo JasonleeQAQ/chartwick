@@ -1,12 +1,18 @@
 import { text, thing, type Thing } from './badges';
 
-/** One small file for each, so that only those on the screen are loaded. A copy of the program without them has letters. */
+/** One small file for each, so that only those on the screen are loaded */
 const files = (all: Record<string, string>): Map<string, string> => new Map(Object.entries(all).map(([path, url]) => [path.replace(/^.*\/|\.svg$/g, ''), url]));
-const COINS = files(import.meta.glob<string>('./coins/*.svg', { eager: true, query: '?url', import: 'default' }));
 const FLAGS = files(import.meta.glob<string>('./flags/*.svg', { eager: true, query: '?url', import: 'default' }));
 
 type Made = string | undefined;
 const flag = (country: string): Made => FLAGS.get(country);
+
+/** The pictures somebody added to this server, by symbol or by coin, each with a tag that changes with it. They go before ours. */
+let added: Readonly<Record<string, string>> = {};
+export function setAdded(pictures: Readonly<Record<string, string>>): void {
+  added = pictures;
+}
+const addedOf = (key: string): Made => (Object.hasOwn(added, key) ? `/api/logo/${encodeURIComponent(key)}?v=${added[key]}` : undefined);
 
 /** The country of a currency is its first two letters, but for these. */
 const COUNTRY: Record<string, string> = { CNH: 'cn', EUR: 'eu' };
@@ -109,7 +115,8 @@ const CHINA = table({
   '=30Y': 'CFFEX:TL',
 });
 
-const METAL: Record<string, Thing> = { XAU: 'gold', XAG: 'silver', XPT: 'platinum', XPD: 'platinum' };
+const METAL = new Map<string, Thing>([['XAU', 'gold'], ['XAG', 'silver'], ['XPT', 'platinum'], ['XPD', 'platinum']]);
+const metal = (code: string): Made => ((m) => m && thing(m))(METAL.get(code));
 const QUOTE = /(?:USDT|USDC|FDUSD|TUSD|BUSD|USDE|USD|EUR|GBP|JPY|TRY|BRL|BTC|ETH|BNB)$/;
 
 /** The coin of a pair or a perpetual: BTCUSDT, 1000PEPEUSDT.P, kPEPEUSDC.P */
@@ -117,8 +124,8 @@ function coin(code: string): Made {
   const pair = code.replace(/\.P$/, '');
   const base = pair.replace(QUOTE, '');
   if (!base || base === pair) return undefined;
-  const one = COINS.get(base) ?? COINS.get(base.replace(/^(?:10{3,6}|k)(?=[A-Z])/, ''));
-  return one ?? (METAL[base] ? thing(METAL[base]) : flagOf(base));
+  const one = addedOf(base) ?? addedOf(base.replace(/^(?:10{3,6}|k)(?=[A-Z])/, ''));
+  return one ?? metal(base) ?? flagOf(base);
 }
 
 /** What Bitget's perpetuals have besides coins and shares */
@@ -133,7 +140,8 @@ function other(code: string): string[] {
   if (yields) return [years(yields[1])];
   const pair = /^([A-Z]{3})([A-Z]{3})$/.exec(name);
   if (!pair) return [];
-  if (METAL[pair[1]]) return [thing(METAL[pair[1]])];
+  const ore = metal(pair[1]);
+  if (ore) return [ore];
   const [a, b] = [flagOf(pair[1]), flagOf(pair[2])];
   return a && b ? [a, b] : [];
 }
@@ -146,6 +154,8 @@ export function picturesOf(symbol: string): string[] {
   if (!m) return []; // a formula
   const code = m[2];
   const prefix = (m[1] ?? '').toUpperCase();
+  const own = m[1] ? addedOf(symbol) : undefined;
+  if (own) return [own];
   // Of a share or a fund only the server knows whether there is one.
   const share = [`/api/logo/${encodeURIComponent(symbol)}`];
   switch (prefix) {
@@ -155,14 +165,17 @@ export function picturesOf(symbol: string): string[] {
     case 'MEXC':
     case 'BITGET':
     case 'HYPERLIQUID': {
-      const made = (prefix === 'BITGET' && code.endsWith('.P') ? make(BITGET.get(code.replace(/USDT\.P$/, ''))) : undefined) ?? coin(code);
+      // One that was added goes before the badges.
+      const made = coin(code) ?? (prefix === 'BITGET' && code.endsWith('.P') ? make(BITGET.get(code.replace(/USDT\.P$/, ''))) : undefined);
       if (made) return [made];
       // The server has the pictures of coins.
       const pair = code.replace(/\.P$/, '');
       return pair.replace(QUOTE, '') !== '' && QUOTE.test(pair) ? share : [];
     }
-    case 'CME':
-      return one(make(FUTURES.get(code.replace(/\d!$|(?<=..)[FGHJKMNQUVXZ]\d{1,4}$/, ''))));
+    case 'CME': {
+      const root = code.replace(/\d!$|(?<=..)[FGHJKMNQUVXZ]\d{1,4}$/, '');
+      return one(addedOf(`CME:${root}`) ?? make(FUTURES.get(root)));
+    }
     case 'SHFE':
     case 'INE':
     case 'DCE':

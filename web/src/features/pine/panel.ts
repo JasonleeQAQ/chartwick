@@ -7,6 +7,7 @@ import { said } from '../../core/said';
 import { debounce } from '../../core/scheduler';
 import { catalog } from '../../indicators/catalog';
 import { indicatorsOf, PREVIEW } from '../../indicators/manager';
+import { sameId } from '../../indicators/other-names';
 import { ApiError, compilePine, createScript, updateScript } from '../../net/api';
 import type { CompileReport, Diagnostic, LogLine, ScriptError, UserScript } from '../../net/types';
 import { workspace } from '../../layout/workspace';
@@ -101,7 +102,7 @@ export function createPinePanel(host: HTMLElement): PanelInstance {
   const store = debounce(() => drafts.set({ ...doc, source: text.text, at: text.view.state.selection.main.head }), 300);
   const onChart = (): string | undefined => {
     const m = indicatorsOf(charts.active());
-    const own = doc.id ? m?.list().find((i) => i.id === doc.id)?.key : undefined;
+    const own = doc.id ? m?.list().find((i) => sameId(i.id, doc.id ?? undefined))?.key : undefined;
     return own ?? (m?.source(PREVIEW) !== undefined && !doc.id ? PREVIEW : undefined);
   };
   const draw = (): void => {

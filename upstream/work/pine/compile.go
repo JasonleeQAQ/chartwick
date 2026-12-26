@@ -155,6 +155,7 @@ type compiler struct {
 	asked     int // the libraries looked for
 	stop      func() bool
 	preludeAt token       // the call whose function, written in Pine, is being compiled
+	nameAt    token       // the built-in name or call being compiled
 	inlined   int         // the calls of functions compiled so far
 	held      []*variable // the vars of numbers: what they hold lives on to the next bar
 	refHist   []holder    // the histories of what refers to arrays and objects
@@ -323,6 +324,9 @@ func CompileWith(src string, opt Options) (*Script, error) {
 	}
 	for _, w := range s.Warnings {
 		place(c.files, w)
+	}
+	if s.ReadsRange != nil {
+		place(c.files, s.ReadsRange)
 	}
 	for _, f := range c.files {
 		s.files = append(s.files, srcFile{f.path, f.src, f.base})
@@ -1906,6 +1910,10 @@ func (c *compiler) name(t token, sc *scope) (cx, error) {
 		return v, err
 	}
 	if b, ok := builtinVars[t.text]; ok {
+		c.nameAt = t
+		if ofRange[t.text] {
+			c.readsRange()
+		}
 		switch t.text {
 		case "last_bar_index", "last_bar_time":
 			c.s.globalTail = true
@@ -2213,6 +2221,10 @@ func (c *compiler) call(x *callX, sc *scope) (cx, error) {
 	}
 	if c.from != nil && silent[x.fn] {
 		return voidX(func(*Machine) {}), nil // done by the script itself, on its own bars
+	}
+	c.nameAt = x.t
+	if ofRange[x.fn] {
+		c.readsRange()
 	}
 	b, ok := builtinFuncs[x.fn]
 	if !ok && c.mod.own {
@@ -2716,6 +2728,28 @@ func (c *compiler) warn(t token, format string, args ...any) {
 		}
 	}
 	c.warned(e)
+}
+
+// ofRange are the values of a bar that its high or low goes into, and the
+// functions that read them by themselves. Those written in Pine use these.
+var ofRange = map[string]bool{
+	"high": true, "low": true, "hl2": true, "hlc3": true, "ohlc4": true, "hlcc4": true,
+	"ta.tr": true, "ta.atr": true, "ta.accdist": true, "ta.iii": true, "ta.wad": true, "ta.wvad": true, "ta.pivot_point_levels": true,
+}
+
+// OfRange is whether a source an input can name has the high or the low in it.
+func OfRange(source string) bool { return ofRange[source] }
+
+// readsRange notes that what is being compiled does.
+func (c *compiler) readsRange() {
+	if c.s.ReadsRange != nil {
+		return
+	}
+	at := c.nameAt
+	if at.start >= preludeBase {
+		at = c.preludeAt
+	}
+	c.s.ReadsRange = errAt(at, "")
 }
 
 // maxWarnings is how many a script is told of; each is looked for among those

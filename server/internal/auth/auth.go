@@ -25,10 +25,8 @@ import (
 )
 
 const (
-	CookieName             = "chartwick_session"
-	SecureCookieName       = "__Host-chartwick_session"
-	DeviceCookieName       = "chartwick_device"
-	SecureDeviceCookieName = "__Host-chartwick_device"
+	CookieName       = "chartwick_session" // with __Host- before it where cookies are Secure
+	DeviceCookieName = "chartwick_device"
 
 	MinPasswordLength = 12
 	MaxPasswordBytes  = 1024
@@ -50,6 +48,7 @@ var (
 	ErrBadCredential = errors.New("invalid password")
 	ErrRateLimited   = errors.New("too many login attempts; please try again later")
 	ErrNoSession     = errors.New("no such session")
+	ErrInstance      = errors.New("the name of the instance must be 1 to 16 of a-z and 0-9")
 	// ErrOnlyPassword: every session is over, and there is no new one.
 	ErrOnlyPassword = errors.New("the password was changed, but the server could not store the new session; sign in with the new password")
 )
@@ -61,6 +60,9 @@ type Config struct {
 	TrustedProxies []string // IPs or CIDRs allowed to set X-Forwarded-For
 	TrustXRealIP   bool     // explicitly opt in to X-Real-IP fallback from trusted proxies
 	PublicOrigins  []string // optional allowed origins (e.g. "https://chart.example.com")
+	// Instance is a short name for a second installation under the same host
+	// name, whose cookies must not be those of the first; see cookies.go.
+	Instance string
 
 	// Optional overrides for tests.
 	Now            func() time.Time
@@ -107,6 +109,7 @@ type Manager struct {
 	pass             *passwordFile
 	setupCode        string
 	deviceSecret     []byte
+	secretWaits      bool                     // to be written, as the disk refused it
 	sessions         map[string]sessionRecord // keyed by hex(sha256(token))
 	trying           bool                     // to write that some are over
 	tryAgain         time.Duration
@@ -125,6 +128,9 @@ type Manager struct {
 // and known-device HMAC secret from cfg.DataDir. If no password is set yet,
 // it creates (or loads) a one-time setup code in data/setup-code (mode 0600).
 func New(cfg Config) (*Manager, error) {
+	if cfg.Instance != "" && !instanceName.MatchString(cfg.Instance) {
+		return nil, ErrInstance // not taken for none: that would be the cookies of the other installation
+	}
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return nil, fmt.Errorf("auth mkdir: %w", err)
 	}
@@ -399,7 +405,8 @@ func (m *Manager) Login(ip, password, code, device string) (string, error) {
 		// batches cannot slip past the rate limit. Removed on success below.
 		attemptID, ipCount, globCount = m.recordAttemptLocked(m.ipFails, &m.globalFails, key)
 	}
-	pf := *m.pass
+	pass := m.pass
+	pf := *pass
 	m.mu.Unlock()
 
 	ok := verifyPassword(&pf, password)
@@ -408,7 +415,7 @@ func (m *Manager) Login(ip, password, code, device string) (string, error) {
 	<-m.argonSem
 
 	m.mu.Lock()
-	if !ok {
+	if ok = ok && m.pass == pass; !ok { // or it was changed meanwhile
 		var delay time.Duration
 		if device != "" {
 			m.wrongDeviceLocked(device)
@@ -466,6 +473,7 @@ func (m *Manager) ChangePassword(session, currentPassword, newPassword, code str
 	default:
 		return "", ErrRateLimited
 	}
+	pass := m.passNow()
 	err := m.tryPassword(session, currentPassword)
 	var newPF *passwordFile
 	if err == nil {
@@ -482,10 +490,18 @@ func (m *Manager) ChangePassword(session, currentPassword, newPassword, code str
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.pass != pass {
+		return "", ErrBadCredential
+	}
 	if m.second != nil {
 		if err := m.takeCodeLocked(code, true); err != nil {
 			return "", err
 		}
+	}
+	// First, as it does no harm alone: whoever knew the password until now may
+	// have made many known devices, each with tries of its own.
+	if err := m.newDeviceSecretLocked(); err != nil {
+		return "", err
 	}
 	if err := fsutil.WriteFileAtomic(m.authPath, data); err != nil {
 		return "", fmt.Errorf("write auth.json: %w", err)
@@ -504,5 +520,5 @@ func (m *Manager) ChangePassword(session, currentPassword, newPassword, code str
 func (m *Manager) Flush() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.saveSessionsLocked()
+	return errors.Join(m.saveSessionsLocked(), m.saveSecretLocked())
 }

@@ -3,6 +3,8 @@ package provider
 import (
 	"strings"
 	"time"
+
+	"candle/market"
 )
 
 // Lateness is how long the bars of a series take to have their last prices.
@@ -31,6 +33,7 @@ var closings = map[string]Lateness{
 	"Sina":          {Most: 150 * time.Second},
 	"Naver":         {Most: 45 * time.Second, Least: 35 * time.Second},
 	"Eastmoney":     {Most: 30 * time.Second, Least: 25 * time.Second},
+	"Tencent":       {Most: 45 * time.Second, Least: 35 * time.Second}, // 2026-12-24, two indices of New York's
 	"Bitstamp":      {Most: 10 * time.Second, Least: 6 * time.Second},
 }
 
@@ -58,6 +61,9 @@ func LatenessOf(prov Provider, sym, interval string) (l Lateness) {
 		f.Feed(&info, interval)
 		late = min(info.Delay, max(always.Delay, 0)+onTop)
 		for name := range strings.SplitSeq(info.Source, " + ") {
+			if name == "Tencent" && market.IsEastmoney(sym) {
+				name = "Eastmoney" // it stands in for it; not measured there
+			}
 			l = l.or(closings[name])
 		}
 	}

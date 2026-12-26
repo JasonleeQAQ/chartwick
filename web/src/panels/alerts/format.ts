@@ -12,6 +12,7 @@ import { printText } from './footprint';
 import { anyLevels, ratioPrice } from './fib';
 import { levelText } from './level-text';
 import './messages';
+import './silent-messages';
 import { watchlists } from '../watchlist/service';
 
 export const CROSSINGS: readonly AlertOp[] = ['crossing', 'crossing_up', 'crossing_down'];
@@ -188,6 +189,7 @@ export const firedNote = (e: AlertLogEntry): string[] => [
 export const firedTitle = (e: AlertLogEntry): string => e.name || t('alert.fired', { symbol: subjectOf(e) });
 
 export function mailText(w: AlertDelivery): string {
+  if (w.error === 'silent') return t('alert.unsent');
   if (w.status !== 'failed') return t(`alert.mail.${w.status}`);
   const key = `alert.mail.why.${w.error ?? ''}`;
   const why = t(key) === key ? t(`alert.hook.${w.error ?? 'network'}`) : t(key);
@@ -195,6 +197,7 @@ export function mailText(w: AlertDelivery): string {
 }
 
 export function deliveryText(w: AlertDelivery): string {
+  if (w.error === 'silent') return t('alert.unsent');
   if (w.status === 'ok') return t('alert.hook.ok', { code: w.code ?? 200 });
   if (w.status === 'pending') return t('alert.hook.pending');
   const why = w.error === 'http_status' ? `HTTP ${w.code}` : t(`alert.hook.${w.error ?? 'network'}`);

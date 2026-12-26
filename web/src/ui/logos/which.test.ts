@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { picturesOf } from './which';
+import { afterEach, describe, expect, it } from 'vitest';
+import { picturesOf, setAdded } from './which';
 
 /** What a picture shows, in short: the words in it, the name of its file, or its two colours. */
 const short = (url: string): string => {
@@ -36,6 +36,33 @@ describe('pictures of a symbol', () => {
     for (const c of ['BITSTAMP:BTCUSD', 'BTCUSDT', 'BYBIT:ETHUSDT.P', '1000PEPEUSDT.P', 'HYPERLIQUID:kPEPEUSDC.P', 'BITGET:AAPLUSDT.P']) expect(picturesOf(c)).toEqual([`/api/logo/${encodeURIComponent(c)}`]);
     expect(['EURUSDT', 'BITGET:CLUSDT.P', 'BITGET:SP500USDT.P', 'BITGET:XAUUSDT.P'].map(show)).toEqual(['flags/eu', oil, '500', gold]);
     expect(['BTC', ''].map(show)).toEqual(['', '']);
+  });
+
+  describe('with pictures that were added to the server', () => {
+    afterEach(() => setAdded({}));
+
+    it('takes them before its own, a coin on every exchange', () => {
+      setAdded({ BTC: 'a1', PEPE: 'a2', 'US:AAPL': 'a3', 'TVC:SPX': 'a4', 'CME:CL': 'a5', 'BYBIT:ETHUSDT': 'a6', 'FX:EURUSD': 'a7' });
+      const btc = ['/api/logo/BTC?v=a1'];
+      for (const s of ['BTCUSDT', 'BITSTAMP:BTCUSD', 'BYBIT:BTCUSDT.P', 'Biquote:BTCUSD']) expect(picturesOf(s)).toEqual(btc);
+      for (const s of ['PEPEUSDT', '1000PEPEUSDT.P', 'HYPERLIQUID:kPEPEUSDC.P']) expect(picturesOf(s)).toEqual(['/api/logo/PEPE?v=a2']);
+      expect(['US:AAPL', 'TVC:SPX', 'CME:CL', 'CME:CL2!', 'CME:CLZ26', 'BYBIT:ETHUSDT', 'FX:EURUSD'].map((s) => picturesOf(s).join())).toEqual([
+        '/api/logo/US%3AAAPL?v=a3', '/api/logo/TVC%3ASPX?v=a4', '/api/logo/CME%3ACL?v=a5', '/api/logo/CME%3ACL?v=a5', '/api/logo/CME%3ACL?v=a5', '/api/logo/BYBIT%3AETHUSDT?v=a6', '/api/logo/FX%3AEURUSD?v=a7',
+      ]);
+    });
+
+    it('takes them before the badges of raw materials that an exchange of coins has', () => {
+      expect(picturesOf('BITGET:CLUSDT.P')[0]).toMatch(/^data:/);
+      setAdded({ CL: 'a1' });
+      expect(picturesOf('BITGET:CLUSDT.P')).toEqual(['/api/logo/CL?v=a1']);
+    });
+
+    it('leaves the others as they are', () => {
+      setAdded({ BTC: 'a1', ETH: 'a2' });
+      expect(['US:BTC', 'BTCDOMUSDT', 'ETHBTC', 'XRPUSDT', 'EURUSDT', 'BTCUSDT/ETHUSDT', 'constructor', 'toStringUSDT'].map((s) => picturesOf(s).join())).toEqual([
+        '/api/logo/US%3ABTC', '/api/logo/BTCDOMUSDT', '/api/logo/ETH?v=a2', '/api/logo/XRPUSDT', picturesOf('EURUSDT').join(), '', '', '/api/logo/toStringUSDT',
+      ]);
+    });
   });
 
   it('shows both currencies of a pair, or the letter where one flag is missing', () => {

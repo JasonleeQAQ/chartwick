@@ -4,9 +4,12 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"chartwick/internal/provider"
@@ -18,7 +21,7 @@ type seedMapEntry struct {
 }
 
 // seedState is the state of a first start and the symbol to open.
-func seedState(seedDir string, seedFS fs.FS, mapper *provider.Mapper) (State, string) {
+func seedState(cfg Config) (State, string) {
 	fallback := State{
 		Version:         CurrentVersion,
 		ActiveWatchlist: "default",
@@ -40,13 +43,13 @@ func seedState(seedDir string, seedFS fs.FS, mapper *provider.Mapper) (State, st
 	const spx = "TVC:SPX"
 
 	readSeedFile := func(name string) ([]byte, error) {
-		if seedDir != "" {
-			if b, err := os.ReadFile(filepath.Join(seedDir, name)); err == nil {
+		if cfg.SeedDir != "" {
+			if b, err := os.ReadFile(filepath.Join(cfg.SeedDir, name)); err == nil {
 				return b, nil
 			}
 		}
-		if seedFS != nil {
-			return fs.ReadFile(seedFS, name)
+		if cfg.SeedFS != nil {
+			return fs.ReadFile(cfg.SeedFS, name)
 		}
 		return nil, os.ErrNotExist
 	}
@@ -61,11 +64,34 @@ func seedState(seedDir string, seedFS fs.FS, mapper *provider.Mapper) (State, st
 		}
 	}
 
+	if len(cfg.OwnList) > 0 {
+		st, symbol, skipped := seedList(cfg.OwnList, symMap, cfg.Mapper)
+		err := errors.New("no symbol in it")
+		if symbol != "" {
+			err = validateWatchlists(st.Watchlists, nil)
+		}
+		if err == nil {
+			if len(skipped) > 0 {
+				cfg.Problem(fmt.Errorf("no symbol, left out: line %s", strings.Join(skipped, ", ")))
+			}
+			return st, symbol
+		}
+		cfg.Problem(err)
+	}
 	wlBytes, err := readSeedFile("watchlist.txt")
 	if err != nil {
 		return fallback, spx
 	}
+	if st, symbol, _ := seedList(wlBytes, symMap, cfg.Mapper); symbol != "" {
+		return st, symbol
+	}
+	return fallback, spx
+}
 
+// seedList reads a watchlist.txt: the state with its first list, the symbol to
+// open, "" where it has none, and the numbers of the lines that are no symbol.
+func seedList(data []byte, symMap map[string]seedMapEntry, mapper *provider.Mapper) (State, string, []string) {
+	var skipped []string
 	var sections []Section
 	curIdx := -1
 	wlName := "Watchlist"
@@ -73,8 +99,8 @@ func seedState(seedDir string, seedFS fs.FS, mapper *provider.Mapper) (State, st
 	seenList := false
 	seenSym := map[string]bool{}
 
-	sc := bufio.NewScanner(bytes.NewReader(wlBytes))
-	for sc.Scan() {
+	sc := bufio.NewScanner(bytes.NewReader(data))
+	for n := 1; sc.Scan(); n++ {
 		line := strings.TrimSpace(sc.Text())
 		if line == "" {
 			continue
@@ -118,6 +144,7 @@ func seedState(seedDir string, seedFS fs.FS, mapper *provider.Mapper) (State, st
 		} else if norm, ok := mapper.Normalize(line); ok {
 			ob = norm
 		} else {
+			skipped = append(skipped, strconv.Itoa(n))
 			continue
 		}
 
@@ -144,10 +171,10 @@ func seedState(seedDir string, seedFS fs.FS, mapper *provider.Mapper) (State, st
 		}
 	}
 	if len(nonEmpty) == 0 {
-		return fallback, spx
+		return State{}, "", skipped
 	}
 
-	defaultSym := spx
+	defaultSym := "TVC:SPX"
 	if !seenSym[defaultSym] {
 		defaultSym = nonEmpty[0].Symbols[0].Symbol
 	}
@@ -160,7 +187,7 @@ func seedState(seedDir string, seedFS fs.FS, mapper *provider.Mapper) (State, st
 			Sections: nonEmpty,
 		}},
 		Prefs: seedPrefs(),
-	}, defaultSym
+	}, defaultSym, skipped
 }
 
 func seedPrefs() Prefs { return Prefs{"theme": json.RawMessage(`"dark"`)} }

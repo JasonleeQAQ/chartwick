@@ -4,6 +4,7 @@ import { contextMenus, type ContextEntry, type MenuProvider } from '../../core/c
 import { t } from '../../core/i18n';
 import { catalog } from '../../indicators/catalog';
 import { indicatorsOf } from '../../indicators/manager';
+import { sameId } from '../../indicators/other-names';
 import { writeText } from '../../ui/clipboard';
 import { saveFile } from '../../ui/download';
 import { panels } from '../../panels/registry';
@@ -138,7 +139,7 @@ const list = (): Command[] => {
         charts.host?.setSymbol(symbol, c);
         if (c.tf !== of.tf) charts.host?.setInterval(of.tf, c);
         // The same with the same inputs is there already, from the row before.
-        const there = indicatorsOf(c)?.list().some((x) => x.id === of.id && deepEqual(x.inputs ?? {}, of.inputs ?? {}));
+        const there = indicatorsOf(c)?.list().some((x) => sameId(x.id, of.id) && deepEqual(x.inputs ?? {}, of.inputs ?? {}));
         if (!there) commands.run('indicator.add', { chart: c, id: of.id, name: of.name, inputs: of.inputs });
         commands.run('markets.close');
       },

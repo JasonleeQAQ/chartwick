@@ -21,6 +21,7 @@ const (
 type Answer struct {
 	State State
 	PNG   []byte
+	SVG   []byte // instead of PNG, only of a picture that was added: see added.go
 	Tag   string // changes with the picture
 }
 

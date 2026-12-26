@@ -9,6 +9,7 @@ import { check, field, plain, select, textField } from './controls';
 import { deliveryText, mailText } from './format';
 import './quiet-messages';
 import { alerts } from './service';
+import './silent-messages';
 import { playSound, SOUNDS } from './sound';
 
 const SECONDS = [0, 5, 10, 30, 60];
@@ -110,6 +111,6 @@ export function notifyFields(o: { value(): AlertNotify; change(v: AlertNotify, q
   };
 
   return {
-    el: () => field(t('alert.f.notify'), h('div', { class: 'alert-line' }, check('popup', t('alert.n.popup'), o.value().popup, (popup) => o.change({ ...o.value(), popup }))), devices(), email(), sound(), webhook(), loud()),
+    el: () => field(t('alert.f.notify'), alerts.silent ? h('div', { class: 'muted', role: 'note', data: { f: 'silent' } }, t('alert.silent')) : null, h('div', { class: 'alert-line' }, check('popup', t('alert.n.popup'), o.value().popup, (popup) => o.change({ ...o.value(), popup }))), devices(), email(), sound(), webhook(), loud()),
   };
 }

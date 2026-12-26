@@ -1,6 +1,6 @@
 import { DESKTOP, PHONE, ready } from '../lib.mjs';
 import { checks, plain } from '../checks-panels.mjs';
-import { clickEvery, clickItem, dialog, longPress, rightClick } from '../menus.mjs';
+import { clickEvery, clickItem, dialog, longPress, rightClick, steady } from '../menus.mjs';
 import { account, run } from '../trade.mjs';
 
 /** The price stands still, except where a step moves it. */
@@ -185,10 +185,8 @@ export default async function (t) {
     'paper.locate': { after: (p) => book(p) },
   };
   await every(page, 'depth.row, an order in it', rowMenu(-5), flat, ['depth.cancelAt', 'depth.flat']);
-  const chip = async () => {
-    const r = await page.locator('.depth-own b').boundingBox();
-    await rightClick(page, { x: r.x + r.width / 2, y: r.y + r.height / 2 });
-  };
+  // The question of the entry before may still be closing.
+  const chip = async () => rightClick(page, await steady(page, '.depth-own b'));
   await every(page, 'orderLine in the ladder', chip, flat);
   const headMenu = async () => rightClick(page, await page.locator('.depth .panel-title').boundingBox().then((r) => ({ x: r.x + 20, y: r.y + r.height / 2 })));
   await headMenu();

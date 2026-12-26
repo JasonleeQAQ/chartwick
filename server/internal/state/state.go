@@ -97,6 +97,10 @@ type Config struct {
 	DataDir string
 	SeedDir string
 	SeedFS  fs.FS // used where SeedDir has no file
+	// OwnList is a watchlist.txt that goes before those, nil for none. Problem is
+	// told what is wrong with it.
+	OwnList []byte
+	Problem func(error)
 	Mapper  *provider.Mapper
 	Docs    *docs.Store
 }
@@ -123,7 +127,7 @@ func Open(cfg Config) (*Store, error) {
 	switch {
 	case os.IsNotExist(err):
 		var symbol string
-		st.state, symbol = seedState(cfg.SeedDir, cfg.SeedFS, cfg.Mapper)
+		st.state, symbol = seedState(cfg)
 		if err := putLayout(cfg.Docs, DefaultLayout, singleChart("Default", symbol, "1D")); err != nil && !errors.Is(err, docs.ErrConflict) {
 			return nil, fmt.Errorf("save first layout: %w", err)
 		}

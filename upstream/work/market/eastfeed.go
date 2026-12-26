@@ -300,6 +300,9 @@ func (e Eastmoney) klines(ctx context.Context, in Instrument, klt int, day strin
 	if err != nil {
 		return nil, fmt.Errorf("eastmoney %s: %w", in.Code, err)
 	}
+	if klt < 101 {
+		onPoints.Delete(in.ID)
+	}
 	return bars, nil
 }
 

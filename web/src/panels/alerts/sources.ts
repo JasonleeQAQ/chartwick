@@ -1,7 +1,7 @@
 import type { ChartController } from '../../chart/controller';
 import { t } from '../../core/i18n';
 import { catalog } from '../../indicators/catalog';
-import { groupIndicators } from '../../indicators/catalog-groups';
+import { categoryTitle, groupIndicators } from '../../indicators/catalog-groups';
 import { indicatorsOf } from '../../indicators/manager';
 import { isNative } from '../../indicators/native/registry';
 import type { AlertOperand, IndicatorInfo } from '../../net/types';
@@ -63,7 +63,7 @@ export function sourceGroups(c: ChartController | null, used: readonly AlertOper
     { label: t('alert.src.onChart'), items: fresh(onChart) },
     { label: t('alert.src.levels'), items: fresh([...used.filter(isLevel), ...PRESETS].map((o) => ({ key: sourceKey(o), label: profileName(o), make: () => o }))) },
     { label: t('alert.src.inUse'), items: fresh(used.filter((o) => o.type === 'drawing' || o.indicatorId).map(present)) },
-    ...groupIndicators(infos.filter((i) => !i.error), '').map(([name, list]) => ({ label: name, items: fresh(list.map((i) => script(i.name, { indicatorId: i.id }))) })),
+    ...groupIndicators(infos.filter((i) => !i.error), '').map(([name, list]) => ({ label: categoryTitle(name), items: fresh(list.map((i) => script(i.name, { indicatorId: i.id }))) })),
   ];
   return groups.filter((g) => g.items.length > 0);
 }

@@ -15,6 +15,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"chartwick/internal/outgoing"
 	"chartwick/internal/safehttp"
 )
 
@@ -118,6 +119,8 @@ func failure(ctx context.Context, err error, class string) Result {
 			class = Refused
 		}
 		return Result{Error: class, Code: said.Code}
+	case errors.Is(err, outgoing.ErrShut):
+		return Result{Error: safehttp.ClassSilent}
 	case errors.Is(err, errNotPublic):
 		return Result{Error: safehttp.ClassBlocked}
 	case ctx.Err() != nil, errors.As(err, &netErr) && netErr.Timeout():

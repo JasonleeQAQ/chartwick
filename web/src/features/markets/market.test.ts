@@ -1,11 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { isFundamental } from './fundamental';
-import { addMessages } from '../../core/i18n';
+import { addMessages, setLang } from '../../core/i18n';
 import { hasChart, isCoinNumber } from './coins';
 import { groupName, numberText, rowCode, sectorName } from './format';
 import { isPoolNumber, poolOf, poolPage } from './pools';
-import { market, MARKET_IDS, MARKETS, mt } from './market';
+import { market, marketIds, MARKETS, mt } from './market';
 import { presetIds, presetScreen, readScreen, setIds } from './model';
+import { coversText, offers, type Offer } from './offers';
 import './abroad-messages';
 import './movers-messages';
 import './pairs-messages';
@@ -14,11 +15,15 @@ import { floors, heatParts, heatQuery, readHeat, recentIds } from './state';
 import { isTechnical } from './technical';
 import './technical-messages';
 
+const offer = (id: string, more: Partial<Offer> = {}): Offer => ({ market: id, count: 1200, source: 'made up', date: '2026-01-31', indices: [], industries: ['Banks', 'Made-up Machines', 'constructor'], sectors: true, ...more });
+const three = [offer('hk', { covers: 'the largest', coversZh: '最大的' }), offer('cn'), offer('jp', { indices: [{ id: 'first', name: 'First Index' }] })];
+beforeEach(() => offers.set(three));
+
 describe('the markets', () => {
   it('shows the rank of a coin as a plain number', () => expect(numberText('rank', 7)).toBe('7'));
 
   it('have only columns of their own in their sets, screens and conditions', () => {
-    for (const id of MARKET_IDS) {
+    for (const id of marketIds()) {
       const m = MARKETS[id];
       for (const set of setIds(m)) expect(m.sets[set]?.filter((c) => !m.columns.includes(c)), `${id} ${set}`).toEqual([]);
       for (const p of presetIds(m)) {
@@ -56,7 +61,7 @@ describe('the markets', () => {
   });
 
   it('have words of their own', () => {
-    for (const id of MARKET_IDS) {
+    for (const id of marketIds()) {
       market.set(id);
       const keys = [
         ...MARKETS[id].columns.filter((c) => !isFundamental(c)).map((c) => `mkt.col.${c}`),
@@ -132,7 +137,7 @@ describe('the stocks of other countries', () => {
     expect(MARKETS.cn.columns).toContain('pctY');
     expect(MARKETS.hk.columns).not.toContain('pctY');
     expect(readScreen({ industries: ['Banks', 'Copper'], where: [{ col: 'pct20', from: 0 }, { col: 'beta', to: 1 }, { col: 'rsi', to: 30 }], index: ['500'] }, MARKETS.hk)).toMatchObject({ industries: ['Banks'], where: [{ col: 'pct20' }, { col: 'rsi' }], index: [] });
-    expect(readScreen({ index: ['topix100', '500'] }, MARKETS.jp).index).toEqual(['topix100']);
+    expect(readScreen({ index: ['first', '500'] }, MARKETS.jp).index).toEqual(['first']);
     expect(floors()[0]).toBe(0);
     market.set('stocks');
   });
@@ -153,5 +158,44 @@ describe('the stocks of other countries', () => {
         expect([...s.cols, s.sort, ...s.where.map((w) => w.col)].filter((c) => !['sector', 'industry'].includes(c) && !(MARKETS[id].numbers as readonly string[]).includes(c)), `${id} ${p}`).toEqual([]);
       }
     }
+  });
+});
+
+describe('the lists of the server', () => {
+  it('decide which markets are offered', () => {
+    expect(marketIds()).toEqual(['stocks', 'hk', 'cn', 'jp', 'funds', 'coins', 'pairs', 'pools']);
+    offers.set([offer('jp'), offer('moon')]);
+    expect(marketIds()).toEqual(['stocks', 'jp', 'funds', 'coins', 'pairs', 'pools']);
+    offers.set([]);
+    expect(marketIds()).toEqual(['stocks', 'funds', 'coins', 'pairs', 'pools']);
+  });
+
+  it('give the indices to choose from, in the heatmap too', () => {
+    market.set('jp');
+    expect(heatParts().set).toEqual(['300', '100', 'first', 'all', 'screen']);
+    expect([mt('heat.set.first'), mt('mkt.index.first')]).toEqual(['First Index', 'First Index']);
+    expect(heatQuery(readHeat({ set: 'first' }))).toBe('sort=cap&dir=desc&offset=0&classes=one&limit=2000&index=first');
+    expect(readHeat({ set: '500' }).set).toBe('300');
+    offers.set([offer('jp')]);
+    expect(heatParts().set).toEqual(['300', '100', 'all', 'screen']);
+    expect(readHeat({ set: 'first' }).set).toBe('300');
+    market.set('stocks');
+  });
+
+  it('may have names of industries that nobody knew, and need not have any', () => {
+    market.set('hk');
+    setLang('zh');
+    expect(['Banks', 'Made-up Machines', 'constructor'].map((id) => groupName({ id }))).toEqual(['银行', 'Made-up Machines', 'constructor']);
+    setLang('en');
+    offers.set([offer('hk', { industries: [], sectors: false })]);
+    expect([MARKETS.hk.kinds, MARKETS.hk.columns.filter((c) => c === 'sector' || c === 'industry'), MARKETS.hk.sets.overview]).toEqual([[], [], ['price', 'pct', 'volume', 'relVolume', 'cap', 'pe', 'yield']]);
+    market.set('stocks');
+  });
+
+  it('say which shares they are', () => {
+    expect(coversText()).toBe('Hong Kong: the largest; Shanghai and Shenzhen: 1,200 stocks; Tokyo: 1,200 stocks');
+    setLang('zh');
+    expect(coversText()).toBe('香港：最大的；沪深：1,200 只股票；东京：1,200 只股票');
+    setLang('en');
   });
 });

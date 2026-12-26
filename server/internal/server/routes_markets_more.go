@@ -20,6 +20,7 @@ func (s *Server) routesMarketsMore() {
 	s.handle("GET /api/markets/coins", func(w http.ResponseWriter, r *http.Request) { s.answerRows(w, r, "coins") })
 	s.handle("GET /api/markets/pairs", func(w http.ResponseWriter, r *http.Request) { s.answerRows(w, r, "pairs") })
 	s.handle("GET /api/markets/pools", func(w http.ResponseWriter, r *http.Request) { s.answerRows(w, r, "pools") })
+	s.handle("GET /api/markets/abroad", s.handleOffers)
 	s.handle("GET /api/markets/lists", s.handleLists)
 	s.handle("GET /api/markets/line", s.handleLine)
 	s.handle("GET /api/markets/breadth", s.handleBreadth)
@@ -55,9 +56,9 @@ func (s *Server) marketTable(name string) (marketTable, bool) {
 
 // answers is whether a table other than that of the US stocks has all the
 // columns q asks for: an empty answer would hide the mistake.
-func answers(market string, q markets.Query) bool {
+func (s *Server) answers(market string, q markets.Query) bool {
 	if markets.IsAbroad(market) {
-		return q.Abroad() && len(q.Index) == 0 // whose members are not known
+		return q.Abroad() && (len(q.Index) == 0 || s.deps.Abroad.Indexed(market)) // else their members are not known
 	}
 	return !q.Reported() && !q.Placed() && !q.AbroadOnly() && (market == "funds" || !q.Extended() && q.Bare())
 }
@@ -70,7 +71,7 @@ func (s *Server) ScreenRows(ctx context.Context, market string, ask url.Values) 
 	}
 	q, err := s.stockQuery(ask)
 	us := market == "" || market == "stocks" || market == "us"
-	if err == nil && (us && q.AbroadOnly() || !us && !answers(market, q)) {
+	if err == nil && (us && q.AbroadOnly() || !us && !s.answers(market, q)) {
 		err = errors.New("unknown column")
 	}
 	if err != nil {
@@ -87,7 +88,7 @@ func (s *Server) answerRows(w http.ResponseWriter, r *http.Request, market strin
 		return
 	}
 	q, err := s.stockQuery(r.URL.Query())
-	if err == nil && !answers(market, q) {
+	if err == nil && !s.answers(market, q) {
 		err = errors.New("unknown column")
 	}
 	if err != nil {
@@ -112,7 +113,7 @@ func (s *Server) handleLists(w http.ResponseWriter, r *http.Request) {
 	case name == "" || name == "stocks" || name == "us":
 		bad = q.AbroadOnly()
 	case markets.IsAbroad(name):
-		bad = !answers(name, q)
+		bad = !s.answers(name, q)
 	default:
 		bad = q.Placed() || q.AbroadOnly() || name != "funds" && (q.Extended() || !q.Bare())
 	}
@@ -129,6 +130,16 @@ func (s *Server) handleLists(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, r, http.StatusOK, table.lists(r.Context(), q, n))
+}
+
+// handleOffers answers with the markets of other countries that a page offers.
+func (s *Server) handleOffers(w http.ResponseWriter, r *http.Request) {
+	offers := []markets.Offer{}
+	if s.deps.Abroad != nil {
+		offers = s.deps.Abroad.Offers()
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, r, http.StatusOK, map[string]any{"markets": offers})
 }
 
 // handleBreadth answers with how many stocks go which way, by index and sector,

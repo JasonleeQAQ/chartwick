@@ -438,7 +438,11 @@ type Feed struct {
 	Source  string `json:"source"`
 	Delay   int    `json:"delay"` // minutes
 	Missing string `json:"missing"`
-	Depth   string `json:"depth"` // "broken" or "refused": the order book does not come
+	// Of bars within a day alone, as provider.Info says them.
+	OnePrice   bool   `json:"onePrice"`
+	RangesFrom int64  `json:"rangesFrom"`
+	Smoothed   bool   `json:"smoothed"`
+	Depth      string `json:"depth"` // "broken" or "refused": the order book does not come
 }
 
 // SetFeed has Feed say f of sym.
@@ -447,10 +451,13 @@ func (p *Provider) SetFeed(sym string, f Feed) {
 	p.wakeAll()
 }
 
-func (p *Provider) Feed(info *provider.Info, _ string) {
+func (p *Provider) Feed(info *provider.Info, interval string) {
 	if f, ok := p.feeds.Load(info.Symbol); ok {
 		f := f.(Feed)
 		info.Source, info.Delay, info.Missing = f.Source, provider.Delay(f.Delay), f.Missing
+		if size := provider.IntervalMs(interval); size > 0 && size < 86_400_000 {
+			info.OnePrice, info.RangesFrom, info.Smoothed = f.OnePrice, f.RangesFrom, f.Smoothed
+		}
 	}
 }
 

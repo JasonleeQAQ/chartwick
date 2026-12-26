@@ -4,6 +4,7 @@ import { companyOf, companyOps, isCompany, settleCompany } from './company';
 import { isFlat, twoSided } from './drawings';
 import { eventOf, ofScreen } from './event';
 import { isPrint, isPrintEvent, printInputs, settlePrint } from './footprint';
+import { currentId, sameId } from '../../indicators/other-names';
 import { anyLevels } from './fib';
 import { CHANNEL, COMPARES, CROSSINGS, isChannel, isMoving, MOVING, momentOf, planOf, timeOf } from './format';
 import { isLevel, isSingle, opposite, profileKey } from './level-text';
@@ -62,7 +63,7 @@ type OnChart = { id: string; inputs?: object; strategy?: object; sources?: objec
 export const isPlain = (i: Pick<OnChart, 'sources' | 'calcTf'>): boolean => !some(i.sources) && !i.calcTf;
 /** Is it the indicator `i` of a chart, with the same settings? */
 export const isOf = (o: AlertOperand, i: OnChart): boolean =>
-  isPlain(i) && i.id === o.indicatorId && deepEqual(i.inputs ?? {}, o.inputs ?? {}) && deepEqual(i.strategy ?? {}, o.strategy ?? {});
+  isPlain(i) && sameId(i.id, o.indicatorId) && deepEqual(i.inputs ?? {}, o.inputs ?? {}) && deepEqual(i.strategy ?? {}, o.strategy ?? {});
 
 /** Names a source in the select: the same indicator with other inputs is another one. */
 export function sourceKey(o: AlertOperand): string {
@@ -72,7 +73,7 @@ export function sourceKey(o: AlertOperand): string {
   if (o.type === 'event') return `event:${o.event?.kind ?? ''}`;
   if (!ofScript(o)) return o.type;
   const text = (v: object | undefined): string => (some(v) ? JSON.stringify(Object.entries(v ?? {}).sort(([a], [b]) => a.localeCompare(b))) : '');
-  return `script:${o.indicatorId}${text(o.inputs)}${some(o.strategy) ? `|${text(o.strategy)}` : ''}`;
+  return `script:${currentId(o.indicatorId ?? '')}${text(o.inputs)}${some(o.strategy) ? `|${text(o.strategy)}` : ''}`;
 }
 
 /** The operators that go with the two sides. */

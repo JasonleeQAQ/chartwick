@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"chartwick/internal/fsutil"
+	"chartwick/internal/outgoing"
 	"chartwick/internal/safehttp"
 )
 
@@ -87,7 +88,8 @@ type Config struct {
 	// SessionEnds is when a session is over if it is not used again, false if
 	// it is.
 	SessionEnds func(id string) (time.Time, bool)
-	Client      *safehttp.Client // nil for the usual one
+	Client      *safehttp.Client // see NewClient; nil sends nothing
+	Silent      bool             // the client sends nothing, and the devices are left as they are
 	Now         func() time.Time
 	Pauses      []time.Duration // between tries, for tests
 }
@@ -97,6 +99,7 @@ type Manager struct {
 	path   string
 	ends   func(string) (time.Time, bool)
 	client *safehttp.Client
+	silent bool
 	now    func() time.Time
 	pauses []time.Duration
 	signer *signer
@@ -111,9 +114,23 @@ type Manager struct {
 	devices []*device
 }
 
+// NewClient is a client for push services that sends through door; cfg is for tests.
+func NewClient(door *outgoing.Door, cfg safehttp.Config) *safehttp.Client {
+	if cfg.Timeout <= 0 {
+		cfg.Timeout = 10 * time.Second
+	}
+	if cfg.PerHost == (safehttp.Rate{}) {
+		cfg.PerHost = safehttp.Rate{Burst: 60, PerMinute: 60}
+	}
+	if cfg.Total == (safehttp.Rate{}) {
+		cfg.Total = safehttp.Rate{Burst: 100, PerMinute: 120}
+	}
+	return safehttp.New(door, cfg)
+}
+
 // Open reads the key and the devices, or makes a key at the first start.
 func Open(cfg Config) (*Manager, error) {
-	m := &Manager{path: filepath.Join(cfg.DataDir, fileName), ends: cfg.SessionEnds, client: cfg.Client, now: cfg.Now, pauses: cfg.Pauses, closing: make(chan struct{})}
+	m := &Manager{path: filepath.Join(cfg.DataDir, fileName), ends: cfg.SessionEnds, client: cfg.Client, silent: cfg.Silent, now: cfg.Now, pauses: cfg.Pauses, closing: make(chan struct{})}
 	if m.now == nil {
 		m.now = time.Now
 	}
@@ -121,10 +138,7 @@ func Open(cfg Config) (*Manager, error) {
 		m.pauses = pauses
 	}
 	if m.client == nil {
-		m.client = safehttp.New(safehttp.Config{
-			Timeout: 10 * time.Second,
-			PerHost: safehttp.Rate{Burst: 60, PerMinute: 60}, Total: safehttp.Rate{Burst: 100, PerMinute: 120},
-		})
+		m.client = NewClient(nil, safehttp.Config{})
 	}
 	var err error
 	if m.signer, err = openKey(filepath.Join(cfg.DataDir, keyName), m.now); err != nil {
@@ -330,8 +344,13 @@ func (m *Manager) Keep(from, to string) {
 }
 
 // Check forgets the devices whose sessions have been ended, warns those whose
-// session is about to end by itself, and tells them when it has.
+// session is about to end by itself, and tells them when it has. Where nothing
+// is sent it does nothing: the devices came with a copy of the data, and their
+// sessions did not.
 func (m *Manager) Check() {
+	if m.silent {
+		return
+	}
 	type farewell struct {
 		d *device
 		n note

@@ -3,6 +3,7 @@ import { docs, type DocsApi } from '../../core/docs';
 import { missed } from '../../core/docs-later';
 import { Emitter } from '../../core/events';
 import { t } from '../../core/i18n';
+import { one } from '../../core/names';
 import { ApiError, CLIENT_ID, deleteDoc, getDoc, listDocs, putDoc } from '../../net/api';
 import type { Doc } from '../../net/types';
 import { toast } from '../../ui/toast';
@@ -11,7 +12,7 @@ import { apply, inverse, newId, readPortfolio, type Op } from './model';
 import type { Portfolio } from './types';
 
 const KIND = 'portfolio';
-const KEPT = 'chartwick.portfolio.unsent.';
+const KEPT = one('portfolio.unsent.');
 const AGAIN_MS = 5000;
 /** A tab that is there writes its changes anew this often; one that has not for longer is gone. */
 const ALIVE_MS = 20_000;

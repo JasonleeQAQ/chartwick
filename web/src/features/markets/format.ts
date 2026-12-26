@@ -4,7 +4,7 @@ import { peHint } from '../../panels/details/ratio';
 import { amount } from './display';
 import { kindOf, type ColumnId, isNumber, type NumberId } from './model';
 import { countryName } from './countries';
-import { ABROAD_ZH, INDUSTRIES_ZH, industryName } from './industries';
+import { industryName, isIndustry } from './industries';
 import { exText } from './fundamental-view';
 import { market, mt } from './market';
 import { candleNames, gradeName } from './technical-view';
@@ -58,7 +58,7 @@ export function numberText(id: NumberId, v: number | undefined): string {
 export const sectorName = (id: string | undefined): string => mt(`mkt.sector.${id ?? 'other'}`);
 
 /** Of a sector, a kind, an industry or what pairs are priced in */
-export const groupName = (g: { id: string }): string => (g.id in INDUSTRIES_ZH || g.id in ABROAD_ZH ? industryName(g.id) : market.now.quotes.includes(g.id) ? g.id : sectorName(g.id));
+export const groupName = (g: { id: string }): string => (market.now.quotes.includes(g.id) || isIndustry(g.id) ? industryName(g.id) : sectorName(g.id));
 
 export function cellText(id: ColumnId, r: StockRow): string {
   if (id === 'exDays') return exText(r);

@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"chartwick/internal/outgoing"
 	"chartwick/internal/safehttp"
 )
 
@@ -105,9 +106,10 @@ type Result struct {
 	Ms    int64
 }
 
-// Config configures a Manager; all but Settings is for tests.
+// Config configures a Manager; all but Settings and Door is for tests.
 type Config struct {
 	Settings
+	Door   *outgoing.Door // what is sent goes through it; nil sends nothing
 	Dial   func(ctx context.Context, network, address string) (net.Conn, error)
 	Roots  *x509.CertPool
 	Now    func() time.Time
@@ -123,6 +125,7 @@ type job struct {
 // Manager sends one message after the other.
 type Manager struct {
 	set    checked
+	door   *outgoing.Door
 	dial   func(context.Context, string, string) (net.Conn, error)
 	roots  *x509.CertPool
 	now    func() time.Time
@@ -150,10 +153,11 @@ func Open(cfg Config) (*Manager, error) {
 	if err != nil {
 		return nil, fmt.Errorf("e-mail: %w", err)
 	}
-	m := &Manager{set: set, dial: cfg.Dial, roots: cfg.Roots, now: cfg.Now, pauses: cfg.Pauses, wait: cfg.Wait, jobs: make(chan job, waiting), closing: make(chan struct{})}
+	m := &Manager{set: set, door: cfg.Door, dial: cfg.Dial, roots: cfg.Roots, now: cfg.Now, pauses: cfg.Pauses, wait: cfg.Wait, jobs: make(chan job, waiting), closing: make(chan struct{})}
 	if m.dial == nil {
 		m.dial = (&net.Dialer{Timeout: timeout, Control: onlyPublic}).DialContext
 	}
+	m.dial = m.door.Through(m.dial)
 	if m.now == nil {
 		m.now = time.Now
 	}
@@ -212,7 +216,7 @@ func (m *Manager) Tell(msg Message, done func(Result)) {
 }
 
 func (j job) finish(r Result) {
-	if !r.OK {
+	if !r.OK && r.Error != safehttp.ClassSilent {
 		log.Printf("e-mail: a message was not sent: %s %d", r.Error, r.Code)
 	}
 	j.done(r)
@@ -296,6 +300,9 @@ func (m *Manager) may(sent *[]time.Time, most int) bool {
 }
 
 func (m *Manager) once(ctx context.Context, msg Message, sent *[]time.Time, most int) Result {
+	if m.door.Shut() {
+		return Result{Error: safehttp.ClassSilent}
+	}
 	if !m.may(sent, most) {
 		return Result{Error: Limit}
 	}

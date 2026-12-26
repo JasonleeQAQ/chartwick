@@ -33,6 +33,8 @@ class Alerts {
   logTotal = 0;
   /** The server has a mail server set */
   email = false;
+  /** The server sends nothing to anybody: a second installation on a copy of the data */
+  silent = false;
   unread = 0;
   /** When alerts may make noise, and whether they may now; null until it is known */
   quiet: AlertQuietNow | null = null;
@@ -100,6 +102,7 @@ class Alerts {
       const [list, log, quiet] = await Promise.all([listAlerts(), getAlertsLog({ limit: RECENT }), getQuiet().catch(() => null)]);
       if (quiet) this.setQuietNow(quiet);
       this.email = list.email;
+      this.silent = list.silent;
       this.set(list.alerts);
       this.recent = log.entries;
       this.logTotal = log.total;

@@ -15,6 +15,7 @@ import (
 
 	"chartwick/internal/happening"
 	"chartwick/internal/indicators"
+	"chartwick/internal/outgoing"
 	"chartwick/internal/provider"
 	"chartwick/internal/safehttp"
 )
@@ -92,7 +93,7 @@ func (oneAddress) LookupNetIP(context.Context, string, string) ([]netip.Addr, er
 
 // hooksTo is a client whose public internet is one server of the test's.
 func hooksTo(srv *httptest.Server) *safehttp.Client {
-	return safehttp.New(safehttp.Config{Resolver: oneAddress{}, Retry: time.Millisecond, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+	return safehttp.New(outgoing.New(false), safehttp.Config{Resolver: oneAddress{}, Retry: time.Millisecond, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())
 	}})
 }

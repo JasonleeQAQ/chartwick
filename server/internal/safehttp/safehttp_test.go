@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"chartwick/internal/outgoing"
 )
 
 // names is a resolver that gives each lookup of a name the next answer.
@@ -75,7 +77,7 @@ func newWorld(t *testing.T, h http.HandlerFunc, secure bool, change func(*Config
 	if change != nil {
 		change(&cfg)
 	}
-	w.client = New(cfg)
+	w.client = New(outgoing.New(false), cfg)
 	return w
 }
 
@@ -240,7 +242,7 @@ func TestSocketCheck(t *testing.T) {
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("request arrived") }))
 	defer srv.Close()
-	c := New(Config{})
+	c := New(outgoing.New(false), Config{})
 	if _, err := c.dial(t.Context(), "tcp", srv.Listener.Addr().String()); !errors.Is(err, errBlocked) {
 		t.Errorf("the real dialer connects to this machine: %v", err)
 	}

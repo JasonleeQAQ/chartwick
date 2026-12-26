@@ -337,3 +337,32 @@ func TestRawDays(t *testing.T) {
 		t.Errorf("raw asked Tencent %s, want no qfq", a)
 	}
 }
+
+// Hong Kong's minutes are of one price each while Tencent stands in, and are
+// not once Eastmoney has answered.
+func TestWhoseMinutesOfHongKong(t *testing.T) {
+	ctx := context.Background()
+	tc := httptest.NewServer(&fakeTencent{minutes: map[string]string{"hk00005": `[{"date":"20261201","data":["0930 60.00 100 1","0931 60.50 200 1","0932 60.20 300 1"]}]`}})
+	defer tc.Close()
+	e := Eastmoney{HTTP: tc.Client(), His: hangUp(t).URL, Push: hangUp(t).URL, Tencent: tc.URL}
+	if OnPoints("HKEX:00005") {
+		t.Error("nothing was asked")
+	}
+	bars, err := e.Klines(ctx, "HKEX:00005", "5m", 0, 10)
+	if err != nil || len(bars) != 1 || bars[0].H != 60.5 {
+		t.Fatalf("%+v, %v", bars, err)
+	}
+	if !OnPoints("HKEX:00005") || OnPoints("HKEX:00011") {
+		t.Error("Tencent stood in for the one alone")
+	}
+	east := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"data":{"klines":["2026-12-01 09:35,60.0,60.2,60.9,59.8,300"]}}`)
+	}))
+	defer east.Close()
+	if bars, err = (Eastmoney{HTTP: east.Client(), His: east.URL, Push: east.URL}).Klines(ctx, "HKEX:00005", "5m", 0, 10); err != nil || len(bars) != 1 || bars[0].H != 60.9 {
+		t.Fatalf("%+v, %v", bars, err)
+	}
+	if OnPoints("HKEX:00005") {
+		t.Error("Eastmoney has the prices between")
+	}
+}

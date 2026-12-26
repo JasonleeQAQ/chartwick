@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"chartwick/internal/outgoing"
 	"chartwick/internal/push"
 )
 
@@ -49,10 +50,18 @@ func (s *Server) handlePushDevices(w http.ResponseWriter, r *http.Request) {
 		}
 		devices = append(devices, v)
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"key": s.deps.Push.PublicKey(), "devices": devices})
+	key := s.deps.Push.PublicKey()
+	if s.deps.Silent {
+		key = "" // no browser subscribes for messages that never come
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"key": key, "devices": devices, "silent": s.deps.Silent})
 }
 
 func (s *Server) handlePushOn(w http.ResponseWriter, r *http.Request) {
+	if s.deps.Silent {
+		writeError(w, http.StatusConflict, outgoing.ErrShut.Error())
+		return
+	}
 	var in struct {
 		push.Subscription
 		// Resume only renews what is on already.

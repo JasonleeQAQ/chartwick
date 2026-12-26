@@ -1,0 +1,3 @@
+//@version=6
+indicator("Broken one of the sample")
+plot(there_is_no_such_name)

@@ -1,0 +1,7 @@
+//@version=6
+// The middle of the highest and the lowest price of the last bars.
+indicator("Midline of the sample", "Midline", overlay = true)
+length = input.int(20, "Length", minval = 1, maxval = 500)
+mid = (ta.highest(high, length) + ta.lowest(low, length)) / 2
+plot(mid, "Middle", color = #e91e63, linewidth = 2)
+alertcondition(ta.crossover(close, mid), "Above the middle", "The price is above the middle")

@@ -5,6 +5,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 
+// Specs expect hours of this zone, so the browser, the server and the specs themselves run in it wherever the machine is.
+process.env.TZ = 'Asia/Singapore';
+
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const PASSWORD = 'fixture-password-1';
 export const DESKTOP = { width: 1440, height: 900 };
@@ -90,6 +93,23 @@ export async function signIn(server) {
   });
 }
 
+/**
+ * An element that is drawn anew between being found and being measured has no box: then the new one is measured.
+ * What stays invisible still gives null.
+ */
+function steadyBoxes(page) {
+  const locator = Object.getPrototypeOf(page.locator('body'));
+  if (locator.steady) return;
+  const once = locator.boundingBox;
+  locator.steady = true;
+  locator.boundingBox = async function boundingBox(...args) {
+    for (const end = Date.now() + 2000; ; await new Promise((r) => setTimeout(r, 20))) {
+      const box = await once.apply(this, args);
+      if (box || Date.now() > end) return box;
+    }
+  };
+}
+
 /** A page of its own; every console error and exception is collected and fails the spec at the end. */
 export async function openPage(t, { viewport = DESKTOP, touch = false, theme, lang = 'en-US', signedIn = true } = {}) {
   // What a service worker fetches, `page.route` does not see; install.mjs is the spec about it.
@@ -137,6 +157,7 @@ export async function openPage(t, { viewport = DESKTOP, touch = false, theme, la
     if (fn.constructor.name === 'AsyncFunction') throw new Error('use until() for an async function');
     return wait(fn, ...more);
   };
+  steadyBoxes(page);
   // The machine changing its network in the middle of a load leaves a page without styles or scripts.
   for (let left = 2; ; left--) {
     changed = false;
@@ -253,13 +274,27 @@ export class Test {
   /**
    * Every save that was refused because another one came first has been made good; without that something is lost. The
    * page has saved again, or has read the document and found all of its own there: then it keeps nothing of it any more.
+   * The state comes with the refusal, and is not read again. A page that is loaded again just then has sent the second
+   * save, but its answer is not seen here; and when both had done the same, there is none. In both cases the page keeps
+   * nothing in the end, and has just what the server has.
    */
   async settled() {
     const kept = (path) => Object.keys(localStorage).some((k) => k.startsWith('chartwick.unsent.doc.') && k.endsWith(decodeURIComponent(path)));
+    const same = async () => {
+      if (Object.keys(localStorage).some((k) => k.startsWith('chartwick.unsaved.'))) return false;
+      const sorted = (x) => JSON.stringify(x, (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
+      const { tag, ...there } = await (await fetch('/api/state')).json();
+      return !!tag && sorted(there) === sorted(window.__chartwick.store.get());
+    };
     const open = async () => {
       const out = [];
       for (const x of this.refused) {
         if (x.frame.isDetached() || x.frame.page().isClosed()) continue;
+        if (x.pathname === '/api/state' && !x.same && (await x.frame.evaluate(same).catch(() => false))) {
+          x.same = true;
+          console.log(`    the state refused at ${x.at} was made good without an answer seen here: the page has what the server has`);
+        }
+        if (x.same) continue;
         if (!x.read || (await x.frame.evaluate(kept, x.pathname.slice('/api/docs'.length)).catch(() => true))) out.push(x);
       }
       return out;

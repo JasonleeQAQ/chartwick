@@ -22,13 +22,13 @@ func (b Backup) spxMinutes(ctx context.Context, m backupMarket) ([]Bar, string, 
 		mins, err = b.naverMinutes(ctx, m)
 	}
 	if err == nil && len(mins) > 0 {
-		return slices.Clone(mins), "Naver", nil
+		return b.ranged(m.id, slices.Clone(mins)), "Naver", nil
 	}
 	got, terr := kept(b, "tencent minutes "+m.id, minutesAge, func() ([]Bar, error) { return b.tencentUSMinutes(ctx, m) })
 	if terr != nil || len(got) == 0 {
 		return nil, "", errors.Join(err, terr, errors.New("no minutes"))
 	}
-	return slices.Clone(got), "Tencent", nil
+	return b.ranged(m.id, slices.Clone(got)), "Tencent", nil
 }
 
 func (b Backup) naverMinutes(ctx context.Context, m backupMarket) ([]Bar, error) {

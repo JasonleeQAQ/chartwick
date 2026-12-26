@@ -12,7 +12,7 @@ import { registerPageMenus, type PageData } from './menus';
 import { Kept, returnTo } from './place';
 import './page-messages';
 import { createScreener } from './screener';
-import { market, MARKET_IDS, type MarketId } from './market';
+import { market, marketIds, type MarketId } from './market';
 import './movers-messages';
 import './pairs-messages';
 import './abroad-messages';
@@ -57,7 +57,7 @@ export class MarketsPage {
   private readonly el: HTMLElement;
   private readonly body = h('div', { class: 'mk-page-body' });
   private readonly tabs: Tabs;
-  private readonly markets = MARKET_IDS.map((id) => h('button', { type: 'button', class: 'mk-market', data: { market: id }, on: { click: () => commands.run('markets.view', { market: id }) } }, t(`mkt.market.${id}`)));
+  private readonly markets = marketIds().map((id) => h('button', { type: 'button', class: 'mk-market', data: { market: id }, on: { click: () => commands.run('markets.view', { market: id }) } }, t(`mkt.market.${id}`)));
   private readonly choice = h('div', { class: 'mk-markets', role: 'group', 'aria-label': t('mkt.title') }, this.markets);
   private readonly status = new Status();
   private readonly again: HTMLElement;

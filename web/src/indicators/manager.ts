@@ -21,6 +21,7 @@ import './messages';
 import { indicatorPane, IndicatorEdits } from './manager-edits';
 import { declaredScale, RUN_FIELDS, shapeOf, type Entry, type IndicatorApi } from './manager-parts';
 import { fullName, shortName } from './names';
+import { sameId } from './other-names';
 import { FINANCIALS } from './option-names';
 import { BARS, shownAt } from './order';
 import { isNative, nativeDef, nativeValues, type NativeView } from './native/registry';
@@ -556,7 +557,7 @@ export class IndicatorManager extends IndicatorEdits implements ChartPlugin {
     if (!step || !tint) return;
     const pane = e.inst.pane ?? (raw.pane === 'separate' ? indicatorPane(key) : MAIN);
     const drawn = (f: (x: Entry) => boolean): IndicatorRunResult[] => this.entries.flatMap((x) => (x !== e && x.result && f(x) ? [x.result] : []));
-    const styles = tint.apart(raw, was, drawn((x) => x.inst.id === id), drawn((x) => x.pane === pane), !id.startsWith('lib:'));
+    const styles = tint.apart(raw, was, drawn((x) => sameId(x.inst.id, id)), drawn((x) => x.pane === pane), !id.startsWith('lib:'));
     if (styles === was) return;
     e.inst = { ...e.inst, styles };
     step.after = step.after.map((i) => (i.key === key ? { ...i, styles } : i));
